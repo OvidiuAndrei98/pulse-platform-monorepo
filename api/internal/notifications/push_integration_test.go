@@ -41,12 +41,13 @@ func TestPushPostgresLifecycle(t *testing.T) {
 		}
 	}
 	exec(`CREATE TABLE users(id uuid PRIMARY KEY,username text,avatar_url text);
-        CREATE TABLE events(id uuid PRIMARY KEY);
+		CREATE TABLE events(id uuid PRIMARY KEY,status text,end_time timestamptz);
         CREATE TABLE orders(id uuid PRIMARY KEY,event_id uuid,user_id uuid,status text);
         CREATE TABLE tickets(order_id uuid,user_id uuid);
         CREATE TABLE notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES users(id),
         type text,title text,body text,event_id uuid,actor_id uuid,read_at timestamptz,created_at timestamptz DEFAULT now(),expires_at timestamptz,friend_group_id uuid,outing_plan_id uuid);
-        CREATE TABLE friend_group_members(group_id uuid,user_id uuid,status text,muted boolean DEFAULT false);`)
+        CREATE TABLE friend_group_members(group_id uuid,user_id uuid,status text,muted boolean DEFAULT false);
+        CREATE VIEW notification_inbox AS SELECT * FROM notifications;`)
 	defer pool.Exec(context.Background(), `DROP TABLE IF EXISTS friend_group_members,notification_push_revocations,notification_push_deliveries,notification_push_devices,notifications,tickets,orders,events,users CASCADE; DROP FUNCTION IF EXISTS enqueue_notification_push()`)
 	migration, err := os.ReadFile("../database/migrations/20261013120000_notification_push.sql")
 	if err != nil {
@@ -146,6 +147,30 @@ func TestPushPostgresLifecycle(t *testing.T) {
 	service.runBatch(ctx, true)
 	if count(`SELECT count(*) FROM notification_push_deliveries WHERE state='done'`) != 1 {
 		t.Fatal("receipt not completed")
+	}
+
+	// The event can be cancelled or end between the insert and push dispatch.
+	const eventID = "44444444-4444-4444-8444-444444444444"
+	exec(`INSERT INTO events(id,status,end_time) VALUES($1,'published',now()+interval '1 hour')`, eventID)
+	for _, state := range []struct {
+		status, eventWindow string
+	}{
+		{"cancel_pending", "1 hour"},
+		{"refunding", "1 hour"},
+		{"cancelled", "1 hour"},
+		{"published", "-1 hour"},
+	} {
+		exec(`UPDATE events SET status='published',end_time=now()+interval '1 hour' WHERE id=$1`, eventID)
+		var notification string
+		if err := pool.QueryRow(ctx, `INSERT INTO notifications(user_id,type,title,body,event_id)
+			VALUES($1,'organizer_event','title','body',$2) RETURNING id::text`, first, eventID).Scan(&notification); err != nil {
+			t.Fatal(err)
+		}
+		exec(`UPDATE events SET status=$2,end_time=now()+$3::interval WHERE id=$1`, eventID, state.status, state.eventWindow)
+		service.runBatch(ctx, false)
+		if count(`SELECT count(*) FROM notification_push_deliveries WHERE notification_id=$1 AND state='dropped'`, notification) != 1 {
+			t.Fatalf("push remained queued for event with status=%s and end offset=%s", state.status, state.eventWindow)
+		}
 	}
 
 	stale := notice(first, "friend_request")

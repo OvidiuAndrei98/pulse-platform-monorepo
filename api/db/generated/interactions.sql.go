@@ -11,26 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const acceptFriendRequest = `-- name: AcceptFriendRequest :execrows
-UPDATE friendships
-SET status = 'accepted'
-WHERE user_id = $1 AND friend_id = $2
-  AND status = 'pending'
-`
-
-type AcceptFriendRequestParams struct {
-	RequesterID pgtype.UUID `json:"requester_id"`
-	RecipientID pgtype.UUID `json:"recipient_id"`
-}
-
-func (q *Queries) AcceptFriendRequest(ctx context.Context, arg AcceptFriendRequestParams) (int64, error) {
-	result, err := q.db.Exec(ctx, acceptFriendRequest, arg.RequesterID, arg.RecipientID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const addComment = `-- name: AddComment :one
 INSERT INTO comments (event_id, user_id, content)
 VALUES ($1, $2, $3)
@@ -126,48 +106,6 @@ func (q *Queries) CreateFriendRequest(ctx context.Context, arg CreateFriendReque
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const declineFriendRequest = `-- name: DeclineFriendRequest :one
-WITH notice AS MATERIALIZED (
-    SELECT n.id FROM notifications n
-    WHERE n.user_id = $1 AND n.actor_id = $2
-      AND n.type = 'friend_request'
-    ORDER BY n.created_at DESC, n.id DESC
-    LIMIT 1
-), declined AS (
-    DELETE FROM friendships f
-    WHERE f.user_id = $2 AND f.friend_id = $1
-      AND f.status = 'pending'
-      AND ($3::uuid IS NULL OR $3::uuid = (SELECT id FROM notice))
-    RETURNING f.user_id
-), removed AS (
-    DELETE FROM notifications n
-    WHERE n.user_id = $1 AND n.actor_id = $2
-      AND n.type = 'friend_request' AND n.id = (SELECT id FROM notice)
-      AND EXISTS(SELECT 1 FROM declined)
-    RETURNING n.id
-)
-SELECT EXISTS(SELECT 1 FROM declined) AS declined,
-       ARRAY(SELECT id FROM removed)::uuid[] AS notification_ids
-`
-
-type DeclineFriendRequestParams struct {
-	RecipientID    pgtype.UUID `json:"recipient_id"`
-	RequesterID    pgtype.UUID `json:"requester_id"`
-	NotificationID pgtype.UUID `json:"notification_id"`
-}
-
-type DeclineFriendRequestRow struct {
-	Declined        bool          `json:"declined"`
-	NotificationIds []pgtype.UUID `json:"notification_ids"`
-}
-
-func (q *Queries) DeclineFriendRequest(ctx context.Context, arg DeclineFriendRequestParams) (DeclineFriendRequestRow, error) {
-	row := q.db.QueryRow(ctx, declineFriendRequest, arg.RecipientID, arg.RequesterID, arg.NotificationID)
-	var i DeclineFriendRequestRow
-	err := row.Scan(&i.Declined, &i.NotificationIds)
-	return i, err
 }
 
 const deleteCheckIn = `-- name: DeleteCheckIn :exec
@@ -274,9 +212,9 @@ func (q *Queries) GetEventSocialSummary(ctx context.Context, arg GetEventSocialS
 }
 
 const getFriendRequests = `-- name: GetFriendRequests :many
-SELECT u.id, u.username, u.email, u.role, u.avatar_url, u.bio, u.created_at
+SELECT u.id, u.username, u.email, u.role, u.avatar_url, u.bio, u.created_at, f.request_id
 FROM friendships f
-JOIN users u ON (f.user_id = u.id AND f.friend_id = $1)
+JOIN users u ON (f.user_id = u.id AND f.friend_id = $1 AND u.is_active)
 WHERE f.status = 'pending'
 `
 
@@ -288,6 +226,7 @@ type GetFriendRequestsRow struct {
 	AvatarUrl pgtype.Text        `json:"avatar_url"`
 	Bio       pgtype.Text        `json:"bio"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RequestID pgtype.UUID        `json:"request_id"`
 }
 
 func (q *Queries) GetFriendRequests(ctx context.Context, friendID pgtype.UUID) ([]GetFriendRequestsRow, error) {
@@ -307,6 +246,7 @@ func (q *Queries) GetFriendRequests(ctx context.Context, friendID pgtype.UUID) (
 			&i.AvatarUrl,
 			&i.Bio,
 			&i.CreatedAt,
+			&i.RequestID,
 		); err != nil {
 			return nil, err
 		}
@@ -361,6 +301,23 @@ func (q *Queries) GetFriends(ctx context.Context, userID pgtype.UUID) ([]GetFrie
 		return nil, err
 	}
 	return items, nil
+}
+
+const incomingFriendRequestID = `-- name: IncomingFriendRequestID :one
+SELECT request_id FROM friendships
+WHERE user_id = $1 AND friend_id = $2 AND status = 'pending'
+`
+
+type IncomingFriendRequestIDParams struct {
+	RequesterID pgtype.UUID `json:"requester_id"`
+	RecipientID pgtype.UUID `json:"recipient_id"`
+}
+
+func (q *Queries) IncomingFriendRequestID(ctx context.Context, arg IncomingFriendRequestIDParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, incomingFriendRequestID, arg.RequesterID, arg.RecipientID)
+	var request_id pgtype.UUID
+	err := row.Scan(&request_id)
+	return request_id, err
 }
 
 const listFriendEventActivity = `-- name: ListFriendEventActivity :many
@@ -451,6 +408,51 @@ func (q *Queries) RemoveFriend(ctx context.Context, arg RemoveFriendParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const respondToCurrentFriendRequest = `-- name: RespondToCurrentFriendRequest :one
+WITH changed AS (
+    UPDATE friendships f SET status = $1::varchar
+    WHERE f.user_id = $2 AND f.friend_id = $3
+      AND f.status = 'pending'
+      AND (f.request_id = $4::uuid OR (
+        $4::uuid IS NULL AND EXISTS (
+            SELECT 1 FROM notifications n WHERE n.id = $5::uuid
+              AND n.friendship_request_id = f.request_id AND n.user_id = f.friend_id
+              AND n.actor_id = f.user_id AND n.type = 'friend_request'
+        )
+      ))
+    RETURNING f.request_id
+)
+SELECT EXISTS (SELECT 1 FROM changed) AS changed,
+       ARRAY(SELECT n.id FROM notifications n JOIN changed c ON c.request_id = n.friendship_request_id
+             WHERE n.type = 'friend_request')::uuid[] AS notification_ids
+`
+
+type RespondToCurrentFriendRequestParams struct {
+	Response       string      `json:"response"`
+	RequesterID    pgtype.UUID `json:"requester_id"`
+	RecipientID    pgtype.UUID `json:"recipient_id"`
+	RequestID      pgtype.UUID `json:"request_id"`
+	NotificationID pgtype.UUID `json:"notification_id"`
+}
+
+type RespondToCurrentFriendRequestRow struct {
+	Changed         bool          `json:"changed"`
+	NotificationIds []pgtype.UUID `json:"notification_ids"`
+}
+
+func (q *Queries) RespondToCurrentFriendRequest(ctx context.Context, arg RespondToCurrentFriendRequestParams) (RespondToCurrentFriendRequestRow, error) {
+	row := q.db.QueryRow(ctx, respondToCurrentFriendRequest,
+		arg.Response,
+		arg.RequesterID,
+		arg.RecipientID,
+		arg.RequestID,
+		arg.NotificationID,
+	)
+	var i RespondToCurrentFriendRequestRow
+	err := row.Scan(&i.Changed, &i.NotificationIds)
+	return i, err
 }
 
 const respondToFriendRequest = `-- name: RespondToFriendRequest :exec

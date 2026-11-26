@@ -14,16 +14,14 @@ import {
 import { Search } from "lucide-react-native";
 import { useIsFocused, useNavigation, useScrollToTop } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import * as Location from "expo-location";
 import { usePreferences } from "../usePreferences";
-import { eventsApi } from "../data/api";
 import { useAuth } from "../auth/AuthProvider";
 import { NotificationsBell } from "../notifications/NotificationsBell";
 import { useEventClock } from "../data/useEventClock";
-import { manualRefreshOptions, seedEvent, useHomeEvents } from "../data/queries";
+import { seedEvent, useHomeEvents, usePromotions } from "../data/queries";
 import { RefreshScrollView } from "../ui/RefreshScrollView";
 import { WardrobeCard } from "../wardrobe/WardrobeScreen";
 import { isLive, type Event } from "../data/events";
@@ -36,7 +34,7 @@ import { Text } from "../ui/Text";
 import { Logo } from "../ui/Logo";
 import { colors } from "../ui/theme";
 import type { RootParamList } from "../navigation/types";
-import { mixFeedPromotions } from '@packages/app-core/events/promotions';
+import { mixFeedPromotions, nextPromotionExpiry, promotionIsCurrent } from '@packages/app-core/events/promotions';
 import { VisiblePromotion, trackPromotion } from '../ui/VisiblePromotion';
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
 
@@ -81,7 +79,7 @@ function HomeActivity() {
     return () => cancelIdleCallback(idle);
   }, [focused, navigation, ready, user?.id]);
   useHomeEvents(focused);
-  useQuery({ ...manualRefreshOptions, enabled: focused, queryKey: ['promotions'], queryFn: ({ signal }) => eventsApi.promotions(signal) });
+  usePromotions(focused && ready);
   return null;
 }
 
@@ -94,15 +92,11 @@ export function HomeScreen() {
   const events = useHomeEvents(false),
     scroll = useRef<ScrollViewInstance>(null);
   useScrollToTop(scroll);
-  const promoted = useQuery({
-    ...manualRefreshOptions,
-    enabled: false,
-    queryKey: ["promotions"],
-    queryFn: ({ signal }) => eventsApi.promotions(signal),
-  });
+  const promoted = usePromotions(false);
   const [promotionSeed] = useState(() => String(Date.now()));
-  const bannerPromotions = useMemo(() => (promoted.data ?? []).filter(p => p.placement === 'home_banner'), [promoted.data]);
-  const feedPromotions = useMemo(() => (promoted.data ?? []).filter(p => p.placement === 'feed'), [promoted.data]);
+  const now = useEventClock(undefined, nextPromotionExpiry(promoted.data ?? [], Date.now()));
+  const bannerPromotions = useMemo(() => (promoted.data ?? []).filter(p => p.placement === 'home_banner' && promotionIsCurrent(p, Math.max(now, Date.now()))), [promoted.data, now]);
+  const feedPromotions = useMemo(() => (promoted.data ?? []).filter(p => p.placement === 'feed' && promotionIsCurrent(p, Math.max(now, Date.now()))), [promoted.data, now]);
   const campaigns = useMemo(() => new Map(feedPromotions.map(p => [p.event.id, p.campaignId])), [feedPromotions]);
   const [refreshing, setRefreshing] = useState(false);
   const [heroRefreshKey, setHeroRefreshKey] = useState(0);
@@ -141,8 +135,7 @@ export function HomeScreen() {
       active = false;
     };
   }, []);
-  const now = useEventClock(),
-    today = new Date(now),
+  const today = new Date(now),
     midnight = new Date(
       today.getFullYear(),
       today.getMonth(),
@@ -169,10 +162,10 @@ export function HomeScreen() {
           )
       : [];
     const rails = [
-      { key: "common.liveNow", items: live, date: "Tonight" },
+      { key: "common.liveNow", items: mixFeedPromotions(live, feedPromotions, promotionSeed + ':live', e => isLive(e, now)), date: "Tonight" },
       {
         key: "home.tonight",
-        items: tonight.filter((e) => !isLive(e, now)),
+        items: mixFeedPromotions(tonight.filter((e) => !isLive(e, now)), feedPromotions, promotionSeed + ':tonight', e => Date.parse(e.startTime) > now && Date.parse(e.startTime) < midnight && Date.parse(e.endTime) > now),
         date: "Tonight",
       },
       { key: "home.nearYou", items: mixFeedPromotions(nearby, feedPromotions, promotionSeed + ':nearby', e => Date.parse(e.endTime) > now && !!location && distance(location.coords.latitude, location.coords.longitude, e) <= 25) },

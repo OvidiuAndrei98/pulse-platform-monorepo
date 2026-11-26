@@ -474,6 +474,8 @@ func (s *Service) processPromotionInvoice(ctx context.Context, job db.PromotionI
 	period := data.StartsAt.Time.In(bucharestLocation()).Format("02.01.2006") + " - " +
 		data.EndsAt.Time.In(bucharestLocation()).AddDate(0, 0, -1).Format("02.01.2006")
 	serviceName := "Servicii de promovare eveniment SPOTTR"
+	planLabel := common.PromotionPlanLabel(data.Plan, "ro")
+	placementLabel := common.PromotionPlacementLabel(data.Placement, "ro")
 	requestContext, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	result, err := provider.Issue(requestContext, InvoiceRequest{
@@ -494,7 +496,7 @@ func (s *Service) processPromotionInvoice(ctx context.Context, job db.PromotionI
 		VATName: data.VatName, VATPercentage: vatPercentage, SendEmail: data.SendEmail,
 		SendToSPV: data.SendToSpv, PaymentType: data.PaymentType,
 		PaymentReference: data.PaymentIntentID,
-		InternalNote:     fmt.Sprintf("Promovare SPOTTR %s, plan %s, pozitionare %s, perioada %s", data.EventTitle, data.Plan, data.Placement, period),
+		InternalNote:     fmt.Sprintf("Promovare SPOTTR · %s · %s · %s · %s", data.EventTitle, placementLabel, planLabel, period),
 	})
 	if err != nil {
 		// Once dispatch has begun, any transport failure can be ambiguous. Even

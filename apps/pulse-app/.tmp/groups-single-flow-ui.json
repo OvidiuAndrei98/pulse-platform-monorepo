@@ -16,13 +16,13 @@
   {
     "narrow": {
       "width": 252,
-      "height": 277.28125,
+      "height": 212.5,
       "overflow": false
     }
   },
   {
     "pastDateExplicitReplacement": true,
-    "discardPreservesStoredDate": true
+    "closePreservesStoredDate": true
   },
   {
     "collectionPrefersCanonicalAuthorInEitherOrder": true,

@@ -13,7 +13,7 @@ import (
 
 const completeEndedEvents = `-- name: CompleteEndedEvents :exec
 UPDATE events
-SET status = 'completed', is_live = FALSE
+SET status = 'completed', is_live = FALSE, publish_at = NULL
 WHERE status IN ('draft', 'scheduled', 'published') AND end_time <= CURRENT_TIMESTAMP
 `
 
@@ -1235,7 +1235,7 @@ func (q *Queries) LockOwnedEventForBannerChange(ctx context.Context, arg LockOwn
 const publishDueEvents = `-- name: PublishDueEvents :many
 UPDATE events
 SET status = 'published', publish_at = NULL, was_published = TRUE
-WHERE status = 'scheduled' AND publish_at <= CURRENT_TIMESTAMP
+WHERE status = 'scheduled' AND publish_at <= clock_timestamp() AND end_time > clock_timestamp()
 RETURNING id
 `
 

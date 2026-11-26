@@ -408,7 +408,6 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 		OrderID:     common.UUIDToString(order.ID),
 		SessionID:   session.ID,
 	}
-	h.persistCheckoutResponse(requestID, response)
 	router.RespondWithJSON(w, http.StatusCreated, response)
 }
 
@@ -1913,6 +1912,13 @@ func (h *CheckoutHandler) failOrder(ctx context.Context, orderID pgtype.UUID, pa
 	}
 
 	return tx.Commit(ctx)
+}
+
+func checkoutStripeAccount(chargeType, connectedAccount pgtype.Text) string {
+	if chargeType.Valid && chargeType.String == directChargeType && connectedAccount.Valid {
+		return connectedAccount.String
+	}
+	return ""
 }
 
 func stripeOrderContextMatches(order db.Orders, connectedAccountID string) bool {

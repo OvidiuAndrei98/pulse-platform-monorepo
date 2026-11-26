@@ -25,7 +25,7 @@ export function OutingAction({style,...props}:React.ComponentProps<typeof Action
  return <ActionButton {...props} style={state=>[{borderWidth:0},typeof style==='function'?style(state):style]}/>;
 }
 
-export function OutingPressable({style,onFocus,onBlur,...props}:Omit<PressableProps,'style'>&{style?:StyleProp<ViewStyle>}) {
+export function OutingPressable({style,onFocus,onBlur,...props}:Omit<PressableProps,'style'>&{style?:StyleProp<ViewStyle>;static?:boolean}) {
   const [focused,setFocused]=useState(false);
   return <MotionPressable {...props} accessibilityRole={props.accessibilityRole??'button'}
     onFocus={event=>{setFocused(Platform.OS!=='web'||!!(event.currentTarget as unknown as HTMLElement).matches?.(':focus-visible'));onFocus?.(event);}}

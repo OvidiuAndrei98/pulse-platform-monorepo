@@ -1,6 +1,7 @@
 "use client";
 
 import type { ScrollViewInstance } from 'react-native';
+import type { WritableSchema } from '@packages/api-client/client';
 
 import { haptic } from "../ui/haptics";
 import { openNativePaymentSheet } from "./paymentSheet";
@@ -27,9 +28,10 @@ import { checkoutTotals, parseBilling, parseCheckout, validPaidSelection, type Q
 import { usePromoCode } from './usePromoCode';
 
 import { preparePaymentBrowser, paymentReturnOrigin } from './paymentBrowser';
+import { simulatorPaymentOrigin, verifySimulatorPaymentEnvironment, parseSimulatorCheckout } from './simulatorPayment';
 import { checkoutFailure } from './errors';
 import { captureHandledFailure } from '../diagnostics/handled';
-import { checkoutRequestKey } from '@packages/app-core/checkout/requestKey';
+import { checkoutRequestKey, isDefinitiveCheckoutRejection } from '@packages/app-core/checkout/requestKey';
 import { checkoutEmailError } from '@packages/app-core/checkout/validateEmail';
 import { outingCheckoutRecovery,type OutingCheckoutRecovery } from '@packages/app-core/outings/experience';
 import { emptyInvoiceDetails, getInvoiceFieldErrors, validateInvoiceDetails, type InvoiceDetails } from '@packages/app-core/checkout/invoiceDetails';
@@ -141,14 +143,14 @@ export function useCheckoutController({ route, navigation }: Props) {
     await withBusy(async () => {
       try {
         // A pending native transaction must be resolved before another purchase.
-        if (Platform.OS !== 'web') {
+        if (Platform.OS !== 'web' && !simulatorPaymentOrigin) {
           // A fast Pay press must wait for disk recovery too; the startup effect
           // alone cannot protect against racing another order after a restart.
           await restoreNativePayments(user?.id ?? null, token);
           if (!alive.current || controller.getToken() !== token) return;
           nativePayment.current ??= getPendingNativePayment(eventId, token) ?? null;
         }
-        if (Platform.OS !== 'web' && nativePayment.current?.owner === token) {
+        if (Platform.OS !== 'web' && !simulatorPaymentOrigin && nativePayment.current?.owner === token) {
           if (nativePayment.current.status === 'pending') {
             await settleUnsubmittedNativePayment(nativePayment.current, accountApi);
             if (!alive.current || controller.getToken() !== token) return;
@@ -161,13 +163,34 @@ export function useCheckoutController({ route, navigation }: Props) {
         }
         // Web popup creation stays synchronous with the press to avoid blockers.
         if (Platform.OS === 'web') browser.current = preparePaymentBrowser(token);
-        const body = { ...(route.params.outing?{outing:route.params.outing}:{}), expectedTotalBani: Math.round(totals.total * 100), email: email.trim(), items: totals.tickets.map(ticket => ({ ticketTypeId: ticket.id, quantity: quantities[ticket.id] })), promoCode: promo.applied?.code, billingDetails: details, ...(Platform.OS !== 'web' ? { client: 'native_sheet' } : { client: 'native_web', returnOrigin: paymentReturnOrigin() }) };
+        if (simulatorPaymentOrigin) await verifySimulatorPaymentEnvironment();
+        const body: WritableSchema<'CreateCheckoutSessionPayload'> = {
+          ...(route.params.outing ? { outing: route.params.outing } : {}),
+          expectedTotalBani: Math.round(totals.total * 100),
+          email: email.trim(),
+          // checkoutTotals only includes tiers with a positive selected quantity.
+          items: totals.tickets.map(ticket => ({ ticketTypeId: ticket.id, quantity: quantities[ticket.id]! })),
+          promoCode: promo.applied?.code,
+          billingDetails: details,
+          ...(Platform.OS !== 'web' && !simulatorPaymentOrigin
+            ? { client: 'native_sheet' }
+            : { client: 'native_web', returnOrigin: paymentReturnOrigin() }),
+        };
         intent.current = checkoutRequestKey(intent.current, JSON.stringify({ eventId, userId: user?.id, body }), () => Crypto.getRandomBytes(16));
         const raw = await accountApi('/events/' + eventId + '/tickets/purchase', { method: 'POST', body, token, idempotencyKey: intent.current.key });
         if (Platform.OS === 'web') {
-          const response = parseCheckout(raw, WEB_URL, paymentReturnOrigin());
+          const response = simulatorPaymentOrigin ? parseSimulatorCheckout(raw) : parseCheckout(raw, WEB_URL, paymentReturnOrigin());
           if (!alive.current || controller.getToken() !== token) return;
           await browser.current!.open(response.checkoutUrl, { eventId, sessionId: response.sessionId });
+          if (alive.current && controller.getToken() === token) setReturned({ sessionId: response.sessionId });
+          return;
+        }
+        if (simulatorPaymentOrigin) {
+          const response = parseSimulatorCheckout(raw);
+          if (!alive.current || controller.getToken() !== token) return;
+          const { openBrowserAsync } = await import('expo-web-browser');
+          const simulationURL = new URL(response.checkoutUrl); simulationURL.searchParams.set('native', '1');
+          await openBrowserAsync(simulationURL.href);
           if (alive.current && controller.getToken() === token) setReturned({ sessionId: response.sessionId });
           return;
         }
@@ -203,7 +226,7 @@ export function useCheckoutController({ route, navigation }: Props) {
           : { name: error instanceof Error ? error.name : 'UnknownError', message: error instanceof Error ? error.message : 'Unknown failure' });
         const recovery=outingCheckoutRecovery(error);
         if(recovery){setOutingRecovery(recovery);setError(recovery.messageKey);return}
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status)) intent.current = null;
+        if (error instanceof ApiError && isDefinitiveCheckoutRejection(error.status)) intent.current = null;
         const failure = checkoutFailure(error);
         setError(failure.messageKey);
         if (failure.resetSelection) {

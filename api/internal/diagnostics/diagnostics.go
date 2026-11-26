@@ -24,27 +24,28 @@ type Frame struct {
 	Column   int    `json:"column"`
 }
 type Report struct {
-	ID           string    `json:"id"`
-	OccurredAt   time.Time `json:"occurredAt"`
-	Platform     string    `json:"platform"`
-	AppVersion   string    `json:"appVersion"`
-	BuildVersion string    `json:"buildVersion"`
-	OSVersion    string    `json:"osVersion"`
-	ErrorType    string    `json:"errorType"`
-	Category     string    `json:"category"`
-	Fatal        bool      `json:"fatal"`
-	Screen       string    `json:"screen"`
-	Breadcrumbs  []string  `json:"breadcrumbs"`
-	Frames       []Frame   `json:"frames"`
-	Operation    string    `json:"operation,omitempty"`
-	Failure      string    `json:"failure,omitempty"`
-	HTTPStatus   int       `json:"httpStatus,omitempty"`
-	ErrorCode    string    `json:"errorCode,omitempty"`
-	SafeMessage  string    `json:"safeMessage,omitempty"`
-	ErrorSource  string    `json:"errorSource,omitempty"`
-	Endpoint     string    `json:"endpoint,omitempty"`
-	HTTPMethod   string    `json:"httpMethod,omitempty"`
-	RequestID    string    `json:"requestId,omitempty"`
+	Simulation   *SimulationContext `json:"simulation,omitempty"`
+	ID           string             `json:"id"`
+	OccurredAt   time.Time          `json:"occurredAt"`
+	Platform     string             `json:"platform"`
+	AppVersion   string             `json:"appVersion"`
+	BuildVersion string             `json:"buildVersion"`
+	OSVersion    string             `json:"osVersion"`
+	ErrorType    string             `json:"errorType"`
+	Category     string             `json:"category"`
+	Fatal        bool               `json:"fatal"`
+	Screen       string             `json:"screen"`
+	Breadcrumbs  []string           `json:"breadcrumbs"`
+	Frames       []Frame            `json:"frames"`
+	Operation    string             `json:"operation,omitempty"`
+	Failure      string             `json:"failure,omitempty"`
+	HTTPStatus   int                `json:"httpStatus,omitempty"`
+	ErrorCode    string             `json:"errorCode,omitempty"`
+	SafeMessage  string             `json:"safeMessage,omitempty"`
+	ErrorSource  string             `json:"errorSource,omitempty"`
+	Endpoint     string             `json:"endpoint,omitempty"`
+	HTTPMethod   string             `json:"httpMethod,omitempty"`
+	RequestID    string             `json:"requestId,omitempty"`
 }
 type Entry struct {
 	Report
@@ -63,6 +64,9 @@ type Store interface {
 type Handler struct {
 	Store Store
 	Now   func() time.Time
+	// Set only by the separate, isolated simulator executable. Public clients
+	// cannot choose a run or disguise real failures as simulation reports.
+	SimulationContext func(*http.Request) *SimulationContext
 }
 
 var uuid = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
@@ -112,6 +116,9 @@ func fingerprint(r Report) string {
 	if r.ErrorCode != "" {
 		data, _ = json.Marshal([]any{string(data), r.ErrorCode, r.ErrorSource, r.Endpoint, r.HTTPMethod})
 	}
+	if r.Simulation != nil && r.Simulation.Valid() {
+		data, _ = json.Marshal([]any{string(data), r.Simulation.RunID, r.Simulation.Scenario, r.Simulation.Step})
+	}
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
 }
@@ -130,9 +137,16 @@ func (h *Handler) Ingest(w http.ResponseWriter, r *http.Request) {
 	if h.Now != nil {
 		now = h.Now()
 	}
-	if decoder.Decode(&extra) != io.EOF || !report.valid(now) {
+	if decoder.Decode(&extra) != io.EOF || report.Simulation != nil || !report.valid(now) {
 		router.RespondWithError(w, 400, "Invalid diagnostic report")
 		return
+	}
+	if h.SimulationContext != nil {
+		report.Simulation = h.SimulationContext(r)
+		if report.Simulation != nil && !report.Simulation.Valid() {
+			router.RespondWithError(w, 503, "Invalid simulator context")
+			return
+		}
 	}
 	if report.Breadcrumbs == nil {
 		report.Breadcrumbs = []string{}

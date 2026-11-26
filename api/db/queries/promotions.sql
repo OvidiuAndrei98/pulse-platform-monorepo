@@ -32,12 +32,14 @@ SELECT pg_advisory_xact_lock(hashtextextended('promotion-payment:' || sqlc.arg(p
 
 -- name: HomeBannerPromotionPeakOccupancy :one
 WITH relevant_campaigns AS (
-    SELECT starts_at, ends_at
-    FROM promotion_campaigns
-    WHERE placement = 'home_banner'
-      AND status IN ('pending_payment', 'scheduled', 'active')
-      AND starts_at < sqlc.arg(ends_at)
-      AND ends_at > sqlc.arg(starts_at)
+    SELECT campaign.starts_at, campaign.ends_at
+    FROM promotion_campaigns campaign
+    JOIN events event ON event.id = campaign.event_id
+    WHERE campaign.placement = 'home_banner'
+      AND campaign.status IN ('pending_payment', 'scheduled', 'active')
+      AND campaign.starts_at < sqlc.arg(ends_at)
+      AND campaign.ends_at > sqlc.arg(starts_at)
+      AND event.status NOT IN ('refunding', 'cancelled')
 ), boundary_points AS (
     SELECT sqlc.arg(starts_at)::timestamptz AS moment
     UNION
@@ -102,30 +104,65 @@ WHERE id = sqlc.arg(id)
   AND status = 'pending_payment'
   AND stripe_checkout_session_id = sqlc.arg(stripe_checkout_session_id)::TEXT;
 
--- name: SavePromotionCheckoutSession :exec
+-- name: SavePromotionCheckoutSession :execrows
 UPDATE promotion_campaigns
 SET stripe_checkout_session_id = sqlc.arg(stripe_checkout_session_id),
     stripe_livemode = sqlc.arg(stripe_livemode)
-WHERE id = $1;
+WHERE id = sqlc.arg(id)
+  AND status = 'pending_payment'
+  AND (stripe_checkout_session_id IS NULL OR stripe_checkout_session_id = sqlc.arg(stripe_checkout_session_id));
+
+-- name: ClaimRecoverablePromotionCheckouts :many
+WITH candidates AS (
+    SELECT pending.id FROM promotion_campaigns pending
+    WHERE pending.status = 'pending_payment'
+      AND pending.stripe_checkout_session_id IS NULL
+      AND pending.stripe_checkout_request IS NOT NULL
+      AND pending.created_at <= CURRENT_TIMESTAMP - interval '45 seconds'
+      AND pending.created_at > sqlc.arg(reservation_cutoff)
+      AND pending.stripe_checkout_expires_at > CURRENT_TIMESTAMP + interval '30 minutes 30 seconds'
+      AND (pending.stripe_checkout_retry_at IS NULL OR pending.stripe_checkout_retry_at <= CURRENT_TIMESTAMP)
+      AND EXISTS (SELECT 1 FROM events event WHERE event.id = pending.event_id
+                  AND event.status NOT IN ('refunding', 'cancelled'))
+    ORDER BY pending.stripe_checkout_retry_at NULLS FIRST, pending.created_at
+    LIMIT 4
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE promotion_campaigns campaign
+SET stripe_checkout_retry_at = CURRENT_TIMESTAMP + interval '90 seconds'
+FROM candidates
+WHERE campaign.id = candidates.id
+RETURNING campaign.id, campaign.created_at, campaign.stripe_checkout_request, campaign.stripe_checkout_expires_at;
+
+-- name: CancelExpiredUnpublishedPromotionCheckouts :exec
+-- A checkout link is only returned after its session ID is committed. An
+-- unpublished session can never be paid through the app, and Stripe's original
+-- deadline has now passed even if the request succeeded without a response.
+UPDATE promotion_campaigns
+SET status = 'cancelled'
+WHERE status = 'pending_payment'
+  AND stripe_checkout_session_id IS NULL
+  AND stripe_checkout_expires_at <= CURRENT_TIMESTAMP - interval '1 minute';
 
 -- name: ListExpiredPromotionCheckoutReservations :many
 SELECT id, stripe_checkout_session_id
 FROM promotion_campaigns
 WHERE status = 'pending_payment'
   AND stripe_checkout_session_id IS NOT NULL
-  AND promotion_campaigns.created_at <= sqlc.arg(expires_before)
+  AND (promotion_campaigns.created_at <= sqlc.arg(expires_before)
+       OR EXISTS (SELECT 1 FROM events event WHERE event.id = promotion_campaigns.event_id
+                  AND event.status IN ('refunding', 'cancelled')))
 ORDER BY created_at
 LIMIT 50;
 
 -- name: CancelAbandonedPromotionReservations :exec
--- A missing local session can mean Stripe created one but the HTTP request or
--- database write failed. Never release this capacity automatically: quarantine
--- it for reconciliation instead.
+-- Older checkouts have no recorded provider deadline or replayable request.
 INSERT INTO promotion_checkout_reviews (campaign_id, reason, status)
 SELECT campaign.id, 'stale_sessionless_checkout', 'needs_review'
 FROM promotion_campaigns campaign
 WHERE campaign.status = 'pending_payment'
   AND campaign.stripe_checkout_session_id IS NULL
+  AND campaign.stripe_checkout_request IS NULL
   AND campaign.created_at <= sqlc.arg(expires_before)
 ON CONFLICT (campaign_id) DO UPDATE SET
     reason = promotion_checkout_reviews.reason,
@@ -434,7 +471,8 @@ SELECT
     event.title AS event_title,
     campaign.plan,
     campaign.placement,
-    campaign.status,
+    CASE WHEN event.status IN ('refunding', 'cancelled') AND campaign.status IN ('active', 'scheduled')
+         THEN 'cancelled'::promotion_status ELSE campaign.status END::promotion_status AS status,
     campaign.starts_at,
     campaign.ends_at,
     campaign.amount_bani,
@@ -518,6 +556,7 @@ WITH ranked_campaigns AS (
         campaign.id AS campaign_id,
         campaign.event_id,
         campaign.placement,
+        campaign.ends_at,
         ROW_NUMBER() OVER (
             PARTITION BY campaign.placement
             ORDER BY RANDOM()
@@ -536,7 +575,7 @@ WITH ranked_campaigns AS (
             AND hidden.category = UPPER(event.category)
       )
 )
-SELECT campaign_id, event_id, placement
+SELECT campaign_id, event_id, placement, ends_at
 FROM ranked_campaigns
 WHERE placement = 'home_banner' OR placement_rank <= 10
 ORDER BY RANDOM();
@@ -551,6 +590,7 @@ WITH inserted_metric AS (
     )
     SELECT campaign.id, sqlc.arg(user_id), sqlc.arg(viewer_key), 'impression'
     FROM promotion_campaigns campaign
+    JOIN events event ON event.id = campaign.event_id AND event.status = 'published' AND event.end_time > CURRENT_TIMESTAMP
     WHERE campaign.id = sqlc.arg(campaign_id)
       AND campaign.status = 'active'
       AND campaign.starts_at <= CURRENT_TIMESTAMP
@@ -573,6 +613,7 @@ WITH inserted_metric AS (
     )
     SELECT campaign.id, sqlc.arg(user_id), sqlc.arg(viewer_key), 'click'
     FROM promotion_campaigns campaign
+    JOIN events event ON event.id = campaign.event_id AND event.status = 'published' AND event.end_time > CURRENT_TIMESTAMP
     WHERE campaign.id = sqlc.arg(campaign_id)
       AND campaign.status = 'active'
       AND campaign.starts_at <= CURRENT_TIMESTAMP

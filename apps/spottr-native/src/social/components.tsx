@@ -35,7 +35,7 @@ export function FriendsListSheet({ social, close, openProfile, manage }: { socia
   const { copy } = usePreferences('copy'), [query, setQuery] = useState('');
   const friends = social.friends.data ?? [], requests = social.requests.data ?? [];
   const matches = friends.filter(friend => friend.username.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  return <AppSheet open onClose={close} label={copy('common.close')} testID="friends-sheet">
+  return <AppSheet open onClose={close} label={copy('friends.title')} testID="friends-sheet">
     <View style={{ paddingHorizontal: 20, paddingBottom: 20, paddingTop: 4 }}><Text style={{ color: 'white', fontSize: 24, fontWeight: '700', letterSpacing: -0.8 }}>{copy('friends.title')}</Text>
       <Text style={[s.muted, { marginTop: 8 }]}>{social.friends.isPending ? copy('common.loading') : social.friends.isError && !social.friends.data ? '—' : copy('friends.count', { count: friends.length })}</Text></View>
     <View style={{marginHorizontal:20,marginBottom:16}}><GroupSearchField testID="friends-sheet-search" value={query} onChangeText={setQuery} label={copy('friends.searchPlaceholder')} inSheet/></View>
@@ -45,9 +45,9 @@ export function FriendsListSheet({ social, close, openProfile, manage }: { socia
         <Text style={[s.muted, { marginBottom: 8 }]}>{copy('feed.friendRequests')}</Text>
         {requests.map(request => <View key={request.id} style={s.request}>
           <FriendIdentity friend={request} open={() => { close(); openProfile(request.id); }} />
-          <AccentPressable fallback={Pressable} testID={'friend-accept-' + request.id} accessibilityRole="button" accessibilityLabel={copy('feed.acceptRequest', { name: request.username })} disabled={!!social.pendingId} onPress={() => void social.respond(request.id, 'accepted')} style={[s.action, { backgroundColor: colors.accent, opacity: social.pendingId ? 0.4 : 1 }]}>
+          <AccentPressable fallback={Pressable} testID={'friend-accept-' + request.id} accessibilityRole="button" accessibilityLabel={copy('feed.acceptRequest', { name: request.username })} disabled={!!social.pendingId} onPress={() => void social.respond(request.id, 'accepted', undefined, request.friendRequestId)} style={[s.action, { backgroundColor: colors.accent, opacity: social.pendingId ? 0.4 : 1 }]}>
             {social.pendingId === request.id ? <ActivityIndicator size="small" color="white" /> : <Check size={16} color="white" />}</AccentPressable>
-          <Pressable testID={'friend-decline-' + request.id} accessibilityRole="button" accessibilityLabel={copy('feed.declineRequest', { name: request.username })} disabled={!!social.pendingId} onPress={() => void social.respond(request.id, 'declined')} style={[s.action, { opacity: social.pendingId ? 0.4 : 1 }]}><X size={16} color="white" /></Pressable>
+          <Pressable testID={'friend-decline-' + request.id} accessibilityRole="button" accessibilityLabel={copy('feed.declineRequest', { name: request.username })} disabled={!!social.pendingId} onPress={() => void social.respond(request.id, 'declined', undefined, request.friendRequestId)} style={[s.action, { opacity: social.pendingId ? 0.4 : 1 }]}><X size={16} color="white" /></Pressable>
         </View>)}
       </View>}
       {social.error && <Feedback compact title={copy('feedback.actionFailed')} />}
@@ -55,7 +55,7 @@ export function FriendsListSheet({ social, close, openProfile, manage }: { socia
       {social.friends.isPending ? <View style={[s.skeleton, { height: 112 }]} /> : social.friends.isError && !social.friends.data ? <Feedback compact title={copy('feedback.actionFailed')} retry={() => void social.friends.refetch()} /> : matches.length ? matches.map(friend => <View key={friend.id} style={s.friend}>
         <FriendIdentity friend={friend} open={() => { close(); openProfile(friend.id); }} /><ArrowUpRight size={16} color="#ffffff40" />
       </View>) : <Text style={[s.muted, { textAlign: 'center', paddingVertical: 32, fontSize: 14, lineHeight: 24 }]}>{copy(friends.length ? 'friends.noMatch' : 'friends.emptyHint')}</Text>}
-      <Pressable testID="friends-manage" accessibilityRole="button" onPress={manage} style={s.manage}><Text style={s.name}>{copy('feed.manageFriends')}</Text><ArrowUpRight size={16} color={colors.accent} /></Pressable>
+      <Pressable testID="friends-sheet-manage" accessibilityRole="button" onPress={manage} style={s.manage}><Text style={s.name}>{copy('feed.manageFriends')}</Text><ArrowUpRight size={16} color={colors.accent} /></Pressable>
     </AppSheetScrollView>
   </AppSheet>;
 }

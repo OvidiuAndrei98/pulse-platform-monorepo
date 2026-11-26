@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupNotifications, pendingRequestNotifications, parseNotifications, markNotificationRead, removeNotifications, notificationDestination } from '../src/notifications/data';
-import { notificationText, formatNotificationTime } from '@packages/app-core/notifications/content';
+import { groupNotifications, parseNotifications, markNotificationRead, removeNotifications, notificationDestination } from '../src/notifications/data';
+import { notificationText, formatNotificationTime, reconcileFriendRequestNotices } from '@packages/app-core/notifications/content';
 import { productCopy } from '../src/copy';
 import { formatDate } from '../src/data/events';
 
@@ -30,15 +30,33 @@ test('calendar grouping stays correct across daylight-saving changes and omits e
   assert.deepEqual(groupNotifications(rows, now).map(group => group.key), ['yesterday']);
 });
 
-test('friend-request buttons belong only to the latest notice for a real pending request', () => {
-  const items = parseNotifications({ items: [
+test('unlinked notices stay hidden while unrelated notices and the read snapshot are preserved', async () => {
+  const inbox = parseNotifications({ unreadCount: 4, readSnapshot: 'observed', items: [
     notification({ id: 'old', actorId: 'a' }),
     notification({ id: 'latest', actorId: 'a', createdAt: '2026-10-08T16:00:00Z' }),
-    notification({ id: 'resolved', actorId: 'b' }), notification({ id: 'unknown' }),
-    notification({ id: 'other-kind', type: 'friend_accepted', actorId: 'c' }),
-  ] }).items;
-  assert.deepEqual([...pendingRequestNotifications(items, ['a', 'c'])], ['latest']);
-  assert.deepEqual([...pendingRequestNotifications(items, [])], []);
+    notification({ id: 'resolved', actorId: 'b' }),
+    notification({ id: 'other-kind', type: 'ticket_purchased', actorId: 'a' }),
+  ] });
+  const latest = await reconcileFriendRequestNotices(inbox, async () => [{id: 'a'}]);
+  assert.deepEqual(latest.items.map(item => item.id), ['other-kind']);
+  assert.equal(latest.unreadCount, 1);
+  assert.equal(latest.readSnapshot, 'observed');
+  const unavailable = await reconcileFriendRequestNotices(inbox, async () => { throw Error('Could not verify requests'); });
+  assert.deepEqual(unavailable.items.map(item => item.id), ['other-kind']);
+});
+
+test('a new friend request does not make a different request from the same sender visible', async () => {
+  const oldId = '11111111-1111-4111-8111-111111111111', newId = '22222222-2222-4222-8222-222222222222';
+  const inbox = parseNotifications({ items: [
+    notification({ id: 'old', actorId: 'a', friendRequestId: oldId, createdAt: '2026-10-08T16:00:00Z' }),
+    notification({ id: 'current', actorId: 'a', friendRequestId: newId }),
+    notification({ id: 'unlinked', actorId: 'a' }),
+  ] });
+  const visible = await reconcileFriendRequestNotices(inbox, async () => [{id: 'a', friendRequestId: newId}]);
+  assert.deepEqual(visible.items.map(item => item.id), ['current']);
+  const retired = await reconcileFriendRequestNotices(inbox, async () => []);
+  assert.equal(retired.items.length, 0);
+  assert.equal(retired.unreadCount, 0);
 });
 
 test('declining removes only the server-confirmed interaction and adjusts unread count exactly once', () => {
@@ -73,6 +91,20 @@ test('notification read count includes unread rows outside the current page and 
     const safe = parseNotifications({ items: [notification()], unreadCount });
     assert.equal(safe.unreadCount, 1); assert.equal(markNotificationRead(safe, 'notice-1')!.unreadCount, 0);
   }
+});
+
+test('inbox keeps the newest activity and preserves the bulk-read snapshot after local changes', () => {
+  const inbox = parseNotifications({ readSnapshot: 'observed', items: [
+    notification({ type: 'friend_event_tickets', activityVersion: 8 }),
+    notification({ type: 'friend_event_tickets', activityVersion: 7, isRead: true }),
+    notification({ id: 'retired-request' }),
+  ] });
+  assert.equal(inbox.items.length, 2);
+  assert.equal(markNotificationRead(inbox, 'notice-1', 7), inbox);
+  const read = markNotificationRead(inbox, 'notice-1', 8)!;
+  assert.equal(read.items[0]!.isRead, true);
+  assert.equal(read.readSnapshot, 'observed');
+  assert.equal(removeNotifications(read, ['retired-request'])?.readSnapshot, 'observed');
 });
 test('retired event chat is excluded; permanent groups have canonical private destinations', () => {
   const parse = (extra: Record<string, unknown>) => parseNotifications({ items: [notification(extra)] }).items[0]!;

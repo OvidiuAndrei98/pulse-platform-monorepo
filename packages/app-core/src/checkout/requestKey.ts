@@ -12,3 +12,9 @@ export function checkoutRequestKey(
   const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
   return { payload, key: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` };
 }
+
+// A timeout, an in-progress request or throttling can leave the original
+// purchase unresolved. Reuse its key so the server can replay that purchase.
+export function isDefinitiveCheckoutRejection(status: number) {
+  return status >= 400 && status < 500 && ![408, 425, 429].includes(status);
+}

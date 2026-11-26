@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
+import { URL } from 'node:url';
 const source=fs.readFileSync(new URL('../../pulse-app/public/offline-scanner-sw.js',import.meta.url),'utf8');
 test('offline preparation and worker agree on the cache version',()=>{
   const name=/const CACHE_NAME = "([^"]+)"/.exec(source)![1];

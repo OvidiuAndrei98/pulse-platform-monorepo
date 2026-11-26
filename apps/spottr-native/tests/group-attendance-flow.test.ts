@@ -7,6 +7,7 @@ type Answer='yes'|'no'|'unanswered';
 
 function fixture(answer:Answer='yes'){
  const h=hooks(),requests:{value:Answer;reply:ReturnType<typeof deferred>}[]=[],opened:string[]=[],state:{current:Answer;canVote:boolean}={current:answer,canVote:true};
+ h.react.default=h.react;
  const plan={id:'outing',decisionRound:4,chosenEventId:'event',members:[{userId:'me',attendance:answer,ticketState:'none'}]};
  class GroupActionError extends Error{key:string;constructor(key:string){super(key);this.key=key}}
  const {AttendanceResponse}=modules({react:h.react,'react-native':{...symbols('View','ActivityIndicator'),StyleSheet:{create:(value:any)=>value}},'lucide-react-native':symbols('Check','ChevronRight','Plus','RotateCcw'),'@packages/app-core/social/groupPresentation':{decisionState:()=>state},'@packages/app-core/social/groups':{GroupActionError},'@packages/app-core/events/serviceFee':{formatRon:()=>''},'../ui/Text':symbols('Text'),'../ui/ActionButton':symbols('ActionButton'),'../ui/theme':{colors:{}},'../outings/OutingPrimitives':symbols('OutingPressable','MemberAvatar'),'../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},'./GroupContent':symbols('EventPreview'),'./groupStyles':{groupStyles:{}}}).load(path.resolve(__dirname,'../src/groups/GroupOutingCard.tsx'));
@@ -47,6 +48,24 @@ test('rapid taps queue only the latest intent while keeping one response request
  assert.deepEqual(f.requests.map(row=>row.value),['yes'],'Rapid taps do not race server updates');
  f.requests[0]!.reply.resolve({id:'outing'});await settle();assert.deepEqual(f.requests.map(row=>row.value),['yes','unanswered']);
  f.requests[1]!.reply.resolve({id:'outing'});await settle();assert.equal(f.state.current,'unanswered');assert.equal(f.byID(f.render(),'answer-sheet'),undefined);f.h.unmount();
+});
+
+test('both answers keep identical content and static press geometry while saving',async()=>{
+ const f=fixture('unanswered');
+ const read=(tree:any)=>['yes','no'].map(value=>{
+  const button=f.byID(tree,'answer-'+value);
+  assert.equal(button.props.static,true);
+  assert.equal(button.props.children.type,'Text','No icon or spinner can displace the label');
+  return button.props.children.props.children;
+ });
+ const labels=read(f.render());
+ f.press('yes');
+ assert.deepEqual(read(f.render()),labels);
+ assert.equal(f.byID(f.render(),'answer-yes').props['aria-checked'],true);
+ f.requests[0]!.reply.resolve({id:'outing'});
+ await settle();
+ assert.deepEqual(read(f.render()),labels);
+ f.h.unmount();
 });
 
 test('closed decisions keep both answers read-only while ticket navigation remains available',()=>{

@@ -534,9 +534,10 @@ type FriendGroups struct {
 }
 
 type Friendships struct {
-	UserID   pgtype.UUID `json:"user_id"`
-	FriendID pgtype.UUID `json:"friend_id"`
-	Status   pgtype.Text `json:"status"`
+	UserID    pgtype.UUID `json:"user_id"`
+	FriendID  pgtype.UUID `json:"friend_id"`
+	Status    pgtype.Text `json:"status"`
+	RequestID pgtype.UUID `json:"request_id"`
 }
 
 type InvitationTickets struct {
@@ -569,6 +570,30 @@ type NativePaymentSheetOrders struct {
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 }
 
+type NotificationInbox struct {
+	ID                  pgtype.UUID        `json:"id"`
+	UserID              pgtype.UUID        `json:"user_id"`
+	Type                string             `json:"type"`
+	Title               string             `json:"title"`
+	Body                string             `json:"body"`
+	EventID             pgtype.UUID        `json:"event_id"`
+	ActorID             pgtype.UUID        `json:"actor_id"`
+	ReadAt              pgtype.Timestamptz `json:"read_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	FriendGroupID       pgtype.UUID        `json:"friend_group_id"`
+	OutingPlanID        pgtype.UUID        `json:"outing_plan_id"`
+	FriendshipRequestID pgtype.UUID        `json:"friendship_request_id"`
+	ActivityAt          pgtype.Timestamptz `json:"activity_at"`
+	ActivityVersion     int64              `json:"activity_version"`
+	ActivityXid         pgtype.Uint64      `json:"activity_xid"`
+	LastActivityAt      pgtype.Timestamptz `json:"last_activity_at"`
+	EventTitle          string             `json:"event_title"`
+	EventImageUrl       string             `json:"event_image_url"`
+	FriendCount         int64              `json:"friend_count"`
+	Friends             []byte             `json:"friends"`
+}
+
 type NotificationPushDeliveries struct {
 	NotificationID   pgtype.UUID        `json:"notification_id"`
 	DeviceID         pgtype.UUID        `json:"device_id"`
@@ -598,19 +623,32 @@ type NotificationPushRevocations struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type NotificationSocialTickets struct {
+	ID          pgtype.UUID        `json:"id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	OrderID     pgtype.UUID        `json:"order_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	EventID     pgtype.UUID        `json:"event_id"`
+	CompletedAt pgtype.Timestamptz `json:"completed_at"`
+}
+
 type Notifications struct {
-	ID            pgtype.UUID        `json:"id"`
-	UserID        pgtype.UUID        `json:"user_id"`
-	Type          string             `json:"type"`
-	Title         string             `json:"title"`
-	Body          string             `json:"body"`
-	EventID       pgtype.UUID        `json:"event_id"`
-	ActorID       pgtype.UUID        `json:"actor_id"`
-	ReadAt        pgtype.Timestamptz `json:"read_at"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
-	FriendGroupID pgtype.UUID        `json:"friend_group_id"`
-	OutingPlanID  pgtype.UUID        `json:"outing_plan_id"`
+	ID                  pgtype.UUID        `json:"id"`
+	UserID              pgtype.UUID        `json:"user_id"`
+	Type                string             `json:"type"`
+	Title               string             `json:"title"`
+	Body                string             `json:"body"`
+	EventID             pgtype.UUID        `json:"event_id"`
+	ActorID             pgtype.UUID        `json:"actor_id"`
+	ReadAt              pgtype.Timestamptz `json:"read_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	FriendGroupID       pgtype.UUID        `json:"friend_group_id"`
+	OutingPlanID        pgtype.UUID        `json:"outing_plan_id"`
+	FriendshipRequestID pgtype.UUID        `json:"friendship_request_id"`
+	ActivityAt          pgtype.Timestamptz `json:"activity_at"`
+	ActivityVersion     int64              `json:"activity_version"`
+	ActivityXid         pgtype.Uint64      `json:"activity_xid"`
 }
 
 type OfflineTicketValidations struct {
@@ -980,6 +1018,11 @@ type PromotionCampaigns struct {
 	InvoiceSendEmail            bool               `json:"invoice_send_email"`
 	InvoiceSendToSpv            bool               `json:"invoice_send_to_spv"`
 	InvoicePaymentType          string             `json:"invoice_payment_type"`
+	CheckoutRequestKey          pgtype.UUID        `json:"checkout_request_key"`
+	CheckoutRequestHash         []byte             `json:"checkout_request_hash"`
+	StripeCheckoutRequest       []byte             `json:"stripe_checkout_request"`
+	StripeCheckoutExpiresAt     pgtype.Timestamptz `json:"stripe_checkout_expires_at"`
+	StripeCheckoutRetryAt       pgtype.Timestamptz `json:"stripe_checkout_retry_at"`
 }
 
 type PromotionCheckoutReviews struct {

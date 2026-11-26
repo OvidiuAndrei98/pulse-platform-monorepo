@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { withBrowser } = require('./browser-harness.cjs');
-const dist = path.resolve(__dirname, '../dist');
+const dist = path.resolve(__dirname, process.env.SPOTTR_WEB_DIST || '../dist');
 const banner = '/assets/' + fs.readdirSync(path.join(dist, 'assets'), { recursive: true }).find(name => /party-event\..*\.webp$/.test(name)).replaceAll('\\', '/');
 
 withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors }) => {
@@ -19,10 +19,14 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
       if (route === '/promotions/active') {
         qa.promotionsRequests++;
         if (qa.holdPromotions) await new Promise(resolve => { qa.releasePromotions = () => { qa.holdPromotions = false; qa.releasePromotions = null; resolve(); }; });
+        if (params.has('delivery')) return reply([
+          { campaignId: id(10), placement: 'feed', endsAt: '2099-01-01T00:00:00Z', event: events[0] },
+          { campaignId: id(11), placement: 'home_banner', endsAt: '2020-01-02T00:00:00Z', event: events[1] },
+        ]);
         return reply(events.slice(0, qa.count).map((event, i) => ({ campaignId: id(i + 10), placement: 'home_banner', event })));
       }
       if (/^\/promotions\/.+\/track$/.test(route)) { qa.tracks.push({ id: route.split('/')[2], ...JSON.parse(options.body) }); return reply({}); }
-      if (route === '/events') return reply(events);
+      if (route === '/events') return reply(params.has('delivery') ? events.slice(1) : events);
       if (route.endsWith('/social')) return reply({ friends: [], goingCount: 0, interestedCount: 0 });
       if (route.endsWith('/updates')) return reply([]);
       const event = events.find(event => route === '/events/' + event.id);
@@ -136,6 +140,9 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await swipe(-120); await until(`${title}==='ROOFTOP SESSIONS'`); await delay(100);
   assert.equal(await evaluate(`${hero}.querySelectorAll('[data-testid="promotion-hero-artwork"]').length`), 1, 'Reduced motion skips the dissolve');
   assert.equal(await evaluate(`getComputedStyle(${hero}.querySelector('[data-testid="promotion-hero-artwork"]')).transform`), 'matrix(1, 0, 0, 1, 0, 0)');
+  await navigate('?delivery=1');
+  await until(`document.body?.innerText.includes('Live now') && document.body.innerText.includes('After Dark') && document.querySelector('[data-testid="event-promoted-badge"]')`);
+  assert.equal(await evaluate(`!!${hero}`), false, 'Expired campaign cannot render in the hero');
   assert.deepEqual(errors, []);
-  console.log('PASS one/no promotion, desktop hover/responsive layout and reduced motion');
+  console.log('PASS one/no promotion, desktop hover/responsive layout, reduced motion, live standard promotion and expired banner');
 }).catch(error => { console.error(error); process.exitCode = 1; });

@@ -173,22 +173,28 @@ test("campaign options never overrun event end, Thursday plans and calendar boun
   } as const;
   const dates = promotionDates(
     plan,
-    "2026-10-20T23:59:59",
-    new Date(2026, 9, 10),
+    "2026-10-20T23:59:59+03:00",
+    new Date("2026-10-10T07:00:00Z"),
   );
   assert.deepEqual(dates, ["2026-10-15"]);
   assert.deepEqual(
-    promotionDates(plan, "2026-10-11T00:00", new Date(2026, 9, 10)),
+    promotionDates(plan, "2026-10-11T00:00:00+03:00", new Date("2026-10-10T07:00:00Z")),
     [],
   );
   assert.equal(
     promotionDates(
       { ...plan, id: "one_day", days: 1 },
-      "2026-10-11T00:00",
-      new Date(2026, 9, 10),
+      "2026-10-11T00:00:00+03:00",
+      new Date("2026-10-10T07:00:00Z"),
     )[0],
     "2026-10-10",
   );
+});
+test("campaign dates match Bucharest midnight across the daylight-saving change", () => {
+  const now = new Date("2026-10-24T21:00:00Z");
+  const plan = { id: "one_day", days: 1 };
+  assert.deepEqual(promotionDates(plan, "2026-10-25T21:59:59Z", now), []);
+  assert.deepEqual(promotionDates(plan, "2026-10-25T22:00:00Z", now), ["2026-10-25"]);
 });
 test("dashboard endpoint IDs and nullable list envelopes are validated", () => {
   assert.equal(eventPath(id), `/dashboard/events/${id}`);

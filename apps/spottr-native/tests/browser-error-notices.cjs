@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { withBrowser } = require('./browser-harness.cjs');
 
 withBrowser(async ({ base, call, evaluate, until, click, capture, errors }) => {
-  const origin = process.env.NATIVE_QA_URL || 'http://localhost:8083';
+  const origin = process.env.NATIVE_QA_URL || base;
   assert.ok(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = fetch.bind(window);

@@ -2,44 +2,44 @@
   {
     "own": {
       "width": 252,
-      "height": 260,
+      "height": 212.5,
       "photo": 156,
-      "titleBottom": 393.59375,
-      "photoBottom": 428.390625,
+      "titleBottom": 418.203125,
+      "photoBottom": 452.390625,
       "overflow": false
     },
     "afterReentries": {
       "width": 252,
-      "height": 260,
+      "height": 212.5,
       "photo": 156,
-      "titleBottom": 393.59375,
-      "photoBottom": 428.390625,
+      "titleBottom": 418.203125,
+      "photoBottom": 452.390625,
       "overflow": false
     }
   },
   {
     "incomingLong": {
       "width": 252,
-      "height": 287.609375,
-      "photo": 183.609375,
-      "titleBottom": 407.203125,
-      "photoBottom": 442,
+      "height": 323.484375,
+      "photo": 266.984375,
+      "titleBottom": 473.1875,
+      "photoBottom": 507.375,
       "overflow": false
     },
     "afterReentries": {
       "width": 252,
-      "height": 287.609375,
-      "photo": 183.609375,
-      "titleBottom": 407.203125,
-      "photoBottom": 442,
+      "height": 323.484375,
+      "photo": 266.984375,
+      "titleBottom": 473.1875,
+      "photoBottom": 507.375,
       "overflow": false
     },
     "simulatedText200": {
       "width": 252,
-      "height": 673.203125,
-      "photo": 519.203125,
-      "titleBottom": 692.40625,
-      "photoBottom": 777.59375,
+      "height": 843.25,
+      "photo": 754.25,
+      "titleBottom": 905.859375,
+      "photoBottom": 994.640625,
       "overflow": false
     }
   },
@@ -48,7 +48,7 @@
   },
   {
     "onlyConcreteCaption": [
-      "Ana QA changed the outing city.\n02:15"
+      "Ana QA changed the outing city.\n03:05"
     ],
     "rawHistoryInDetail": true
   }

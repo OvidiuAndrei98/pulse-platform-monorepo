@@ -152,6 +152,7 @@ model PublicProfileResponse {
   organizerName?: string;
   organizerVerified: boolean;
   relationship: "none" | "self" | "pending_sent" | "pending_received" | "friends";
+  friendRequestId?: string;
   followsOrganizer: boolean;
   followerCount: int64;
   eventCount: int64;
@@ -197,6 +198,12 @@ model CreateOrganizerEventUpdatePayload {
   caption?: string;
 }
 
+model NotificationFriend {
+  id: string;
+  username: string;
+  avatarUrl?: string | null;
+}
+
 model NotificationResponse {
   groupId?:string;
   outingPlanId?:string;
@@ -210,6 +217,13 @@ model NotificationResponse {
   actorAvatarUrl?: string;
   isRead: boolean;
   createdAt: utcDateTime;
+  activityAt: utcDateTime;
+  activityVersion: int64;
+  friendRequestId?: string;
+  eventTitle?: string;
+  eventImageUrl?: string;
+  friendCount?: int64;
+  friends?: NotificationFriend[];
 }
 
 model PasswordResetRequest {
@@ -228,6 +242,7 @@ model MessageResponse {
 model NotificationListResponse {
   items: NotificationResponse[];
   unreadCount: int64;
+  readSnapshot?: string;
 }
 
 model SafetyGroupMemberResponse {
@@ -540,6 +555,8 @@ model PromoCodeResponse {
 }
 
 model PromotionPlanResponse {
+  @doc("True when checkout accepts expectedTotalBani and verifies it before reserving the campaign.")
+  acceptsExpectedTotal?: boolean;
   id: "one_day" | "thu_sat" | "full_week";
   placement: "home_banner" | "feed";
   name: string;
@@ -551,6 +568,8 @@ model PromotionPlanResponse {
 model CreatePromotionCheckoutPayload {
   eventId: string;
   client?: "native" | "native-preview";
+  @doc("Total shown to the organizer. If the catalog price differs, checkout returns PROMOTION_PRICE_CHANGED before reserving a campaign.")
+  expectedTotalBani?: int64;
   plan: "one_day" | "thu_sat" | "full_week";
   placement: "home_banner" | "feed";
   startDate: string;
@@ -621,6 +640,7 @@ model PromotionInvoiceAttentionResponse {
 model PromotedEventResponse {
   campaignId: string;
   placement: "home_banner" | "feed";
+  endsAt?: utcDateTime;
   event: EventResponse;
 }
 
@@ -733,8 +753,10 @@ model CreateCheckoutSessionPayload {
   items: CheckoutTicketItemPayload[];
   promoCode?: string;
   billingDetails: BillingDetailsPayload;
-  @doc("Omit for hosted web checkout; native uses hosted app return. native_sheet returns a direct connected-account PaymentIntent for PaymentSheet and requires Idempotency-Key.")
-  client?: "native" | "native_sheet";
+  @doc("Omit for hosted web checkout. native uses the app return. native_sheet uses PaymentSheet and requires Idempotency-Key. native_web returns to an approved browser preview origin.")
+  client?: "native" | "native_sheet" | "native_web";
+  @doc("Required for native_web and only accepted with that client. Must be an origin approved by the payment API.")
+  returnOrigin?: string;
 }
 
 model ValidatePromoCodePayload {
@@ -1157,13 +1179,13 @@ interface NotificationOperations {
 
   @post
   @route("/read-all")
-  markAllRead(): {
+  markAllRead(@body observation: { snapshot: string; }): {
     success: boolean;
   };
 
   @post
   @route("/{id}/read")
-  markRead(@path id: string): {
+  markRead(@path id: string, @body observation: { activityVersion: int64; }): {
     success: boolean;
   };
 }
@@ -1406,6 +1428,7 @@ interface FriendOperations {
     @body action: {
       status: "accepted" | "declined";
       notificationId?: string;
+      requestId?: string;
     },
   ): {
     @statusCode statusCode: 200;
@@ -1507,7 +1530,10 @@ interface DashboardOperations {
 
   @post
   @route("/promotions/checkout")
-  createPromotionCheckout(@body payload: CreatePromotionCheckoutPayload): {
+  createPromotionCheckout(
+    @header("Idempotency-Key") idempotencyKey?: string,
+    @body payload: CreatePromotionCheckoutPayload,
+  ): {
     @statusCode statusCode: 201;
     @body response: PromotionCheckoutResponse;
   };

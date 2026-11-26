@@ -114,7 +114,6 @@ export function usePromotionBilling(profile?: OrganizerProfile) {
         const reusable = promotionBillingFromSaved(value);
         setSaved(reusable);
         setSource("saved");
-        setDetails(reusable);
         setRemember(false);
       } catch (error) {
         if (operation !== version.current || token !== controller.getToken())

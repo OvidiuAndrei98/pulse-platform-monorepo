@@ -35,8 +35,9 @@ SELECT COALESCE((
         ELSE 'pending_received'
     END
     FROM friendships f
-    WHERE (f.user_id = $1 AND f.friend_id = $2)
-       OR (f.user_id = $2 AND f.friend_id = $1)
+    WHERE f.status IN ('pending', 'accepted')
+      AND ((f.user_id = $1 AND f.friend_id = $2)
+        OR (f.user_id = $2 AND f.friend_id = $1))
     ORDER BY CASE WHEN f.status = 'accepted' THEN 0 ELSE 1 END
     LIMIT 1
 ), 'none')::text AS relationship
@@ -222,6 +223,7 @@ WITH friend_ids AS (
     JOIN users owner ON owner.id = e.organizer_id AND owner.is_active
     JOIN users u ON u.id = t.user_id AND u.show_attendance_publicly = TRUE AND u.is_active
     WHERE t.user_id IN (SELECT user_id FROM friend_ids)
+      AND o.event_id = e.id
     GROUP BY u.id, u.username, u.avatar_url, e.id, e.title, e.banner_url, e.start_time
 
     UNION ALL
@@ -239,6 +241,14 @@ WITH friend_ids AS (
     JOIN users owner ON owner.id = e.organizer_id AND owner.is_active
     WHERE r.user_id IN (SELECT user_id FROM friend_ids)
       AND r.status = 'going'
+      AND NOT EXISTS (
+          SELECT 1 FROM tickets t
+          JOIN ticket_types tt ON tt.id = t.ticket_type_id AND tt.event_id = r.event_id
+          JOIN orders o ON o.id = t.order_id AND o.event_id = r.event_id AND o.status = 'completed'
+              AND o.stripe_refund_status = 'none' AND o.stripe_amount_refunded_bani = 0 AND NOT o.stripe_refund_needs_attention
+              AND NOT EXISTS (SELECT 1 FROM order_refund_operations refund WHERE refund.order_id = o.id)
+          WHERE t.user_id = r.user_id
+      )
 
     UNION ALL
 

@@ -11,7 +11,6 @@ import (
 )
 
 type Querier interface {
-	AcceptFriendRequest(ctx context.Context, arg AcceptFriendRequestParams) (int64, error)
 	AcceptOrganizerAgreement(ctx context.Context, arg AcceptOrganizerAgreementParams) (OrganizerProfiles, error)
 	ActivateReadyEventBannerAsset(ctx context.Context, arg ActivateReadyEventBannerAssetParams) (int64, error)
 	ActivateScheduledPromotionCampaigns(ctx context.Context) error
@@ -27,10 +26,12 @@ type Querier interface {
 	BackfillBillingInvoices(ctx context.Context) (int64, error)
 	BeginPromotionInvoiceDispatch(ctx context.Context, arg BeginPromotionInvoiceDispatchParams) (int64, error)
 	BindPendingOrderStripePayment(ctx context.Context, arg BindPendingOrderStripePaymentParams) (Orders, error)
-	// A missing local session can mean Stripe created one but the HTTP request or
-	// database write failed. Never release this capacity automatically: quarantine
-	// it for reconciliation instead.
+	// Older checkouts have no recorded provider deadline or replayable request.
 	CancelAbandonedPromotionReservations(ctx context.Context, expiresBefore pgtype.Timestamptz) error
+	// A checkout link is only returned after its session ID is committed. An
+	// unpublished session can never be paid through the app, and Stripe's original
+	// deadline has now passed even if the request succeeded without a response.
+	CancelExpiredUnpublishedPromotionCheckouts(ctx context.Context) error
 	CancelPendingPromotionCampaign(ctx context.Context, id pgtype.UUID) error
 	CancelPendingPromotionCampaignForCheckout(ctx context.Context, arg CancelPendingPromotionCampaignForCheckoutParams) error
 	CancelPromotionCampaignForKnownRefund(ctx context.Context, arg CancelPromotionCampaignForKnownRefundParams) (int64, error)
@@ -42,6 +43,7 @@ type Querier interface {
 	ClaimPlatformCommissionInvoices(ctx context.Context, batchSize int32) ([]PlatformCommissionInvoices, error)
 	ClaimPromotionInvoices(ctx context.Context, batchSize int32) ([]PromotionInvoices, error)
 	ClaimReadyEventArtistImageAsset(ctx context.Context, arg ClaimReadyEventArtistImageAssetParams) (int64, error)
+	ClaimRecoverablePromotionCheckouts(ctx context.Context, reservationCutoff pgtype.Timestamptz) ([]ClaimRecoverablePromotionCheckoutsRow, error)
 	ClaimTicketEmail(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	ClearOrganizerStripeAccount(ctx context.Context, stripeAccountID pgtype.Text) (OrganizerProfiles, error)
 	CompleteEndedEvents(ctx context.Context) error
@@ -81,7 +83,6 @@ type Querier interface {
 	CreateTicketPurchaseNotification(ctx context.Context, id pgtype.UUID) error
 	CreateTicketType(ctx context.Context, arg CreateTicketTypeParams) error
 	CreateUser(ctx context.Context, arg CreateUserParams) (Users, error)
-	DeclineFriendRequest(ctx context.Context, arg DeclineFriendRequestParams) (DeclineFriendRequestRow, error)
 	DecrementPromoCodeRedemption(ctx context.Context, id pgtype.UUID) error
 	DecrementTicketsSold(ctx context.Context, arg DecrementTicketsSoldParams) error
 	DeleteCheckIn(ctx context.Context, arg DeleteCheckInParams) error
@@ -166,6 +167,7 @@ type Querier interface {
 	GetUserTokenByHash(ctx context.Context, arg GetUserTokenByHashParams) (UserTokens, error)
 	HideEventCategory(ctx context.Context, arg HideEventCategoryParams) error
 	HomeBannerPromotionPeakOccupancy(ctx context.Context, arg HomeBannerPromotionPeakOccupancyParams) (int64, error)
+	IncomingFriendRequestID(ctx context.Context, arg IncomingFriendRequestIDParams) (pgtype.UUID, error)
 	IncrementPromoCodeRedemption(ctx context.Context, id pgtype.UUID) error
 	IncrementTicketsSold(ctx context.Context, arg IncrementTicketsSoldParams) error
 	InsertUserToken(ctx context.Context, arg InsertUserTokenParams) (UserTokens, error)
@@ -215,7 +217,6 @@ type Querier interface {
 	LockPromotionPaymentIntent(ctx context.Context, paymentIntentID string) error
 	LockPublishedEventForCheckout(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	LockUserForPasswordReset(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
-	MarkAllNotificationsRead(ctx context.Context, userID pgtype.UUID) error
 	MarkBillingInvoiceFailed(ctx context.Context, arg MarkBillingInvoiceFailedParams) (BillingInvoices, error)
 	MarkBillingInvoiceIssued(ctx context.Context, arg MarkBillingInvoiceIssuedParams) (BillingInvoices, error)
 	MarkBillingInvoiceRefundFailed(ctx context.Context, arg MarkBillingInvoiceRefundFailedParams) (BillingInvoiceRefunds, error)
@@ -224,6 +225,7 @@ type Querier interface {
 	MarkEventBannerAssetReady(ctx context.Context, arg MarkEventBannerAssetReadyParams) (int64, error)
 	MarkInvitationValidated(ctx context.Context, arg MarkInvitationValidatedParams) (pgtype.Timestamptz, error)
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
+	MarkObservedNotificationsRead(ctx context.Context, arg MarkObservedNotificationsReadParams) error
 	MarkOrderApplicationFeeRefunded(ctx context.Context, arg MarkOrderApplicationFeeRefundedParams) error
 	MarkOrderFeeRefundCompleted(ctx context.Context, arg MarkOrderFeeRefundCompletedParams) error
 	MarkOrderPlatformFeePending(ctx context.Context, arg MarkOrderPlatformFeePendingParams) error
@@ -243,6 +245,7 @@ type Querier interface {
 	// delayed. Quarantine the unknown outcome; never release inventory blindly.
 	MarkStaleSessionlessCheckoutReservationsForReview(ctx context.Context) (int64, error)
 	MarkTicketEmailSent(ctx context.Context, id pgtype.UUID) error
+	NotificationReadSnapshot(ctx context.Context) (string, error)
 	PromoteUserToOrganizer(ctx context.Context, id pgtype.UUID) (Users, error)
 	PromotionCampaignOverlaps(ctx context.Context, arg PromotionCampaignOverlapsParams) (bool, error)
 	PromotionFiscalReviewExists(ctx context.Context, campaignID pgtype.UUID) (bool, error)
@@ -261,6 +264,7 @@ type Querier interface {
 	RemoveSavedEvent(ctx context.Context, arg RemoveSavedEventParams) error
 	RemoveStaleEventBannerReferences(ctx context.Context) (int64, error)
 	RemoveValidationStaff(ctx context.Context, arg RemoveValidationStaffParams) error
+	RespondToCurrentFriendRequest(ctx context.Context, arg RespondToCurrentFriendRequestParams) (RespondToCurrentFriendRequestRow, error)
 	RespondToFriendRequest(ctx context.Context, arg RespondToFriendRequestParams) error
 	RestoreReleasedPromoCodeRedemption(ctx context.Context, id pgtype.UUID) (int64, error)
 	RestoreReleasedTicketReservation(ctx context.Context, arg RestoreReleasedTicketReservationParams) (int64, error)
@@ -271,7 +275,7 @@ type Querier interface {
 	RevokeInvitationTicket(ctx context.Context, arg RevokeInvitationTicketParams) (int64, error)
 	RevokeScannerAccess(ctx context.Context, arg RevokeScannerAccessParams) error
 	SaveEvent(ctx context.Context, arg SaveEventParams) error
-	SavePromotionCheckoutSession(ctx context.Context, arg SavePromotionCheckoutSessionParams) error
+	SavePromotionCheckoutSession(ctx context.Context, arg SavePromotionCheckoutSessionParams) (int64, error)
 	SaveStripeEventVATRate(ctx context.Context, arg SaveStripeEventVATRateParams) error
 	ScheduleAllUnreferencedEventBannerAssets(ctx context.Context) (int64, error)
 	ScheduleEventBannerAssetDeletionIfUnreferenced(ctx context.Context, arg ScheduleEventBannerAssetDeletionIfUnreferencedParams) (int64, error)

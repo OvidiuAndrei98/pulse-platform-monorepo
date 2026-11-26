@@ -19,7 +19,7 @@ test('Home prepares guest Sign in only while idle, without demoting an already m
   runInNewContext(ts.transpileModule(activity.getText(source) + '\nexport { HomeActivity };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText, { exports: ui, useEffect: h.react.useEffect, useIsFocused: () => focused, useAuth: () => auth,
-    useNavigation: () => navigation, Platform: { OS: 'ios' }, useHomeEvents() {}, useQuery() {}, manualRefreshOptions: {}, eventsApi: {},
+    useNavigation: () => navigation, Platform: { OS: 'ios' }, useHomeEvents() {}, usePromotions() {}, useQuery() {}, manualRefreshOptions: {}, eventsApi: {},
     requestIdleCallback: (callback: () => void) => { const id = ++sequence; queued.set(id, callback); return id; },
     cancelIdleCallback: (id: number) => queued.delete(id) });
   const render = () => h.render(() => ui.HomeActivity());

@@ -124,9 +124,14 @@ func (p *PushService) claim(ctx context.Context, state string) ([]pushJob, error
          AND c.created_at>clock_timestamp()-interval '24 hours'
          AND (n.expires_at IS NULL OR n.expires_at>clock_timestamp())
          AND n.type NOT LIKE 'safety_%'
+         AND ($1<>'queued' OR n.type NOT IN ('friend_request', 'friend_accepted')
+              OR EXISTS (SELECT 1 FROM notification_inbox current_notice WHERE current_notice.id=n.id))
+         AND ($1<>'queued' OR n.type<>'organizer_event'
+              OR (event.id IS NOT NULL AND event.status='published' AND event.end_time>clock_timestamp()))
          AND (n.friend_group_id IS NULL OR EXISTS(SELECT 1 FROM friend_group_members gm WHERE gm.group_id=n.friend_group_id AND gm.user_id=n.user_id AND NOT gm.muted AND (gm.status='accepted' OR gm.status='pending' AND n.type='friend_group_invite')))),
-        least(coalesce(n.expires_at,c.created_at+interval '24 hours'),c.created_at+interval '24 hours')
-    FROM claimed c JOIN notification_push_devices d ON d.id=c.device_id JOIN notifications n ON n.id=c.notification_id`, state)
+        least(n.expires_at,c.created_at+interval '24 hours',event.end_time)
+    FROM claimed c JOIN notification_push_devices d ON d.id=c.device_id JOIN notifications n ON n.id=c.notification_id
+    LEFT JOIN events event ON n.type='organizer_event' AND event.id=n.event_id`, state)
 	if err != nil {
 		return nil, err
 	}

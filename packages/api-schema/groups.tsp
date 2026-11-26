@@ -17,7 +17,7 @@ model UpdateOutingContext {revision:int64;city:string;date?:string;dates?:string
 model OutingContextImpact {availabilityResponses:int32;eventPreferences:int32;attendanceResponses:int32;proposalsKept:int32;proposalsIncompatible:int32;destinationCleared:boolean;ticketsUnaffected:boolean;}
 @error model OutingContextError {@statusCode statusCode:400|401|403|404|409|422|500;error:string;existingPlanId?:string;impact?:OutingContextImpact;}
 @route("/outings") interface FriendGroups {
- @get @route("/groups") groups():FriendGroup[];
+ @get @route("/groups") groups(@query beforeActivity?:utcDateTime,@query beforeGroup?:string):FriendGroup[];
  @post @route("/groups") create(@body body:CreateFriendGroup):FriendGroup;
  @get @route("/groups/{groupID}") group(@path groupID:string):FriendGroup;
  @post @route("/groups/{groupID}/actions") action(@path groupID:string,@body body:FriendGroupAction):OutingMutationResult;

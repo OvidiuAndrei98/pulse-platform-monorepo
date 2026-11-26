@@ -16,7 +16,8 @@ func OrganizerReturnURL(appURL, client, flow, status, campaignID string) string 
 		if status == "cancelled" {
 			payment = "cancelled"
 		}
-		return appURL + "/dashboard/promotions?payment=" + payment
+		params := url.Values{"payment": {payment}, "campaignId": {campaignID}}
+		return appURL + "/dashboard/promotions?" + params.Encode()
 	}
 	params := url.Values{"flow": {flow}, "status": {status}}
 	if flow == "promotion" {

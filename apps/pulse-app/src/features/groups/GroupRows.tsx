@@ -1,27 +1,40 @@
 "use client";
-import Link from 'next/link';
-import {Plus} from 'lucide-react';
+import Link, {type LinkProps} from 'next/link';
 import {useTranslation} from 'react-i18next';
 import type {FriendGroup} from '@packages/app-core/social/groups';
 import {groupMembershipCounts} from '@packages/app-core/social/groups';
-import {conversationTitle,conversationPreview} from '@packages/app-core/social/groupPresentation';
+import {conversationTitle,conversationPreview,friendsInboxGroups} from '@packages/app-core/social/groupPresentation';
 import {useDataProvider} from '@/core/DataProviderContext';
 import {MemberAvatar} from '@/features/outings/OutingPrimitives';
-import {ActionLink} from '@/components/ui/ActionButton';
+import {ActionButton,ActionLink} from '@/components/ui/ActionButton';
 import {StatusNotice} from '@/components/ui/StatusNotice';
 import {useGroups} from './useGroups';
 import s from './groups.module.css';
 
-export function GroupAvatars({group}:{group:FriendGroup}){return <span className={s.avatarStack} aria-hidden>{group.members.slice(0,2).map(m=><MemberAvatar key={m.userId} name={m.username} uri={m.avatarUrl} userId={m.userId}/>)}</span>}
+export function GroupAvatars({group}:{group:FriendGroup}){
+ const members=[...group.members.filter(member=>member.status==='accepted'),...group.members.filter(member=>member.status==='pending')];
+ return <span className={s.avatarStack} aria-hidden>{members.slice(0,2).map(member=><MemberAvatar key={member.userId} name={member.username} uri={member.avatarUrl} userId={member.userId}/>)}</span>;
+}
 export function GroupMemberCaption({group}:{group:FriendGroup}){const {t}=useTranslation(),counts=groupMembershipCounts(group);return <>{t('groups.members',{count:counts.accepted})}{counts.pending>0?' · '+t('groups.invitedCount',{count:counts.pending}):''}</>}
-export function GroupRow({group,href}:{group:FriendGroup;href?:string}){
+export function GroupRow({group,href,overview=false,onNavigate}:{group:FriendGroup;href?:string;overview?:boolean;onNavigate?:LinkProps['onNavigate']}){
  const {t,i18n}=useTranslation(),{user}=useDataProvider(),time=Date.parse(group.activityAt??''),today=new Date().toDateString();
  const stamp=Number.isFinite(time)?new Intl.DateTimeFormat(i18n.language,new Date(time).toDateString()===today?{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}:{day:'numeric',month:'short'}).format(time):'';
- return <Link className={s.groupRow} href={href??'/groups/'+group.id} data-testid={'group-row-'+group.id}><GroupAvatars group={group}/><span className={s.grow}><span className={s.conversationTop}><strong className={s.ellipsis}>{conversationTitle(group,user?.properties.id)}</strong><time dateTime={group.activityAt}>{stamp}</time></span><span className={`${s.muted} ${s.ellipsis}`} style={{display:'block'}}>{conversationPreview(group,i18n.language,(key,values)=>String(t(key,values)))}</span></span>{group.unread>0&&<span className={s.badge}>{Math.min(99,group.unread)}</span>}</Link>;
+ return <Link className={s.groupRow} data-overview={overview||undefined} data-unread={group.status==='accepted'&&group.unread>0} href={href??'/groups/'+group.id} onNavigate={onNavigate} data-testid={'group-row-'+group.id}><GroupAvatars group={group}/><span className={s.grow}><span className={s.conversationTop}><strong className={s.ellipsis}>{conversationTitle(group,user?.properties.id,overview)}</strong>{group.status==='accepted'&&stamp&&<time data-testid={overview?'friends-group-time':undefined} dateTime={group.activityAt}>{stamp}</time>}</span><span className={`${s.muted} ${s.ellipsis}`} style={{display:'block'}}>{conversationPreview(group,i18n.language,(key,values)=>String(t(key,values)))}</span></span>{group.status==='accepted'&&group.unread>0&&<span className={s.badge}>{group.unread>99?'99+':group.unread}</span>}</Link>;
 }
-export function GroupsSection(){
+export function GroupsSection({onNavigate}:{onNavigate:LinkProps['onNavigate']}){
  const model=useGroups(),{t}=useTranslation();
- return <section className={`${s.stack} ${s.conversations}`} aria-labelledby="friend-groups-title"><div className={s.sectionHead}><h2 id="friend-groups-title">{t('groups.title')}</h2><div className={s.actions}><ActionLink data-testid="groups-see-all" tone="ghost" href="/groups">{t('common.seeAll')}</ActionLink><ActionLink data-testid="groups-new" tone="secondary" className={s.circle} href="/groups?new=1" aria-label={t('groups.create')}><Plus size={19}/></ActionLink></div></div>
-  {model.loading?<StatusNotice kind="loading" title={t('common.loading')}/>:model.error?<StatusNotice kind="error" title={t(model.error)} action={()=>void model.store.load()} actionLabel={t('common.retry')}/>:model.groups.length?<div>{model.groups.slice(0,4).map(g=><GroupRow key={g.id} group={g}/>)}</div>:<div className={s.empty}><h2>{t('groups.newGroup')}</h2><p className={s.muted}>{t('groups.empty')}</p><ActionLink href="/groups?new=1">{t('groups.create')}</ActionLink></div>}
+ const preview=friendsInboxGroups(model.groups);
+ const waitingForGroupList=!model.hasLoadedList&&preview.length===0;
+ return <section className={s.friendsGroups} aria-label={t('groups.title')}>
+  {waitingForGroupList
+    ? model.listError
+      ? <StatusNotice kind="error" title={t(model.listError)} action={()=>void model.store.load()} actionLabel={t('common.retry')}/>
+      : <div role="status" aria-label={t('common.loading')} className={s.friendsGroupPlaceholder} data-testid="friends-groups-loading"><span/><span><i/><i/></span></div>
+    : preview.length>0
+      ? <div className={s.friendsInbox} data-testid="friends-conversations">
+          {preview.map(group=><GroupRow key={group.id} group={group} overview onNavigate={onNavigate}/>)}
+          {model.groupsHasMore&&<ActionButton tone="ghost" disabled={model.groupsLoadingMore} onClick={()=>void model.store.loadMoreGroups()}>{t('feed.loadMore')}</ActionButton>}
+        </div>
+      : <div className={s.friendsEmpty}><p className={s.muted}>{t('friendsHub.groupsEmpty')}</p><ActionLink size="compact" data-testid="friends-create-empty" href="/groups?new=1" onNavigate={onNavigate}>{t('groups.create')}</ActionLink></div>}
  </section>;
 }

@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
+import { getRandomBytes } from "expo-crypto";
 import {
   BarChart3,
   CalendarDays,
@@ -27,6 +28,10 @@ import {
 } from "./data";
 import { useOrganizerFlow } from "./useOrganizerFlow";
 import { isEventId } from "../data/events";
+import { ApiError } from "../data/http";
+import { checkoutRequestKey, isDefinitiveCheckoutRejection } from "@packages/app-core/checkout/requestKey";
+import { createPromotionCheckoutGuard, PromotionQuoteError } from "@packages/app-core/promotions/checkout";
+import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
 import {
   getPromotionBillingFieldErrors,
   isPromotionBucharestAddress,
@@ -50,7 +55,7 @@ export function Promotions({
   returnCampaignId?: string;
 }) {
   const { copy, language } = usePreferences(),
-    { controller } = useAuth('account'),
+    { controller, user } = useAuth('account'),
     plans = useDashboardQuery<Plan[] | null>("/dashboard/promotions/plans"),
     campaigns = useDashboardQuery<Campaign[] | null>(
       "/dashboard/promotions",
@@ -59,6 +64,8 @@ export function Promotions({
     ),
     action = useOrganizerFlow(),
     link = useOpenLink();
+  const checkoutIntent = useRef<ReturnType<typeof checkoutRequestKey> | null>(null);
+  const [prepareCheckout] = useState(createPromotionCheckoutGuard);
   useEffect(() => {
     if (isEventId(returnCampaignId))
       void action.refresh({ flow: "promotion", campaignId: returnCampaignId });
@@ -69,7 +76,8 @@ export function Promotions({
     [planId, setPlanId] = useState("one_day"),
     [eventId, setEventId] = useState(""),
     [date, setDate] = useState(""),
-    [attempted, setAttempted] = useState(false);
+    [attempted, setAttempted] = useState(false),
+    [checkoutMessage, setCheckoutMessage] = useState<string>();
   const billingState = usePromotionBilling(profile),
     billing = billingState.details;
   const billingErrors = attempted
@@ -119,21 +127,41 @@ export function Promotions({
       return;
     const token = controller.getToken();
     void action.start(async () => {
+      setCheckoutMessage(undefined);
+      const body = {
+        eventId: event.id,
+        plan: plan.id,
+        placement,
+        startDate: date,
+        billingDetails: billing,
+        client: action.client,
+      };
+      const signature = JSON.stringify({ userId: user?.id, body, quotedPrice: plan.acceptsExpectedTotal ? plan.amountRon : undefined });
+      checkoutIntent.current = checkoutRequestKey(checkoutIntent.current, signature, () => getRandomBytes(16));
+      const { key } = checkoutIntent.current;
       await billingState.saveIfRequested();
       if (token !== controller.getToken()) throw new Error("SESSION_CHANGED");
-      const result = await accountApi<{
-        checkoutUrl: string;
-        campaignId: string;
-      }>("/dashboard/promotions/checkout", {
-        method: "POST",
-        body: {
-          eventId: event.id,
-          plan: plan.id,
-          placement,
-          startDate: date,
-          billingDetails: billing,
-          client: action.client,
-        },
+      const result = await prepareCheckout({
+        plan, eventId: event.id, startDate: date, key,
+        create: price => accountApi<components["schemas"]["PromotionCheckoutResponse"]>("/dashboard/promotions/checkout", {
+          method: "POST", body: { ...body, ...price }, token, idempotencyKey: key,
+        }),
+        campaigns: () => accountApi<Campaign[] | null>("/dashboard/promotions", { token }),
+      }).catch(async (error: unknown) => {
+        if (token !== controller.getToken()) throw error;
+        if (error instanceof PromotionQuoteError) {
+          setCheckoutMessage(error.reason === "priceChanged" ? "promotions.priceChanged" : "promotions.verifyReservedPrice");
+          if (error.reason === "priceChanged") await plans.refetch();
+        } else if (error instanceof ApiError && isDefinitiveCheckoutRejection(error.status)) {
+          checkoutIntent.current = null;
+          if (error.status === 409 && error.code === "PROMOTION_PRICE_CHANGED") {
+            setCheckoutMessage("promotions.priceChanged");
+            await plans.refetch();
+          } else if (error.status === 400 && error.code === "Request body invalid") {
+            setCheckoutMessage("promotions.checkoutRequestRejected");
+          }
+        }
+        throw error;
       });
       if (!isEventId(result.campaignId))
         throw new Error("INVALID_PROMOTION_CAMPAIGN");
@@ -619,7 +647,11 @@ export function Promotions({
                 />
               )}
             </View>
-            {action.feedback}
+            {checkoutMessage ? (
+              <Text accessibilityLiveRegion="polite" style={p.muted}>
+                {copy(checkoutMessage)}
+              </Text>
+            ) : action.feedback}
             <View
               style={[
                 p.line,
@@ -733,10 +765,12 @@ export function Promotions({
                     <Text style={p.tiny}>
                       {new Intl.DateTimeFormat(locale, {
                         dateStyle: "medium",
+                        timeZone: DISCOVERY_TIME_ZONE,
                       }).format(new Date(campaign.startsAt))}{" "}
                       –{" "}
                       {new Intl.DateTimeFormat(locale, {
                         dateStyle: "medium",
+                        timeZone: DISCOVERY_TIME_ZONE,
                       }).format(new Date(campaign.endsAt))}
                     </Text>
                   </View>
@@ -804,14 +838,15 @@ export function Promotions({
                 </Text>
                 {campaign.status === "pending_payment" && (
                   <SmallButton
-                    title={copy("feedback.retry")}
+                    title={copy("promotions.checkPayment")}
                     disabled={action.busy}
-                    onPress={() =>
+                    onPress={() => {
+                      setCheckoutMessage(undefined);
                       void action.refresh({
                         flow: "promotion",
                         campaignId: campaign.id,
-                      })
-                    }
+                      });
+                    }}
                   />
                 )}
                 {campaign.invoiceStatus && (

@@ -56,6 +56,7 @@ SELECT campaign.id, 'stale_sessionless_checkout', 'needs_review'
 FROM promotion_campaigns campaign
 WHERE campaign.status = 'pending_payment'
   AND campaign.stripe_checkout_session_id IS NULL
+  AND campaign.stripe_checkout_request IS NULL
   AND campaign.created_at <= $1
 ON CONFLICT (campaign_id) DO UPDATE SET
     reason = promotion_checkout_reviews.reason,
@@ -63,11 +64,25 @@ ON CONFLICT (campaign_id) DO UPDATE SET
     updated_at = CURRENT_TIMESTAMP
 `
 
-// A missing local session can mean Stripe created one but the HTTP request or
-// database write failed. Never release this capacity automatically: quarantine
-// it for reconciliation instead.
+// Older checkouts have no recorded provider deadline or replayable request.
 func (q *Queries) CancelAbandonedPromotionReservations(ctx context.Context, expiresBefore pgtype.Timestamptz) error {
 	_, err := q.db.Exec(ctx, cancelAbandonedPromotionReservations, expiresBefore)
+	return err
+}
+
+const cancelExpiredUnpublishedPromotionCheckouts = `-- name: CancelExpiredUnpublishedPromotionCheckouts :exec
+UPDATE promotion_campaigns
+SET status = 'cancelled'
+WHERE status = 'pending_payment'
+  AND stripe_checkout_session_id IS NULL
+  AND stripe_checkout_expires_at <= CURRENT_TIMESTAMP - interval '1 minute'
+`
+
+// A checkout link is only returned after its session ID is committed. An
+// unpublished session can never be paid through the app, and Stripe's original
+// deadline has now passed even if the request succeeded without a response.
+func (q *Queries) CancelExpiredUnpublishedPromotionCheckouts(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, cancelExpiredUnpublishedPromotionCheckouts)
 	return err
 }
 
@@ -217,6 +232,61 @@ func (q *Queries) ClaimPromotionInvoices(ctx context.Context, batchSize int32) (
 			&i.IssuedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const claimRecoverablePromotionCheckouts = `-- name: ClaimRecoverablePromotionCheckouts :many
+WITH candidates AS (
+    SELECT pending.id FROM promotion_campaigns pending
+    WHERE pending.status = 'pending_payment'
+      AND pending.stripe_checkout_session_id IS NULL
+      AND pending.stripe_checkout_request IS NOT NULL
+      AND pending.created_at <= CURRENT_TIMESTAMP - interval '45 seconds'
+      AND pending.created_at > $1
+      AND pending.stripe_checkout_expires_at > CURRENT_TIMESTAMP + interval '30 minutes 30 seconds'
+      AND (pending.stripe_checkout_retry_at IS NULL OR pending.stripe_checkout_retry_at <= CURRENT_TIMESTAMP)
+      AND EXISTS (SELECT 1 FROM events event WHERE event.id = pending.event_id
+                  AND event.status NOT IN ('refunding', 'cancelled'))
+    ORDER BY pending.stripe_checkout_retry_at NULLS FIRST, pending.created_at
+    LIMIT 4
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE promotion_campaigns campaign
+SET stripe_checkout_retry_at = CURRENT_TIMESTAMP + interval '90 seconds'
+FROM candidates
+WHERE campaign.id = candidates.id
+RETURNING campaign.id, campaign.created_at, campaign.stripe_checkout_request, campaign.stripe_checkout_expires_at
+`
+
+type ClaimRecoverablePromotionCheckoutsRow struct {
+	ID                      pgtype.UUID        `json:"id"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	StripeCheckoutRequest   []byte             `json:"stripe_checkout_request"`
+	StripeCheckoutExpiresAt pgtype.Timestamptz `json:"stripe_checkout_expires_at"`
+}
+
+func (q *Queries) ClaimRecoverablePromotionCheckouts(ctx context.Context, reservationCutoff pgtype.Timestamptz) ([]ClaimRecoverablePromotionCheckoutsRow, error) {
+	rows, err := q.db.Query(ctx, claimRecoverablePromotionCheckouts, reservationCutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimRecoverablePromotionCheckoutsRow
+	for rows.Next() {
+		var i ClaimRecoverablePromotionCheckoutsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.StripeCheckoutRequest,
+			&i.StripeCheckoutExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -452,7 +522,7 @@ WITH fulfilled AS (
           AND promotion_campaigns.invoice_issuer_series_name <> ''
         )
       )
-    RETURNING id, event_id, organizer_id, plan, status, starts_at, ends_at, amount_bani, impressions_count, clicks_count, stripe_checkout_session_id, stripe_payment_intent_id, paid_at, created_at, placement, stripe_livemode, billing_email, billing_type, billing_name, billing_tax_id, billing_registration_number, billing_address, billing_city, billing_county, billing_sector, billing_country, invoice_provider, invoice_issuer_account_email, invoice_issuer_company_vat_code, invoice_issuer_series_name, invoice_vat_name, invoice_vat_percentage, invoice_send_email, invoice_send_to_spv, invoice_payment_type
+    RETURNING id, event_id, organizer_id, plan, status, starts_at, ends_at, amount_bani, impressions_count, clicks_count, stripe_checkout_session_id, stripe_payment_intent_id, paid_at, created_at, placement, stripe_livemode, billing_email, billing_type, billing_name, billing_tax_id, billing_registration_number, billing_address, billing_city, billing_county, billing_sector, billing_country, invoice_provider, invoice_issuer_account_email, invoice_issuer_company_vat_code, invoice_issuer_series_name, invoice_vat_name, invoice_vat_percentage, invoice_send_email, invoice_send_to_spv, invoice_payment_type, checkout_request_key, checkout_request_hash, stripe_checkout_request, stripe_checkout_expires_at, stripe_checkout_retry_at
 ), queued_invoice AS (
 INSERT INTO promotion_invoices (
     campaign_id, organizer_id, event_id, payment_intent_id, stripe_livemode,
@@ -583,12 +653,14 @@ func (q *Queries) GetPromotionInvoiceIssueData(ctx context.Context, id pgtype.UU
 
 const homeBannerPromotionPeakOccupancy = `-- name: HomeBannerPromotionPeakOccupancy :one
 WITH relevant_campaigns AS (
-    SELECT starts_at, ends_at
-    FROM promotion_campaigns
-    WHERE placement = 'home_banner'
-      AND status IN ('pending_payment', 'scheduled', 'active')
-      AND starts_at < $1
-      AND ends_at > $2
+    SELECT campaign.starts_at, campaign.ends_at
+    FROM promotion_campaigns campaign
+    JOIN events event ON event.id = campaign.event_id
+    WHERE campaign.placement = 'home_banner'
+      AND campaign.status IN ('pending_payment', 'scheduled', 'active')
+      AND campaign.starts_at < $1
+      AND campaign.ends_at > $2
+      AND event.status NOT IN ('refunding', 'cancelled')
 ), boundary_points AS (
     SELECT $2::timestamptz AS moment
     UNION
@@ -626,6 +698,7 @@ WITH ranked_campaigns AS (
         campaign.id AS campaign_id,
         campaign.event_id,
         campaign.placement,
+        campaign.ends_at,
         ROW_NUMBER() OVER (
             PARTITION BY campaign.placement
             ORDER BY RANDOM()
@@ -644,7 +717,7 @@ WITH ranked_campaigns AS (
             AND hidden.category = UPPER(event.category)
       )
 )
-SELECT campaign_id, event_id, placement
+SELECT campaign_id, event_id, placement, ends_at
 FROM ranked_campaigns
 WHERE placement = 'home_banner' OR placement_rank <= 10
 ORDER BY RANDOM()
@@ -654,6 +727,7 @@ type ListActivePromotionCampaignEventsRow struct {
 	CampaignID pgtype.UUID        `json:"campaign_id"`
 	EventID    pgtype.UUID        `json:"event_id"`
 	Placement  PromotionPlacement `json:"placement"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
 }
 
 func (q *Queries) ListActivePromotionCampaignEvents(ctx context.Context, userID pgtype.UUID) ([]ListActivePromotionCampaignEventsRow, error) {
@@ -665,7 +739,12 @@ func (q *Queries) ListActivePromotionCampaignEvents(ctx context.Context, userID 
 	var items []ListActivePromotionCampaignEventsRow
 	for rows.Next() {
 		var i ListActivePromotionCampaignEventsRow
-		if err := rows.Scan(&i.CampaignID, &i.EventID, &i.Placement); err != nil {
+		if err := rows.Scan(
+			&i.CampaignID,
+			&i.EventID,
+			&i.Placement,
+			&i.EndsAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -780,7 +859,9 @@ SELECT id, stripe_checkout_session_id
 FROM promotion_campaigns
 WHERE status = 'pending_payment'
   AND stripe_checkout_session_id IS NOT NULL
-  AND promotion_campaigns.created_at <= $1
+  AND (promotion_campaigns.created_at <= $1
+       OR EXISTS (SELECT 1 FROM events event WHERE event.id = promotion_campaigns.event_id
+                  AND event.status IN ('refunding', 'cancelled')))
 ORDER BY created_at
 LIMIT 50
 `
@@ -817,7 +898,8 @@ SELECT
     event.title AS event_title,
     campaign.plan,
     campaign.placement,
-    campaign.status,
+    CASE WHEN event.status IN ('refunding', 'cancelled') AND campaign.status IN ('active', 'scheduled')
+         THEN 'cancelled'::promotion_status ELSE campaign.status END::promotion_status AS status,
     campaign.starts_at,
     campaign.ends_at,
     campaign.amount_bani,
@@ -1109,6 +1191,7 @@ WITH inserted_metric AS (
     )
     SELECT campaign.id, $2, $3, 'click'
     FROM promotion_campaigns campaign
+    JOIN events event ON event.id = campaign.event_id AND event.status = 'published' AND event.end_time > CURRENT_TIMESTAMP
     WHERE campaign.id = $1
       AND campaign.status = 'active'
       AND campaign.starts_at <= CURRENT_TIMESTAMP
@@ -1143,6 +1226,7 @@ WITH inserted_metric AS (
     )
     SELECT campaign.id, $2, $3, 'impression'
     FROM promotion_campaigns campaign
+    JOIN events event ON event.id = campaign.event_id AND event.status = 'published' AND event.end_time > CURRENT_TIMESTAMP
     WHERE campaign.id = $1
       AND campaign.status = 'active'
       AND campaign.starts_at <= CURRENT_TIMESTAMP
@@ -1272,20 +1356,25 @@ func (q *Queries) RecordPromotionRefundState(ctx context.Context, arg RecordProm
 	return handled, err
 }
 
-const savePromotionCheckoutSession = `-- name: SavePromotionCheckoutSession :exec
+const savePromotionCheckoutSession = `-- name: SavePromotionCheckoutSession :execrows
 UPDATE promotion_campaigns
-SET stripe_checkout_session_id = $2,
-    stripe_livemode = $3
-WHERE id = $1
+SET stripe_checkout_session_id = $1,
+    stripe_livemode = $2
+WHERE id = $3
+  AND status = 'pending_payment'
+  AND (stripe_checkout_session_id IS NULL OR stripe_checkout_session_id = $1)
 `
 
 type SavePromotionCheckoutSessionParams struct {
-	ID                      pgtype.UUID `json:"id"`
 	StripeCheckoutSessionID pgtype.Text `json:"stripe_checkout_session_id"`
 	StripeLivemode          pgtype.Bool `json:"stripe_livemode"`
+	ID                      pgtype.UUID `json:"id"`
 }
 
-func (q *Queries) SavePromotionCheckoutSession(ctx context.Context, arg SavePromotionCheckoutSessionParams) error {
-	_, err := q.db.Exec(ctx, savePromotionCheckoutSession, arg.ID, arg.StripeCheckoutSessionID, arg.StripeLivemode)
-	return err
+func (q *Queries) SavePromotionCheckoutSession(ctx context.Context, arg SavePromotionCheckoutSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, savePromotionCheckoutSession, arg.StripeCheckoutSessionID, arg.StripeLivemode, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -11,7 +11,7 @@ import { ContinuousNavShape } from './ContinuousNavShape';
 import { NavBarMask } from './NavBarMask';
 import { useTabIndicator } from './useTabIndicator';
 import type { TabIndicatorTimeline } from './tabIndicatorTimeline';
-import { getTabCapsuleGeometry, tabBarInset, tabBarWidthFromSpacing } from './tabCapsuleGeometry';
+import { getTabCapsuleGeometry, tabBarBottom, tabBarHeight, tabBarInset, tabBarWidthFromSpacing } from './tabCapsuleGeometry';
 
 /** Same resting artwork on Android and native web, with no elastic deformation. */
 export function SimpleCapsuleTabBar({ state, navigation, activeIndex = state.index, onSelectTab,
@@ -98,8 +98,8 @@ export function SimpleCapsuleTabBar({ state, navigation, activeIndex = state.ind
 }
 
 const styles = StyleSheet.create({
-  position: { position: 'absolute', left: 20, right: 20, bottom: 20, alignItems: 'center' },
-  bar: { height: 62, width: '100%', padding: tabBarInset, overflow: 'hidden',
+  position: { position: 'absolute', left: 20, right: 20, bottom: tabBarBottom, alignItems: 'center' },
+  bar: { height: tabBarHeight, width: '100%', padding: tabBarInset, overflow: 'hidden',
     boxShadow: '0 12px 32px rgba(0,0,0,0.6)' },
   track: { position: 'relative', flex: 1, flexDirection: 'row' },
   indicator: { position: 'absolute', top: 1, bottom: 1 },

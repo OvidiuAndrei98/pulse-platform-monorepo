@@ -29,8 +29,8 @@ test('full versions retain original authors and are never combined with another 
 
 test('loading older group pages is explicit, coalesced, and not invoked by opening history',async()=>{
  const f=fixture(1);f.props.more=true;let tree=f.open();assert.equal(f.loads(),0);
- f.by(tree,'group-history-more').props.onPress();f.by(tree,'group-history-more').props.onPress();assert.equal(f.loads(),1);tree=f.draw();assert.equal(f.by(tree,'group-history-more').props.busy,true);
- f.reply.resolve();await settle();assert.equal(f.by(f.draw(),'group-history-more').props.busy,false);f.h.unmount();
+ f.by(tree,'group-history-more').props.onPress();f.by(tree,'group-history-more').props.onPress();assert.equal(f.loads(),1);tree=f.draw();assert.equal(f.by(tree,'group-history-more').props.disabled,true);
+ f.reply.resolve();await settle();assert.equal(f.by(f.draw(),'group-history-more').props.disabled,false);f.h.unmount();
 });
 
 test('older-page completion after leaving the detail cannot reopen its history',async()=>{

@@ -11,9 +11,8 @@ withBrowser(async ({base,call,evaluate,until,click,capture,errors,delay}) => {
     if (!guest) {localStorage.setItem('pulse_token','isolated-feed-qa'); localStorage.setItem('spottr-native.session.v1',JSON.stringify({version:1,token:'isolated-feed-qa',user}));}
     else {localStorage.removeItem('pulse_token');localStorage.removeItem('spottr-native.session.v1');}
     const events = [4,5,6].map(n => ({id:id(n),organizerId:id(3),title:n===4?'Rooftop after dark':n===5?'Into the weekend':'Sunday sessions',category:'HOUSE',description:'A night above the city.',city:'Bucuresti',locationName:'Rooftop venue',startTime:'2099-07-03T19:00:00Z',endTime:'2099-07-04T03:00:00Z',externalTickets:false,priceRon:80,liked:false,likeCount:8,bannerUrl:location.origin+(location.port==='49188'?'/party-event.webp':'/assets/assets/party-event.9ff7ef76614a79d5a475f57bf9f48fdb.webp')}));
-    const day = new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Bucharest',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const plan = {id:id(30),ownerId:id(1),title:'Friday with friends',status:'accepted',outingDate:day,city:'Bucuresti',expiresAt:'2099-01-01T00:00:00Z',members:[{userId:id(1),username:user.username,status:'accepted'}],options:[]};
-    window.__feedQA={writes:[],reads:[],events,fail:false,plan};
+    const group = {id:id(30),ownerId:id(1),name:'Friday with friends',status:'accepted',revision:1,lastSeq:0,unread:0,members:[{userId:id(1),username:user.username,status:'accepted'}],outings:[]};
+    window.__feedQA={writes:[],reads:[],events,fail:false};
     window.fetch = async (input, init={}) => {
       const url = new URL(typeof input === 'string' ? input : input.url, location.href);
       if (!url.pathname.includes('/api/v1/')) return original(input,init);
@@ -25,8 +24,7 @@ withBrowser(async ({base,call,evaluate,until,click,capture,errors,delay}) => {
       if (path.endsWith('/likes')) {const event=events.find(e=>path.includes(e.id));if(qa.fail){qa.fail=false;return reply({message:'TEMPORARILY_UNAVAILABLE'},503);}event.liked=method==='PUT';event.likeCount=event.liked?9:8;return reply({liked:event.liked,likeCount:event.likeCount});}
       if (path === '/events') return reply(events.map(e=>({...e,vibe:'indoor',status:'published',latitude:44.4,longitude:26.1,ticketTypes:[],lineup:[],stats:{goingCount:1,isFavorited:false}})));
       if (path.startsWith('/events/')) {const event=events.find(e=>path==='/events/'+e.id);return reply(event?{...event,vibe:'indoor',status:'published',latitude:44.4,longitude:26.1,ticketTypes:[],lineup:[],stats:{goingCount:1,isFavorited:false}}:[]);}
-      if (path === '/outings/plans') return reply([plan]);
-      if (path.startsWith('/outings/plans/')) return reply(plan);
+      if (path === '/outings/groups') return reply([group]);
       if (path === '/notifications') return reply({items:[],unreadCount:0});
       if (path === '/wardrobe/mine') return reply({deposits:[],staffAccess:false});
       if (path === '/feed') return reply([{activityType:'organizer_event',actorId:id(3),actorUsername:'Organizer-only content',eventId:id(4),eventTitle:events[0].title,eventStartTime:events[0].startTime,occurredAt:'2026-01-01T00:00:00Z'}]);
@@ -54,9 +52,8 @@ withBrowser(async ({base,call,evaluate,until,click,capture,errors,delay}) => {
   await open('/friends'); await until(`document.body.innerText.includes('Friday with friends')`); assert.equal(await evaluate(`document.body.innerText.includes('Organizer-only content')`),false,'Friends shows friend participation only');
   await capture('friends-hub-'+(web?'web':'native'));
   if (web) {assert.equal(await evaluate(`['Home','Map','Friends','Feed','Profile'].filter(name=>document.querySelector('button[aria-label="'+name+'"]')).length`),5);} else {for(const tab of ['Home','Explore','Friends','Feed','Profile'])await until(`document.querySelector('[data-testid="tab-${tab}"]')`);}
-  await evaluate(`{const el=[...document.querySelectorAll('button,a,[role="button"]')].find(el=>el.textContent.trim()==='Make a plan'||el.getAttribute('aria-label')==='Make a plan');if(!el)throw Error('Missing plan action');el.click();}`);
-  await until(`document.body.innerText.includes('New plan')`);
-  assert.ok(await evaluate(`location.pathname==='/outings'`),'Friends can open the existing plan builder directly');
+  await evaluate(`{ const create = [...document.querySelectorAll('button,a,[role="button"]')].find(el => el.textContent.trim() === 'Create group' || el.getAttribute('aria-label') === 'Create group'); if (!create) throw Error('Missing group action'); create.click(); }`);
+  await until(`location.pathname==='/groups' && document.querySelector('[data-testid="group-create"]')`);
   // Guest discovery stays public; a like requires signing in.
   await open('/feed?guest=1'); await until(`document.querySelector('[data-testid="${like}"]')`);await click(like);await until(`location.pathname.includes('login')||document.body.innerText.includes('Welcome back')`);assert.equal(await evaluate('window.__feedQA.writes.filter(w=>w.path.endsWith("/likes")).length'),0);
   assert.deepEqual(errors.filter(e=>!e.includes('Failed to load resource')),[]);console.log('Photo feed, independent likes, failure/retry, paging, Friends privacy and guest auth passed: '+(web?'Web':'Native-web'));

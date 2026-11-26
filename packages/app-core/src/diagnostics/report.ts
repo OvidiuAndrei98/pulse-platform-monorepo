@@ -60,6 +60,7 @@ export type HandledFailure = {
   httpStatus?: number;
 };
 export type ErrorReport = {
+  simulation?: { runId: string; scenario: string; step: string };
   id: string;
   occurredAt: string;
   platform: "ios" | "android" | "web";
@@ -204,6 +205,7 @@ export function parseReport(value: unknown): ErrorReport {
     || r.httpStatus !== undefined && (!Number.isInteger(r.httpStatus) || r.httpStatus < 500 || r.httpStatus > 599)))
     throw Error('INVALID_DIAGNOSTIC');
   const diagnostic = parseDiagnosticContext(r);
+  if(r.simulation && (!uuid.test(r.simulation.runId) || ![r.simulation.scenario,r.simulation.step].every(value=>typeof value==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(value)))) throw Error('INVALID_DIAGNOSTIC');
   for (const frame of r.frames)
     if (
       !frame ||
@@ -239,6 +241,7 @@ export function parseReport(value: unknown): ErrorReport {
       column: f.column,
     })),
     ...diagnostic,
+    ...(r.simulation ? {simulation:{runId:r.simulation.runId,scenario:r.simulation.scenario,step:r.simulation.step}} : {}),
   };
 }
 export function parseErrorPage(value: unknown): ErrorPage {

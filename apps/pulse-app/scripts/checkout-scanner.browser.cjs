@@ -5,6 +5,7 @@ const { selectScannerEvent } = require('../../spottr-native/tests/helpers/scanne
 const base = process.env.NAVIGATION_TEST_URL || 'http://localhost:3206';
 if (!['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw Error('LOCAL_TEST_SERVER_REQUIRED');
 const eventId = '00000000-0000-4000-8000-000000000001';
+const ticketTypeId = '00000000-0000-4000-8000-000000000003';
 
 withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => {
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
@@ -94,8 +95,9 @@ withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => 
   console.log('PASS Next offline preparation, durable admission, duplicate detection and reconnect sync');
 
   await open('/events/' + eventId);
-  await until(`document.querySelector('main input[type=radio]')`, 60000);
-  await evaluate(`document.querySelector('main input[type=radio]').click()`);
+  await click('event-ticket-' + ticketTypeId + '-plus');
+  await until(`document.querySelector('[data-testid="event-ticket-${ticketTypeId}-quantity"]')?.textContent==='1'`);
+  await until(`Array.from(document.querySelectorAll('main button')).some(b=>b.textContent.trim().startsWith('Continue')&&!b.disabled)`);
   await evaluate(`Array.from(document.querySelectorAll('main button')).find(b=>b.textContent.trim().startsWith('Continue')).click()`);
   await until(`document.querySelector('aside[role=dialog]')`);
   const nextStep = async () => { await until(`!document.querySelector('aside[role=dialog] footer button').disabled`); await evaluate(`document.querySelector('aside[role=dialog] footer button').click()`); };

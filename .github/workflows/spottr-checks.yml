@@ -1,0 +1,97 @@
+name: Spottr checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spottr-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clients:
+    name: Next.js and React Native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - name: Check shared package boundaries and types
+        run: |
+          pnpm run check:architecture
+          pnpm --filter @packages/app-core typecheck
+      - name: Check application types
+        run: |
+          pnpm --filter @apps/pulse-app exec next typegen
+          pnpm --filter @apps/pulse-app exec tsc --noEmit
+          pnpm --filter @apps/spottr-native typecheck
+      - name: Run client regressions
+        run: |
+          pnpm run test:core
+          pnpm --filter @apps/pulse-app exec node --test 'scripts/*.test.cjs'
+          pnpm --filter @apps/spottr-native exec tsx --test 'tests/*.test.ts'
+
+  backend:
+    name: Go, PostgreSQL and upgrade compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: api
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: spottr-ci-local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      ISOLATION_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_security_test?sslmode=disable
+      ABUSE_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_security_test?sslmode=disable
+      AUTH_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_security_test?sslmode=disable
+      USER_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_security_test?sslmode=disable
+      TICKET_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_ticket_test?sslmode=disable
+      PUSH_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_push_test?sslmode=disable
+      DIAGNOSTICS_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_diagnostics_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+      - name: Install the migration tool used by the API image
+        run: |
+          GOBIN="$RUNNER_TEMP/spottr-tools" go install github.com/pressly/goose/v3/cmd/goose@v3.20.0
+          echo "$RUNNER_TEMP/spottr-tools" >> "$GITHUB_PATH"
+      - name: Create isolated databases and migrate empty schemas
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for database in spottr_security_test spottr_ticket_test spottr_push_test spottr_diagnostics_test spottr_upgrade_test; do
+            docker exec "$POSTGRES_CONTAINER" createdb -U postgres "$database"
+          done
+          GOOSE_DRIVER=postgres GOOSE_DBSTRING="$ISOLATION_TEST_DATABASE_URL" goose -dir internal/database/migrations up
+          GOOSE_DRIVER=postgres GOOSE_DBSTRING="$TICKET_TEST_DATABASE_URL" goose -dir internal/database/migrations up
+      - name: Upgrade existing data and check previous client contracts
+        env:
+          SPOTTR_UPGRADE_TEST_DATABASE_URL: postgres://postgres:spottr-ci-local@127.0.0.1:5432/spottr_upgrade_test?sslmode=disable
+        run: go test -count=1 -v ./internal/releasecheck
+      - name: Run Go regressions with PostgreSQL
+        run: go test -p 1 -count=1 ./...

@@ -36,7 +36,7 @@ export function FriendsSheet({
   requests: readonly PublicProfile[];
   requestsLoading: boolean;
   respondingId: string | null;
-  onRespond: (id: string, status: "accepted" | "declined") => Promise<void>;
+  onRespond: (request: PublicProfile, status: "accepted" | "declined") => Promise<void>;
   error?: boolean;
   onRetry: () => void;
   requestsError?: boolean;
@@ -117,7 +117,7 @@ export function FriendsSheet({
                       type="button"
                       disabled={Boolean(respondingId)}
                       aria-busy={respondingId === request.id}
-                      onClick={() => void onRespond(request.id, "accepted")}
+                      onClick={() => void onRespond(request, "accepted")}
                       aria-label={t("feed.acceptRequest", {
                         name: request.username,
                       })}
@@ -129,7 +129,7 @@ export function FriendsSheet({
                       type="button"
                       disabled={Boolean(respondingId)}
                       aria-busy={respondingId === request.id}
-                      onClick={() => void onRespond(request.id, "declined")}
+                      onClick={() => void onRespond(request, "declined")}
                       aria-label={t("feed.declineRequest", {
                         name: request.username,
                       })}

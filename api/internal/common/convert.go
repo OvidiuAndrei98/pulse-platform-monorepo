@@ -24,6 +24,12 @@ func TimestampToString(t pgtype.Timestamptz) string {
 	return t.Time.UTC().Format(time.RFC3339)
 }
 
+func ParseTimeInterval(rawStart, rawEnd string) (time.Time, time.Time, bool) {
+	start, startErr := time.Parse(time.RFC3339, rawStart)
+	end, endErr := time.Parse(time.RFC3339, rawEnd)
+	return start, end, startErr == nil && endErr == nil && end.After(start)
+}
+
 func PgBoolToBool(pb pgtype.Bool) bool {
 	if !pb.Valid {
 		return false

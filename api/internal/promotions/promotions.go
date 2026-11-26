@@ -2,6 +2,8 @@ package promotions
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -21,13 +23,14 @@ import (
 	"pulse-api/internal/users"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stripe/stripe-go/v85"
 )
 
 const (
-	promotionCheckoutExpiration  = 30 * time.Minute
+	promotionCheckoutExpiration  = 45 * time.Minute
 	promotionReservationDuration = 10 * time.Minute
 	homeBannerCapacity           = 5
 )
@@ -73,12 +76,13 @@ type Handler struct {
 }
 
 type PlanResponse struct {
-	ID          string `json:"id"`
-	Placement   string `json:"placement"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	AmountRon   int32  `json:"amountRon"`
-	Days        int32  `json:"days"`
+	AcceptsExpectedTotal bool   `json:"acceptsExpectedTotal,omitempty"`
+	ID                   string `json:"id"`
+	Placement            string `json:"placement"`
+	Name                 string `json:"name"`
+	Description          string `json:"description"`
+	AmountRon            int32  `json:"amountRon"`
+	Days                 int32  `json:"days"`
 }
 
 type CampaignResponse struct {
@@ -109,6 +113,7 @@ type CampaignResponse struct {
 type PromotedEventResponse struct {
 	CampaignID string                 `json:"campaignId"`
 	Placement  string                 `json:"placement"`
+	EndsAt     time.Time              `json:"endsAt"`
 	Event      eventapi.EventResponse `json:"event"`
 }
 
@@ -150,21 +155,25 @@ func stripeSecretLiveMode(secret string) (bool, bool) {
 
 func envPrice(name string, fallback int32) int32 {
 	value, err := strconv.ParseInt(strings.TrimSpace(os.Getenv(name)), 10, 32)
-	if err != nil || value <= 0 {
+	if err != nil || value <= 0 || value > (1<<31-1)/100 {
 		return fallback
 	}
 	return int32(value)
 }
 
 func plans() []PlanResponse {
-	return []PlanResponse{
-		{ID: "one_day", Placement: "home_banner", Name: "O zi", Description: "Banner principal timp de 24 de ore", AmountRon: envPrice("PROMOTION_ONE_DAY_PRICE_RON", 50), Days: 1},
-		{ID: "thu_sat", Placement: "home_banner", Name: "Joi - sambata", Description: "Banner principal in cele trei zile de varf", AmountRon: envPrice("PROMOTION_THU_SAT_PRICE_RON", 120), Days: 3},
-		{ID: "full_week", Placement: "home_banner", Name: "Toata saptamana", Description: "Banner principal timp de sapte zile", AmountRon: envPrice("PROMOTION_FULL_WEEK_PRICE_RON", 200), Days: 7},
-		{ID: "one_day", Placement: "feed", Name: "O zi", Description: "Pozitionare prioritara in liste timp de 24 de ore", AmountRon: envPrice("PROMOTION_FEED_ONE_DAY_PRICE_RON", 10), Days: 1},
-		{ID: "thu_sat", Placement: "feed", Name: "Joi - sambata", Description: "Pozitionare prioritara in liste in cele trei zile de varf", AmountRon: envPrice("PROMOTION_FEED_THU_SAT_PRICE_RON", 25), Days: 3},
-		{ID: "full_week", Placement: "feed", Name: "Toata saptamana", Description: "Pozitionare prioritara in liste timp de sapte zile", AmountRon: envPrice("PROMOTION_FEED_FULL_WEEK_PRICE_RON", 50), Days: 7},
+	catalog := []PlanResponse{
+		{ID: "one_day", Placement: "home_banner", Description: "Afișare în banner timp de 24 de ore", AmountRon: envPrice("PROMOTION_ONE_DAY_PRICE_RON", 50), Days: 1},
+		{ID: "thu_sat", Placement: "home_banner", Description: "Afișare în banner în cele trei zile de vârf", AmountRon: envPrice("PROMOTION_THU_SAT_PRICE_RON", 120), Days: 3},
+		{ID: "full_week", Placement: "home_banner", Description: "Afișare în banner timp de șapte zile", AmountRon: envPrice("PROMOTION_FULL_WEEK_PRICE_RON", 200), Days: 7},
+		{ID: "one_day", Placement: "feed", Description: "Afișare prioritară în liste timp de 24 de ore", AmountRon: envPrice("PROMOTION_FEED_ONE_DAY_PRICE_RON", 10), Days: 1},
+		{ID: "thu_sat", Placement: "feed", Description: "Afișare prioritară în liste în cele trei zile de vârf", AmountRon: envPrice("PROMOTION_FEED_THU_SAT_PRICE_RON", 25), Days: 3},
+		{ID: "full_week", Placement: "feed", Description: "Afișare prioritară în liste timp de șapte zile", AmountRon: envPrice("PROMOTION_FEED_FULL_WEEK_PRICE_RON", 50), Days: 7},
 	}
+	for i := range catalog {
+		catalog[i].Name = common.PromotionPlanLabel(db.PromotionPlan(catalog[i].ID), "ro")
+	}
+	return catalog
 }
 
 func planByID(id, placement string) (PlanResponse, bool) {
@@ -233,6 +242,9 @@ func (h *Handler) expireCheckoutReservations(ctx context.Context) {
 		Time:  time.Now().Add(-promotionReservationDuration),
 		Valid: true,
 	}
+	if err := h.queries.CancelExpiredUnpublishedPromotionCheckouts(ctx); err != nil {
+		log.Printf("unpublished promotion reservation cleanup failed: %v", err)
+	}
 	if err := h.queries.CancelAbandonedPromotionReservations(ctx, expiresBefore); err != nil {
 		log.Printf("abandoned promotion reservation cleanup failed: %v", err)
 	}
@@ -249,13 +261,13 @@ func (h *Handler) expireCheckoutReservations(ctx context.Context) {
 			session, sessionErr = h.client.V1CheckoutSessions.Retrieve(requestCtx, sessionID, nil)
 		}
 		cancel()
-		if sessionErr != nil || session == nil {
+		if sessionErr != nil || session == nil || session.ID != sessionID {
 			log.Printf("promotion checkout expiration failed: session=%s error=%v", sessionID, sessionErr)
 			continue
 		}
 		switch session.Status {
 		case stripe.CheckoutSessionStatusExpired:
-			if err := h.queries.CancelPendingPromotionCampaign(ctx, row.ID); err != nil {
+			if err := h.CancelCampaign(ctx, common.UUIDToString(row.ID), sessionID); err != nil {
 				log.Printf("promotion reservation cancellation failed: session=%s error=%v", sessionID, err)
 			}
 		case stripe.CheckoutSessionStatusComplete:
@@ -271,6 +283,7 @@ func (h *Handler) expireCheckoutReservations(ctx context.Context) {
 			}
 		}
 	}
+	h.recoverUnpublishedPromotionCheckouts(ctx, expiresBefore)
 }
 
 func (h *Handler) StartReservationExpiryWorker(ctx context.Context) {
@@ -290,7 +303,12 @@ func (h *Handler) StartReservationExpiryWorker(ctx context.Context) {
 }
 
 func (h *Handler) HandleListPlans(w http.ResponseWriter, r *http.Request) {
-	router.RespondWithJSON(w, http.StatusOK, plans())
+	w.Header().Set("Cache-Control", "no-store")
+	catalog := plans()
+	for i := range catalog {
+		catalog[i].AcceptsExpectedTotal = true
+	}
+	router.RespondWithJSON(w, http.StatusOK, catalog)
 }
 
 func (h *Handler) HandleAvailability(w http.ResponseWriter, r *http.Request) {
@@ -333,12 +351,13 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		EventID        string                         `json:"eventId"`
-		Client         string                         `json:"client,omitempty"`
-		Plan           string                         `json:"plan"`
-		Placement      string                         `json:"placement"`
-		StartDate      string                         `json:"startDate"`
-		BillingDetails promotionBillingDetailsRequest `json:"billingDetails"`
+		EventID           string                         `json:"eventId"`
+		Client            string                         `json:"client,omitempty"`
+		Plan              string                         `json:"plan"`
+		Placement         string                         `json:"placement"`
+		StartDate         string                         `json:"startDate"`
+		BillingDetails    promotionBillingDetailsRequest `json:"billingDetails"`
+		ExpectedTotalBani *int64                         `json:"expectedTotalBani,omitempty"`
 	}
 	if !router.DecodeJSON(w, r, &body, maxPromotionJSONBytes) {
 		return
@@ -347,6 +366,30 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, "Client invalid")
 		return
 	}
+	var eventID, requestKey pgtype.UUID
+	if eventID.Scan(body.EventID) != nil || !eventID.Valid {
+		router.RespondWithError(w, http.StatusBadRequest, "Eveniment invalid")
+		return
+	}
+	if rawKey := strings.TrimSpace(r.Header.Get("Idempotency-Key")); rawKey != "" {
+		if requestKey.Scan(rawKey) != nil || !requestKey.Valid {
+			router.RespondWithError(w, http.StatusBadRequest, "Cheia cererii este invalida")
+			return
+		}
+	}
+	body.EventID = common.UUIDToString(eventID)
+	payload, _ := json.Marshal(body)
+	requestHash := sha256.Sum256(payload)
+	tx, err := h.pool.Begin(r.Context())
+	if err != nil {
+		router.RespondWithError(w, http.StatusInternalServerError, "Promovarea nu a putut fi rezervata")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if requestKey.Valid && h.replayPromotionCheckout(w, r, tx, organizerID, requestKey, requestHash[:]) {
+		return
+	}
+	qtx := h.queries.WithTx(tx)
 	var invoiceConfig invoicing.PromotionInvoiceConfig
 	if h.modeKnown && h.liveMode {
 		configuredInvoice, configErr := h.invoicing.PromotionInvoiceConfig()
@@ -361,27 +404,27 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, "Plan invalid")
 		return
 	}
+	amountBani := plan.AmountRon * 100
+	if body.ExpectedTotalBani != nil && *body.ExpectedTotalBani != int64(amountBani) {
+		router.RespondWithError(w, http.StatusConflict, "PROMOTION_PRICE_CHANGED")
+		return
+	}
 	startsAt, endsAt, err := campaignInterval(plan.ID, body.StartDate)
 	if err != nil {
 		router.RespondWithError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var eventID pgtype.UUID
-	if eventID.Scan(body.EventID) != nil || !eventID.Valid {
-		router.RespondWithError(w, http.StatusBadRequest, "Eveniment invalid")
-		return
-	}
-	event, err := h.queries.GetEventWithStats(r.Context(), eventID)
+	event, err := qtx.GetEventWithStats(r.Context(), eventID)
 	if err != nil || event.OrganizerID != organizerID {
 		router.RespondWithError(w, http.StatusForbidden, "Nu poti promova acest eveniment")
 		return
 	}
-	organizer, err := h.queries.GetUserByID(r.Context(), organizerID)
+	organizer, err := qtx.GetUserByID(r.Context(), organizerID)
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Datele organizatorului nu au putut fi incarcate")
 		return
 	}
-	organizerProfile, err := h.queries.GetOrganizerProfile(r.Context(), organizerID)
+	organizerProfile, err := qtx.GetOrganizerProfile(r.Context(), organizerID)
 	if err != nil || organizerProfile.VerificationStatus != db.VerificationStatusTypeApproved {
 		router.RespondWithError(w, http.StatusForbidden, "Firma organizatorului trebuie sa fie verificata")
 		return
@@ -395,17 +438,22 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if event.Status != "published" || event.EndTime.Time.Before(endsAt) {
+	// Serialize the reservation with event edits and deletion. A delete that
+	// obtains the lock later will see this campaign before removing the event.
+	var eventStatus string
+	var eventEnd pgtype.Timestamptz
+	if err := tx.QueryRow(r.Context(), `SELECT status, end_time FROM events WHERE id=$1 AND organizer_id=$2 FOR SHARE`, eventID, organizerID).Scan(&eventStatus, &eventEnd); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			router.RespondWithError(w, http.StatusConflict, "Evenimentul nu mai este disponibil pentru promovare")
+		} else {
+			router.RespondWithError(w, http.StatusInternalServerError, "Disponibilitatea evenimentului nu a putut fi verificata")
+		}
+		return
+	}
+	if eventStatus != "published" || eventEnd.Time.Before(endsAt) {
 		router.RespondWithError(w, http.StatusConflict, "Evenimentul trebuie sa fie publicat si activ pe intreaga perioada aleasa")
 		return
 	}
-	tx, err := h.pool.Begin(r.Context())
-	if err != nil {
-		router.RespondWithError(w, http.StatusInternalServerError, "Promovarea nu a putut fi rezervata")
-		return
-	}
-	defer tx.Rollback(r.Context())
-	qtx := h.queries.WithTx(tx)
 	if err := qtx.LockPromotionEvent(r.Context(), eventID); err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Promovarea nu a putut fi rezervata")
 		return
@@ -415,7 +463,11 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		StartsAt: pgtype.Timestamptz{Time: startsAt, Valid: true},
 		EndsAt:   pgtype.Timestamptz{Time: endsAt, Valid: true},
 	})
-	if err != nil || overlap {
+	if err != nil {
+		router.RespondWithError(w, http.StatusInternalServerError, "Intervalul promovarii nu a putut fi verificat")
+		return
+	}
+	if overlap {
 		router.RespondWithError(w, http.StatusConflict, "Evenimentul are deja o promovare in intervalul ales")
 		return
 	}
@@ -444,7 +496,7 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		Placement:                   db.PromotionPlacement(plan.Placement),
 		StartsAt:                    pgtype.Timestamptz{Time: startsAt, Valid: true},
 		EndsAt:                      pgtype.Timestamptz{Time: endsAt, Valid: true},
-		AmountBani:                  plan.AmountRon * 100,
+		AmountBani:                  amountBani,
 		BillingEmail:                organizer.Email,
 		BillingType:                 billing.Type,
 		BillingName:                 billing.Name,
@@ -469,54 +521,54 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusInternalServerError, "Promovarea nu a putut fi pregatita")
 		return
 	}
+	campaignIDString := common.UUIDToString(campaignID)
+	expiresAt := time.Now().Add(promotionCheckoutExpiration).Truncate(time.Second)
+	promotionTitle := "Promovare SPOTTR"
+	if organizer.PreferredLanguage == "en" {
+		promotionTitle = "SPOTTR promotion"
+	}
+	planLabel := common.PromotionPlanLabel(db.PromotionPlan(plan.ID), organizer.PreferredLanguage)
+	placementLabel := common.PromotionPlacementLabel(db.PromotionPlacement(plan.Placement), organizer.PreferredLanguage)
+	stripeRequest := promotionStripeRequest{
+		SuccessURL:    common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "complete", campaignIDString),
+		CancelURL:     common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "cancelled", campaignIDString),
+		CustomerEmail: organizer.Email,
+		Name:          promotionTitle + " · " + planLabel,
+		Description:   event.Title + " · " + placementLabel,
+		AmountBani:    int64(amountBani),
+		AllowLive:     invoiceConfig.Provider != "",
+	}
+	snapshot, _ := json.Marshal(stripeRequest)
+	var keyedHash []byte
+	if requestKey.Valid {
+		keyedHash = requestHash[:]
+	}
+	if _, err := tx.Exec(r.Context(), `UPDATE promotion_campaigns
+SET checkout_request_key=$1, checkout_request_hash=$2, stripe_checkout_request=$3, stripe_checkout_expires_at=$4
+WHERE id=$5`, requestKey, keyedHash, snapshot, expiresAt, campaignID); err != nil {
+		router.RespondWithError(w, http.StatusInternalServerError, "Cererea de promovare nu a putut fi salvata")
+		return
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Promovarea nu a putut fi rezervata")
 		return
 	}
-	campaignIDString := common.UUIDToString(campaignID)
-	params := &stripe.CheckoutSessionCreateParams{
-		Mode:               stripe.String("payment"),
-		SuccessURL:         stripe.String(common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "complete", campaignIDString)),
-		CancelURL:          stripe.String(common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "cancelled", campaignIDString)),
-		CustomerEmail:      stripe.String(organizer.Email),
-		ExpiresAt:          stripe.Int64(time.Now().Add(promotionCheckoutExpiration).Unix()),
-		PaymentMethodTypes: []*string{stripe.String("card")},
-		Metadata:           map[string]string{"pulse_promotion_campaign_id": campaignIDString},
-		PaymentIntentData:  &stripe.CheckoutSessionCreatePaymentIntentDataParams{Metadata: map[string]string{"pulse_promotion_campaign_id": campaignIDString}, ReceiptEmail: stripe.String(organizer.Email)},
-		LineItems:          []*stripe.CheckoutSessionCreateLineItemParams{{Quantity: stripe.Int64(1), PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{Currency: stripe.String("ron"), UnitAmount: stripe.Int64(int64(plan.AmountRon) * 100), ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{Name: stripe.String("Promovare SPOTTR - " + plan.Name), Description: stripe.String(event.Title + " - " + plan.Placement)}}}},
-	}
-	params.SetIdempotencyKey("pulse-promotion-" + campaignIDString)
-	session, err := h.client.V1CheckoutSessions.Create(r.Context(), params)
-	if err != nil {
-		_ = h.flagCheckoutReview(r.Context(), campaignID, "stripe_session_create_outcome_unknown", "", "", pgtype.Bool{})
+	// The reservation has committed. Persist the provider outcome even if the
+	// browser disconnects while Stripe is preparing its session.
+	session, err := h.publishPromotionCheckout(context.WithoutCancel(r.Context()), campaignID, stripeRequest, expiresAt)
+	switch err {
+	case errPromotionFiscalConfig:
+		router.RespondWithError(w, http.StatusServiceUnavailable, "Facturarea SPOTTR nu este disponibila momentan")
+		return
+	case errPromotionSessionPersistence:
+		router.RespondWithError(w, http.StatusInternalServerError, "Sesiunea Stripe nu a putut fi salvata")
+		return
+	case nil:
+	default:
 		router.RespondWithError(w, http.StatusBadGateway, "Sesiunea Stripe nu a putut fi creata")
 		return
 	}
-	if err := h.queries.SavePromotionCheckoutSession(r.Context(), db.SavePromotionCheckoutSessionParams{
-		ID:                      campaignID,
-		StripeCheckoutSessionID: pgtype.Text{String: session.ID, Valid: true},
-		StripeLivemode:          pgtype.Bool{Bool: session.Livemode, Valid: true},
-	}); err != nil {
-		expired, expireErr := h.client.V1CheckoutSessions.Expire(r.Context(), session.ID, nil)
-		if expireErr == nil && expired != nil && expired.Status == stripe.CheckoutSessionStatusExpired {
-			_ = h.queries.CancelPendingPromotionCampaign(r.Context(), campaignID)
-		} else {
-			_ = h.flagCheckoutReview(r.Context(), campaignID, "stripe_session_persistence_outcome_unknown", session.ID, "", pgtype.Bool{Bool: session.Livemode, Valid: true})
-		}
-		router.RespondWithError(w, http.StatusInternalServerError, "Sesiunea Stripe nu a putut fi salvata")
-		return
-	}
-	if session.Livemode && invoiceConfig.Provider == "" {
-		expired, expireErr := h.client.V1CheckoutSessions.Expire(r.Context(), session.ID, nil)
-		if expireErr == nil && expired != nil && expired.Status == stripe.CheckoutSessionStatusExpired {
-			_ = h.queries.CancelPendingPromotionCampaignForCheckout(r.Context(), db.CancelPendingPromotionCampaignForCheckoutParams{ID: campaignID, StripeCheckoutSessionID: session.ID})
-		} else {
-			_ = h.flagCheckoutReview(r.Context(), campaignID, "live_checkout_without_fiscal_config", session.ID, "", pgtype.Bool{Bool: true, Valid: true})
-		}
-		router.RespondWithError(w, http.StatusServiceUnavailable, "Facturarea SPOTTR nu este disponibila momentan")
-		return
-	}
-	router.RespondWithJSON(w, http.StatusCreated, map[string]string{"checkoutUrl": session.URL, "campaignId": campaignIDString})
+	h.respondWithPromotionCheckout(w, r, campaignID, session)
 }
 
 func (h *Handler) flagCheckoutReview(ctx context.Context, campaignID pgtype.UUID, reason, sessionID, paymentIntentID string, liveMode pgtype.Bool) error {
@@ -787,8 +839,14 @@ func (h *Handler) HandleListActive(w http.ResponseWriter, r *http.Request) {
 	items := make([]PromotedEventResponse, 0, len(rows))
 	for _, promotion := range rows {
 		row, err := h.queries.GetEventByID(r.Context(), db.GetEventByIDParams{UserID: userID, ID: promotion.EventID})
-		if err == nil {
-			items = append(items, PromotedEventResponse{CampaignID: common.UUIDToString(promotion.CampaignID), Placement: string(promotion.Placement), Event: eventapi.MapFromDBGetEvent(row)})
+		now := time.Now()
+		if err == nil && row.Status == "published" && row.EndTime.Time.After(now) && promotion.EndsAt.Time.After(now) {
+			items = append(items, PromotedEventResponse{
+				CampaignID: common.UUIDToString(promotion.CampaignID),
+				Placement:  string(promotion.Placement),
+				EndsAt:     promotion.EndsAt.Time,
+				Event:      eventapi.MapFromDBGetEvent(row),
+			})
 		}
 	}
 	router.RespondWithJSON(w, http.StatusOK, items)

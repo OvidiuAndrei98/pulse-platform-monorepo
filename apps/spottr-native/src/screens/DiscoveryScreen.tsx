@@ -25,7 +25,9 @@ import {
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import { categories, type Event, type EventFilters } from "../data/events";
-import { useEvents, seedEvent } from "../data/queries";
+import { useEvents, usePromotions, seedEvent } from "../data/queries";
+import { useEventClock } from "../data/useEventClock";
+import { useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { EventBrowseCard } from "../ui/EventBrowseCard";
 import {
@@ -36,9 +38,7 @@ import {
 import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
 import { EventsMapPanel } from '../map/EventsMapPanel';
-import { useQuery } from '@tanstack/react-query';
-import { eventsApi } from '../data/api';
-import { mixFeedPromotions } from '@packages/app-core/events/promotions';
+import { mixFeedPromotions, nextPromotionExpiry, promotionIsCurrent } from '@packages/app-core/events/promotions';
 import { VisiblePromotion, trackPromotion } from '../ui/VisiblePromotion';
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
 import type { RootParamList, TabsParamList } from "../navigation/types";
@@ -75,8 +75,9 @@ const dateKeys = [
 /** Focus changes fetch eligibility without rebuilding the glass search header. */
 function DiscoveryActivity({ query, view }: { query: EventFilters; view: string }) {
   const focused = useIsFocused();
+  const { ready } = useAuth('account');
   const { query: events, loadMore } = useEvents(query, focused);
-  useQuery({ queryKey: ['promotions'], enabled: focused, queryFn: ({ signal }) => eventsApi.promotions(signal) });
+  usePromotions(focused && ready && view === 'list');
   useEffect(() => { if (focused && view === 'map') loadMore(); }, [focused, view, events.data, events.isFetching, events.hasNextPage]);
   return null;
 }
@@ -141,9 +142,10 @@ export function DiscoveryScreen() {
   const loadVisibleList = useCallback(() => {
     if (pagination.current.view === 'list') pagination.current.loadMore();
   }, []);
-  const promotions = useQuery({ queryKey: ['promotions'], enabled: false, queryFn: ({ signal }) => eventsApi.promotions(signal) });
+  const promotions = usePromotions(false);
+  const now = useEventClock(undefined, nextPromotionExpiry(promotions.data ?? [], Date.now()));
   const [promotionSeed] = useState(() => String(Date.now()));
-  const feedPromotions = useMemo(() => (promotions.data ?? []).filter(p => p.placement === 'feed'), [promotions.data]);
+  const feedPromotions = useMemo(() => (promotions.data ?? []).filter(p => p.placement === 'feed' && promotionIsCurrent(p, Math.max(now, Date.now()))), [promotions.data, now]);
   const campaigns = useMemo(() => new Map(feedPromotions.map(p => [p.event.id, p.campaignId])), [feedPromotions]);
   const center=cityCenters[filters.city]??userLocation;
   const displayed = useMemo(() => mixFeedPromotions(eventItems, feedPromotions, promotionSeed, event => eventMatchesSearch(event,search) && (!filters.categories.length || filters.categories.includes(event.category)) && (!filters.vibes.length || filters.vibes.includes(event.vibe)) && (!filters.city || filters.city === event.city) && (!query.startsAfter || Date.parse(event.endTime) > Date.parse(query.startsAfter)) && (!query.startsBefore || Date.parse(event.startTime) < Date.parse(query.startsBefore)), 3).filter(event=>eventWithinDistance(event,center,filters.distance)), [eventItems, feedPromotions, promotionSeed, search, filters.categories, filters.vibes, filters.city, query.startsAfter, query.startsBefore, center, filters.distance]);

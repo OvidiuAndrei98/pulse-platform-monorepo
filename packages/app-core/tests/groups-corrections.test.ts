@@ -97,6 +97,48 @@ test('a legitimate empty success is distinct from a catalog failure and retry pr
 const actor=id(2),gid=id(3);
 const group=(outings:OutingPlan[]=[]):FriendGroup=>({id:gid,name:'Review group',ownerId:actor,status:'accepted',revision:1,lastSeq:0,unread:0,muted:false,visibleAfterSeq:0,joinedAt:'2026-11-01T00:00:00Z',members:[{userId:actor,username:'Review owner',status:'accepted'},{userId:id(4),username:'Review friend',status:'pending'}],outings,outingsHasMore:false});
 
+test('a failed vote on one card leaves another card and the composer usable throughout',async()=>{
+ const first=deferred<unknown>(),started:string[]=[],busy:boolean[]=[];
+ const store=setup(async(path,method)=>{
+  if(method==='POST'){
+   started.push(path);
+   return started.length===1?first.promise:{ok:true};
+  }
+  return path.endsWith('/messages')?{items:[],hasMore:false}:group();
+ });
+ await store.load(gid);
+ const stop=store.subscribe(()=>busy.push(store.getSnapshot().busy));
+ const failed=store.planAction(gid,id(40),'attendance',{answer:'yes',decisionRound:1},{feedback:'inline'});
+ const vote=store.planAction(gid,id(41),'vote',{eventId:id(49),answer:'yes'},{feedback:'inline'});
+ store.draft(gid,'See you there');
+ const sent=store.send(gid),duplicate=store.send(gid);
+ assert.equal(await duplicate,undefined);
+ assert.deepEqual(started,['/outings/plans/'+id(40)+'/attendance']);
+ first.reject({status:503});
+ await assert.rejects(failed,GroupActionError);
+ assert.deepEqual(await vote,{ok:true});assert.deepEqual(await sent,{ok:true});
+ stop();
+ assert.deepEqual(started,['/outings/plans/'+id(40)+'/attendance','/outings/plans/'+id(41)+'/vote','/outings/groups/'+gid+'/messages']);
+ assert.ok(busy.length>0);assert.ok(busy.every(value=>!value));
+ assert.equal(store.getSnapshot().error,null);
+ assert.equal(store.getSnapshot().drafts[gid],'');
+});
+
+test('queued inline card actions cannot write after the active account changes',async()=>{
+ const first=deferred<unknown>(),started:string[]=[];let active=true;
+ const request:OutingsRequest=async(path,method)=>{
+  if(method==='POST'){started.push(path);return first.promise as any}
+  return (path.endsWith('/messages')?{items:[],hasMore:false}:group()) as any;
+ };
+ const store=new GroupsStore(request,()=>active,()=>id(50));
+ await store.load(gid);
+ const one=store.planAction(gid,id(40),'attendance',{answer:'yes',decisionRound:1},{feedback:'inline'});
+ const two=store.planAction(gid,id(41),'attendance',{answer:'no',decisionRound:1},{feedback:'inline'});
+ active=false;first.resolve({ok:true});
+ assert.deepEqual(await Promise.all([one,two]),[undefined,undefined]);
+ assert.deepEqual(started,['/outings/plans/'+id(40)+'/attendance']);
+});
+
 test('existing-group matching counts pending invitations without accepting them or matching extra people',()=>{
  const original=group();
  assert.equal(findMatchingFriendGroup([original],actor,[id(4)])?.id,gid);

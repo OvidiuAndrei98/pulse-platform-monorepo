@@ -325,7 +325,9 @@ async function run() {
       if (width < 768) {
         await checkSheet('[data-vaul-drawer]', width);
         if (kind === 'upcoming') {
-          await evaluate("{ const ticket = document.querySelector('[data-vaul-drawer] input[type=radio]'); if (!ticket.checked) ticket.click(); }");
+          const addTicket = "document.querySelector('[data-vaul-drawer] button[data-testid^=event-ticket-][data-testid$=-plus]:not(:disabled)')";
+          await until(addTicket);
+          await evaluate(`${addTicket}.click()`);
           await until("document.querySelector('[data-vaul-drawer] [data-event-sheet-actions]').textContent.includes('Continue')");
         }
         assert.ok(await evaluate(`(() => {

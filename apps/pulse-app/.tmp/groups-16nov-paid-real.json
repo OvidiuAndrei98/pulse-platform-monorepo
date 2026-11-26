@@ -6,22 +6,22 @@
   ],
   "requests": [
     {
-      "route": "/users/me/tickets",
-      "method": "GET",
-      "status": 200
-    },
-    {
       "route": "/outings/transfers",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/1ad6f952-32b0-4923-ba75-06f282975d17",
+      "route": "/users/me/tickets",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/1ad6f952-32b0-4923-ba75-06f282975d17/messages",
+      "route": "/outings/groups/19f4d533-0bfc-4c86-acc7-b1711bd2d8d7",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "route": "/outings/groups/19f4d533-0bfc-4c86-acc7-b1711bd2d8d7/messages",
       "method": "GET",
       "status": 200
     },
@@ -31,38 +31,80 @@
       "status": 200
     },
     {
-      "route": "/outings/plans/872eab21-0240-498d-a867-b53fa134f59e",
+      "route": "/outings/plans/23e798d9-311c-4f28-9ca4-41d7fb6996cb",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/plans/872eab21-0240-498d-a867-b53fa134f59e",
+      "route": "/outings/plans/23e798d9-311c-4f28-9ca4-41d7fb6996cb",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/events/e7533fff-fe52-4977-9e48-2c8effdc326f",
+      "route": "/events/8d7a4119-f2ee-4a80-9fdd-b0819c650ee6",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/events/e7533fff-fe52-4977-9e48-2c8effdc326f/tickets/purchase",
+      "route": "/events/8d7a4119-f2ee-4a80-9fdd-b0819c650ee6/tickets/purchase",
       "method": "POST",
       "status": 503
+    }
+  ],
+  "billing": [
+    {
+      "id": "_r_4_",
+      "value": "",
+      "invalid": null
+    },
+    {
+      "id": "_r_1_-email",
+      "value": "next-paid@example.test",
+      "invalid": "false"
+    },
+    {
+      "id": "_r_1_-billing-name",
+      "value": "Next QA Buyer",
+      "invalid": "false"
+    },
+    {
+      "id": "_r_1_-billing-address",
+      "value": "Strada Test 12",
+      "invalid": "false"
+    },
+    {
+      "id": "_r_1_-billing-city",
+      "value": "Cluj-Napoca",
+      "invalid": "false"
+    },
+    {
+      "id": "_r_1_-billing-county",
+      "value": "Cluj",
+      "invalid": "false"
+    },
+    {
+      "id": "_r_1_-billing-country",
+      "value": "Romania",
+      "invalid": "false"
+    },
+    {
+      "id": "",
+      "value": "on",
+      "invalid": null
     }
   ],
   "payload": {
     "items": [
       {
-        "ticketTypeId": "af2b48e2-c581-464a-984c-fe4d8996ace6",
+        "ticketTypeId": "711dffe9-7f16-4ce8-a99a-ce4e78d8994f",
         "quantity": 1
       }
     ],
     "outing": {
-      "planId": "872eab21-0240-498d-a867-b53fa134f59e",
+      "planId": "23e798d9-311c-4f28-9ca4-41d7fb6996cb",
       "decisionRound": 1,
       "recipientIds": [
-        "fb898f99-711a-40ad-9630-b0e30dbbc962"
+        "6840c888-d3cc-4297-9520-822f9ae4b14e"
       ],
       "extraConfirmed": true
     }

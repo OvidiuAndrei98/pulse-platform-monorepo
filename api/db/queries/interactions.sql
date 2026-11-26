@@ -113,39 +113,32 @@ DO UPDATE SET status = 'pending'
 WHERE friendships.status = 'declined';
 
 -- name: GetFriendRequests :many
-SELECT u.id, u.username, u.email, u.role, u.avatar_url, u.bio, u.created_at
+SELECT u.id, u.username, u.email, u.role, u.avatar_url, u.bio, u.created_at, f.request_id
 FROM friendships f
-JOIN users u ON (f.user_id = u.id AND f.friend_id = $1)
+JOIN users u ON (f.user_id = u.id AND f.friend_id = $1 AND u.is_active)
 WHERE f.status = 'pending';
 
--- name: AcceptFriendRequest :execrows
-UPDATE friendships
-SET status = 'accepted'
-WHERE user_id = sqlc.arg(requester_id) AND friend_id = sqlc.arg(recipient_id)
-  AND status = 'pending';
+-- name: IncomingFriendRequestID :one
+SELECT request_id FROM friendships
+WHERE user_id = sqlc.arg(requester_id) AND friend_id = sqlc.arg(recipient_id) AND status = 'pending';
 
--- name: DeclineFriendRequest :one
-WITH notice AS MATERIALIZED (
-    SELECT n.id FROM notifications n
-    WHERE n.user_id = sqlc.arg(recipient_id) AND n.actor_id = sqlc.arg(requester_id)
-      AND n.type = 'friend_request'
-    ORDER BY n.created_at DESC, n.id DESC
-    LIMIT 1
-), declined AS (
-    DELETE FROM friendships f
+-- name: RespondToCurrentFriendRequest :one
+WITH changed AS (
+    UPDATE friendships f SET status = sqlc.arg(response)::varchar
     WHERE f.user_id = sqlc.arg(requester_id) AND f.friend_id = sqlc.arg(recipient_id)
       AND f.status = 'pending'
-      AND (sqlc.narg(notification_id)::uuid IS NULL OR sqlc.narg(notification_id)::uuid = (SELECT id FROM notice))
-    RETURNING f.user_id
-), removed AS (
-    DELETE FROM notifications n
-    WHERE n.user_id = sqlc.arg(recipient_id) AND n.actor_id = sqlc.arg(requester_id)
-      AND n.type = 'friend_request' AND n.id = (SELECT id FROM notice)
-      AND EXISTS(SELECT 1 FROM declined)
-    RETURNING n.id
+      AND (f.request_id = sqlc.narg(request_id)::uuid OR (
+        sqlc.narg(request_id)::uuid IS NULL AND EXISTS (
+            SELECT 1 FROM notifications n WHERE n.id = sqlc.narg(notification_id)::uuid
+              AND n.friendship_request_id = f.request_id AND n.user_id = f.friend_id
+              AND n.actor_id = f.user_id AND n.type = 'friend_request'
+        )
+      ))
+    RETURNING f.request_id
 )
-SELECT EXISTS(SELECT 1 FROM declined) AS declined,
-       ARRAY(SELECT id FROM removed)::uuid[] AS notification_ids;
+SELECT EXISTS (SELECT 1 FROM changed) AS changed,
+       ARRAY(SELECT n.id FROM notifications n JOIN changed c ON c.request_id = n.friendship_request_id
+             WHERE n.type = 'friend_request')::uuid[] AS notification_ids;
 
 -- name: ConnectFriends :exec
 WITH existing AS (

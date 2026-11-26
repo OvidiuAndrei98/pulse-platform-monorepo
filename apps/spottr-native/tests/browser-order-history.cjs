@@ -66,7 +66,7 @@ withBrowser(async ({ base, call, evaluate, until, click, capture, errors }) => {
     // request fresh server state rather than keep a paid/refund status forever.
     await evaluate(`window.__orders.rows[0].status='completed'`);
     await click('account-back'); await until(`location.pathname==='/users/me'`);
-    await click('profile-tickets-tab-history');
+    // Orders are a separate entry on Profile; Active/History lives in See all.
     const ordersButton = `Array.from(document.querySelectorAll('[role="button"]')).find(e=>e.textContent.includes('View orders'))`;
     await until(ordersButton); await evaluate(`${ordersButton}.click()`);
     await until(row('invoice', 2));
@@ -77,13 +77,13 @@ withBrowser(async ({ base, call, evaluate, until, click, capture, errors }) => {
     await until(`${row('invoice', 2)}?.textContent.includes('Refunded')`);
   }
   await navigate('/users/me/invoices?empty=1');
-  await until(`document.body.innerText.includes('No payment attempts yet.')`, 60000);
+  await until(`document.body?.innerText.includes('No payment attempts yet.')`, 60000);
   assert.equal(await evaluate(`!!document.querySelector('[data-testid^="invoice-"]')`), false);
   assert.equal(await evaluate(`document.body.innerText.includes('Total paid') || document.body.innerText.includes('Waiting to be issued')`), false);
   await snapshot('-invoices-abandoned-empty');
 
   await navigate('/dashboard/purchases?role=organizer');
-  const tab = `Array.from(document.querySelectorAll('button,[role="tab"]')).find(e=>/^Orders\s*6$/.test(e.textContent.trim()))`;
+  const tab = `Array.from(document.querySelectorAll('button,[role="tab"],[role="button"]')).find(e=>/^Orders\\s*\\(?6\\)?$/.test(e.textContent.trim()))`;
   await until(tab, 60000); await evaluate(`${tab}.click()`); await until(row('order', 9));
   for (const n of [2, 3, 4]) {
     assert.equal(await evaluate(`!!${row('order', n)}`), false, 'Unsubmitted reservation must stay invisible');

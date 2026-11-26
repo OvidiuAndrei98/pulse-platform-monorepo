@@ -1,9 +1,47 @@
 import type { components } from "@packages/api-client/schema";
 
 type Notification = components["schemas"]["NotificationResponse"];
+type NotificationList = components["schemas"]["NotificationListResponse"];
+type IncomingRequest = Pick<components["schemas"]["PublicProfileResponse"], 'id' | 'friendRequestId'>;
 type Copy = (key: string, values?: Record<string, string | number>) => string;
 
+export async function reconcileFriendRequestNotices(
+  inbox: NotificationList,
+  loadRequests: () => Promise<readonly IncomingRequest[]>,
+): Promise<NotificationList> {
+  if (!inbox.items.some(item => item.type === 'friend_request')) return inbox;
+  // A sender can have several historical requests. Showing a notice requires
+  // the exact pending request ID, even when older inbox responses lack one.
+  const requests = await loadRequests().catch(() => []);
+  const current = new Map(requests.map(request => [request.id, request.friendRequestId]));
+  const latest = new Map<string, Notification>();
+  for (const item of inbox.items) {
+    if (item.type !== 'friend_request' || !item.actorId || !item.friendRequestId ||
+      current.get(item.actorId) !== item.friendRequestId) continue;
+    const previous = latest.get(item.actorId);
+    const difference = previous ? Date.parse(item.createdAt) - Date.parse(previous.createdAt) : 1;
+    if (!previous || difference > 0 || (difference === 0 && item.id > previous.id)) latest.set(item.actorId, item);
+  }
+  let unreadRemoved = 0;
+  const items = inbox.items.filter(item => {
+    const visible = item.type !== 'friend_request' || latest.get(item.actorId ?? '')?.id === item.id;
+    if (!visible && !item.isRead) unreadRemoved++;
+    return visible;
+  });
+  return items.length === inbox.items.length ? inbox : {...inbox, items, unreadCount: Math.max(0, inbox.unreadCount - unreadRemoved)};
+}
+
 export function notificationText(notification: Notification, t: Copy) {
+  if (notification.type === 'friend_event_tickets') {
+    const [first, second] = notification.friends?.slice(0, 2).map(friend => friend.username.trim()).filter(Boolean) ?? [];
+    const count = notification.friendCount ?? 0;
+    const event = notification.eventTitle ?? t('notifications.socialEvent');
+    const values = {first: first ?? '', second: second ?? '', count, others: count - 2, event};
+    const key = count === 1 && first && first.length <= 24 ? 'socialOne'
+      : !first || !second || first.length + second.length > 38 ? 'socialTotal'
+      : count === 2 ? 'socialTwo' : count === 3 ? 'socialThree' : 'socialMore';
+    return {title: '', body: t('notifications.' + key, values)};
+  }
   if(notification.type==='friend_group_invite')return {title:t('groups.invited'),body:t('groups.inviteBody',{name:notification.actorUsername||t('notifications.someone')})};
   if(notification.type==='friend_group_outing')return {title:t('groups.propose'),body:t('groups.proposedBody')};
   if(notification.type==='friend_group_message')return {title:t('groups.title'),body:t('groups.messageBody')};
@@ -20,11 +58,13 @@ export function notificationText(notification: Notification, t: Copy) {
   if (notification.type === "organizer_event") {
     return {
       title: t("notifications.organizerEventTitle"),
-      body: t("notifications.organizerEventBody", { name: notification.actorUsername || "SPOTTR" }),
+      body: notification.eventTitle
+        ? t('notifications.organizerEventNamedBody', {name:notification.actorUsername || 'SPOTTR', event:notification.eventTitle})
+        : t("notifications.organizerEventBody", { name: notification.actorUsername || "SPOTTR" }),
     };
   }
   if (notification.type === "ticket_purchased") {
-    return { title: t("notifications.ticketPurchasedTitle"), body: t("notifications.ticketPurchasedBody") };
+    return { title: notification.eventTitle ? t('notifications.ticketPurchasedNamedTitle', {event:notification.eventTitle}) : t("notifications.ticketPurchasedTitle"), body: t("notifications.ticketPurchasedBody") };
   }
   return { title: notification.title, body: notification.body };
 }

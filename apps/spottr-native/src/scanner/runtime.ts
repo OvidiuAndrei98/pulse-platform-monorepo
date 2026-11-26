@@ -6,7 +6,7 @@ import { createScannerApi } from './data';
 import { createOfflineScanner, serialLock, type Exclusive } from './offline';
 
 const localLock = serialLock();
-const exclusive: Exclusive = (key, task) => {
+const exclusive: Exclusive = async (key, task) => {
   if (Platform.OS !== 'web') return localLock(key, task);
   // AsyncStorage on web uses localStorage; Web Locks serialize different tabs.
   const locks = globalThis.navigator?.locks;

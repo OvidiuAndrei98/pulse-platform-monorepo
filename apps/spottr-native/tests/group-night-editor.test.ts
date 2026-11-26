@@ -38,7 +38,7 @@ test('a past persisted night cannot show a contradictory selected day or silentl
 });
 
 test('night editing remains a local draft until a successful server response',async()=>{
- const f=editor();f.change('2026-11-25');assert.equal(f.plan.outingDate,'2026-11-18');assert.equal(f.node('group-save-context').props.disabled,false);f.save();f.render();assert.equal(f.writes.length,1);assert.equal(f.writes[0].pid,'outing');assert.equal(f.writes[0].gid,'group');assert.equal(f.writes[0].body.date,'2026-11-25');assert.equal(f.writes[0].body.revision,7);assert.equal(f.node('group-save-context').props.busy,true);assert.equal(f.completed.length,0);
+ const f=editor();f.change('2026-11-25');assert.equal(f.plan.outingDate,'2026-11-18');assert.equal(f.node('group-save-context').props.disabled,false);f.save();f.render();assert.equal(f.writes.length,1);assert.equal(f.writes[0].pid,'outing');assert.equal(f.writes[0].gid,'group');assert.equal(f.writes[0].body.date,'2026-11-25');assert.equal(f.writes[0].body.revision,7);assert.equal(f.node('group-save-context').props.accessibilityState.busy,true);assert.equal(f.node('group-save-context').props.disabled,true);assert.equal(f.completed.length,0);
  f.response.resolve({...f.plan,outingDate:'2026-11-25',revision:8});await settle();assert.deepEqual(f.completed,['outing']);f.dispose();
 });
 

@@ -1,58 +1,113 @@
-import React, {useMemo, useState} from 'react';
-import {ScrollView, StyleSheet, View} from 'react-native';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {Plus, UsersRound} from 'lucide-react-native';
+import {SquarePen, UsersRound} from 'lucide-react-native';
+import {friendsInboxGroups} from '@packages/app-core/social/groupPresentation';
 import {useAuth} from '../auth/AuthProvider';
 import {usePreferences} from '../usePreferences';
 import {useGroups} from '../groups/useGroups';
-import {GroupRow} from '../groups/GroupsScreen';
-import { OutingAction as ActionButton } from '../outings/OutingPrimitives';
+import {ConversationRow} from '../groups/GroupContent';
+import {OutingAction as ActionButton} from '../outings/OutingPrimitives';
+import {GlassPressable} from '../ui/GlassPressable';
 import {Text} from '../ui/Text';
 import {Feedback, Loading} from '../ui/common';
-import {colors} from '../ui/theme';
+import {colors, screenPadding, tokens} from '../ui/theme';
 import {useNavbarScroll} from '../navigation/useNavbarScroll';
-import {friendsEventGroups} from '@packages/app-core/social/groupPresentation';
-import {EventPreview} from '../groups/GroupContent';
-import {MemberAvatar} from '../outings/OutingPrimitives';
+import {iosTabBarBottom, tabBarBottom, tabBarHeight} from '../navigation/tabCapsuleGeometry';
 import {FriendsListSheet} from './components';
 import {useSocial} from './useSocial';
 
-export function FriendsHome() {
-  const {user} = useAuth('account'); return <FriendsContent key={user?.id ?? 'guest'} />;
-}
-function FriendsContent() {
-  const {user, ready} = useAuth('account'), {copy} = usePreferences('copy'), safe = useSafeAreaInsets(), navigation = useNavigation<any>();
-  const social = useSocial(), plans = useGroups(), scroll = useNavbarScroll();
-  const [sheet, setSheet] = useState<'friends' | null>(null), [visible, setVisible] = useState(6);
-  const groups = useMemo(() => friendsEventGroups(social.feed.data ?? []), [social.feed.data]);
-  const planCards = useMemo(() => plans.groups.slice(0,3)
-    .map(group => <GroupRow key={group.id} group={group} onPress={() => navigation.navigate('FriendGroup', {id: group.id})} />), [plans.groups, navigation]);
-  const eventCards = groups.slice(0,visible).map(item => <EventPreview key={item.eventId} testID={'friends-event-'+item.eventId} title={item.eventTitle} imageUrl={item.eventBannerUrl} startTime={item.eventStartTime} location={item.eventLocation} city={item.eventCity} onPress={()=>navigation.navigate('Event',{id:item.eventId,presentation:'sheet'})}>
-    <View style={{gap:6,marginTop:4}}><View style={{flexDirection:'row',alignItems:'center'}}>{item.actors.slice(0,4).map((actor,index)=><View key={actor.actorId} style={{marginLeft:index?-8:0}}><MemberAvatar name={actor.actorUsername} userId={actor.actorId} uri={actor.actorAvatarUrl} size={28}/></View>)}{item.actors.length>4&&<Text style={[s.muted,{marginLeft:6}]}>+{item.actors.length-4}</Text>}</View>
-    <Text style={[s.muted,{fontSize:13,lineHeight:19}]}>{[item.ticketActors.length?copy('groups.friendsWithTickets',{count:item.ticketActors.length}):'',item.goingActors.length?copy('groups.friendsGoing',{count:item.goingActors.length}):''].filter(Boolean).join(' · ')}</Text></View>
-  </EventPreview>);
-  const organizer = user?.role === 'organizer', signIn = () => navigation.navigate('Auth', {returnTab: 'Friends'});
-  return <View testID="friends-hub" style={{flex: 1, backgroundColor: colors.bg}}>
-    <ScrollView {...scroll} contentContainerStyle={[s.page, {paddingTop: Math.max(28, safe.top), paddingBottom: safe.bottom + 128}]}>
-      <View style={s.header}><View style={{gap: 8, flex: 1}}><Text accessibilityRole="header" style={s.title}>{copy('friendsHub.title')}</Text></View>{user && !organizer && <ActionButton testID="friends-manage" tone="secondary" accessibilityLabel={copy('friendsHub.manage')} onPress={() => setSheet('friends')} style={{width: 48, paddingHorizontal: 0}}><UsersRound size={21} color="white" />{!!social.requests.data?.length && <Text style={s.badge}>{social.requests.data.length}</Text>}</ActionButton>}</View>
-      {!ready ? <Loading /> : !user ? <View style={s.section}><Text style={s.muted}>{copy('friendsHub.guestHint')}</Text><ActionButton title={copy('social.signIn')} onPress={signIn} /></View> : organizer ? <View style={s.section}><Text style={s.muted}>{copy('friendsHub.organizer')}</Text><ActionButton title={copy('nav.feed')} onPress={() => navigation.navigate('Tabs', {screen: 'Feed'})} /></View> : <>
-        <View style={{gap:8}}><View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text accessibilityRole="header" style={[s.heading,{flex:1}]}>{copy('groups.title')}</Text><ActionButton testID="friends-all-groups" title={copy('outings.v2.all')} tone="ghost" size="compact" onPress={()=>navigation.navigate('Groups')}/><ActionButton testID="friends-new-plan" accessibilityLabel={copy('groups.create')} icon={<Plus size={20}/>} style={{width:44,paddingHorizontal:0}} onPress={()=>navigation.navigate('Groups',{new:true})}/></View>
-          {plans.loading ? <Loading /> : plans.error ? <Feedback title={copy(plans.error)} retry={() => void plans.store.load()} /> : <>
-            {planCards}
-            {!plans.groups.length&&<View style={{gap:12,paddingVertical:16}}><Text style={s.heading}>{copy('groups.newGroup')}</Text><Text style={s.muted}>{copy('groups.empty')}</Text><ActionButton title={copy('groups.create')} tone="secondary" onPress={()=>navigation.navigate('Groups',{new:true})}/></View>}
-          </>}
-        </View>
 
-        <View style={{gap: 20}}><View style={{gap: 8}}><Text accessibilityRole="header" style={s.heading}>{copy('friendsHub.events')}</Text><Text style={s.muted}>{copy('friendsHub.eventsHint')}</Text></View>
-          {social.feed.isPending ? <Loading /> : social.feed.isError && !groups.length ? <Feedback title={copy('feedback.loadFailed')} retry={() => void social.feed.refetch()} /> : !groups.length ? <View style={s.section}><Text style={s.heading}>{copy('friendsHub.noEvents')}</Text><Text style={s.muted}>{copy('friendsHub.noEventsHint')}</Text><ActionButton title={copy('nav.feed')} tone="secondary" onPress={() => navigation.navigate('Tabs', {screen: 'Feed'})} /></View> : <>
-            {eventCards}
-            {visible < groups.length && <ActionButton title={copy('feed.loadMore')} tone="secondary" onPress={() => setVisible(count => count + 6)} />}
-          </>}
-        </View>
-      </>}
+export function FriendsHome() {
+  const {user} = useAuth('account');
+  return <FriendsContent key={user?.id ?? 'guest'} />;
+}
+
+function FriendsContent() {
+  const {user, ready} = useAuth('account');
+  const {copy} = usePreferences('copy');
+  const safe = useSafeAreaInsets();
+  const {fontScale} = useWindowDimensions();
+  const navigation = useNavigation<any>();
+  const social = useSocial({includeFeed:false}), plans = useGroups(), scroll = useNavbarScroll();
+  const [sheet, setSheet] = useState<'friends' | null>(null);
+  const leaving = useRef(false);
+  useEffect(() => navigation.addListener('focus', () => {leaving.current = false;}), [navigation]);
+  const jump = (screen: string, params?: object) => {
+    if (leaving.current || !navigation.isFocused()) return;
+    leaving.current = true;
+    navigation.navigate(screen, params);
+  };
+  const openFeed = () => jump('Tabs', {screen: 'Feed'});
+  const createGroup = () => jump('Groups', {new: true});
+  const organizer = user?.role === 'organizer';
+
+  const preview = useMemo(() => friendsInboxGroups(plans.groups), [plans.groups]);
+  const waitingForGroups = !plans.hasLoadedList && preview.length === 0;
+  const friendRequests = social.requests.data?.length ?? 0;
+  const friendListLabel = [copy('friendsHub.manage'), friendRequests ? copy('friendsHub.requests', {count: friendRequests}) : ''].filter(Boolean).join(', ');
+  const bottom = tabBarHeight + Math.max(safe.bottom, Platform.OS === 'ios' ? iosTabBarBottom(safe.bottom) : tabBarBottom) + tokens.spacing.md;
+  return <View testID="friends-hub" style={s.root}>
+    <ScrollView testID="friends-scroll" {...scroll} contentContainerStyle={[s.page, {paddingTop: Math.max(28, safe.top), paddingBottom: bottom}]} contentInsetAdjustmentBehavior="never">
+      <View style={s.header}>
+        <Text accessibilityRole="header" style={s.title}>{copy('friendsHub.title')}</Text>
+        {user && !organizer && <View style={s.headerActions}>
+          <GlassPressable testID="friends-manage" accessibilityRole="button" accessibilityLabel={friendListLabel} onPress={() => setSheet('friends')} style={s.circle}>
+            <UsersRound size={21} color={colors.text} />
+            {friendRequests > 0 && <View style={s.requestDot} pointerEvents="none" />}
+          </GlassPressable>
+          <GlassPressable testID="friends-new-plan" accessibilityRole="button" accessibilityLabel={copy('groups.create')} onPress={createGroup} style={s.circle}>
+            <SquarePen size={21} color={colors.accent} />
+          </GlassPressable>
+        </View>}
+      </View>
+      {!ready ? <Loading /> : !user ? <View style={s.accountNotice}><Text style={s.muted}>{copy('friendsHub.guestHint')}</Text><ActionButton title={copy('social.signIn')} onPress={() => jump('Auth', {returnTab: 'Friends'})} /></View>
+        : organizer ? <View style={s.accountNotice}><Text style={s.muted}>{copy('friendsHub.organizer')}</Text><ActionButton title={copy('nav.feed')} onPress={openFeed} /></View> : <>
+          <View style={s.section}>
+            {waitingForGroups ? (plans.listError ? <Feedback title={copy(plans.listError)} retry={() => void plans.store.load()} /> : <SectionPlaceholder />)
+              : preview.length > 0 ? <View testID="friends-conversations">
+                {preview.map((group, index) => <React.Fragment key={group.id}>
+                  {index > 0 && <View style={s.divider} />}
+                  <ConversationRow group={group} overview multiline={fontScale > 1.3} onPress={() => jump('FriendGroup', {id: group.id})} />
+                </React.Fragment>)}
+                {plans.groupsHasMore && <ActionButton title={copy('feed.loadMore')} disabled={plans.groupsLoadingMore}
+                  tone="ghost" onPress={() => void plans.store.loadMoreGroups()} />}
+              </View> : <View style={s.empty}>
+                <Text style={s.muted}>{copy('friendsHub.groupsEmpty')}</Text>
+                <ActionButton testID="friends-create-empty" title={copy('groups.create')} size="compact" style={s.emptyAction} onPress={createGroup} />
+              </View>}
+          </View>
+        </>}
     </ScrollView>
-    {sheet === 'friends' && user && !organizer && <FriendsListSheet social={social} close={() => setSheet(null)} openProfile={id => navigation.navigate('PublicProfile', {id})} manage={() => {setSheet(null); navigation.navigate('FriendsManage');}} />}
+    {sheet === 'friends' && user && !organizer && <FriendsListSheet social={social} close={() => setSheet(null)}
+      openProfile={id => jump('PublicProfile', {id})} manage={() => {setSheet(null); jump('FriendsManage');}} />}
   </View>;
 }
-const s = StyleSheet.create({page: {paddingHorizontal: 20, gap: 32, maxWidth: 760, width: '100%', alignSelf: 'center'}, header: {flexDirection: 'row', alignItems: 'center', gap: 16}, title: {fontSize: 28, lineHeight: 34, letterSpacing: -.7, color: colors.text, fontWeight: '600'}, heading: {fontSize: 18, color: colors.text, fontWeight: '600', letterSpacing: -.5}, muted: {fontSize: 14, lineHeight: 22, color: colors.muted}, section: {padding: 20, borderRadius: 24, borderWidth: 0, borderColor: colors.line, backgroundColor: colors.raised, gap: 16}, row: {flexDirection: 'row', gap: 12}, badge: {position: 'absolute', right: -4, top: -4, backgroundColor: colors.action, color: 'white', fontSize: 11, paddingHorizontal: 5, borderRadius: 20}});
+
+function SectionPlaceholder() {
+  const {copy} = usePreferences('copy');
+  return <View testID="friends-groups-loading" accessible accessibilityLabel={copy('common.loading')} accessibilityState={{busy: true}}>
+    <View style={s.placeholderGroup}><View style={s.placeholderAvatar} /><View style={s.placeholderText}><View style={s.placeholderLine} /><View style={[s.placeholderLine, s.shortLine]} /></View></View>
+  </View>;
+}
+const s = StyleSheet.create({
+  root: {flex: 1, backgroundColor: colors.bg},
+  page: {paddingHorizontal: screenPadding, gap: 28, maxWidth: 760, width: '100%', alignSelf: 'center'},
+  header: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: tokens.spacing.sm},
+  headerActions: {flexDirection: 'row', gap: tokens.spacing.sm, marginStart: 'auto'},
+  title: {fontSize: 32, lineHeight: 39, letterSpacing: -1, color: colors.text, fontWeight: '700', flexShrink: 1, maxWidth: '100%'},
+  circle: {width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line},
+  requestDot: {position: 'absolute', width: 7, height: 7, borderRadius: 4, top: 8, end: 8, backgroundColor: colors.accent},
+  section: {gap: tokens.spacing.md},
+  divider: {marginStart: 44 + tokens.spacing.md, height: StyleSheet.hairlineWidth, backgroundColor: colors.line},
+  muted: {fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 1},
+  empty: {gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs},
+  emptyAction: {alignSelf: 'flex-start', maxWidth: '100%'},
+  accountNotice: {padding: tokens.spacing.lg, borderRadius: tokens.radius.overlay, backgroundColor: colors.surface, gap: tokens.spacing.md},
+  placeholderGroup: {minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: tokens.spacing.md},
+  placeholderAvatar: {width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surface},
+  placeholderText: {flex: 1, gap: tokens.spacing.sm},
+  placeholderLine: {width: '55%', height: 12, borderRadius: 6, backgroundColor: colors.raised},
+  shortLine: {width: '35%'},
+});

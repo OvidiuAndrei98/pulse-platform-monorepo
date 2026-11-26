@@ -3,6 +3,7 @@ import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { HomeCarouselSkeleton } from "@/components/ui/loading";
+import { useActivePromotions } from "@/features/promotions/useActivePromotions";
 
 import { useEffect, useMemo, useState } from "react";
 import { SearchPopover } from "@/components/SearchPopover";
@@ -56,7 +57,7 @@ function selectEventsByIds(
     .slice(0, 8);
 }
 
-function trackFeedPromotion(
+function trackPromotion(
   campaign: PromotedEvent | undefined,
   metric: "impression" | "click",
 ) {
@@ -67,7 +68,7 @@ function trackFeedPromotion(
       campaign.campaignId,
       metric,
       viewerKey,
-    );
+    ).catch(() => undefined);
 }
 
 export default function Home() {
@@ -79,10 +80,7 @@ export default function Home() {
     !loading && !eventsLoading ? `nearby-location:${user?.properties.id ?? "guest"}` : null,
     () => requestCurrentLocation({ enableHighAccuracy: false, maximumAge: 5 * 60 * 1000, timeout: 8_000 }), null,
   );
-  const { data: promotedEvents } = useCachedClientQuery<PromotedEvent[]>(
-    !loading ? `promotions:${user?.properties.id ?? "guest"}` : null,
-    () => PublicEventsService.getPromotedEvents(), [],
-  );
+  const promotedEvents = useActivePromotions(user?.properties.id, !loading);
   const [promotionSeed] = useState(
     () => `${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
@@ -250,14 +248,8 @@ export default function Home() {
         {bannerPromotions.length > 0 && (
           <PromotedEventsHeroCarousel
             items={bannerPromotions}
-            onEventOpen={(campaign) => {
-              const viewerKey = sessionStorage.getItem("pulse:promotion-viewer");
-              if (viewerKey) void PublicEventsService.trackPromotion(campaign.campaignId, "click", viewerKey);
-            }}
-            onEventVisible={(campaign) => {
-              const viewerKey = sessionStorage.getItem("pulse:promotion-viewer");
-              if (viewerKey) void PublicEventsService.trackPromotion(campaign.campaignId, "impression", viewerKey);
-            }}
+            onEventOpen={(campaign) => trackPromotion(campaign, "click")}
+            onEventVisible={(campaign) => trackPromotion(campaign, "impression")}
           />
         )}
 
@@ -274,8 +266,8 @@ export default function Home() {
                 eagerImages={firstEventRail === liveEvents}
                 live
                 promotedEventIds={feedEventIds}
-                onEventOpen={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "click")}
-                onEventVisible={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "impression")}
+                onEventOpen={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "click")}
+                onEventVisible={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "impression")}
                 emptyMessage=""
                 seeAllHref="/events?date=Tonight"
               />
@@ -286,8 +278,8 @@ export default function Home() {
                 events={tonightForYou.slice(0, 8)}
                 eagerImages={firstEventRail === tonightForYou}
                 promotedEventIds={feedEventIds}
-                onEventOpen={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "click")}
-                onEventVisible={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "impression")}
+                onEventOpen={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "click")}
+                onEventVisible={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "impression")}
                 emptyMessage=""
                 seeAllHref="/events?date=Tonight"
               />
@@ -314,8 +306,8 @@ export default function Home() {
                 events={nearbyEvents.slice(0, 8)}
                 eagerImages={firstEventRail === nearbyEvents}
                 promotedEventIds={feedEventIds}
-                onEventOpen={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "click")}
-                onEventVisible={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "impression")}
+                onEventOpen={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "click")}
+                onEventVisible={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "impression")}
                 emptyMessage=""
               />
             )}
@@ -324,8 +316,8 @@ export default function Home() {
               events={upcomingEvents.slice(0, 8)}
               eagerImages={firstEventRail === upcomingEvents}
               promotedEventIds={feedEventIds}
-              onEventOpen={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "click")}
-              onEventVisible={(event) => trackFeedPromotion(feedCampaignsByEvent.get(event.id), "impression")}
+              onEventOpen={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "click")}
+              onEventVisible={(event) => trackPromotion(feedCampaignsByEvent.get(event.id), "impression")}
               emptyMessage={t("home.noUpcoming")}
             />
           </>

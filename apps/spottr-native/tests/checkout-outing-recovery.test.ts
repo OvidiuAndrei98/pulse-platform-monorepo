@@ -18,6 +18,7 @@ async function checkout(cause:unknown){
   'expo-crypto':{getRandomBytes:(size:number)=>new Uint8Array(size).fill(++random)},
   '@react-navigation/native':{usePreventRemove:()=>{}},'react-native-safe-area-context':{useSafeAreaInsets:()=>({bottom:0,top:0})},
   '../ui/haptics':{haptic:()=>{}},'./paymentSheet':{},'./paymentRecoveryStorage':{},'./nativePayment':{},
+  './simulatorPayment':{simulatorPaymentOrigin:undefined},
   '../auth/AuthProvider':{useAuth:()=>({ready:true,user:{id:'buyer',username:'Buyer QA',email:'buyer@example.test'},controller}),accountApi:async(url:string,options:any)=>{if(url==='/users/me/billing-details')return {details:null};writes.push({url,options});if(defer)await reply.promise;throw cause}},
   '../data/queries':{useEvent:()=>({data:event,isFetching:false,isError:false,refetch:async()=>{}}),queryClient:{invalidateQueries:()=>{}}},
   '../data/useEventClock':{useEventClock:()=>Date.now()},'../usePreferences':{usePreferences:()=>({copy:(key:string)=>key,language:'en'})},

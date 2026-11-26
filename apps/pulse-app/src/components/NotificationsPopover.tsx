@@ -65,7 +65,7 @@ export function NotificationsPopover() {
   }, [open]);
 
   const openNotification = (notification: AppNotification) => {
-    if (!notification.isRead) markRead(notification.id);
+    if (!notification.isRead) markRead(notification);
     setOpen(false);
     if(notification.type.startsWith('friend_group_')){
       window.dispatchEvent(new Event('spottr:layer-navigation'));
@@ -97,6 +97,7 @@ export function NotificationsPopover() {
             key="bell"
             layoutId="notif-morph"
             type="button"
+            data-testid="home-notifications"
             aria-label={t("notifications.title")}
             onClick={() => { setOpen(true); void refresh(); }}
             className="relative grid h-10 w-10 place-items-center overflow-hidden rounded-full border border-white/15 bg-white/[0.06] text-foreground transform-gpu"
@@ -150,6 +151,7 @@ export function NotificationsPopover() {
             </div>
 
             <motion.ul
+              data-testid="notifications-list"
               initial="hidden"
               animate="show"
               exit="hidden"
@@ -173,7 +175,9 @@ export function NotificationsPopover() {
                   {t("notifications.empty")}
                 </li>
               ) : (
-                notifications.map((notification) => (
+                notifications.map((notification) => {
+                  const content = notificationText(notification, t);
+                  return (
                   <motion.li
                     key={notification.id}
                     variants={{
@@ -181,27 +185,27 @@ export function NotificationsPopover() {
                       show: { opacity: 1, y: 0 },
                     }}
                   >
-                    <button type="button" onClick={() => openNotification(notification)} className={`flex w-full gap-3 rounded-2xl px-3 py-3 text-left transition-colors duration-150 hover:bg-white/5 ${notification.isRead ? "" : "bg-primary/[0.05]"}`}>
+                    <button type="button" data-testid={'notification-' + notification.id} onClick={() => openNotification(notification)} className={`flex w-full gap-3 rounded-2xl px-3 py-3 text-left transition-colors duration-150 hover:bg-white/5 ${notification.isRead ? "" : "bg-primary/[0.05]"}`}>
                     <NotificationIcon notification={notification} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-medium">
-                          {notificationText(notification, t).title}
-                        </p>
+                        {content.title && <p className="min-w-0 break-words text-sm font-medium">{content.title}</p>}
                         <span className="shrink-0 text-[11px] text-muted-foreground">
-                          {formatNotificationTime(notification.createdAt, t, formatEventDateShort)}
+                          {formatNotificationTime(notification.activityAt ?? notification.createdAt, t, formatEventDateShort)}
                         </span>
                       </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {notificationText(notification, t).body}
+                      <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                        {content.body}
                       </p>
                     </div>
+                    {notification.eventImageUrl && ['friend_event_tickets', 'organizer_event'].includes(notification.type) &&
+                      <img src={notification.eventImageUrl} alt="" className="h-10 w-8 shrink-0 rounded-lg object-cover" />}
                     {!notification.isRead && (
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                      <span aria-label={t("notifications.unreadItem")} className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                     )}
                     </button>
                   </motion.li>
-                ))
+                )})
               )}
             </motion.ul>
           </motion.div>
@@ -212,6 +216,14 @@ export function NotificationsPopover() {
 }
 
 function NotificationIcon({ notification }: { notification: AppNotification }) {
+  if (notification.type === "friend_event_tickets" && notification.friends?.length) {
+    const people = notification.friends.slice(0, 2);
+    return <span className="relative mt-0.5 h-8 w-8 shrink-0" aria-hidden>
+      {people.map((person, index) => <span key={person.id} className={`absolute grid place-items-center overflow-hidden rounded-full border border-background bg-muted text-xs font-semibold ${people.length === 1 ? "inset-0" : index ? "bottom-0 right-0 h-5 w-5" : "left-0 top-0 h-5 w-5"}`}>
+        {person.avatarUrl ? <img src={person.avatarUrl} alt="" className="h-full w-full object-cover" /> : person.username.slice(0, 1).toUpperCase()}
+      </span>)}
+    </span>;
+  }
   if (notification.actorAvatarUrl) {
     return (
       <div className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full border border-primary/30 bg-primary/10">

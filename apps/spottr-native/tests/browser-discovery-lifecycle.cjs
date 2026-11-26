@@ -7,7 +7,8 @@ const { withBrowser } = require('./browser-harness.cjs');
 // Exercise the real scene owner with React's reconciler and RN Web FlatList.
 // The map probe counts the native map/location initialization that a remount
 // would repeat; platform-specific native projection is tested separately.
-const app = path.resolve(__dirname, '..'), dist = path.join(app, 'dist');
+const app = path.resolve(__dirname, '..');
+const dist = path.resolve(__dirname, process.env.SPOTTR_WEB_DIST || '../dist');
 fs.mkdirSync(dist, { recursive: true });
 buildSync({ absWorkingDir: app, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic',
   alias: { 'react-native': 'react-native-web' }, define: { 'process.env.NODE_ENV': '"production"' },

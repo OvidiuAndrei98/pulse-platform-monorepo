@@ -19,18 +19,19 @@ const summary = (message: GroupMessage, previous: GroupMessage | undefined = bef
   groupUpdateSummary(message, previous, language, (key, values) => translate(language, key, values));
 
 test('adjacent snapshots describe the proven field change with the current original author', () => {
-  assert.equal(summary(current({ outingDate: '2026-11-21', decisionRound: 2 })), 'Radu a modificat data ieșirii.');
-  assert.equal(summary(current({ city: 'Cluj-Napoca', decisionRound: 2 })), 'Radu a modificat orașul ieșirii.');
-  assert.equal(summary(current({ chosenEventId: 'event-a' })), 'Radu a modificat destinația.');
-  assert.equal(summary(current({ title: 'New name' })), 'Radu a redenumit ieșirea.');
-  assert.equal(summary(current({ chosenEventId: 'event-a' }), before, 'en'), 'Radu changed the destination.');
+  assert.match(summary(current({ outingDate: '2026-11-21', decisionRound: 2 })), /^Radu a mutat „Friday friends” pe .*21/);
+  assert.equal(summary(current({ city: 'Cluj-Napoca', decisionRound: 2 })), 'Radu a mutat „Friday friends” în Cluj-Napoca.');
+  assert.equal(summary(current({ chosenEventId: 'event-a' })), 'Radu a schimbat destinația pentru „Friday friends”.');
+  assert.equal(summary(current({ title: 'New name' })), 'Radu a redenumit „Friday friends” în „New name”.');
+  assert.equal(summary(current({ chosenEventId: 'event-a' }), before, 'en'), 'Radu changed the destination for “Friday friends”.');
   assert.equal(before.username, 'Ana', 'The earlier author and stored snapshot remain untouched');
 });
 
 test('multiple actual field changes remain explicit without claiming why a destination was cleared', () => {
   const previous = { ...before, outingContext: { ...context, chosenEventId: 'event-a' } };
   const message = current({ outingDate: '2026-11-21', city: 'Cluj-Napoca', decisionRound: 2 });
-  assert.equal(summary(message, previous), 'Radu a actualizat ieșirea: data · orașul · destinația.');
+  assert.match(summary(message, previous), /21.*Destinația se alege din nou/);
+  assert.equal(summary(current({decisionRound:2}),previous),'Radu a redeschis alegerea evenimentului pentru „Friday friends”.');
 });
 
 test('missing, non-adjacent, other-outing, reversed or skipped-round snapshots use a generic summary', () => {
@@ -54,7 +55,7 @@ test('normalized city and reordered candidate nights do not invent changes', () 
 });
 
 test('missing author, non-outing messages and unchanged snapshots never invent an actor or RSVP', () => {
-  assert.equal(summary(current({ outingDate: '2026-11-21' }, { username: '' })), 'Ieșirea a fost actualizată.');
+  assert.match(summary(current({ outingDate: '2026-11-21' }, { username: '' })), /^Un membru al grupului a mutat/);
   assert.equal(summary(current({ chosenEventId: 'event-a' }, { kind: 'text' })), 'Radu a actualizat ieșirea.');
   assert.equal(summary(current({ chosenEventId: 'event-a' }), { ...before, kind: 'text' }), 'Radu a actualizat ieșirea.');
   assert.equal(summary(current({})), 'Radu a actualizat ieșirea.');

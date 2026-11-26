@@ -128,11 +128,12 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
     };
     const loaded = () => { if (!disposed) { render(); focus(); } };
     const dismiss = () => latest.current.onSelect(null);
-    map.on('error',failed); map.on('sourcedata',recovered); map.on('load',loaded); map.on('move',move); map.on('moveend',render); map.on('click',dismiss);
-    const observer = new ResizeObserver(() => { if (!disposed) { map.resize(); move(); } }); observer.observe(node);
+    // MapLibre already observes its container when trackResize is enabled.
+    // A second synchronous observer can resize the same subtree during delivery.
+    map.on('error',failed); map.on('sourcedata',recovered); map.on('load',loaded); map.on('move',move); map.on('moveend',render); map.on('resize',move); map.on('click',dismiss);
     render();
     const dispose = () => {
-      disposed=true; if(errorTimer)clearTimeout(errorTimer); observer.disconnect();
+      disposed=true; if(errorTimer)clearTimeout(errorTimer);
       markers.forEach(marker => marker.remove()); markers.clear(); map.remove();
       latest.current.onReady?.(null);
     };

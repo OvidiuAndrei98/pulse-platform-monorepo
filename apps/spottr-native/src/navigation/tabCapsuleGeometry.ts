@@ -1,6 +1,9 @@
 // Resting proportions and bounded visual deformation. Position springs remain
 // in tabCapsuleSpring / FixedCapsuleTabBar; neither travel nor hit areas resize.
 export const tabBarInset = 4;
+export const tabBarHeight = 62;
+export const tabBarBottom = 20;
+export const iosTabBarBottom = (safeBottom: number) => Math.max(12, safeBottom - 12);
 export const tabCapsuleEdgeMargin = tabBarInset + 1;
 export const tabCapsuleSpacingRatio = 1.15;
 

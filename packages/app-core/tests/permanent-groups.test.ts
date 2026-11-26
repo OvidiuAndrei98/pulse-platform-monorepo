@@ -1,14 +1,78 @@
 import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
-import {GroupsStore,groupReadinessLabel,groupTicketReadiness,parseGroups,parseMessages,type FriendGroup} from '../src/social/groups';
+import {GroupsStore,groupReadinessLabel,groupTicketAvailability,groupTicketReadiness,groupViewFeedback,parseGroups,parseMessages,type FriendGroup} from '../src/social/groups';
 import type {OutingsRequest,OutingPlan} from '../src/outings/model';
 const id=(n:number)=>`11111111-1111-4111-8111-${String(n).padStart(12,'0')}`;
 const gid=id(1),actor=id(2);
 const group=(patch:Partial<FriendGroup>={}):FriendGroup=>({id:gid,name:'Group QA',ownerId:actor,status:'accepted',revision:1,lastSeq:0,unread:0,muted:false,visibleAfterSeq:0,joinedAt:'2026-11-01T00:00:00Z',members:[{userId:actor,username:'Member QA',status:'accepted'}],preview:'',outings:[],outingsHasMore:false,...patch});
 const message=(seq:number)=>({id:id(1000+seq),requestId:id(2000+seq),seq,senderId:actor,username:'Member QA',kind:'text',content:'QA '+seq,createdAt:'2026-11-14T20:00:00Z'});
 const clone=<T>(value:T):T=>JSON.parse(JSON.stringify(value));
+test('group ticket actions respect sale availability and distinguish a missing status from a known closed sale',()=>{
+ assert.equal(groupTicketAvailability(), 'unavailable');
+ assert.equal(groupTicketAvailability({available:true}), 'unavailable');
+ assert.equal(groupTicketAvailability({available:true,ticketAvailability:'on_sale'}), 'on_sale');
+ assert.equal(groupTicketAvailability({available:true,ticketAvailability:'external'}), 'external');
+ assert.equal(groupTicketAvailability({available:false,ticketAvailability:'on_sale'}), 'unavailable');
+ assert.equal(groupTicketAvailability({available:false,ticketAvailability:'external'}), 'unavailable');
+ assert.equal(groupTicketAvailability({available:false,ticketAvailability:'sold_out'}), 'sold_out');
+});
 const deferred=<T>()=>{let resolve!:(v:T)=>void;const promise=new Promise<T>(r=>{resolve=r});return{resolve,promise}};
 function setup(handler:(path:string,method:string,body:any)=>Promise<any>){let current=true,key=9000;const store=new GroupsStore(handler as OutingsRequest,()=>current,()=>id(key++));return {store,end:()=>{current=false;store.dispose()}}}
+test('group list keeps its first-load state independent of details and refresh errors',async()=>{
+ let failList=true;
+ const {store}=setup(async path=>{
+  if(path==='/outings/groups'){
+   if(failList)throw Object.assign(Error('network'),{status:503});
+   return [];
+  }
+  return path.endsWith('/messages')?{items:[],hasMore:false,revision:1}:group();
+ });
+ await store.load();
+ assert.equal(store.getSnapshot().hasLoadedList,false);
+ assert.ok(store.getSnapshot().listError);
+ assert.equal(store.getSnapshot().error,null,'a list refresh must not display an error inside an open conversation');
+ await store.load(gid);
+ assert.equal(store.getSnapshot().hasLoadedList,false);
+ assert.ok(store.getSnapshot().listError);
+ failList=false;
+ await store.load();
+ assert.equal(store.getSnapshot().hasLoadedList,true);
+ assert.equal(store.getSnapshot().listError,null);
+ assert.deepEqual(store.getSnapshot().groups,[]);
+ failList=true;
+ await store.load();
+ assert.equal(store.getSnapshot().hasLoadedList,true,'a previously verified empty list also survives a transient refresh failure');
+});
+test('a successful group-list poll does not clear an unrelated action failure',async()=>{
+ const {store}=setup(async(_path,method)=>{
+  if(method==='POST')throw Object.assign(Error('network'),{status:503});
+  return [];
+ });
+ await store.create('Friday',[actor]);
+ const actionError=store.getSnapshot().error;
+ assert.ok(actionError);
+ await store.load();
+ assert.equal(store.getSnapshot().listError,null);
+ assert.equal(store.getSnapshot().error,actionError);
+});
+test('an authoritative refusal invalidates previously loaded group and message data for that session',async()=>{
+ let allowed=true;
+ const {store}=setup(async path=>{
+  if(path.endsWith('/messages'))return {items:[message(1)],hasMore:false,revision:1};
+  if(path.endsWith('/'+gid))return group({lastSeq:1});
+  if(!allowed)throw Object.assign(Error('forbidden'),{status:403});
+  return [group({lastSeq:1})];
+ });
+ await store.load();
+ await store.load(gid);
+ assert.equal(store.getSnapshot().messages[gid]?.length,1);
+ allowed=false;
+ await store.load();
+ assert.equal(store.getSnapshot().hasLoadedList,false);
+ assert.ok(store.getSnapshot().listError);
+ assert.deepEqual(store.getSnapshot().groups,[]);
+ assert.equal(store.getSnapshot().messages[gid],undefined);
+});
 test('pending invitation payloads cannot include conversation previews or outings',()=>{
  assert.equal(parseGroups([group({status:'pending',joinedAt:undefined})])[0]!.status,'pending');
  assert.throws(()=>parseGroups([group({status:'pending',preview:'private'})]));
@@ -18,6 +82,107 @@ test('pending invitation payloads cannot include conversation previews or outing
 test('pending invite never fetches messages; joining does not manufacture attendance or an outing',async()=>{
  const calls:string[]=[];const {store}=setup(async(path,method)=>{calls.push(method+' '+path);return path==='/outings/groups'?[group({status:'pending',joinedAt:undefined})]:{}});
  await store.load();assert.equal(store.getSnapshot().groups[0]!.outings.length,0);assert.deepEqual(calls,['GET /outings/groups']);
+});
+test('a failed history read stays in its conversation, retains cached messages and can be retried',async()=>{
+ const other=id(8);
+ let fail=true;
+ const {store}=setup(async(path)=>{
+  if(path.includes('/messages')){
+   if(path.includes(gid)&&fail)throw Error('network');
+   return {items:path.includes(gid)?[message(1)]:[],hasMore:false};
+  }
+  return group({id:path.includes(other)?other:gid});
+ });
+ await store.load(gid);
+ assert.equal(store.getSnapshot().messages[gid],undefined);
+ assert.equal(store.getSnapshot().error,null);
+ assert.deepEqual(store.getSnapshot().messageErrors[gid],{key:'groups.messagesLoadFailed',older:false});
+ await store.load(other);
+ assert.deepEqual(store.getSnapshot().messages[other],[]);
+ assert.equal(store.getSnapshot().messageErrors[other],undefined);
+ fail=false;await store.loadMessages(gid);
+ const cached=store.getSnapshot().messages[gid];
+ assert.equal(cached?.[0]?.content,'QA 1');
+ assert.equal(store.getSnapshot().messageErrors[gid],undefined);
+ fail=true;await store.load(gid);
+ assert.equal(store.getSnapshot().messages[gid],cached);
+ assert.equal(store.getSnapshot().messageErrors[gid]?.key,'groups.messagesLoadFailed');
+});
+test('a group read finishing after Back and an outing opened from a card only report errors in their own views',async()=>{
+ const other=id(8),planId=id(30);
+ const delayed=deferred<void>();
+ let failDetail=false,failPlan=true;
+ const {store}=setup(async path=>{
+  if(path.startsWith('/outings/plans/')){
+   if(failPlan)throw Error('offline');
+   return outing(30);
+  }
+  if(path.endsWith('/messages'))return {items:[message(1)],hasMore:false};
+  if(path==='/outings/groups')return [group(),group({id:other})];
+  if(path.endsWith(gid)&&failDetail){await delayed.promise;throw Error('offline')}
+  return group({id:path.endsWith(gid)?gid:other});
+ });
+ await store.load();
+ await store.load(gid);
+ const cached=store.getSnapshot().messages[gid];
+ failDetail=true;
+ const leaving=store.load(gid);
+ await store.load();
+ await store.load(other);
+ delayed.resolve();
+ await leaving;
+ const afterBack=store.getSnapshot();
+ assert.equal(afterBack.messages[gid],cached);
+ assert.equal(groupViewFeedback(afterBack).error,null);
+ assert.equal(groupViewFeedback(afterBack,other).error,null);
+ assert.equal(groupViewFeedback(afterBack,gid).error,'groups.groupLoadFailed');
+ failDetail=false;
+ await store.load(gid);
+ await store.loadPlan(gid,planId);
+ assert.equal(groupViewFeedback(store.getSnapshot(),gid).error,null);
+ assert.equal(groupViewFeedback(store.getSnapshot(),gid,id(40)).error,null);
+ assert.equal(groupViewFeedback(store.getSnapshot(),gid,planId).error,'groups.planLoadFailed');
+ failPlan=false;
+ await store.loadPlan(gid,planId);
+ assert.equal(groupViewFeedback(store.getSnapshot(),gid,planId).error,null);
+});
+test('a failed send belongs to its destination when the caller returns to the group list',async()=>{
+ const {store}=setup(async(path,method)=>{
+  if(method==='POST')throw {status:503};
+  return path.endsWith('/messages')?{items:[],hasMore:false}:group();
+ });
+ await store.load(gid);
+ store.draft(gid,'Hello');
+ await store.send(gid);
+ const state=store.getSnapshot();
+ assert.ok(groupViewFeedback(state,gid).sendError);
+ assert.ok(groupViewFeedback(state,gid).actionError);
+ assert.equal(groupViewFeedback(state).actionError,null);
+ assert.equal(groupViewFeedback(state,id(8)).actionError,null);
+ assert.equal(state.sendErrorGroupId,gid);
+ assert.ok(groupViewFeedback(state).sendFailure,'The event picker can still report its own rejected share');
+});
+test('a completed write waits for a fresh group snapshot when a previous detail poll is still in flight',async()=>{
+ const oldRead=deferred<FriendGroup>(),freshRead=deferred<FriendGroup>();
+ let detailReads=0,posted=false;
+ const {store}=setup(async(path,method)=>{
+  if(method==='POST'){posted=true;return {ok:true}}
+  if(path.includes('/messages'))return {items:[],hasMore:false};
+  detailReads++;
+  if(detailReads===1)return group();
+  return detailReads===2?oldRead.promise:freshRead.promise;
+ });
+ await store.load(gid);
+ const poll=store.load(gid);
+ let acknowledged=false;
+ const written=store.action(gid,{action:'mute',muted:true}).then(()=>{acknowledged=true});
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.equal(posted,true);assert.equal(acknowledged,false);
+ oldRead.resolve(group());await poll;
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.equal(detailReads,3);assert.equal(acknowledged,false);
+ freshRead.resolve(group({muted:true,revision:2}));await written;
+ assert.equal(store.getSnapshot().groups[0]?.muted,true);
 });
 test('message retry keeps a stable client ID until acknowledgement, then permits an intentional repeat',async()=>{
  const writes:any[]=[];let fail=true,seq=0;const {store}=setup(async(path,method,body)=>{if(method==='POST'){writes.push(clone(body));if(fail){fail=false;throw Error('network')};seq++;return{ok:true}}if(path.endsWith('/messages'))return{items:seq?[message(seq)]:[],hasMore:false,revision:1};return group({lastSeq:seq})});
@@ -44,6 +209,31 @@ test('rejoin boundary also invalidates history when the removal was missed betwe
 });
 test('disposal aborts requests and late results cannot restore account data',async()=>{
  const result=deferred<any>();const {store,end}=setup(()=>result.promise);const pending=store.load();end();result.resolve([group()]);await pending;assert.deepEqual(store.getSnapshot().groups,[]);
+});
+
+test('creating a group does not return navigation data after logout during refresh', async () => {
+ const refresh = deferred<FriendGroup[]>();
+ const reading = deferred<void>();
+ const {store, end} = setup(async (_path, method) => {
+  if (method === 'POST') return group();
+  reading.resolve(undefined);
+  return refresh.promise;
+ });
+ const pending = store.create('Friday people', [id(3)]);
+ await reading.promise;
+ end();
+ refresh.resolve([group()]);
+ assert.equal(await pending, undefined);
+ assert.deepEqual(store.getSnapshot().groups, []);
+});
+
+test('a completed write cannot trigger navigation if its refresh confirms group access ended', async () => {
+ const {store} = setup(async (_path, method) => {
+  if (method === 'POST') return {ok: true};
+  throw {status: 403, code: 'GROUP_ACCESS_LOST'};
+ });
+ assert.equal(await store.action(gid, {action: 'rename', name: 'New name'}), undefined);
+ assert.ok(store.getSnapshot().revoked.includes(gid));
 });
 test('a large incoming batch leaves a fillable cursor gap rather than skipping private history',async()=>{
  let phase=0;const cursors:string[]=[];const page=(lo:number,hi:number)=>Array.from({length:hi-lo+1},(_,i)=>message(hi-i));

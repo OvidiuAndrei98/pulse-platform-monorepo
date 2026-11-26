@@ -2519,10 +2519,12 @@ export interface components {
             promoCode?: string;
             billingDetails: components["schemas"]["BillingDetailsPayload"];
             /**
-             * @description Omit for hosted web checkout; native uses hosted app return. native_sheet returns a direct connected-account PaymentIntent for PaymentSheet and requires Idempotency-Key.
+             * @description Omit for hosted web checkout. native uses the app return. native_sheet uses PaymentSheet and requires Idempotency-Key. native_web returns to an approved browser preview origin.
              * @enum {string}
              */
-            client?: "native" | "native_sheet";
+            client?: "native" | "native_sheet" | "native_web";
+            /** @description Required for native_web and only accepted with that client. Must be an origin approved by the payment API. */
+            returnOrigin?: string;
         };
         CreateEventCancellationPayload: {
             reason: string;
@@ -2611,6 +2613,11 @@ export interface components {
             eventId: string;
             /** @enum {string} */
             client?: "native" | "native-preview";
+            /**
+             * Format: int64
+             * @description Total shown to the organizer. If the catalog price differs, checkout returns PROMOTION_PRICE_CHANGED before reserving a campaign.
+             */
+            expectedTotalBani?: number;
             /** @enum {string} */
             plan: "one_day" | "thu_sat" | "full_week";
             /** @enum {string} */
@@ -3003,10 +3010,16 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        NotificationFriend: {
+            id: string;
+            username: string;
+            avatarUrl?: string | null;
+        };
         NotificationListResponse: {
             items: components["schemas"]["NotificationResponse"][];
             /** Format: int64 */
             unreadCount: number;
+            readSnapshot?: string;
         };
         NotificationResponse: {
             groupId?: string;
@@ -3022,6 +3035,16 @@ export interface components {
             isRead: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            activityAt: string;
+            /** Format: int64 */
+            activityVersion: number;
+            friendRequestId?: string;
+            eventTitle?: string;
+            eventImageUrl?: string;
+            /** Format: int64 */
+            friendCount?: number;
+            friends?: components["schemas"]["NotificationFriend"][];
         };
         OfflineTicketScanPayload: {
             clientScanId: string;
@@ -3451,6 +3474,8 @@ export interface components {
             campaignId: string;
             /** @enum {string} */
             placement: "home_banner" | "feed";
+            /** Format: date-time */
+            endsAt?: string;
             event: components["schemas"]["EventResponse"];
         };
         PromotionAvailabilityResponse: {
@@ -3529,6 +3554,8 @@ export interface components {
             updatedAt: string;
         };
         PromotionPlanResponse: {
+            /** @description True when checkout accepts expectedTotalBani and verifies it before reserving the campaign. */
+            acceptsExpectedTotal?: boolean;
             /** @enum {string} */
             id: "one_day" | "thu_sat" | "full_week";
             /** @enum {string} */
@@ -3559,6 +3586,7 @@ export interface components {
             organizerVerified: boolean;
             /** @enum {string} */
             relationship: "none" | "self" | "pending_sent" | "pending_received" | "friends";
+            friendRequestId?: string;
             followsOrganizer: boolean;
             /** Format: int64 */
             followerCount: number;
@@ -5427,7 +5455,9 @@ export interface operations {
     DashboardOperations_createPromotionCheckout: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6779,6 +6809,7 @@ export interface operations {
                     /** @enum {string} */
                     status: "accepted" | "declined";
                     notificationId?: string;
+                    requestId?: string;
                 };
             };
         };
@@ -6890,7 +6921,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    snapshot: string;
+                };
+            };
+        };
         responses: {
             /** @description The request has succeeded. */
             200: {
@@ -6914,7 +6951,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    activityVersion: number;
+                };
+            };
+        };
         responses: {
             /** @description The request has succeeded. */
             200: {
@@ -7001,7 +7045,10 @@ export interface operations {
     };
     FriendGroups_groups: {
         parameters: {
-            query?: never;
+            query?: {
+                beforeActivity?: string;
+                beforeGroup?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

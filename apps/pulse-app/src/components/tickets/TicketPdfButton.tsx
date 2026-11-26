@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { getAccessTokenSync } from "@/lib/native/sessionStorage";
 import type { PrintableTicket } from "./ticketDesign";
 import { createTicketPdf, downloadPdf } from "@packages/browser-core/tickets/ticketPdf";
 
@@ -17,11 +18,13 @@ export function TicketPdfButton({ ticket, className }: TicketPdfButtonProps) {
   const [hasError, setHasError] = useState(false);
 
   const handleDownload = async () => {
+    const token = getAccessTokenSync();
+    if (!token) return;
     setIsPreparing(true);
     setHasError(false);
     try {
       const pdf = await createTicketPdf([ticket], t, i18n.language);
-      downloadPdf(pdf.blob, pdf.fileName);
+      if (getAccessTokenSync() === token) downloadPdf(pdf.blob, pdf.fileName);
     } catch {
       setHasError(true);
     } finally {

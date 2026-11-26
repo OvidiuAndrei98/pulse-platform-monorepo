@@ -13,7 +13,7 @@ const symbols=(...names:string[])=>Object.fromEntries(names.map(name=>[name,name
 function fixture(){
  const h=hooks(),decision={current:'unanswered',canVote:true},react={...h.react,useState:(initial:any)=>[initial,()=>{}]};
  const native={...symbols('View','ActivityIndicator'),Platform:{OS:'ios'},StyleSheet:{create:(value:any)=>value,flatten,absoluteFill:{position:'absolute',top:0,bottom:0,left:0,right:0}}};
- const common:any={react:h.react,'react-native':native,'lucide-react-native':symbols('ChevronRight','Check','Plus','RotateCcw'),'expo-linear-gradient':symbols('LinearGradient'),'../usePreferences':{usePreferences:()=>({language:'en',copy:(key:string)=>({'groups.comingYes':"I'm coming",'groups.comingNo':'Not coming','groups.responseRetry':'Try again'}[key]??key)})},'../auth/AuthProvider':{useAuth:()=>({})},'../ui/theme':{tokens,colors},'../ui/Text':symbols('Text'),'../ui/common':symbols('EventImage'),'../outings/OutingPrimitives':symbols('OutingPressable','MemberAvatar'),'./groupStyles':{groupStyles:{}},'@packages/app-core/social/groupPresentation':{groupEventDate:()=> '20 Nov · 20:00',decisionState:()=>decision}};
+ const common:any={'./readPosterTone':{readGroupPosterTone:async()=>false},react:{...h.react,default:h.react},'react-native':native,'lucide-react-native':symbols('ChevronRight','Check','Plus','RotateCcw'),'expo-linear-gradient':symbols('LinearGradient'),'../usePreferences':{usePreferences:()=>({language:'en',copy:(key:string)=>({'groups.comingYes':"I'm coming",'groups.comingNo':'Not coming','groups.responseRetry':'Try again'}[key]??key)})},'../auth/AuthProvider':{useAuth:()=>({})},'../ui/theme':{tokens,colors},'../ui/Text':symbols('Text'),'../ui/common':symbols('EventImage'),'../outings/OutingPrimitives':symbols('OutingPressable','MemberAvatar'),'./groupStyles':{groupStyles:{}},'@packages/app-core/social/groupPresentation':{groupEventDate:()=> '20 Nov · 20:00',decisionState:()=>decision}};
  const content=modules(common).load(path.resolve(__dirname,'../src/groups/GroupContent.tsx'));
  const attendance=modules({...common,'./GroupContent':content,'./GroupActionSheet':symbols('GroupActionSheet'),'../ui/ActionButton':symbols('ActionButton')}).load(path.resolve(__dirname,'../src/groups/GroupOutingCard.tsx'));
  const action=modules({...common,react,'./AccentPressable':symbols('AccentPressable'),'./MotionPressable':symbols('MotionPressable'),'./Text':symbols('Text'),'./ActionTextContext':{ActionTextContext:{Provider:'Provider'}}}).load(path.resolve(__dirname,'../src/ui/ActionButton.tsx'));
@@ -27,7 +27,7 @@ async function layout(tree:any,width:number,glass:boolean,components:ReturnType<
  const y=await loadYoga(),covers:any[]=[],textNodes:any[]=[];
  const build=(element:any,inherited:any={}):any=>{
   if(element==null||element===false)return null;
-  if(element.type==='Provider')return build(element.props.children,inherited);
+  if(element.type==='Provider'||element.type==='provider')return build(element.props.children,inherited);
   if(element.type==='ActionButton')return build(components.button(element.props),inherited);
   const props=element.props??{},style={...inherited,...flatten(typeof props.style==='function'?props.style({pressed:false}):props.style)};
   if(element.type==='AccentPressable'&&glass){const split=accentGlassButtonStyles(style,false,style.backgroundColor===colors.action);return build({type:'View',props:{style:split.surface,children:{type:'View',props:{style:split.control,children:props.children}}}})}
@@ -74,7 +74,7 @@ test('sent event cover has bounded native geometry before and after repeated ima
 test('compact invitation selection preserves its intrinsic height on narrow iOS glass and fallback layouts',async()=>{
  for(const width of [280,320,332])for(const glass of [false,true]){
   const f=fixture(),before=await layout(f.invitation(),width,glass,f),selected=await layout(f.invitation(true),width,glass,f);
-  assert.equal(selected[0]!.height,before[0]!.height,'Adding a selected check does not insert another text line');
+  assert.equal(selected[0]!.height,before[0]!.height,'Selecting a response leaves the footer height unchanged');
   assert.ok(selected[0]!.height<300,'The invitation stays content-sized rather than taking the list viewport');
  }
 });

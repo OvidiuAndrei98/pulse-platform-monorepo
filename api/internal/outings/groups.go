@@ -179,12 +179,24 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 	return g, nil
 }
 func (h *Handler) listGroups(w http.ResponseWriter, r *http.Request, actor pgtype.UUID) error {
+	var before *time.Time
+	var beforeID pgtype.UUID
+	if at, id := r.URL.Query().Get("beforeActivity"), r.URL.Query().Get("beforeGroup"); at != "" || id != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil || beforeID.Scan(id) != nil || !beforeID.Valid {
+			return invalid("INVALID_CURSOR")
+		}
+		before = &parsed
+	}
 	tx, err := h.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(r.Context())
-	rows, err := tx.Query(r.Context(), `SELECT g.id FROM friend_groups g JOIN friend_group_members m ON m.group_id=g.id WHERE m.user_id=$1 AND m.status IN ('pending','accepted') ORDER BY `+groupActivityExpression+` DESC,g.id LIMIT 100`, actor)
+	rows, err := tx.Query(r.Context(), `SELECT g.id FROM friend_groups g JOIN friend_group_members m ON m.group_id=g.id
+		WHERE m.user_id=$1 AND m.status IN ('pending','accepted') AND ($2::timestamptz IS NULL OR (
+		`+groupActivityExpression+` < $2 OR (`+groupActivityExpression+` = $2 AND g.id > $3::uuid)))
+		ORDER BY `+groupActivityExpression+` DESC,g.id LIMIT 100`, actor, before, beforeID)
 	if err != nil {
 		return err
 	}

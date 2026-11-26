@@ -126,6 +126,7 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
                   backgroundColor: "#141014",
                 }}
               >
+                {!!row.simulation&&<Text style={{color:'#aaa',fontSize:12}}>{ro?'Simulator de test':'Test simulator'} · {row.simulation.scenario} · {row.simulation.step} · {row.simulation.runId}</Text>}
                 <Text style={{ color: "white", fontWeight: "700" }}>
                   {diagnosticTitle(row, ro)}
                 </Text>

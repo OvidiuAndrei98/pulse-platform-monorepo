@@ -1,18 +1,16 @@
 "use client";
-import { useMemo, useRef, useState } from 'react';
-import { UsersRound } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { SquarePen, UsersRound } from 'lucide-react';
 import { useHydratedTranslation as useTranslation } from '@/lib/useHydratedTranslation';
-import { useRouter } from 'next/navigation';
-import { friendsEventGroups } from '@packages/app-core/social/groupPresentation';
+import type { LinkProps } from 'next/link';
 import { User, type PublicProfile } from '@/core/DataProvider';
 import { useDataProvider } from '@/core/DataProviderContext';
 import { useCachedClientQuery } from '@/lib/useCachedClientQuery';
 import { useFeedbackAction } from '@/lib/useFeedbackAction';
 import {GroupsSection} from '@/features/groups/GroupRows';
-import { ActionButton, ActionLink } from '@/components/ui/ActionButton';
+import { ActionLink, IconButton } from '@/components/ui/ActionButton';
 import { StatusNotice } from '@/components/ui/StatusNotice';
 import { FriendsSheet } from '@/components/social/FriendsSheet';
-import {FriendsEvent} from './FriendsEvent';
 import s from './friends.module.css';
 
 export default function FriendsHub() {
@@ -20,30 +18,46 @@ export default function FriendsHub() {
   return <FriendsContent key={auth.user?.properties.id ?? 'guest'} />;
 }
 function FriendsContent() {
-  const {user, loading, isOrganizer, getToken} = useDataProvider(), {t} = useTranslation(), router = useRouter();
-  const social = User.useSocialFeed(user), friends = User.useFriends(isOrganizer ? undefined : user);
+  const {user, loading, isOrganizer, getToken} = useDataProvider(), {t} = useTranslation();
+  const friends = User.useFriends(isOrganizer ? undefined : user);
   const requests = useCachedClientQuery<PublicProfile[]>(user && !isOrganizer ? 'friend-requests:' + user.properties.id : null, () => user!.getFriendRequests(), []);
-  const [open, setOpen] = useState(false), [responding, setResponding] = useState<string | null>(null), [visible, setVisible] = useState(6);
+  const [open, setOpen] = useState(false), [responding, setResponding] = useState<string | null>(null);
   const feedback = useFeedbackAction(), busy = useRef(false), current = useRef({user, getToken}); current.current = {user, getToken};
-  const groups = useMemo(() => friendsEventGroups(social.items), [social.items]);
-  const respond = async (id: string, status: 'accepted' | 'declined') => {
+  const requestCount = requests.data.length;
+  const lastNavigation = useRef(0);
+  const guardNavigation: LinkProps['onNavigate'] = event => {
+    const now = performance.now();
+    if (lastNavigation.current && now - lastNavigation.current < 500) event.preventDefault();
+    else lastNavigation.current = now;
+  };
+  const friendListLabel = requestCount ? `${t('friendsHub.manage')}, ${t('friendsHub.requests', {count: requestCount})}` : t('friendsHub.manage');
+  const respond = async (request: PublicProfile, status: 'accepted' | 'declined') => {
     if (!user || busy.current) return;
+    const id = request.id;
     const actor = user.properties.id, token = getToken(); busy.current = true; setResponding(id);
     await feedback.run(async () => {
       try {
-        await user.respondToFriendRequest(id, status);
+        await user.respondToFriendRequest(id, status, request.friendRequestId);
         if (current.current.user?.properties.id !== actor || current.current.getToken() !== token) return;
-        requests.setData(rows => rows.filter(row => row.id !== id)); friends.refresh(); social.refresh();
-      } finally { busy.current = false; setResponding(null); }
+        requests.setData(rows => rows.filter(row => row.id !== id)); friends.refresh();
+      } catch (error) { void requests.retry(); throw error; } finally { busy.current = false; setResponding(null); }
     });
   };
   return <main className={s.page} data-testid="friends-hub">
-    <header className={s.header}><div><h1>{t('friendsHub.title')}</h1></div>{user && !isOrganizer && <ActionButton tone="secondary" onClick={() => setOpen(true)} data-testid="friends-manage" aria-label={t('friendsHub.manage')}><UsersRound size={20} />{requests.data.length > 0 && <span className={s.count}>{requests.data.length}</span>}</ActionButton>}</header>
-    {loading ? <StatusNotice kind="loading" title={t('common.loading')} /> : !user ? <StatusNotice title={t('friendsHub.title')} detail={t('friendsHub.guestHint')}><ActionLink href="/login?returnTo=%2Ffriends">{t('social.signIn')}</ActionLink></StatusNotice> : isOrganizer ? <StatusNotice title={t('friendsHub.title')} detail={t('friendsHub.organizer')}><ActionLink href="/feed">{t('nav.feed')}</ActionLink></StatusNotice> : <>
-      <GroupsSection/>
-      <section aria-labelledby="friends-events-title"><div className={s.sectionHead}><div><h2 id="friends-events-title">{t('friendsHub.events')}</h2><p>{t('friendsHub.eventsHint')}</p></div></div>
-        {social.feedLoading ? <StatusNotice kind="loading" title={t('common.loading')} /> : social.feedError && !groups.length ? <StatusNotice kind="error" title={t('feedback.loadFailed')} action={social.refresh} actionLabel={t('common.retry')} /> : !groups.length ? <div className={s.emptyEvents}><p>{t('friendsHub.noEventsHint')}</p><ActionLink href="/feed" tone="ghost">{t('nav.feed')}</ActionLink></div> : <div className={s.events}>{groups.slice(0, visible).map(item => <FriendsEvent key={item.eventId} item={item} />)}{visible < groups.length && <ActionButton tone="secondary" onClick={() => setVisible(count => count + 6)}>{t('feed.loadMore')}</ActionButton>}</div>}
-      </section>
+    <header className={s.header}>
+      <h1>{t('friendsHub.title')}</h1>
+      {user && !isOrganizer && <div className={s.headerActions}>
+        <IconButton label={friendListLabel} className={s.circle} onClick={() => setOpen(true)} data-testid="friends-manage">
+          <UsersRound size={21} aria-hidden />
+          {requestCount > 0 && <span className={s.requestDot} aria-hidden />}
+        </IconButton>
+        <ActionLink tone="secondary" className={`ui-icon-button ${s.circle} ${s.compose}`} data-testid="friends-new-plan" href="/groups?new=1" aria-label={t('groups.create')} onNavigate={guardNavigation}>
+          <SquarePen size={21} aria-hidden />
+        </ActionLink>
+      </div>}
+    </header>
+    {loading ? <StatusNotice kind="loading" title={t('common.loading')} /> : !user ? <div className={s.empty}><p>{t('friendsHub.guestHint')}</p><ActionLink href="/login?returnTo=%2Ffriends">{t('social.signIn')}</ActionLink></div> : isOrganizer ? <div className={s.empty}><p>{t('friendsHub.organizer')}</p><ActionLink href="/feed">{t('nav.feed')}</ActionLink></div> : <>
+      <GroupsSection onNavigate={guardNavigation}/>
       <FriendsSheet open={open} onOpenChange={setOpen} friends={friends.friends} loading={friends.friendsLoading} error={!!friends.friendsError} onRetry={friends.refresh} requests={requests.data} requestsLoading={requests.pending} requestsError={!!requests.error} onRetryRequests={requests.retry} respondingId={responding} onRespond={respond} />
     </>}
   </main>;

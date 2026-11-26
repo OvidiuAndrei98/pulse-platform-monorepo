@@ -11,6 +11,7 @@ import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useTranslation } from "react-i18next";
 import { DiscoveryToolbar } from '@/features/events/filters/DiscoveryToolbar';
 import { useDebouncedDiscoverySearch } from '@/features/events/useDebouncedDiscoverySearch';
+import { useActivePromotions } from "@/features/promotions/useActivePromotions";
 import { activeDiscoveryStart, productToday, eventMatchesSearch, eventWithinDistance } from '@packages/app-core/events/discoveryFilters';
 import { Event, PromotedEvent, PublicEventsService } from "@/core/DataProvider";
 import {
@@ -55,7 +56,7 @@ function trackFeedPromotion(
     campaign.campaignId,
     metric,
     viewerKey,
-  );
+  ).catch(() => undefined);
 }
 
 export default function EventsPage() {
@@ -112,12 +113,8 @@ function EventsPageContent() {
     view === "list" && ready && !authLoading ? discoveryKey : null,
     page => PublicEventsService.getPublicEventsPage(eventQuery, page),
   );
-  const promotionQuery = useCachedClientQuery(
-    !authLoading ? `promotions:${user?.properties.id ?? "guest"}` : null,
-    () => PublicEventsService.getPromotedEvents(), [] as PromotedEvent[],
-  );
+  const promotions = useActivePromotions(user?.properties.id, !authLoading);
   const events = view === "list" ? listDiscovery.items : mapDiscovery.data;
-  const promotions = promotionQuery.data;
   const eventsLoading = !ready || authLoading || (view === "list" ? listDiscovery.pending : mapDiscovery.pending);
   const requestError = view === "list" ? listDiscovery.error : mapDiscovery.error || mapDiscovery.refreshError;
   const eventsError = Boolean(requestError) && events.length === 0;

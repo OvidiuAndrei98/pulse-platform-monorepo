@@ -1,9 +1,9 @@
 import type { Copy } from '../i18n/translate';
 import type { OutingPlan } from '../outings/model';
-import { planningCityKey } from '../outings/model';
+import { matchesPlanningContext, planningCityKey } from '../outings/model';
 import { outingDate } from '../outings/presentation';
 import { validCalendarDay } from '../events/discoveryFilters';
-import type { FriendGroup, GroupMessage } from './groups';
+import type { FriendGroup, GroupMessage, SharedEvent } from './groups';
 import { preferredGroupOuting } from './groups';
 import type { FeedGroup, SocialFeedItem } from './feedTypes';
 import { groupFeedItems } from './groupFeedItems';
@@ -24,16 +24,29 @@ export function conversationTitle(group: FriendGroup, actorId?: string, full = f
   return `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
 }
 
+function eventFormatters(locale: string) {
+  const timeZone = 'Europe/Bucharest';
+  return {
+    calendar: new Intl.DateTimeFormat(locale, {timeZone, year:'numeric', month:'short', day:'numeric'}),
+    year: new Intl.DateTimeFormat(locale, {timeZone, year:'numeric'}),
+    clock: new Intl.DateTimeFormat(locale, {timeZone, hour:'2-digit', minute:'2-digit', hourCycle:'h23'}),
+  };
+}
+const eventFormats = {ro: eventFormatters('ro-RO'), en: eventFormatters('en-GB')};
+
+export function groupEventStamp(value: string | undefined, language: Language, now = Date.now()) {
+  const at = value ? Date.parse(value) : NaN;
+  if (!Number.isFinite(at)) return undefined;
+  const format = eventFormats[language.startsWith('ro') ? 'ro' : 'en'];
+  const parts = format.calendar.formatToParts(at);
+  const part = (kind: 'day' | 'month' | 'year') => parts.find(item => item.type === kind)!.value;
+  const year = part('year');
+  return {day: part('day'), month: part('month'), year: year === format.year.format(now) ? '' : year, time: format.clock.format(at)};
+}
+
 export function groupEventDate(value: string | undefined, language: Language, now = Date.now()): string {
-  if (!value || !Number.isFinite(Date.parse(value))) return '';
-  const locale = language.startsWith('ro') ? 'ro-RO' : 'en-GB';
-  const zone = 'Europe/Bucharest';
-  const year = new Intl.DateTimeFormat(locale, { year: 'numeric', timeZone: zone });
-  const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: zone };
-  if (year.format(new Date(value)) !== year.format(new Date(now))) options.year = 'numeric';
-  const date = new Intl.DateTimeFormat(locale, options).format(new Date(value));
-  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(new Date(value));
-  return `${date} · ${time}`;
+  const stamp = groupEventStamp(value, language, now);
+  return stamp ? [stamp.day, stamp.month, stamp.year].filter(Boolean).join(' ') + ' · ' + stamp.time : '';
 }
 
 export function groupNightDate(day: string | undefined, language: Language, now = Date.now()): string {
@@ -72,6 +85,17 @@ export function conversationPreview(group: FriendGroup, language: Language, copy
   if (!group.previewKind && /^[0-9a-f]{8}-[0-9a-f-]{27}$/iu.test(content)) return copy('groups.startConversation');
   if (!group.previewKind && validCalendarDay(content)) content = groupNightDate(content, language);
   return group.previewAuthor ? `${group.previewAuthor}: ${content}` : content;
+}
+
+export function friendsInboxGroups(groups: readonly FriendGroup[]): FriendGroup[] {
+  return [...groups.filter(group => group.status === 'pending'), ...groups.filter(group => group.status === 'accepted')];
+}
+
+export function groupLeaveRestriction(group: FriendGroup, actorId?: string) {
+  if (group.ownerId !== actorId) return null;
+  const others = group.members.filter(member => member.userId !== actorId);
+  if (others.some(member => member.status === 'accepted')) return 'groups.transferRequired';
+  return others.some(member => member.status === 'pending') ? 'groups.cancelInvitationsBeforeLeaving' : null;
 }
 
 export function decisionState(plan: OutingPlan, actorId?: string, context: DecisionContext = {}) {
@@ -137,6 +161,30 @@ export function referencedGroupOuting(message: GroupMessage, plans: readonly Out
   return plans.find(plan => plan.id === message.outingId && plan.options.some(option => option.eventId === message.event!.id));
 }
 
+/** Loading the bound outing must not temporarily collapse its source poster. */
+export function groupEventReferencePresentation(event: SharedEvent, message: GroupMessage | undefined, plans: readonly OutingPlan[], compact: boolean, wasChosen = false) {
+  const bound = message?.outingId ? plans.find(plan => plan.id === message.outingId) : undefined;
+  const option = bound?.options.find(item => item.eventId === event.id);
+  const plan = message?.referenceMessageId && option ? bound : undefined;
+  function stateOfReference() {
+    if (!message?.outingId) return 'shared';
+    if (!bound) return 'loading';
+    if (bound.chosenEventId !== event.id && (wasChosen || message.outingContext?.chosenEventId === event.id)) return 'previous';
+    if (event.status === 'cancelled' || option?.eventStatus === 'cancelled') return 'event-cancelled';
+    if (bound.lifecycle === 'cancelled' || bound.lifecycle === 'completed') return 'closed';
+    if (!plan || !option || option.available === false || !matchesPlanningContext({...event, locationName:event.location}, plan)) return 'unavailable';
+    if (!plan.chosenEventId) return 'comparing';
+    return plan.chosenEventId === event.id ? 'chosen' : 'alternative';
+  }
+  const state = stateOfReference();
+  const reduced = compact || (!!message?.outingId && (!isCanonicalGroupReference(message) || state === 'closed' || state === 'alternative' || state === 'unavailable' || state === 'event-cancelled' || state === 'previous'));
+  const stageKey = state === 'chosen' ? 'groups.chosen' : state === 'comparing' ? 'groups.proposalInVote' : undefined;
+  const captionKey = state === 'previous' ? 'groups.previousDestination' : state === 'event-cancelled' ? 'groups.cancelled'
+    : state === 'closed' ? (bound?.lifecycle === 'cancelled' ? 'groups.cancelled' : 'groups.completed')
+    : state === 'alternative' ? 'groups.notChosen' : state === 'unavailable' ? 'groups.eventUnavailable' : 'groups.viewOuting';
+  return {plan,option:plan ? option : undefined,hasLoadedPlan:!!bound,state,reduced,stageKey,captionKey};
+}
+
 export function isCurrentOutingMessage(message: GroupMessage, plan: OutingPlan | undefined): boolean {
   const context = message.outingContext;
   if (!plan || !context || message.outingId !== plan.id) return false;
@@ -147,40 +195,146 @@ export function isCurrentOutingMessage(message: GroupMessage, plan: OutingPlan |
     && [...context.candidateDates].sort().join('|') === [...(plan.candidateDates ?? [])].map(day => day.date).sort().join('|');
 }
 
-/** Describe only a provable adjacent snapshot delta. Missing history or a gap
- * cannot identify which action this author performed. In particular, never
- * infer attendance, purchases, proposal actions or a current plan's changes.
- * `previous` must be an earlier stored message, not the live plan projection. */
-export function groupUpdateSummary(message: GroupMessage, previous: GroupMessage | undefined, _language: Language, copy: Copy): string {
+type OutingUpdateContext = NonNullable<GroupMessage['outingContext']>;
+type OutingUpdate = {
+  message: GroupMessage;
+  before: OutingUpdateContext;
+  after: OutingUpdateContext;
+  date: boolean;
+  city: boolean;
+  title: boolean;
+  destination: boolean;
+  reopened: boolean;
+  eventTitle?: string;
+};
+
+const dayFormatter = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Bucharest', year:'numeric',month:'2-digit',day:'2-digit'});
+export function groupMessageDay(createdAt: string): string {
+  const timestamp = Date.parse(createdAt);
+  if (!Number.isFinite(timestamp)) return '';
+  const parts = dayFormatter.formatToParts(timestamp);
+  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
+}
+
+function outingUpdate(message: GroupMessage, previous?: GroupMessage): OutingUpdate | undefined {
+  const after = message.outingContext, before = previous?.outingContext;
+  if (message.kind !== 'outing' || !message.outingId || !after || !before || !previous || previous.kind === 'text'
+    || previous.outingId !== message.outingId || previous.seq >= message.seq
+    || after.decisionRound < before.decisionRound || after.decisionRound > before.decisionRound + 1) return undefined;
+  const date = after.outingDate !== before.outingDate || [...after.candidateDates].sort().join('|') !== [...before.candidateDates].sort().join('|');
+  const city = planningCityKey(after.city) !== planningCityKey(before.city);
+  const title = after.title !== before.title;
+  const destination = after.chosenEventId !== before.chosenEventId;
+  if (!date && !city && !title && !destination) return undefined;
+  return {
+    message, before, after, date, city, title, destination,
+    reopened: destination && !!before.chosenEventId && !after.chosenEventId && !date && !city && !title
+      && after.decisionRound === before.decisionRound + 1,
+    eventTitle: after.chosenEventId && message.event?.id === after.chosenEventId ? message.event.title : undefined,
+  };
+}
+
+function updateResult(updates: readonly OutingUpdate[], language: Language, copy: Copy): string {
+  const first = updates[0]!, latest = updates.at(-1)!;
+  const date = updates.filter(change => change.date).at(-1);
+  const event = updates.filter(change => change.destination).at(-1);
+  const city = updates.filter(change => change.city).at(-1);
+  const name = first.message.username.trim() || copy('groups.updateMember');
+  const context = first.before, outing = outingTitle(context, language) || groupNightDate(context.outingDate, language) || copy('groups.outingTitleLabel');
+  const values = {name, outing, date: groupNightDate(date?.after.outingDate, language), event: event?.eventTitle ?? '', city: city?.after.city ?? '', title: latest.after.title};
+  const say = (key: string) => copy('groups.' + key, values);
+  if (latest.reopened) return say('chatUpdateReopened');
+  if (values.date && values.event) return say('chatUpdateMovedAndChose');
+  if (values.date && event) return say(event.after.chosenEventId ? 'chatUpdateMovedChanged' : 'chatUpdateMovedCleared');
+  if (event) {
+    if (!event.after.chosenEventId) return say('chatUpdateCleared');
+    return say(values.event ? (event.before.chosenEventId ? 'chatUpdateReplaced' : 'chatUpdateChose') : 'chatUpdateDestination');
+  }
+  if (values.date) return say(values.city ? 'chatUpdateMovedCity' : 'chatUpdateMoved');
+  if (date) return say('chatUpdateDate');
+  if (values.city) return say('chatUpdateCity');
+  if (latest.title && values.title && !validCalendarDay(values.title)) return say('chatUpdateRenamed');
+  return say('chatUpdateGeneric');
+}
+
+/** Only stored adjacent snapshots can establish the change and its author. */
+export function groupUpdateSummary(message: GroupMessage, previous: GroupMessage | undefined, language: Language, copy: Copy): string {
+  const change = outingUpdate(message, previous?.seq === message.seq - 1 ? previous : undefined);
+  if (change) return updateResult([change], language, copy);
   const name = message.username.trim();
-  if (!name) return copy('groups.updateAnonymous');
-  const generic = () => copy('groups.updateGeneric', { name });
-  const current = message.outingContext, before = previous?.outingContext;
-  if (message.kind !== 'outing' || !message.outingId || !current || !before || !previous || previous.kind === 'text'
-    || previous.outingId !== message.outingId || previous.seq + 1 !== message.seq
-    || current.decisionRound < before.decisionRound || current.decisionRound > before.decisionRound + 1) return generic();
-  const dates = (value: typeof current) => [value.outingDate ?? '', [...value.candidateDates].sort().join('|')].join(':');
-  const fields: ('Date' | 'City' | 'Destination' | 'Title')[] = [];
-  if (dates(current) !== dates(before)) fields.push('Date');
-  if (planningCityKey(current.city) !== planningCityKey(before.city)) fields.push('City');
-  if (current.chosenEventId !== before.chosenEventId) fields.push('Destination');
-  if (current.title !== before.title) fields.push('Title');
-  if (!fields.length) return generic();
-  if (fields.length === 1) return copy('groups.update' + fields[0], { name });
-  // The separator is language-neutral and avoids introducing a dependency on
-  // Intl.ListFormat support in older mobile runtimes.
-  return copy('groups.updateMultiple', { name, fields: fields.map(field => copy('groups.updateField' + field)).join(' · ') });
+  return name ? copy('groups.updateGeneric', {name}) : copy('groups.updateAnonymous');
+}
+
+/** A human message breaks visual grouping, but does not alter the outing.
+ * A gap in loaded history or an unsnapshotted outing update can hide a change. */
+export function groupOutingPredecessors(messages: readonly GroupMessage[]) {
+  const previousBySeq = new Map<number, GroupMessage>();
+  const latestByOuting = new Map<string, GroupMessage>();
+  let lastSeq: number | undefined;
+  for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
+    if (lastSeq !== undefined && message.seq !== lastSeq + 1) latestByOuting.clear();
+    lastSeq = message.seq;
+    if (!message.outingId || message.kind === 'text') continue;
+    if (message.outingContext) {
+      const previous = latestByOuting.get(message.outingId);
+      if (previous) previousBySeq.set(message.seq, previous);
+      latestByOuting.set(message.outingId, message);
+    } else {
+      latestByOuting.delete(message.outingId);
+    }
+  }
+  return previousBySeq;
+}
+
+export function groupChatUpdate(messages: readonly GroupMessage[], previousBySeq: ReadonlyMap<number, GroupMessage>, language: Language, copy: Copy) {
+  const changes = [...messages].sort((a, b) => a.seq - b.seq).flatMap(message => {
+    const change = outingUpdate(message, previousBySeq.get(message.seq));
+    return change ? [change] : [];
+  });
+  if (!changes.some(change => change.date || change.city || change.destination)) return undefined;
+  return {
+    summary: updateResult(changes, language, copy),
+    entries: changes.map(change => {
+      const {before, after, message} = change;
+      const eventName = (eventId?: string) => {
+        if (!eventId) return copy('groups.noEventChosen');
+        if (message.event?.id === eventId) return message.event.title;
+        const earlier = previousBySeq.get(message.seq)?.event;
+        return earlier?.id === eventId ? earlier.title : undefined;
+      };
+      const describe = (context: OutingUpdateContext) => [
+        change.date ? groupNightDate(context.outingDate, language) || context.candidateDates.map(day => groupNightDate(day, language)).join(' · ') : undefined,
+        change.city ? context.city : undefined,
+        change.title ? outingTitle(context, language) : undefined,
+        change.destination ? eventName(context.chosenEventId) : undefined,
+      ].filter(Boolean).join(' · ');
+      const from = describe(before), to = describe(after);
+      return {message, summary: updateResult([change], language, copy), from, to};
+    }),
+  };
 }
 
 export type GroupConversationRow =
   | { kind: 'message'; id: string; message: GroupMessage }
   | { kind: 'updates'; id: string; outingId: string; messages: GroupMessage[]; count: number; firstAt: string; lastAt: string };
 
+export function groupConversationDay(row: GroupConversationRow | undefined) {
+  return row ? groupMessageDay(row.kind === 'updates' ? row.firstAt : row.message.createdAt) : '';
+}
+
+export function groupChosenHistory(messages: readonly GroupMessage[]) {
+  const choices = new Set<string>();
+  for (const message of messages) {
+    if (message.outingId && message.outingContext?.chosenEventId) choices.add(message.outingId + ':' + message.outingContext.chosenEventId);
+  }
+  return choices;
+}
+
 /** Collapse only contiguous, known historical snapshots, never the stored audit trail.
  * Input ordering is preserved for both inverted native and chronological web lists.
- * Do not assign a single author to the aggregate: every child retains its identity.
+ * Aggregate only compatible updates by the same actor within one minute.
  */
-export function groupConversationRows(messages: readonly GroupMessage[], plans: readonly OutingPlan[]): GroupConversationRow[] {
+export function groupConversationRows(messages: readonly GroupMessage[], plans: readonly OutingPlan[], previousBySeq = groupOutingPredecessors(messages)): GroupConversationRow[] {
   const planById = new Map(plans.map(plan => [plan.id, plan]));
   const referenceUpdate = (message: GroupMessage) => !!message.outingId && (
     !!message.referenceMessageId && message.referenceMessageId !== message.id ||
@@ -201,9 +355,15 @@ export function groupConversationRows(messages: readonly GroupMessage[], plans: 
     const plan = message.outingId ? planById.get(message.outingId) : undefined;
     const historical = referenceUpdate(message) || message.kind === 'outing' && !isCanonicalGroupReference(message) && !!plan && !isCurrentOutingMessage(message, plan);
     const previous = pending[pending.length - 1];
-    // A missing sequence may contain ordinary text that has not loaded yet.
-    // Never group across that unknown gap or across another outing/current card.
-    if (!historical || previous && (previous.outingId !== message.outingId || Math.abs(previous.seq - message.seq) !== 1)) flush();
+    const first = pending[0];
+    const change = historical ? outingUpdate(message, previousBySeq.get(message.seq)) : undefined;
+    const canJoin = previous && first && change && !change.reopened && !!message.senderId && message.senderId !== '00000000-0000-0000-0000-000000000000'
+      && previous.senderId === message.senderId && previous.outingId === message.outingId
+      && Math.abs(previous.seq - message.seq) === 1
+      && Math.abs(Date.parse(first.createdAt) - Date.parse(message.createdAt)) <= 60_000
+      && groupMessageDay(first.createdAt) === groupMessageDay(message.createdAt);
+    const priorChange = previous && outingUpdate(previous, previousBySeq.get(previous.seq));
+    if (!historical || previous && (!canJoin || !priorChange || priorChange.reopened)) flush();
     if (historical) pending.push(message);
     else rows.push({ kind: 'message', id: message.id, message });
   }
@@ -242,6 +402,20 @@ export function friendsEventGroups(items: readonly SocialFeedItem[], now = Date.
       .map(item => [item.actorId, item])).values()];
     return { ...group, ticketActors: category('friend_ticket'), goingActors: category('friend_going') };
   }).sort((a, b) => Date.parse(a.eventStartTime) - Date.parse(b.eventStartTime) || a.eventId.localeCompare(b.eventId));
+}
+
+// ListSocialFeed returns at most 40 activities across all kinds. At the cap,
+// an exact per-event total cannot be inferred from the visible sample.
+export function friendsEventParticipation(event: FeedGroup, feedLength: number, copy: Copy): string {
+  const ticketIds = new Set(event.ticketActors.map(actor => actor.actorId));
+  const going = event.goingActors.filter(actor => !ticketIds.has(actor.actorId)).length;
+  if (feedLength >= 40) return copy(ticketIds.size
+    ? going ? 'friendsHub.activityMixed' : 'friendsHub.activityTickets'
+    : 'friendsHub.activityGoing');
+  return [
+    ticketIds.size ? copy('groups.friendsWithTickets', {count: ticketIds.size}) : '',
+    going ? copy(ticketIds.size ? 'friendsHub.alsoGoing' : 'groups.friendsGoing', {count: going}) : '',
+  ].filter(Boolean).join(' · ');
 }
 
 /** A collection entry represents an explicitly bound reference, not all uses

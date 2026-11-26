@@ -284,6 +284,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
                 <Invoicing />
               ) : actualSection === "promotions" ? (
                 <Promotions
+                  key={auth.user?.id}
                   events={events.data ?? []}
                   profile={profile.data ?? undefined}
                   profileLoading={profile.isPending}

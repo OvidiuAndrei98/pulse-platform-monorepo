@@ -2,6 +2,7 @@ import type { components } from "@packages/api-client/schema";
 import type { createHttp } from "../data/http";
 import { isEventId } from "../data/events";
 import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
+export { promotionDates } from "@packages/app-core/promotions/promotionDates";
 
 type Schema = components["schemas"];
 export type DashboardEvent = Schema["EventResponse"];
@@ -191,23 +192,6 @@ export function promoPayload(
   )
     throw new Error("Invalid promotion code");
   return { code: normalized, discountPercent: percent, maxRedemptions: max };
-}
-export function promotionDates(plan: Plan, eventEnd: string, now = new Date()) {
-  const result: string[] = [];
-  for (let i = 0; i < 90; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    if (plan.id === "thu_sat" && d.getDay() !== 4) continue;
-    const end = new Date(
-      d.getFullYear(),
-      d.getMonth(),
-      d.getDate() + plan.days,
-    );
-    if (end.getTime() > Date.parse(eventEnd)) continue;
-    result.push(
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
-    );
-  }
-  return result;
 }
 export function list<T>(value: unknown): T[] {
   if (value === null) return [];

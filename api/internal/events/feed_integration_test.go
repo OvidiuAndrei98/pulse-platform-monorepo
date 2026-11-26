@@ -190,6 +190,29 @@ func TestFriendsFeedRespectsVisibilityFriendshipEventAndRefunds(t *testing.T) {
 	}
 	exec("INSERT INTO tickets(order_id,ticket_type_id,user_id,validation_hash) VALUES($1,$2,$3,$4)", order, f.ticketID, f.otherOwnerID, "feed-"+order.String())
 	assertRows(1, "friend_ticket")
+
+	// A ticket replaces only this person's RSVP for this event. Another outing
+	// remains visible, and an unconfirmed purchase never suppresses the RSVP.
+	exec("UPDATE events SET status='published' WHERE id=$1", f.otherEventID)
+	exec("INSERT INTO event_rsvps(user_id,event_id,status) VALUES($1,$2,'going')", f.otherOwnerID, f.otherEventID)
+	rows, err := queries.ListSocialFeed(ctx, f.ownerID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("independent event disappeared: rows=%d err=%v", len(rows), err)
+	}
+	for _, row := range rows {
+		if row.EventID == f.eventID && row.ActivityType != "friend_ticket" || row.EventID == f.otherEventID && row.ActivityType != "friend_going" {
+			t.Fatalf("wrong event activity: %s", row.ActivityType)
+		}
+	}
+	exec("DELETE FROM event_rsvps WHERE user_id=$1 AND event_id=$2", f.otherOwnerID, f.otherEventID)
+	exec("UPDATE orders SET status='pending' WHERE id=$1", order)
+	assertRows(1, "friend_going")
+	exec("UPDATE orders SET status='completed' WHERE id=$1", order)
+	assertRows(1, "friend_ticket")
+	exec("UPDATE orders SET stripe_refund_needs_attention=TRUE WHERE id=$1", order)
+	assertRows(1, "friend_going")
+	exec("UPDATE orders SET stripe_refund_needs_attention=FALSE WHERE id=$1", order)
+	assertRows(1, "friend_ticket")
 	exec("UPDATE orders SET stripe_refund_status='partial',stripe_amount_refunded_bani=100 WHERE id=$1", order)
 	assertRows(1, "friend_going")
 	exec("DELETE FROM event_rsvps WHERE user_id=$1 AND event_id=$2", f.otherOwnerID, f.eventID)

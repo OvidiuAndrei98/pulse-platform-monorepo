@@ -1,0 +1,4235 @@
+{
+  "phase": "reconciled",
+  "setupRequests": 143,
+  "trafficRequests": 5064,
+  "achieved": {
+    "distinctValidators": 2,
+    "events": 63,
+    "groups": 17,
+    "ordersCompleted": 91,
+    "ordersFailed": 2,
+    "ordersPending": 0,
+    "posts": 30,
+    "promotions": 10,
+    "ticketsIssued": 91,
+    "ticketsScanned": 49
+  },
+  "incidents": {
+    "delayed-confirmation": 1,
+    "duplicate-confirmation": 1,
+    "duplicate-scan": 1,
+    "lost-response": 1,
+    "payment-declined": 1,
+    "permission-denied": 1,
+    "reconnect": 1
+  },
+  "runId": "0a3beb4c-1bcf-48ad-92a9-04b68921179b",
+  "state": "PASS",
+  "config": {
+    "preset": "total",
+    "organizers": 10,
+    "people": 128,
+    "concurrency": 8,
+    "durationSeconds": 60,
+    "thinkMinMs": 700,
+    "thinkMaxMs": 1100,
+    "model": "concurrent-actors",
+    "journeysPerMinute": 30,
+    "seed": 42017,
+    "capacity": 200,
+    "incident": "none"
+  },
+  "startedAt": "2026-11-16T22:58:26.0862239Z",
+  "finishedAt": "2026-11-16T22:59:26.4262565Z",
+  "httpRequests": 5207,
+  "expectedRejections": 293,
+  "unexpectedFailures": 0,
+  "startedActors": 1660,
+  "readyActors": 128,
+  "completedActors": 1659,
+  "activeActors": 0,
+  "peakActiveActors": 8,
+  "droppedArrivals": 0,
+  "operations": {
+    "attendance": {
+      "count": 32,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.089,
+      "p95Ms": 8.642,
+      "p99Ms": 10.9
+    },
+    "checkout": {
+      "count": 93,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 11.241,
+      "p95Ms": 36.05,
+      "p99Ms": 75.891
+    },
+    "checkout-quote": {
+      "count": 93,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.698,
+      "p95Ms": 9.486,
+      "p99Ms": 28.464
+    },
+    "close-abandoned": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 18.819,
+      "p95Ms": 18.819,
+      "p99Ms": 18.819
+    },
+    "close-declined": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 6.775,
+      "p95Ms": 6.775,
+      "p99Ms": 6.775
+    },
+    "concurrent-scan": {
+      "count": 2,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 11.952,
+      "p95Ms": 11.952,
+      "p99Ms": 11.952
+    },
+    "context-before-share": {
+      "count": 64,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 12.468,
+      "p95Ms": 50.508,
+      "p99Ms": 123.319
+    },
+    "grant-scanner": {
+      "count": 2,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.574,
+      "p95Ms": 1.574,
+      "p99Ms": 1.574
+    },
+    "login": {
+      "count": 183,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 74.201,
+      "p95Ms": 90.637,
+      "p99Ms": 114.619
+    },
+    "organizer-event-create": {
+      "count": 61,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 4.803,
+      "p95Ms": 81.957,
+      "p99Ms": 194.549
+    },
+    "organizer-event-publish": {
+      "count": 61,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 7.544,
+      "p95Ms": 84.673,
+      "p99Ms": 204.09
+    },
+    "organizer-grant-scanner": {
+      "count": 122,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.65,
+      "p95Ms": 14.642,
+      "p99Ms": 52.458
+    },
+    "propose-outing": {
+      "count": 64,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 17.904,
+      "p95Ms": 232.834,
+      "p99Ms": 311.558
+    },
+    "qa-human-accept": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 24.924,
+      "p95Ms": 24.924,
+      "p99Ms": 24.924
+    },
+    "qa-human-await-members": {
+      "count": 5,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 6.382,
+      "p95Ms": 69.163,
+      "p99Ms": 69.163
+    },
+    "qa-human-groups": {
+      "count": 3,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.372,
+      "p95Ms": 5.372,
+      "p99Ms": 5.372
+    },
+    "qa-human-message": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 22.521,
+      "p95Ms": 22.521,
+      "p99Ms": 22.521
+    },
+    "qa-human-new-group": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 27.493,
+      "p95Ms": 27.493,
+      "p99Ms": 27.493
+    },
+    "qa-human-new-message": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 43.54,
+      "p95Ms": 43.54,
+      "p99Ms": 43.54
+    },
+    "read-reference": {
+      "count": 64,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 4.354,
+      "p95Ms": 21.955,
+      "p99Ms": 42.046
+    },
+    "read-shared-source": {
+      "count": 64,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 3.834,
+      "p95Ms": 25.416,
+      "p99Ms": 42.436
+    },
+    "reconnect-messages": {
+      "count": 3,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 11.045,
+      "p95Ms": 11.045,
+      "p99Ms": 11.045
+    },
+    "retry-message": {
+      "count": 6,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 14.411,
+      "p95Ms": 31.169,
+      "p99Ms": 31.169
+    },
+    "share-does-not-create-outing": {
+      "count": 64,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 13.211,
+      "p95Ms": 35.941,
+      "p99Ms": 40.309
+    },
+    "share-event": {
+      "count": 64,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.555,
+      "p95Ms": 54.497,
+      "p99Ms": 106.299
+    },
+    "tickets": {
+      "count": 250,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.492,
+      "p95Ms": 8.798,
+      "p99Ms": 45.158
+    },
+    "total-accept-friend": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 9.622,
+      "p95Ms": 9.622,
+      "p99Ms": 9.622
+    },
+    "total-admin-errors": {
+      "count": 3,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.213,
+      "p95Ms": 5.213,
+      "p99Ms": 5.213
+    },
+    "total-chat-message": {
+      "count": 48,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 4.637,
+      "p95Ms": 20.689,
+      "p99Ms": 38.911
+    },
+    "total-chat-read": {
+      "count": 403,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.851,
+      "p95Ms": 15.243,
+      "p99Ms": 48.169
+    },
+    "total-chat-welcome": {
+      "count": 16,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.95,
+      "p95Ms": 9.368,
+      "p99Ms": 9.368
+    },
+    "total-event-comments": {
+      "count": 50,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 0.554,
+      "p95Ms": 2.275,
+      "p99Ms": 2.542
+    },
+    "total-event-like": {
+      "count": 50,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 3.138,
+      "p95Ms": 9.708,
+      "p99Ms": 34.969
+    },
+    "total-follow-organizer": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.204,
+      "p95Ms": 3.77,
+      "p99Ms": 4.601
+    },
+    "total-gift-accept": {
+      "count": 8,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.418,
+      "p95Ms": 10.106,
+      "p99Ms": 10.106
+    },
+    "total-gift-inbox": {
+      "count": 80,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.249,
+      "p95Ms": 10.006,
+      "p99Ms": 105.288
+    },
+    "total-gift-members": {
+      "count": 49,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 10.486,
+      "p95Ms": 17.356,
+      "p99Ms": 26.484
+    },
+    "total-group-accept": {
+      "count": 111,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 4.324,
+      "p95Ms": 7.701,
+      "p99Ms": 14.83
+    },
+    "total-group-create": {
+      "count": 16,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 11.843,
+      "p95Ms": 16.163,
+      "p99Ms": 16.163
+    },
+    "total-group-read": {
+      "count": 403,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 12.593,
+      "p95Ms": 47.053,
+      "p99Ms": 113.981
+    },
+    "total-human-group-inbox": {
+      "count": 91,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.907,
+      "p95Ms": 18.198,
+      "p99Ms": 37.682
+    },
+    "total-human-invitation-accept": {
+      "count": 2,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 44.83,
+      "p95Ms": 44.83,
+      "p99Ms": 44.83
+    },
+    "total-human-messages": {
+      "count": 26,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.27,
+      "p95Ms": 4.084,
+      "p99Ms": 50.111
+    },
+    "total-human-reply": {
+      "count": 2,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 4.449,
+      "p95Ms": 4.449,
+      "p99Ms": 4.449
+    },
+    "total-login-identity": {
+      "count": 42,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 0.525,
+      "p95Ms": 1.503,
+      "p99Ms": 2.019
+    },
+    "total-notifications-read": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 24.131,
+      "p95Ms": 24.131,
+      "p99Ms": 24.131
+    },
+    "total-offline-download": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 12.145,
+      "p95Ms": 12.145,
+      "p99Ms": 12.145
+    },
+    "total-offline-sync": {
+      "count": 2,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.284,
+      "p95Ms": 2.284,
+      "p99Ms": 2.284
+    },
+    "total-organizer-forbidden": {
+      "count": 249,
+      "expectedRejections": 249,
+      "failures": 0,
+      "p50Ms": 1.349,
+      "p95Ms": 5.083,
+      "p99Ms": 10.712
+    },
+    "total-organizer-read": {
+      "count": 996,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.303,
+      "p95Ms": 9.067,
+      "p99Ms": 25.062
+    },
+    "total-post-delete": {
+      "count": 142,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 0.665,
+      "p95Ms": 2.365,
+      "p99Ms": 4.521
+    },
+    "total-post-list": {
+      "count": 172,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 0.689,
+      "p95Ms": 7.032,
+      "p99Ms": 30.792
+    },
+    "total-post-publish": {
+      "count": 172,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.022,
+      "p95Ms": 16.631,
+      "p99Ms": 50.51
+    },
+    "total-profile-check": {
+      "count": 15,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 0.606,
+      "p95Ms": 1.515,
+      "p99Ms": 1.515
+    },
+    "total-profile-edit": {
+      "count": 15,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.133,
+      "p95Ms": 4.256,
+      "p99Ms": 4.256
+    },
+    "total-promotion-availability": {
+      "count": 10,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.416,
+      "p95Ms": 5.796,
+      "p99Ms": 5.796
+    },
+    "total-promotion-checkout": {
+      "count": 10,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 12.774,
+      "p95Ms": 73.754,
+      "p99Ms": 73.754
+    },
+    "total-promotions-list": {
+      "count": 10,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.547,
+      "p95Ms": 56,
+      "p99Ms": 56
+    },
+    "total-purchase-context": {
+      "count": 43,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 7.19,
+      "p95Ms": 19.471,
+      "p99Ms": 24.016
+    },
+    "total-read-discovery": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 3.136,
+      "p95Ms": 9.844,
+      "p99Ms": 11.259
+    },
+    "total-read-feed": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.713,
+      "p95Ms": 6.423,
+      "p99Ms": 8.491
+    },
+    "total-read-friends": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.169,
+      "p95Ms": 10.676,
+      "p99Ms": 21.839
+    },
+    "total-read-notifications": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.799,
+      "p95Ms": 3.886,
+      "p99Ms": 11.372
+    },
+    "total-read-profile": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 0.568,
+      "p95Ms": 2.399,
+      "p99Ms": 3.909
+    },
+    "total-remove-friend": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 91.961,
+      "p95Ms": 91.961,
+      "p99Ms": 91.961
+    },
+    "total-request-friend": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 58.803,
+      "p95Ms": 58.803,
+      "p99Ms": 58.803
+    },
+    "total-save": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.982,
+      "p95Ms": 6.59,
+      "p99Ms": 7.695
+    },
+    "total-saved": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 1.088,
+      "p95Ms": 3.109,
+      "p99Ms": 3.316
+    },
+    "total-scan": {
+      "count": 47,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.484,
+      "p95Ms": 17.912,
+      "p99Ms": 27.091
+    },
+    "total-signed-out": {
+      "count": 42,
+      "expectedRejections": 42,
+      "failures": 0,
+      "p50Ms": 0,
+      "p95Ms": 0.59,
+      "p99Ms": 0.658
+    },
+    "total-unauthorized-scan": {
+      "count": 1,
+      "expectedRejections": 1,
+      "failures": 0,
+      "p50Ms": 5.639,
+      "p95Ms": 5.639,
+      "p99Ms": 5.639
+    },
+    "total-unsave": {
+      "count": 60,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 0.713,
+      "p95Ms": 2.081,
+      "p99Ms": 2.537
+    },
+    "total-wardrobe-command": {
+      "count": 16,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.515,
+      "p95Ms": 25.531,
+      "p99Ms": 25.531
+    },
+    "total-wardrobe-confirm": {
+      "count": 3,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 2.432,
+      "p95Ms": 2.432,
+      "p99Ms": 2.432
+    },
+    "total-wardrobe-overview": {
+      "count": 3,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 18.778,
+      "p95Ms": 18.778,
+      "p99Ms": 18.778
+    },
+    "total-wardrobe-receipt": {
+      "count": 3,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 4.774,
+      "p95Ms": 4.774,
+      "p99Ms": 4.774
+    },
+    "total-wardrobe-revision": {
+      "count": 3,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 3.303,
+      "p95Ms": 3.303,
+      "p99Ms": 3.303
+    },
+    "total-wardrobe-zones": {
+      "count": 1,
+      "expectedRejections": 0,
+      "failures": 0,
+      "p50Ms": 5.737,
+      "p95Ms": 5.737,
+      "p99Ms": 5.737
+    },
+    "unauthorized-scan": {
+      "count": 1,
+      "expectedRejections": 1,
+      "failures": 0,
+      "p50Ms": 2.035,
+      "p95Ms": 2.035,
+      "p99Ms": 2.035
+    }
+  },
+  "checks": [
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "lost-acknowledgement",
+      "passed": true,
+      "detail": "Replaying the exact message request after discarding its acknowledgement does not duplicate it"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "lost-acknowledgement",
+      "passed": true,
+      "detail": "Replaying the exact message request after discarding its acknowledgement does not duplicate it"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "concurrent-admission",
+      "passed": true,
+      "detail": "Two validators racing the same QR produce one persisted admission"
+    },
+    {
+      "name": "scanner-permission",
+      "passed": true,
+      "detail": "A participant cannot validate tickets without scanner rights"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "lost-acknowledgement",
+      "passed": true,
+      "detail": "Replaying the exact message request after discarding its acknowledgement does not duplicate it"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "share-only",
+      "passed": true,
+      "detail": "Share does not create an outing"
+    },
+    {
+      "name": "source-identity",
+      "passed": true,
+      "detail": "Propose retains the original message, author and timestamp"
+    },
+    {
+      "name": "total-organizer.events",
+      "passed": true,
+      "detail": "Total executed organizer.events"
+    },
+    {
+      "name": "total-groups.proposals",
+      "passed": true,
+      "detail": "Total executed groups.proposals"
+    },
+    {
+      "name": "total-groups.responses",
+      "passed": true,
+      "detail": "Total executed groups.responses"
+    },
+    {
+      "name": "total-tickets.purchase",
+      "passed": true,
+      "detail": "Total executed tickets.purchase"
+    },
+    {
+      "name": "total-scanner.online",
+      "passed": true,
+      "detail": "Total executed scanner.online"
+    },
+    {
+      "name": "inventory",
+      "passed": true,
+      "detail": "No overselling or negative stock"
+    },
+    {
+      "name": "unpaid-tickets",
+      "passed": true,
+      "detail": "No tickets issued from unpaid checkouts"
+    },
+    {
+      "name": "legacy-event-chat",
+      "passed": true,
+      "detail": "The retired automatic party chat was not recreated"
+    },
+    {
+      "name": "fulfilled-quantities",
+      "passed": true,
+      "detail": "Each completed item issued exactly its purchased quantity, including webhook retries"
+    },
+    {
+      "name": "reservation-accounting",
+      "passed": true,
+      "detail": "Stock counters equal completed sales plus active reservations"
+    },
+    {
+      "name": "scanner-audit",
+      "passed": true,
+      "detail": "Each admitted ticket retains a timestamp and responsible validator"
+    },
+    {
+      "name": "single-source",
+      "passed": true,
+      "detail": "No duplicate full event reference in the same outing"
+    },
+    {
+      "name": "incident-exercised",
+      "passed": true,
+      "detail": "Every requested incident reached its injection point"
+    },
+    {
+      "name": "nonempty-run",
+      "passed": true,
+      "detail": "Zero-operation runs cannot pass"
+    }
+  ],
+  "log": [
+    {
+      "at": "2026-11-16T22:58:26.0862239Z",
+      "step": "fixtures",
+      "state": "Prepared accounts, friendship fixtures and two isolated events"
+    },
+    {
+      "at": "2026-11-16T22:58:40.0450817Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.1702038Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.1707637Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2490444Z",
+      "step": "injected-incident",
+      "state": "duplicate-scan"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2490444Z",
+      "step": "injected-incident",
+      "state": "permission-denied"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2490444Z",
+      "step": "injected-incident",
+      "state": "lost-response"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2490444Z",
+      "step": "injected-incident",
+      "state": "reconnect"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2490444Z",
+      "step": "injected-incident",
+      "state": "duplicate-confirmation"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2490444Z",
+      "step": "injected-incident",
+      "state": "delayed-confirmation"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2490444Z",
+      "step": "injected-incident",
+      "state": "payment-declined"
+    },
+    {
+      "at": "2026-11-16T22:58:40.2495505Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.3381161Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.4067678Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.4790919Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.5134726Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.5667485Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.5924555Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.6847581Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.6867771Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.6911348Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.7284527Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:40.9991877Z",
+      "step": "payment-declined",
+      "state": "EXPECTED"
+    },
+    {
+      "at": "2026-11-16T22:58:41.1757552Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:41.2124262Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:41.6048357Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:41.8547352Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:41.9823829Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:42.1093269Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.1167516Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.1306761Z",
+      "step": "group-ready",
+      "state": "0 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:42.1561391Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.2773645Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.2950036Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.4979522Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.5203769Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.6105362Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.7343166Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:42.7762836Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:43.7846627Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:43.8891667Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:48.5811378Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:48.7326006Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:48.8523789Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:48.9503432Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.2801627Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.4413512Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.4518212Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.5267988Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.7195926Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.8823812Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.8962037Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:49.9203836Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:50.0026549Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:50.1131821Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:51.2332244Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:51.5226322Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:52.3237942Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:52.5036502Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:52.7417883Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:52.7423154Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:52.7715016Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:52.798454Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:52.804883Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:53.0838771Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:53.3004849Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:53.4776737Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:53.596227Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:53.7509209Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:53.7692353Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:54.0755453Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:54.1674897Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:54.3552299Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:54.3925598Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:54.410713Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:54.5776882Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:54.6316185Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:54.7193123Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:54.7639972Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:54.7774163Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:55.2224655Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:55.3272939Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:55.3758064Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:55.495071Z",
+      "step": "group-ready",
+      "state": "1 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:58:55.7236487Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:55.9824206Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:56.6739922Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:58:57.2263514Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:01.2060109Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:01.4033836Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:01.5425615Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:01.5787766Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.0249132Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.2697093Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.4841635Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.5099839Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.5451285Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.5525047Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.7403369Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:02.9049423Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:03.0633305Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:03.3609425Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:03.9337544Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:04.3823402Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:06.5071767Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:06.5554367Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:06.941449Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:07.4502792Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:07.578436Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:07.6510049Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:07.9582521Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:08.0006065Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:08.1278962Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:08.1656515Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:08.3749136Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:08.8460339Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:08.8703148Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:08.8808824Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:09.3186403Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:10.3187347Z",
+      "step": "group-ready",
+      "state": "2 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:13.5600606Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:14.2173529Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:14.3121833Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:14.3945089Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:14.6305548Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:15.3672168Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:15.4186523Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:15.4328318Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:15.5089385Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:15.6292368Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:15.8548526Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:16.1300597Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:16.279819Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:16.4272199Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:16.4572401Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:17.860373Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:19.1566756Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:19.7719035Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:19.8170425Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:20.1246005Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:20.6965451Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:20.9368312Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:20.9444495Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:20.9571812Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:21.0627115Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:21.6863354Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:21.7054235Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:21.7304649Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:22.000433Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:22.2445991Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:22.2860093Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:22.4158506Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:22.4217075Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:22.6186739Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:22.9362019Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:23.0588514Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:23.1221855Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:23.3564637Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:23.5456324Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:23.9123343Z",
+      "step": "payment-confirmed",
+      "state": "SIMULATED_PROVIDER"
+    },
+    {
+      "at": "2026-11-16T22:59:24.2182098Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:24.2827065Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:24.3765279Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:25.5899653Z",
+      "step": "group-ready",
+      "state": "3 previous outings"
+    },
+    {
+      "at": "2026-11-16T22:59:26.1104618Z",
+      "step": "total-finished",
+      "state": "Configured activity window ended; draining payments and reconciling actual results"
+    }
+  ],
+  "diagnosticsSaved": 0,
+  "diagnosticsFailed": 0,
+  "heapBytes": 8248632,
+  "goroutines": 15,
+  "limits": [
+    "Isolated local API and PostgreSQL; no production resources or live payments.",
+    "External payments simulated; no Stripe PaymentSheet, 3DS, Apple Pay or Google Pay certification.",
+    "HTTP polling is the current group transport; this run does not invent WebSocket delivery.",
+    "Application, generator and database share this PC; not a cloud capacity or mobile FPS claim.",
+    "CPU/network and native UI metrics are unavailable; heap/goroutines cover the shared Go process.",
+    "Friendships, account activation and organizer setup are fixtures, not tested API actions."
+  ],
+  "coverage": {
+    "account.lifecycle": {
+      "status": "BLOCKED",
+      "completed": 0,
+      "failed": 0,
+      "detail": "Activation, email/password recovery and organizer verification are setup fixtures; no email provider is contacted."
+    },
+    "admin": {
+      "status": "PASS",
+      "completed": 3,
+      "failed": 0,
+      "detail": ""
+    },
+    "auth.sessions": {
+      "status": "PASS",
+      "completed": 43,
+      "failed": 0,
+      "detail": ""
+    },
+    "device.ui": {
+      "status": "BLOCKED",
+      "completed": 0,
+      "failed": 0,
+      "detail": "No claim of iPhone/Android FPS, keyboard, camera optics, gesture, biometric or local session-storage validation."
+    },
+    "discovery": {
+      "status": "PASS",
+      "completed": 60,
+      "failed": 0,
+      "detail": ""
+    },
+    "favorites": {
+      "status": "PASS",
+      "completed": 60,
+      "failed": 0,
+      "detail": ""
+    },
+    "feed": {
+      "status": "PASS",
+      "completed": 110,
+      "failed": 0,
+      "detail": ""
+    },
+    "friends": {
+      "status": "PASS",
+      "completed": 61,
+      "failed": 0,
+      "detail": ""
+    },
+    "groups.conversation": {
+      "status": "PASS",
+      "completed": 53,
+      "failed": 0,
+      "detail": ""
+    },
+    "groups.invitations": {
+      "status": "PASS",
+      "completed": 18,
+      "failed": 0,
+      "detail": ""
+    },
+    "groups.proposals": {
+      "status": "PASS",
+      "completed": 64,
+      "failed": 0,
+      "detail": ""
+    },
+    "groups.responses": {
+      "status": "PASS",
+      "completed": 32,
+      "failed": 0,
+      "detail": ""
+    },
+    "invoicing.external": {
+      "status": "BLOCKED",
+      "completed": 0,
+      "failed": 0,
+      "detail": "SmartBill/Oblio and real fiscal invoices require separately configured provider tests."
+    },
+    "media.upload": {
+      "status": "BLOCKED",
+      "completed": 0,
+      "failed": 0,
+      "detail": "Local owned image fixtures; AWS/S3 upload and deletion are not exercised."
+    },
+    "notifications": {
+      "status": "PASS",
+      "completed": 60,
+      "failed": 0,
+      "detail": ""
+    },
+    "organizer.events": {
+      "status": "PASS",
+      "completed": 61,
+      "failed": 0,
+      "detail": ""
+    },
+    "organizer.permissions": {
+      "status": "PASS",
+      "completed": 249,
+      "failed": 0,
+      "detail": ""
+    },
+    "organizer.posts": {
+      "status": "PASS",
+      "completed": 172,
+      "failed": 0,
+      "detail": ""
+    },
+    "organizer.promotions": {
+      "status": "PASS",
+      "completed": 10,
+      "failed": 0,
+      "detail": ""
+    },
+    "payments.external": {
+      "status": "BLOCKED",
+      "completed": 0,
+      "failed": 0,
+      "detail": "Only the external Stripe boundary is simulated; no real charges, native sheet, 3DS or wallets."
+    },
+    "profile": {
+      "status": "PASS",
+      "completed": 75,
+      "failed": 0,
+      "detail": ""
+    },
+    "push.delivery": {
+      "status": "BLOCKED",
+      "completed": 0,
+      "failed": 0,
+      "detail": "Push delivery requires device credentials; in-app notifications use the real API."
+    },
+    "scanner.offline": {
+      "status": "PASS",
+      "completed": 1,
+      "failed": 0,
+      "detail": ""
+    },
+    "scanner.online": {
+      "status": "PASS",
+      "completed": 48,
+      "failed": 0,
+      "detail": ""
+    },
+    "tickets.abandoned": {
+      "status": "PASS",
+      "completed": 1,
+      "failed": 0,
+      "detail": ""
+    },
+    "tickets.gifts": {
+      "status": "PASS",
+      "completed": 56,
+      "failed": 0,
+      "detail": ""
+    },
+    "tickets.purchase": {
+      "status": "PASS",
+      "completed": 43,
+      "failed": 0,
+      "detail": ""
+    },
+    "wardrobe": {
+      "status": "PASS",
+      "completed": 3,
+      "failed": 0,
+      "detail": ""
+    }
+  },
+  "activity": [
+    {
+      "at": "2026-11-16T22:58:55.495071Z",
+      "actor": "Guest 073",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:55.7236487Z",
+      "actor": "Guest 110",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:58:55.7318785Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 1"
+    },
+    {
+      "at": "2026-11-16T22:58:55.8277901Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:58:55.9273641Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 35"
+    },
+    {
+      "at": "2026-11-16T22:58:55.9824206Z",
+      "actor": "Guest 048",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:56.0240119Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:58:56.2890566Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 7"
+    },
+    {
+      "at": "2026-11-16T22:58:56.3772174Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 4"
+    },
+    {
+      "at": "2026-11-16T22:58:56.4615998Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 34"
+    },
+    {
+      "at": "2026-11-16T22:58:56.4812031Z",
+      "actor": "Guest 055",
+      "action": "A răspuns unui prieten",
+      "target": "bf3fca20-7398-4872-ab32-7fb0b85f44f0"
+    },
+    {
+      "at": "2026-11-16T22:58:56.5634828Z",
+      "actor": "Guest 005",
+      "action": "A răspuns unui prieten",
+      "target": "3f4e874c-f170-47ea-9bcc-4f1469224efb"
+    },
+    {
+      "at": "2026-11-16T22:58:56.5770231Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:58:56.5810168Z",
+      "actor": "Guest 067",
+      "action": "A răspuns unui prieten",
+      "target": "2c7f0ba1-e196-4385-b31f-ece7b492059d"
+    },
+    {
+      "at": "2026-11-16T22:58:56.6739922Z",
+      "actor": "Guest 098",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:56.7077234Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 29"
+    },
+    {
+      "at": "2026-11-16T22:58:56.80427Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:56.846119Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 27"
+    },
+    {
+      "at": "2026-11-16T22:58:56.9455352Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:58:57.1327253Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:58:57.2263514Z",
+      "actor": "Guest 075",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:58:57.3154567Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 21"
+    },
+    {
+      "at": "2026-11-16T22:58:57.488989Z",
+      "actor": "Guest 024",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:58:57.5000863Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:58:57.6216236Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 22"
+    },
+    {
+      "at": "2026-11-16T22:58:57.6524075Z",
+      "actor": "Guest 044",
+      "action": "A răspuns unui prieten",
+      "target": "9d2cda8e-0e28-4f03-8185-46c68f618bd0"
+    },
+    {
+      "at": "2026-11-16T22:58:57.854798Z",
+      "actor": "Guest 033",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:57.86694Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:58:58.050438Z",
+      "actor": "Guest 050",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:58:58.0716292Z",
+      "actor": "Guest 057",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:58.2804274Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 1"
+    },
+    {
+      "at": "2026-11-16T22:58:58.4147476Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:58:58.5423466Z",
+      "actor": "Ana",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:58.6260441Z",
+      "actor": "Guest 088",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:58:58.6276326Z",
+      "actor": "Guest 102",
+      "action": "A răspuns unui prieten",
+      "target": "7b917228-e765-46a4-895e-4d0c6970727e"
+    },
+    {
+      "at": "2026-11-16T22:58:58.6371445Z",
+      "actor": "Guest 094",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:58:58.7249116Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 6"
+    },
+    {
+      "at": "2026-11-16T22:58:58.7290644Z",
+      "actor": "Guest 028",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:58.7450686Z",
+      "actor": "Guest 075",
+      "action": "A răspuns unui prieten",
+      "target": "c060e56f-da2f-4ee5-87c1-2b1360d28322"
+    },
+    {
+      "at": "2026-11-16T22:58:58.7904758Z",
+      "actor": "Guest 012",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:58.9396801Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 7"
+    },
+    {
+      "at": "2026-11-16T22:58:58.9625886Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:58:59.1554109Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 33"
+    },
+    {
+      "at": "2026-11-16T22:58:59.1737206Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 24"
+    },
+    {
+      "at": "2026-11-16T22:58:59.192116Z",
+      "actor": "Guest 121",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:58:59.3031114Z",
+      "actor": "Guest 041",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:58:59.3612023Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 29"
+    },
+    {
+      "at": "2026-11-16T22:58:59.4895126Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 8"
+    },
+    {
+      "at": "2026-11-16T22:58:59.6471296Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 21"
+    },
+    {
+      "at": "2026-11-16T22:58:59.8109284Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 22"
+    },
+    {
+      "at": "2026-11-16T22:58:59.8721145Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:00.0319602Z",
+      "actor": "Organizer",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer · Night 40"
+    },
+    {
+      "at": "2026-11-16T22:59:00.4352136Z",
+      "actor": "Guest 074",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:00.5987132Z",
+      "actor": "Guest 099",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:00.6153888Z",
+      "actor": "Organizer 6",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 45"
+    },
+    {
+      "at": "2026-11-16T22:59:00.8833619Z",
+      "actor": "Organizer 7",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 46"
+    },
+    {
+      "at": "2026-11-16T22:59:00.9414817Z",
+      "actor": "Organizer 5",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 44"
+    },
+    {
+      "at": "2026-11-16T22:59:00.9903229Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 1"
+    },
+    {
+      "at": "2026-11-16T22:59:01.0558849Z",
+      "actor": "Organizer 8",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 47"
+    },
+    {
+      "at": "2026-11-16T22:59:01.1252324Z",
+      "actor": "Organizer 4",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 43"
+    },
+    {
+      "at": "2026-11-16T22:59:01.2060109Z",
+      "actor": "Guest 022",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:01.2901649Z",
+      "actor": "Organizer 10",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 49"
+    },
+    {
+      "at": "2026-11-16T22:59:01.2937273Z",
+      "actor": "Organizer 3",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 42"
+    },
+    {
+      "at": "2026-11-16T22:59:01.3160533Z",
+      "actor": "Organizer 9",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 48"
+    },
+    {
+      "at": "2026-11-16T22:59:01.4033836Z",
+      "actor": "Guest 055",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:01.5425615Z",
+      "actor": "Guest 039",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:01.5702877Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 25"
+    },
+    {
+      "at": "2026-11-16T22:59:01.5787766Z",
+      "actor": "Guest 063",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:01.6530598Z",
+      "actor": "Organizer 2",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 41"
+    },
+    {
+      "at": "2026-11-16T22:59:01.9079785Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:01.9670968Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 46"
+    },
+    {
+      "at": "2026-11-16T22:59:01.9750108Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 33"
+    },
+    {
+      "at": "2026-11-16T22:59:02.0142142Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 29"
+    },
+    {
+      "at": "2026-11-16T22:59:02.0249132Z",
+      "actor": "Guest 070",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:02.056162Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 34"
+    },
+    {
+      "at": "2026-11-16T22:59:02.174148Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 38"
+    },
+    {
+      "at": "2026-11-16T22:59:02.2697093Z",
+      "actor": "Guest 006",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:02.2927489Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 42"
+    },
+    {
+      "at": "2026-11-16T22:59:02.4841635Z",
+      "actor": "Guest 083",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:02.5099839Z",
+      "actor": "Guest 094",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:02.5451285Z",
+      "actor": "Guest 016",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:02.5525047Z",
+      "actor": "Guest 121",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:02.6806679Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:02.7403369Z",
+      "actor": "Guest 114",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:02.9049423Z",
+      "actor": "Guest 030",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:02.9610177Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:03.0633305Z",
+      "actor": "Guest 047",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:03.3609425Z",
+      "actor": "Guest 111",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:03.59584Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 40"
+    },
+    {
+      "at": "2026-11-16T22:59:03.9337544Z",
+      "actor": "Guest 099",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:04.2852131Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 45"
+    },
+    {
+      "at": "2026-11-16T22:59:04.3012967Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 49"
+    },
+    {
+      "at": "2026-11-16T22:59:04.3823402Z",
+      "actor": "Guest 074",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:04.6439849Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 44"
+    },
+    {
+      "at": "2026-11-16T22:59:04.7282336Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 36"
+    },
+    {
+      "at": "2026-11-16T22:59:04.7849679Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 33"
+    },
+    {
+      "at": "2026-11-16T22:59:04.7922452Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 3"
+    },
+    {
+      "at": "2026-11-16T22:59:05.0728269Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 47"
+    },
+    {
+      "at": "2026-11-16T22:59:05.0754832Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 21"
+    },
+    {
+      "at": "2026-11-16T22:59:05.3121534Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 21"
+    },
+    {
+      "at": "2026-11-16T22:59:06.5071767Z",
+      "actor": "Guest 017",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:06.5554367Z",
+      "actor": "Guest 033",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:06.6215183Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 30"
+    },
+    {
+      "at": "2026-11-16T22:59:06.7283427Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 29"
+    },
+    {
+      "at": "2026-11-16T22:59:06.941449Z",
+      "actor": "Guest 049",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:07.0529275Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 6"
+    },
+    {
+      "at": "2026-11-16T22:59:07.2535666Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 32"
+    },
+    {
+      "at": "2026-11-16T22:59:07.3087592Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 24"
+    },
+    {
+      "at": "2026-11-16T22:59:07.4502792Z",
+      "actor": "Guest 057",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:07.578436Z",
+      "actor": "Ana",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:07.6000678Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 43"
+    },
+    {
+      "at": "2026-11-16T22:59:07.6510049Z",
+      "actor": "Guest 081",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:07.6782761Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 28"
+    },
+    {
+      "at": "2026-11-16T22:59:07.766015Z",
+      "actor": "Gate 2",
+      "action": "A primit și a restituit un obiect, cu confirmarea clientului",
+      "target": "2b4f0097-592c-4aab-b87d-8530480394fe"
+    },
+    {
+      "at": "2026-11-16T22:59:07.8500217Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 36"
+    },
+    {
+      "at": "2026-11-16T22:59:07.9582521Z",
+      "actor": "Guest 009",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:07.9608935Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 47"
+    },
+    {
+      "at": "2026-11-16T22:59:08.0006065Z",
+      "actor": "Guest 121",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:08.1278962Z",
+      "actor": "Guest 089",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:08.1656515Z",
+      "actor": "Guest 025",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:08.2580372Z",
+      "actor": "Guest 039",
+      "action": "A răspuns unui prieten",
+      "target": "80713634-79f1-41f9-aa4c-7c2c835bac13"
+    },
+    {
+      "at": "2026-11-16T22:59:08.2681278Z",
+      "actor": "Guest 020",
+      "action": "A răspuns unui prieten",
+      "target": "5f68004a-2a93-4954-b04c-cb83ca0fba98"
+    },
+    {
+      "at": "2026-11-16T22:59:08.2715238Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:08.3749136Z",
+      "actor": "Guest 065",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:08.8460339Z",
+      "actor": "Guest 105",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:08.8703148Z",
+      "actor": "Guest 041",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:08.8808824Z",
+      "actor": "Guest 113",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:09.0577345Z",
+      "actor": "Guest 050",
+      "action": "A răspuns unui prieten",
+      "target": "bf3fca20-7398-4872-ab32-7fb0b85f44f0"
+    },
+    {
+      "at": "2026-11-16T22:59:09.2711238Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 10"
+    },
+    {
+      "at": "2026-11-16T22:59:09.3186403Z",
+      "actor": "Guest 097",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:09.3532032Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 1"
+    },
+    {
+      "at": "2026-11-16T22:59:09.7649296Z",
+      "actor": "Guest 031",
+      "action": "A răspuns unui prieten",
+      "target": "b1e4d4a9-a2a3-45a3-860a-0f9174d4758f"
+    },
+    {
+      "at": "2026-11-16T22:59:09.9665702Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 5"
+    },
+    {
+      "at": "2026-11-16T22:59:10.00237Z",
+      "actor": "Guest 072",
+      "action": "A răspuns unui prieten",
+      "target": "2c7f0ba1-e196-4385-b31f-ece7b492059d"
+    },
+    {
+      "at": "2026-11-16T22:59:10.0282809Z",
+      "actor": "Guest 012",
+      "action": "A răspuns unui prieten",
+      "target": "2060da37-e20c-4c5b-8b1d-6d3da99f98ea"
+    },
+    {
+      "at": "2026-11-16T22:59:10.0506433Z",
+      "actor": "Guest 125",
+      "action": "A răspuns unui prieten",
+      "target": "e363ef16-5595-430c-bbf8-a61b3f03a0e6"
+    },
+    {
+      "at": "2026-11-16T22:59:10.1395868Z",
+      "actor": "Guest 017",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:10.1900027Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 42"
+    },
+    {
+      "at": "2026-11-16T22:59:10.2407104Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 25"
+    },
+    {
+      "at": "2026-11-16T22:59:10.3187347Z",
+      "actor": "Guest 073",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:10.5348242Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 27"
+    },
+    {
+      "at": "2026-11-16T22:59:10.541014Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 33"
+    },
+    {
+      "at": "2026-11-16T22:59:10.7071381Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 46"
+    },
+    {
+      "at": "2026-11-16T22:59:10.80771Z",
+      "actor": "Guest 112",
+      "action": "A răspuns unui prieten",
+      "target": "556f4d94-0881-4fd3-b498-3d35584b3c73"
+    },
+    {
+      "at": "2026-11-16T22:59:10.8265385Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 28"
+    },
+    {
+      "at": "2026-11-16T22:59:10.8324891Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 31"
+    },
+    {
+      "at": "2026-11-16T22:59:10.9969293Z",
+      "actor": "Guest 054",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:11.0336459Z",
+      "actor": "Guest 115",
+      "action": "A răspuns unui prieten",
+      "target": "02e44b7f-6c30-403a-8f20-bc7dd0d9cb23"
+    },
+    {
+      "at": "2026-11-16T22:59:11.0826827Z",
+      "actor": "Guest 062",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:11.1319494Z",
+      "actor": "Organizer",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer · Night 50"
+    },
+    {
+      "at": "2026-11-16T22:59:11.3724268Z",
+      "actor": "Organizer 10",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 59"
+    },
+    {
+      "at": "2026-11-16T22:59:11.5996547Z",
+      "actor": "Guest 086",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:11.6027948Z",
+      "actor": "Guest 029",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:11.6577909Z",
+      "actor": "Organizer 3",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 52"
+    },
+    {
+      "at": "2026-11-16T22:59:11.68788Z",
+      "actor": "Guest 125",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:11.8832246Z",
+      "actor": "Guest 014",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:12.0148548Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 30"
+    },
+    {
+      "at": "2026-11-16T22:59:12.0264338Z",
+      "actor": "Guest 065",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:12.0570614Z",
+      "actor": "Guest 090",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:12.1589777Z",
+      "actor": "Organizer 5",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 54"
+    },
+    {
+      "at": "2026-11-16T22:59:12.269695Z",
+      "actor": "Organizer 6",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 55"
+    },
+    {
+      "at": "2026-11-16T22:59:12.3277887Z",
+      "actor": "Organizer 7",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 56"
+    },
+    {
+      "at": "2026-11-16T22:59:12.3743729Z",
+      "actor": "Organizer 4",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 53"
+    },
+    {
+      "at": "2026-11-16T22:59:12.4048893Z",
+      "actor": "Organizer 8",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 57"
+    },
+    {
+      "at": "2026-11-16T22:59:12.4465758Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 49"
+    },
+    {
+      "at": "2026-11-16T22:59:12.4761482Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 52"
+    },
+    {
+      "at": "2026-11-16T22:59:12.4802405Z",
+      "actor": "Guest 048",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:12.7596409Z",
+      "actor": "Organizer 2",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 51"
+    },
+    {
+      "at": "2026-11-16T22:59:12.7781239Z",
+      "actor": "Guest 118",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:12.7849225Z",
+      "actor": "Guest 107",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:12.9106063Z",
+      "actor": "Organizer 9",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 58"
+    },
+    {
+      "at": "2026-11-16T22:59:12.9643391Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 34"
+    },
+    {
+      "at": "2026-11-16T22:59:13.0936884Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 56"
+    },
+    {
+      "at": "2026-11-16T22:59:13.1423935Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 6"
+    },
+    {
+      "at": "2026-11-16T22:59:13.2027266Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 27"
+    },
+    {
+      "at": "2026-11-16T22:59:13.2208484Z",
+      "actor": "Guest 104",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:13.2262454Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 23"
+    },
+    {
+      "at": "2026-11-16T22:59:13.5214222Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 51"
+    },
+    {
+      "at": "2026-11-16T22:59:13.5600606Z",
+      "actor": "Guest 037",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:13.7826756Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:13.8497179Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 28"
+    },
+    {
+      "at": "2026-11-16T22:59:14.1469837Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:14.2173529Z",
+      "actor": "Guest 023",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:14.3121833Z",
+      "actor": "Guest 050",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:14.3945089Z",
+      "actor": "Daria",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:14.5723478Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 40"
+    },
+    {
+      "at": "2026-11-16T22:59:14.6305548Z",
+      "actor": "Guest 064",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:14.9280153Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 49"
+    },
+    {
+      "at": "2026-11-16T22:59:15.1064666Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 22"
+    },
+    {
+      "at": "2026-11-16T22:59:15.3672168Z",
+      "actor": "Guest 127",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:15.4186523Z",
+      "actor": "Guest 031",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:15.4328318Z",
+      "actor": "Guest 082",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:15.5089385Z",
+      "actor": "Guest 014",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:15.568031Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 55"
+    },
+    {
+      "at": "2026-11-16T22:59:15.5907858Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 34"
+    },
+    {
+      "at": "2026-11-16T22:59:15.6292368Z",
+      "actor": "Guest 068",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:15.7908747Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 47"
+    },
+    {
+      "at": "2026-11-16T22:59:15.8548526Z",
+      "actor": "Guest 090",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:15.9654843Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:59:15.9823984Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 46"
+    },
+    {
+      "at": "2026-11-16T22:59:16.0901063Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 53"
+    },
+    {
+      "at": "2026-11-16T22:59:16.1300597Z",
+      "actor": "Guest 048",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:16.1393201Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 41"
+    },
+    {
+      "at": "2026-11-16T22:59:16.1795398Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 48"
+    },
+    {
+      "at": "2026-11-16T22:59:16.279819Z",
+      "actor": "Guest 112",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:16.4272199Z",
+      "actor": "Guest 097",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:16.4572401Z",
+      "actor": "Guest 117",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:17.6810462Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 52"
+    },
+    {
+      "at": "2026-11-16T22:59:17.7081065Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 40"
+    },
+    {
+      "at": "2026-11-16T22:59:17.7196229Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 59"
+    },
+    {
+      "at": "2026-11-16T22:59:17.7948409Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:17.860373Z",
+      "actor": "Guest 076",
+      "action": "A oferit un bilet unui prieten",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:18.2577471Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 57"
+    },
+    {
+      "at": "2026-11-16T22:59:18.3424351Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:18.4221609Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 34"
+    },
+    {
+      "at": "2026-11-16T22:59:18.4247843Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 25"
+    },
+    {
+      "at": "2026-11-16T22:59:18.5948137Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 38"
+    },
+    {
+      "at": "2026-11-16T22:59:18.706134Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 7"
+    },
+    {
+      "at": "2026-11-16T22:59:19.0184014Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 41"
+    },
+    {
+      "at": "2026-11-16T22:59:19.0836584Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 53"
+    },
+    {
+      "at": "2026-11-16T22:59:19.1566756Z",
+      "actor": "Guest 040",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:19.4386821Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "bbf2bb87-5815-4130-82b8-aa545cd5cfb0"
+    },
+    {
+      "at": "2026-11-16T22:59:19.7719035Z",
+      "actor": "Guest 008",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:19.8154806Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "bbf2bb87-5815-4130-82b8-aa545cd5cfb0"
+    },
+    {
+      "at": "2026-11-16T22:59:19.8170425Z",
+      "actor": "Guest 056",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:20.1246005Z",
+      "actor": "Guest 020",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:20.1581918Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 39"
+    },
+    {
+      "at": "2026-11-16T22:59:20.1825161Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:59:20.2605415Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 32"
+    },
+    {
+      "at": "2026-11-16T22:59:20.4521099Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:20.640479Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 1"
+    },
+    {
+      "at": "2026-11-16T22:59:20.6965451Z",
+      "actor": "Guest 083",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:20.9368312Z",
+      "actor": "Guest 015",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:20.9444495Z",
+      "actor": "Guest 124",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:20.9571812Z",
+      "actor": "Guest 069",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:21.0038375Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "bbf2bb87-5815-4130-82b8-aa545cd5cfb0"
+    },
+    {
+      "at": "2026-11-16T22:59:21.0251157Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 8"
+    },
+    {
+      "at": "2026-11-16T22:59:21.0627115Z",
+      "actor": "Guest 033",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:21.1145405Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 46"
+    },
+    {
+      "at": "2026-11-16T22:59:21.1372142Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 24"
+    },
+    {
+      "at": "2026-11-16T22:59:21.1914362Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:21.2005449Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 25"
+    },
+    {
+      "at": "2026-11-16T22:59:21.2962463Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 31"
+    },
+    {
+      "at": "2026-11-16T22:59:21.4037297Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:59:21.5424134Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 28"
+    },
+    {
+      "at": "2026-11-16T22:59:21.6013546Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "9c1caa00-ab8e-445f-8ca9-c0940e18b60b"
+    },
+    {
+      "at": "2026-11-16T22:59:21.6863354Z",
+      "actor": "Guest 049",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:21.7054235Z",
+      "actor": "Guest 092",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:21.7304649Z",
+      "actor": "Ana",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:22.000433Z",
+      "actor": "Guest 057",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:22.0200256Z",
+      "actor": "Organizer 3",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 62"
+    },
+    {
+      "at": "2026-11-16T22:59:22.2128622Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 53"
+    },
+    {
+      "at": "2026-11-16T22:59:22.2445991Z",
+      "actor": "Guest 107",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:22.2860093Z",
+      "actor": "Guest 104",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:22.2963952Z",
+      "actor": "Organizer 10",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 69"
+    },
+    {
+      "at": "2026-11-16T22:59:22.4158506Z",
+      "actor": "Guest 081",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:22.4217075Z",
+      "actor": "Guest 017",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:22.5457406Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "bbf2bb87-5815-4130-82b8-aa545cd5cfb0"
+    },
+    {
+      "at": "2026-11-16T22:59:22.6186739Z",
+      "actor": "Guest 009",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:22.7230401Z",
+      "actor": "Organizer",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer · Night 60"
+    },
+    {
+      "at": "2026-11-16T22:59:22.727109Z",
+      "actor": "Guest 036",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:22.7399069Z",
+      "actor": "Gate 2",
+      "action": "A scanat un bilet",
+      "target": "bbf2bb87-5815-4130-82b8-aa545cd5cfb0"
+    },
+    {
+      "at": "2026-11-16T22:59:22.8327552Z",
+      "actor": "Organizer 6",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 65"
+    },
+    {
+      "at": "2026-11-16T22:59:22.888389Z",
+      "actor": "Organizer 8",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 67"
+    },
+    {
+      "at": "2026-11-16T22:59:22.9174561Z",
+      "actor": "Organizer 5",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 64"
+    },
+    {
+      "at": "2026-11-16T22:59:22.9362019Z",
+      "actor": "Guest 121",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:22.9519895Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "98d9d956-4289-49f8-aaef-4dad86e20dca"
+    },
+    {
+      "at": "2026-11-16T22:59:23.0588514Z",
+      "actor": "Guest 065",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:23.1171549Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 42"
+    },
+    {
+      "at": "2026-11-16T22:59:23.1206721Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 39"
+    },
+    {
+      "at": "2026-11-16T22:59:23.1221855Z",
+      "actor": "Guest 041",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:23.1530061Z",
+      "actor": "Organizer 2",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 61"
+    },
+    {
+      "at": "2026-11-16T22:59:23.190288Z",
+      "actor": "Organizer 7",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 66"
+    },
+    {
+      "at": "2026-11-16T22:59:23.3564637Z",
+      "actor": "Guest 025",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:23.5456324Z",
+      "actor": "Guest 089",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:23.5990642Z",
+      "actor": "Organizer",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer · Night 30"
+    },
+    {
+      "at": "2026-11-16T22:59:23.6771051Z",
+      "actor": "Organizer 9",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 68"
+    },
+    {
+      "at": "2026-11-16T22:59:23.7738211Z",
+      "actor": "Ana",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 2"
+    },
+    {
+      "at": "2026-11-16T22:59:23.8509331Z",
+      "actor": "Organizer 8",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 67"
+    },
+    {
+      "at": "2026-11-16T22:59:23.8551588Z",
+      "actor": "Organizer 6",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 6 · Night 25"
+    },
+    {
+      "at": "2026-11-16T22:59:23.9123343Z",
+      "actor": "Guest 078",
+      "action": "A cumpărat un bilet",
+      "target": "SIM 0a3beb4c · Organizer · Night 20"
+    },
+    {
+      "at": "2026-11-16T22:59:23.9614658Z",
+      "actor": "Organizer 5",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 5 · Night 64"
+    },
+    {
+      "at": "2026-11-16T22:59:23.9614658Z",
+      "actor": "Organizer 4",
+      "action": "A publicat un eveniment nou",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 63"
+    },
+    {
+      "at": "2026-11-16T22:59:24.0606295Z",
+      "actor": "Gate 1",
+      "action": "A scanat un bilet",
+      "target": "bbf2bb87-5815-4130-82b8-aa545cd5cfb0"
+    },
+    {
+      "at": "2026-11-16T22:59:24.0617215Z",
+      "actor": "Guest 085",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:24.1516614Z",
+      "actor": "Organizer 2",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 2 · Night 31"
+    },
+    {
+      "at": "2026-11-16T22:59:24.1667901Z",
+      "actor": "Organizer 7",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 7 · Night 36"
+    },
+    {
+      "at": "2026-11-16T22:59:24.1767076Z",
+      "actor": "Guest 013",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:24.2182098Z",
+      "actor": "Guest 113",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:24.2827065Z",
+      "actor": "Guest 105",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:24.3765279Z",
+      "actor": "Guest 097",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:24.4551667Z",
+      "actor": "Organizer 9",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 58"
+    },
+    {
+      "at": "2026-11-16T22:59:24.6164325Z",
+      "actor": "Guest 070",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:24.7266287Z",
+      "actor": "Guest 042",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:24.7601637Z",
+      "actor": "Guest 128",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 9 · Night 9"
+    },
+    {
+      "at": "2026-11-16T22:59:24.9312187Z",
+      "actor": "Organizer 4",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 4 · Night 33"
+    },
+    {
+      "at": "2026-11-16T22:59:25.0838726Z",
+      "actor": "Guest 026",
+      "action": "A descoperit și apreciat un eveniment",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:25.5899653Z",
+      "actor": "Guest 073",
+      "action": "A propus o ieșire în grup",
+      "target": "SIM 0a3beb4c · Organizer 8 · Night 37"
+    },
+    {
+      "at": "2026-11-16T22:59:25.8834358Z",
+      "actor": "Organizer 10",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 10 · Night 39"
+    },
+    {
+      "at": "2026-11-16T22:59:25.8931233Z",
+      "actor": "Organizer 3",
+      "action": "A publicat o postare",
+      "target": "SIM 0a3beb4c · Organizer 3 · Night 22"
+    }
+  ]
+}

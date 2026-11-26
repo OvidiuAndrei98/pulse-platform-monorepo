@@ -89,6 +89,102 @@ $6,$7,$8,$9,'Normala',21,TRUE,TRUE,'Card') RETURNING id`, fixture.eventID, fixtu
 	return fixture
 }
 
+func TestPaidPromotionKeepsPurchasedWindowAndStopsAfterCancellation(t *testing.T) {
+	pool := promotionSecurityTestPool(t)
+	f := seedPromotionInvoiceFixture(t, pool, true)
+	ctx := context.Background()
+	q := db.New(pool)
+	handler := &Handler{queries: q, pool: pool}
+	var start, end pgtype.Timestamptz
+	if err := pool.QueryRow(ctx, `UPDATE promotion_campaigns SET placement='home_banner',
+		starts_at=now()-interval '1 hour',ends_at=now()+interval '23 hours'
+		WHERE id=$1 RETURNING starts_at,ends_at`, f.campaignID).Scan(&start, &end); err != nil {
+		t.Fatal(err)
+	}
+	if err := handler.FulfillCampaign(ctx, f.campaignID.String(), f.sessionID, f.paymentIntentID, true); err != nil {
+		t.Fatal(err)
+	}
+	assertDelivery := func(want bool) {
+		t.Helper()
+		rows, err := q.ListActivePromotionCampaignEvents(ctx, f.ownerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.CampaignID == f.campaignID {
+				if !want || !row.EndsAt.Time.Equal(end.Time) {
+					t.Fatalf("unexpected delivery or modified deadline: %+v", row)
+				}
+				return
+			}
+		}
+		if want {
+			t.Fatal("paid, in-window promotion was not delivered")
+		}
+	}
+	assertDelivery(true)
+	if _, err := pool.Exec(ctx, `UPDATE events SET start_time=start_time+interval '7 days',end_time=end_time+interval '7 days'
+		WHERE id=$1`, f.eventID); err != nil {
+		t.Fatal(err)
+	}
+	assertDelivery(true)
+	capacity := db.HomeBannerPromotionPeakOccupancyParams{StartsAt: start, EndsAt: end}
+	before, err := q.HomeBannerPromotionPeakOccupancy(ctx, capacity)
+	if err != nil || before < 1 {
+		t.Fatalf("paid promotion did not occupy a slot: %d %v", before, err)
+	}
+	requestID, err := q.CreateEventCancellationRequest(ctx, db.CreateEventCancellationRequestParams{
+		EventID: f.eventID, OrganizerID: f.ownerID, Reason: "Test cancellation",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `DELETE FROM event_cancellation_requests WHERE id=$1`, requestID); err != nil {
+			t.Error(err)
+		}
+	})
+	assertDelivery(false)
+	if pending, err := q.HomeBannerPromotionPeakOccupancy(ctx, capacity); err != nil || pending != before {
+		t.Fatalf("unapproved cancellation released the slot: %d %v", pending, err)
+	}
+	var admin pgtype.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO users(username,email,password_hash,role,is_active)
+		VALUES($1,$2,'not-used','admin',TRUE) RETURNING id`, "a-"+f.ownerID.String(), "a-"+f.ownerID.String()+"@example.invalid").Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = pool.Exec(ctx, `UPDATE event_cancellation_requests SET reviewed_by=NULL WHERE id=$1`, requestID)
+		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, admin)
+	}()
+	if _, err := q.ApproveEventCancellation(ctx, db.ApproveEventCancellationParams{
+		ID: requestID, ReviewedBy: admin, FeePolicy: pgtype.Text{String: "refund", Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertDelivery(false)
+	if after, err := q.HomeBannerPromotionPeakOccupancy(ctx, capacity); err != nil || after != before-1 {
+		t.Fatalf("approved cancellation did not release the slot: before=%d after=%d %v", before, after, err)
+	}
+	if err := q.RecordPromotionImpression(ctx, db.RecordPromotionImpressionParams{CampaignID: f.campaignID, UserID: f.ownerID, ViewerKey: "cancelled-event"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := q.ListPromotionCampaigns(ctx, f.ownerID)
+	if err != nil || len(rows) != 1 || rows[0].Status != db.PromotionStatusCancelled || rows[0].ImpressionsCount != 0 ||
+		!rows[0].StartsAt.Time.Equal(start.Time) || !rows[0].EndsAt.Time.Equal(end.Time) {
+		t.Fatalf("bad stopped campaign: %+v %v", rows, err)
+	}
+	if err := handler.FulfillCampaign(ctx, f.campaignID.String(), f.sessionID, f.paymentIntentID, true); err != nil {
+		t.Fatal(err)
+	}
+	var invoices, refunds int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM promotion_invoices WHERE campaign_id=$1 AND payment_intent_id=$2 AND refunded_amount_bani=0),
+		(SELECT count(*) FROM promotion_refund_states WHERE campaign_id=$1)`, f.campaignID, f.paymentIntentID).Scan(&invoices, &refunds); err != nil || invoices != 1 || refunds != 0 {
+		t.Fatalf("cancellation changed promotion payment: invoices=%d refunds=%d %v", invoices, refunds, err)
+	}
+}
+
 func TestLivePromotionCannotFulfillWithoutPaymentIntent(t *testing.T) {
 	pool := promotionSecurityTestPool(t)
 	fixture := seedPromotionInvoiceFixture(t, pool, true)

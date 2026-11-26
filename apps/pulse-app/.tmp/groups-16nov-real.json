@@ -11,22 +11,27 @@
   ],
   "requests": [
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/actions",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/actions",
       "method": "POST",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
@@ -36,112 +41,97 @@
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
-      "method": "GET",
-      "status": 200
-    },
-    {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
-      "method": "GET",
-      "status": 200
-    },
-    {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "POST",
       "status": 201
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
-      "method": "GET",
-      "status": 200
-    },
-    {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/actions",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/actions",
       "method": "POST",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/actions",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/actions",
       "method": "POST",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/actions",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/actions",
       "method": "POST",
       "status": 200
     },
     {
-      "route": "/outings/plans/94e0e3c4-e553-45a2-bfe6-5b5e7fab93ce/attendance",
+      "route": "/outings/plans/f280c521-2e9e-4256-af30-22339172e4a2/attendance",
       "method": "POST",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
-      "method": "GET",
-      "status": 200
-    },
-    {
-      "route": "/users/me/tickets",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
@@ -151,12 +141,17 @@
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/users/me/tickets",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
@@ -166,22 +161,22 @@
       "status": 200
     },
     {
-      "route": "/outings/plans/94e0e3c4-e553-45a2-bfe6-5b5e7fab93ce",
+      "route": "/outings/plans/f280c521-2e9e-4256-af30-22339172e4a2",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/plans/94e0e3c4-e553-45a2-bfe6-5b5e7fab93ce",
+      "route": "/outings/plans/f280c521-2e9e-4256-af30-22339172e4a2",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/events/98afeb6d-78a9-4d1b-961d-f474f0bc0dbe",
+      "route": "/events/5c9717d4-954a-40da-b74e-b9ce7ac2b526",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/events/98afeb6d-78a9-4d1b-961d-f474f0bc0dbe/tickets/book",
+      "route": "/events/5c9717d4-954a-40da-b74e-b9ce7ac2b526/tickets/book",
       "method": "POST",
       "status": 200
     },
@@ -196,17 +191,17 @@
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/messages",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/messages",
       "method": "GET",
       "status": 200
     },
     {
-      "route": "/outings/groups/ed517137-96a4-42f8-8c31-b2000c6d7d0c/actions",
+      "route": "/outings/groups/a5a79db3-8203-4307-a71d-ce4abb44136c/actions",
       "method": "POST",
       "status": 200
     }
@@ -222,10 +217,10 @@
     "08-member-own-ticket",
     "09-after-ticket-refetch"
   ],
-  "startedAt": "2026-11-15T23:59:41.590Z",
-  "groupId": "ed517137-96a4-42f8-8c31-b2000c6d7d0c",
-  "sourceId": "b0862b30-8729-44d5-a3af-aa3c4c688f26",
-  "planId": "94e0e3c4-e553-45a2-bfe6-5b5e7fab93ce",
+  "startedAt": "2026-11-18T00:16:07.717Z",
+  "groupId": "a5a79db3-8203-4307-a71d-ce4abb44136c",
+  "sourceId": "230a3347-76d5-4bb5-8ad0-69b2c03026d6",
+  "planId": "f280c521-2e9e-4256-af30-22339172e4a2",
   "success": true,
-  "finishedAt": "2026-11-16T00:00:17.796Z"
+  "finishedAt": "2026-11-18T00:16:38.120Z"
 }

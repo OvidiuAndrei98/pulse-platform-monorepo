@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,6 +133,9 @@ func TestPromotionInvoiceWorkerUsesImmutableSnapshotAndExactPaidTotal(t *testing
 	}
 	if math.Abs(request.Total-50) > 0.0001 || len(request.Items) != 1 || math.Abs(request.Items[0].UnitPrice-50) > 0.0001 {
 		t.Fatalf("invoice total does not match payment: total=%v items=%+v", request.Total, request.Items)
+	}
+	if !strings.HasPrefix(request.InternalNote, "Promovare SPOTTR · Snapshot Event · Promovare standard · O zi · ") {
+		t.Fatalf("unexpected promotion invoice note %q", request.InternalNote)
 	}
 	if !request.SendEmail || !request.SendToSPV || request.PaymentIntentID == "" || request.PaymentReference != request.PaymentIntentID {
 		t.Fatalf("invoice delivery/payment evidence missing: %+v", request)

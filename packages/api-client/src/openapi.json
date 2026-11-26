@@ -1598,7 +1598,16 @@
     "/dashboard/promotions/checkout": {
       "post": {
         "operationId": "DashboardOperations_createPromotionCheckout",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "201": {
             "description": "The request has succeeded and a new resource has been created as a result.",
@@ -3558,6 +3567,9 @@
                   },
                   "notificationId": {
                     "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -3671,6 +3683,24 @@
               }
             }
           }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "snapshot": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "snapshot"
+                ]
+              }
+            }
+          }
         }
       }
     },
@@ -3703,6 +3733,25 @@
                     "success"
                   ]
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "activityVersion": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "activityVersion"
+                ]
               }
             }
           }
@@ -3810,7 +3859,27 @@
     "/outings/groups": {
       "get": {
         "operationId": "FriendGroups_groups",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "beforeActivity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "explode": false
+          },
+          {
+            "name": "beforeGroup",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
@@ -6933,9 +7002,14 @@
             "type": "string",
             "enum": [
               "native",
-              "native_sheet"
+              "native_sheet",
+              "native_web"
             ],
-            "description": "Omit for hosted web checkout; native uses hosted app return. native_sheet returns a direct connected-account PaymentIntent for PaymentSheet and requires Idempotency-Key."
+            "description": "Omit for hosted web checkout. native uses the app return. native_sheet uses PaymentSheet and requires Idempotency-Key. native_web returns to an approved browser preview origin."
+          },
+          "returnOrigin": {
+            "type": "string",
+            "description": "Required for native_web and only accepted with that client. Must be an origin approved by the payment API."
           }
         }
       },
@@ -7248,6 +7322,11 @@
               "native",
               "native-preview"
             ]
+          },
+          "expectedTotalBani": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total shown to the organizer. If the catalog price differs, checkout returns PROMOTION_PRICE_CHANGED before reserving a campaign."
           },
           "plan": {
             "type": "string",
@@ -8588,6 +8667,25 @@
           }
         }
       },
+      "NotificationFriend": {
+        "type": "object",
+        "required": [
+          "id",
+          "username"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "NotificationListResponse": {
         "type": "object",
         "required": [
@@ -8604,6 +8702,9 @@
           "unreadCount": {
             "type": "integer",
             "format": "int64"
+          },
+          "readSnapshot": {
+            "type": "string"
           }
         }
       },
@@ -8615,7 +8716,9 @@
           "title",
           "body",
           "isRead",
-          "createdAt"
+          "createdAt",
+          "activityAt",
+          "activityVersion"
         ],
         "properties": {
           "groupId": {
@@ -8654,6 +8757,33 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "activityAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "activityVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "friendRequestId": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "eventImageUrl": {
+            "type": "string"
+          },
+          "friendCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "friends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationFriend"
+            }
           }
         }
       },
@@ -10124,6 +10254,10 @@
               "feed"
             ]
           },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "event": {
             "$ref": "#/components/schemas/EventResponse"
           }
@@ -10389,6 +10523,10 @@
           "days"
         ],
         "properties": {
+          "acceptsExpectedTotal": {
+            "type": "boolean",
+            "description": "True when checkout accepts expectedTotalBani and verifies it before reserving the campaign."
+          },
           "id": {
             "type": "string",
             "enum": [
@@ -10502,6 +10640,9 @@
               "pending_received",
               "friends"
             ]
+          },
+          "friendRequestId": {
+            "type": "string"
           },
           "followsOrganizer": {
             "type": "boolean"

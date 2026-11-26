@@ -6,6 +6,10 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = window.fetch.bind(window), qa = window.__qa = { requests: [], positions: 0, denyLocation: false };
+    qa.windowErrors = [];
+    // ResizeObserver's ErrorEvent has no exception object, so CDP's usual
+    // exception/console listeners alone do not catch a runaway layout loop.
+    window.addEventListener('error', event => qa.windowErrors.push(event.message));
     const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
     localStorage.removeItem('spottr-native.session.v1');
     localStorage.removeItem('pulse_token');localStorage.setItem('i18nextLng','en');
@@ -145,6 +149,9 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   assert.equal(await evaluate(`{const e=document.querySelector('[data-testid="map-events-carousel"]');!!e&&e.getBoundingClientRect().height>0}`),false,'Desktop retains its existing map layout');
   if(!next)assert.equal(await evaluate(`Math.round(document.querySelector('[data-testid="event-map"]').getBoundingClientRect().top)`),0);
   await capture((next?'next-':'')+'map-desktop');
+  await delay(300);
+  assert.equal(await evaluate(`(()=>{const host=document.querySelector('[data-testid="event-map"]'),canvas=host.querySelector('canvas'),parent=host.parentElement;return host.clientHeight<=parent.clientHeight+1&&Math.abs(host.clientHeight-canvas.clientHeight)<=1&&Math.abs(host.clientWidth-canvas.clientWidth)<=1})()`),true,'Canvas stays bounded and follows its container after responsive layout changes');
+  assert.deepEqual(await evaluate('window.__qa.windowErrors'),[],'No global browser errors, including ResizeObserver delivery loops');
   console.log('PASS map/list lifecycle and desktop responsive viewport');
   assert.deepEqual(errors, [], 'No unhandled browser exceptions');
 }).catch(error => { console.error(error); process.exitCode = 1; });

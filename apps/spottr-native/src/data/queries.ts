@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { PROMOTION_REFRESH_MS } from "@packages/app-core/events/promotions";
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -85,6 +86,17 @@ export const manualRefreshOptions = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;
+
+export function usePromotions(enabled: boolean) {
+  return useQuery({
+    ...manualRefreshOptions,
+    enabled,
+    staleTime: PROMOTION_REFRESH_MS,
+    refetchInterval: enabled ? PROMOTION_REFRESH_MS : false,
+    queryKey: ["promotions"],
+    queryFn: ({ signal }) => eventsApi.promotions(signal),
+  });
+}
 
 export function homeEventsQueryOptions(api = eventsApi) {
   return queryOptions({

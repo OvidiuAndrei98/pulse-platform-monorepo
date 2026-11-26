@@ -1,5 +1,7 @@
 // Actual exported UI, isolated accounts/API; no real ticket credentials or servers.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { withBrowser } = require('./browser-harness.cjs');
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 
@@ -51,6 +53,53 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await click('profile-featured-pass-qr'); await until(`${preview}?.textContent.includes('Ticket 1 of 2')`); await delay(500);
   await click('ticket-picker-toggle'); await until(el('ticket-picker'));
   await click('ticket-picker-' + id(20)); await until(`!${el('ticket-picker')} && ${preview}?.textContent.includes('Ticket 2 of 2')`);
+  const qrDecoder = require.resolve('jsqr', { paths: [path.resolve(__dirname, '../../pulse-app')] });
+  await evaluate(fs.readFileSync(qrDecoder, 'utf8') + ';true');
+  await evaluate(`(${function observePdf() {
+    const download = window.__ticketPdf = {};
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = blob => {
+      const url = createObjectURL(blob);
+      if (blob.type === 'application/pdf') Object.assign(download, { blob, url });
+      return url;
+    };
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.href === download.url) download.fileName = this.download;
+      else click.call(this);
+    };
+    const appendChild = Node.prototype.appendChild;
+    Node.prototype.appendChild = function (node) {
+      const result = appendChild.call(this, node);
+      if (node.tagName === 'IFRAME' && node.contentDocument) {
+        const write = node.contentDocument.write.bind(node.contentDocument);
+        node.contentDocument.write = (...parts) => {
+          const markup = parts.join('');
+          if (markup.includes('data-ticket-pdf')) download.markup = markup;
+          return write(...parts);
+        };
+      }
+      return result;
+    };
+  }.toString()})()`);
+  await click('ticket-download');
+  await until('window.__ticketPdf.fileName');
+  const pdf = await evaluate(`(async () => {
+    const { blob, fileName, markup } = window.__ticketPdf;
+    const doc = new DOMParser().parseFromString(markup, 'text/html');
+    const image = new Image();
+    image.src = doc.querySelector('img').src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    return { fileName, header: await blob.slice(0, 5).text(), qr: window.jsQR(pixels.data, pixels.width, pixels.height)?.data };
+  })()`);
+  assert.deepEqual(pdf, { fileName: 'AFTER-DARK-VIP-00000000.pdf', header: '%PDF-', qr: 'test-admission-20' });
+  console.log('PASS real PDF download contains the selected VIP ticket QR');
   await closeQr();
   await click('profile-tickets-all'); await until(el('tickets-page')); await until(el('tickets-event-' + id(11)));
   assert.equal(await evaluate(`!!${el('tickets-open-' + id(1))}`), false, 'Admissions stay collapsed initially');

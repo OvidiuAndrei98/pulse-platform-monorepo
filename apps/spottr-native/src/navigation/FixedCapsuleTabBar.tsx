@@ -12,7 +12,7 @@ import { TabBarSurface } from './TabBarSurface';
 import { TabBarIndicatorSurface } from './TabBarIndicatorSurface';
 import { tabCapsuleFollowSpring, tabCapsulePickupSpring, tabCapsulePressSpring, tabCapsuleReleaseSpring, withTabTravel } from './tabCapsuleSpring';
 import { NavbarScrollContext, navbarCompactScale } from './useNavbarScroll';
-import { getTabCapsuleGeometry, tabBarInset, tabBarWidthFromSpacing } from './tabCapsuleGeometry';
+import { getTabCapsuleGeometry, iosTabBarBottom, tabBarHeight, tabBarInset, tabBarWidthFromSpacing } from './tabCapsuleGeometry';
 import { advanceTabMotion, idleTabMotion, startTabMotion, type TabMotionState } from './tabSynchronizedMotion';
 
 const labels = MAIN_TAB_LABELS;
@@ -274,7 +274,7 @@ export function FixedCapsuleTabBar({ state, navigation, insets, activeIndex = st
     { scale: 1 - compact.value * (1 - navbarCompactScale) },
   ] }));
 
-  return <View collapsable={false} pointerEvents={interactionEnabled ? 'box-none' : 'none'} accessibilityElementsHidden={!interactionEnabled} style={[s.position, { bottom: Math.max(12, insets.bottom - 12) }]}>
+  return <View collapsable={false} pointerEvents={interactionEnabled ? 'box-none' : 'none'} accessibilityElementsHidden={!interactionEnabled} style={[s.position, { bottom: iosTabBarBottom(insets.bottom) }]}>
     <GestureDetector gesture={pan}>
       <View testID="tab-hit-area" collapsable={false} style={s.hitArea} onLayout={event => {
         const nextWidth = Math.max(0, event.nativeEvent.layout.width);
@@ -312,8 +312,8 @@ export function FixedCapsuleTabBar({ state, navigation, insets, activeIndex = st
 
 const s = StyleSheet.create({
   position: { position: 'absolute', left: 20, right: 20 },
-  hitArea: { height: 62, width: '100%' },
-  bar: { height: 62, width: '100%', padding: barInset, borderRadius: 31, overflow: 'hidden' },
+  hitArea: { height: tabBarHeight, width: '100%' },
+  bar: { height: tabBarHeight, width: '100%', padding: barInset, borderRadius: 31, overflow: 'hidden' },
   track: { flex: 1, flexDirection: 'row', position: 'relative' },
   indicator: { position: 'absolute', top: 1, bottom: 1, left: 0, borderRadius: 26 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 27 },

@@ -1309,6 +1309,11 @@ func (h *Handler) HandleCreateTicketType(w http.ResponseWriter, r *http.Request)
 		router.RespondWithError(w, http.StatusBadRequest, "Pretul biletului nu poate fi negativ")
 		return
 	}
+	startSales, endSales, validSales := common.ParseTimeInterval(req.StartSales, req.EndSales)
+	if !validSales {
+		router.RespondWithError(w, http.StatusBadRequest, "Intervalul de vanzare a biletului este invalid")
+		return
+	}
 
 	var eventID pgtype.UUID
 	if err := eventID.Scan(chi.URLParam(r, "id")); err != nil || !eventID.Valid {
@@ -1366,9 +1371,9 @@ func (h *Handler) HandleCreateTicketType(w http.ResponseWriter, r *http.Request)
 		Name:        req.Name,
 		PriceRon:    req.PriceRon,
 		Capacity:    req.Capacity,
-		StartSales:  func() pgtype.Timestamptz { var t pgtype.Timestamptz; _ = t.Scan(req.StartSales); return t }(),
-		EndSales:    func() pgtype.Timestamptz { var t pgtype.Timestamptz; _ = t.Scan(req.EndSales); return t }(),
-		Description: func() pgtype.Text { var t pgtype.Text; _ = t.Scan(req.Description); return t }(),
+		StartSales:  pgtype.Timestamptz{Time: startSales, Valid: true},
+		EndSales:    pgtype.Timestamptz{Time: endSales, Valid: true},
+		Description: pgtype.Text{String: req.Description, Valid: true},
 	})
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Eroare la crearea tipului de bilet: "+err.Error())

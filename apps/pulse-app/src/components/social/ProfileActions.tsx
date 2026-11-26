@@ -54,13 +54,13 @@ export function ProfileActions({
 
   const connect = async () => {
     if (profile.relationship === "pending_received") {
-      await ApiClient.instance.put("/friends/request/{userId}", { params: { path: { userId: profile.id } }, body: { status: "accepted" } });
+      await user.respondToFriendRequest(profile.id, "accepted", profile.friendRequestId);
       await updateFriendship("friends");
       return;
     }
     if (profile.relationship === "none") {
-      await ApiClient.instance.post("/friends/request/{userId}", { params: { path: { userId: profile.id } } });
-      await updateFriendship("pending_sent");
+      const result = await ApiClient.instance.post("/friends/request/{userId}", { params: { path: { userId: profile.id } } });
+      await updateFriendship(result.relationship as PublicProfile["relationship"]);
     }
   };
 

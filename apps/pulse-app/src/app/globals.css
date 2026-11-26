@@ -52,6 +52,8 @@
   --radius: var(--ui-radius-field);
   --native-safe-top: 0px;
   --native-safe-bottom: 0px;
+  --spottr-bottom-nav-height: 62px;
+  --spottr-bottom-nav-offset: 20px;
 
   --background: oklch(0% 0 0);
   --foreground: var(--ui-text);

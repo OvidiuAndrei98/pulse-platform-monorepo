@@ -2,8 +2,6 @@
 // this checks fallback surfaces, not UIKit/Liquid Glass or physical keyboard.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {withBrowser}=require('./browser-harness.cjs');
-const origin=process.env.GROUPS_NATIVE_URL||'http://localhost:8083';
-if(!['localhost','127.0.0.1'].includes(new URL(origin).hostname))throw Error('LOCAL_PREVIEW_REQUIRED');
 const source=fs.readFileSync(path.resolve(__dirname,'../../pulse-app/scripts/groups.browser.cjs'),'utf8');
 const start=source.indexOf('function(){'),end=source.indexOf('}.toString()})()`',start);
 const fixture=source.slice(start,end+1).replace(/const actor=(.*?),photo=/,'const actor=1,photo=');
@@ -11,7 +9,9 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),group=id(20),p
 const artifacts=path.resolve(__dirname,'../artifacts'),photo=path.resolve(__dirname,'../public/party-event.webp'),existed=fs.existsSync(photo);
 if(!existed)fs.copyFileSync(path.resolve(__dirname,'../assets/party-event.webp'),photo);
 const measures=[];
-withBrowser(async({call,evaluate,until:poll,input,delay,capture,errors})=>{
+withBrowser(async({base,call,evaluate,until:poll,input,delay,capture,errors})=>{
+ const origin=process.env.GROUPS_NATIVE_URL||base;
+ if(!['localhost','127.0.0.1'].includes(new URL(origin).hostname))throw Error('LOCAL_PREVIEW_REQUIRED');
  const until=(expr,ms=60000)=>poll(expr,ms),node=key=>`document.querySelector('[data-testid="${key}"]')`;
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`{
   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');

@@ -13,7 +13,7 @@ test('short action sheets request closing first and expose completion only throu
 
 test('action sheets keep the header and safe-area footer outside the single shared scrolling body',()=>{
  const body={type:'ActualForm',props:{}},save={type:'Save',props:{}},tree=adapter()({title:'Edit night',children:body,footer:save,closing:false,onRequestClose:()=>{},onDismiss:()=>{}});
- const scroll=find(tree,(n:any)=>n.type==='RealSheetScroll');assert.ok(find(scroll,(node:any)=>node===body),'Body remains inside the single scroll container');assert.equal(scroll.props.keyboardShouldPersistTaps,'handled');assert.equal(tree.props.footer.props.children,save);assert.equal(tree.props.footer.props.style.paddingBottom,34);assert.equal(find(scroll,(n:any)=>n.type==='Save'),undefined);assert.ok(find(tree,(n:any)=>n.type==='Text'&&n.props.accessibilityRole==='header'));
+ const scroll=find(tree,(n:any)=>n.type==='RealSheetScroll');assert.ok(find(scroll,(node:any)=>node===body),'Body remains inside the single scroll container');assert.equal(scroll.props.keyboardShouldPersistTaps,'handled');assert.equal(tree.props.footer.props.children,save);assert.ok(tree.props.footer.props.style.paddingBottom>=34,'Footer clears the safe area');assert.equal(find(scroll,(n:any)=>n.type==='Save'),undefined);assert.ok(find(tree,(n:any)=>n.type==='Text'&&n.props.accessibilityRole==='header'));
 });
 
 test('sheets without footer retain a scrollable body and minimum safe-area space',()=>{

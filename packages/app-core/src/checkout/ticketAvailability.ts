@@ -89,6 +89,29 @@ export function getRemainingTicketCapacity(ticket: TicketTier): number {
   return Math.max(0, ticket.capacity - (ticket.ticketsSold ?? 0));
 }
 
+/** A group purchase can only show a checkout form for a verified, on-sale offer. */
+export function groupTicketOfferReason(event: {
+  status?: string; endTime: string; organizerId: string;
+  ticketTypes?: readonly SelectableTicket[] | null; ticketCatalogIncomplete?: boolean;
+}, actor: string, now = Date.now()) {
+  if (event.organizerId === actor) return 'groups.ticketOwnEvent';
+  if (!event.organizerId || !event.status || !Number.isFinite(Date.parse(event.endTime))) return 'groups.ticketCheckFailed';
+  if (event.status !== 'published' || Date.parse(event.endTime) <= now) return 'groups.ticketSalesClosed';
+  if (event.ticketCatalogIncomplete || event.ticketTypes === undefined) return 'groups.ticketCheckFailed';
+  const tiers = event.ticketTypes ?? [];
+  if (!tiers.length) return 'groups.ticketNotListed';
+  if (tiers.some(tier => !tier.id || !Number.isFinite(tier.priceRon) || tier.priceRon < 0 ||
+    !Number.isSafeInteger(tier.capacity) || tier.capacity < 0 ||
+    !Number.isSafeInteger(tier.ticketsSold ?? 0) || (tier.ticketsSold ?? 0) < 0 ||
+    !(Date.parse(tier.endSales) > Date.parse(tier.startSales)))) return 'groups.ticketCheckFailed';
+  const states = tiers.map(tier => getTicketAvailability(tier, now));
+  if (states.includes('available')) return undefined;
+  if (states.includes('sales-not-started')) return 'groups.ticketSalesUpcoming';
+  if (tiers.every(tier => tier.capacity > 0 && (tier.ticketsSold ?? 0) >= tier.capacity)) return 'groups.ticketSoldOut';
+  if (tiers.every(tier => Date.parse(tier.endSales) <= now)) return 'groups.ticketSalesClosed';
+  return 'groups.ticketNotListed';
+}
+
 export function isTicketSelectionAvailable(
   tickets: readonly TicketTier[],
   quantities: Record<string, number>,

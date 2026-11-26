@@ -2,7 +2,7 @@ import type { ReadableSchema } from '@packages/api-client/client';
 import type { SocialFeedItem } from '@packages/app-core/social/feedTypes';
 export { groupFeedItems } from '@packages/app-core/social/groupFeedItems';
 export type { FeedGroup } from '@packages/app-core/social/feedTypes';
-export type Friend = Pick<ReadableSchema<'PublicProfileResponse'>, 'id' | 'username' | 'avatarUrl' | 'bio'>;
+export type Friend = Pick<ReadableSchema<'PublicProfileResponse'>, 'id' | 'username' | 'avatarUrl' | 'bio' | 'friendRequestId'>;
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 function rows(value: unknown): unknown[] { if (value == null) return []; if (!Array.isArray(value)) throw new Error('Invalid social response'); return value; }
@@ -10,6 +10,7 @@ export function parseFriends(value: unknown): Friend[] {
   const unique = new Map<string, Friend>();
   for (const row of rows(value)) if (record(row) && text(row.id) && text(row.username)) unique.set(row.id, {
     id: row.id, username: row.username, avatarUrl: text(row.avatarUrl) ? row.avatarUrl : undefined, bio: text(row.bio) ? row.bio : undefined,
+    friendRequestId: text(row.friendRequestId) ? row.friendRequestId : undefined,
   });
   return [...unique.values()];
 }

@@ -74,13 +74,16 @@ FROM promotion_campaigns WHERE id=$1 AND organizer_id=$2`, campaignID, organizer
 		}
 	}
 	// Re-read after the transaction (and any concurrent webhook/refund).
-	if err := h.pool.QueryRow(ctx, `SELECT status::text FROM promotion_campaigns WHERE id=$1 AND organizer_id=$2`, campaignID, organizerID).Scan(&status); err != nil {
+	var eventPublic bool
+	if err := h.pool.QueryRow(ctx, `SELECT campaign.status::text, event.status='published' AND event.end_time>clock_timestamp()
+FROM promotion_campaigns campaign JOIN events event ON event.id=campaign.event_id
+WHERE campaign.id=$1 AND campaign.organizer_id=$2`, campaignID, organizerID).Scan(&status, &eventPublic); err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Promovarea nu a putut fi verificata")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	response := map[string]string{"campaignId": common.UUIDToString(campaignID), "status": status}
-	if status == "pending_payment" && checkoutURL != "" {
+	if status == "pending_payment" && eventPublic && checkoutURL != "" {
 		response["checkoutUrl"] = checkoutURL
 	}
 	router.RespondWithJSON(w, http.StatusOK, response)

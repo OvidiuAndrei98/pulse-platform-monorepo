@@ -34,13 +34,13 @@ export function useProfileAction(profile: PublicProfile) {
       if (action === 'follow' || action === 'unfollow') queryClient.setQueryData(key, {
         ...previous, followsOrganizer: action === 'follow', followerCount: Math.max(0, previous.followerCount + (action === 'follow' ? 1 : -1)),
       });
-      const patch = await profilesApi.change(previous, action, token);
+      const patch = await profilesApi.change(action === 'accept' ? profile : previous, action, token);
       if (!current()) return;
       await queryClient.cancelQueries({ queryKey: key });
       if (!current()) return;
       queryClient.setQueryData(key, { ...previous, ...patch });
       void queryClient.invalidateQueries({ queryKey: key });
-      for (const name of ['friends', 'friend-requests', 'social-feed', 'profile-search', 'event-social', 'event-friends']) void queryClient.invalidateQueries({ queryKey: [name] });
+      for (const name of ['friends', 'friend-requests', 'notifications', 'social-feed', 'profile-search', 'event-social', 'event-friends']) void queryClient.invalidateQueries({ queryKey: [name] });
     } catch {
       if (current()) {
         if (previous) queryClient.setQueryData(key, previous);

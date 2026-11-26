@@ -41,6 +41,14 @@ func TestOfflineSyncAfterExpiryIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+	var secondScanner string
+	defer func() {
+		if secondScanner != "" {
+			if _, err := pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1`, secondScanner); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
 	id := func(query string, args ...any) string {
 		t.Helper()
 		var value string
@@ -75,18 +83,20 @@ func TestOfflineSyncAfterExpiryIntegration(t *testing.T) {
 	scanID := id(`SELECT gen_random_uuid()::text`)
 	scan := OfflineTicketScanPayload{ClientScanID: scanID, ValidationHash: hash, ScannedAt: expires.Add(-time.Hour).Format(time.RFC3339)}
 	handler := NewHandler(db.New(pool), pool, "https://example.invalid")
+	gateRequest := func(userID string, body []byte) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/offline-sync", bytes.NewReader(body))
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", event)
+		requestCtx := context.WithValue(ctx, auth.UserIDKey, userID)
+		return r.WithContext(context.WithValue(requestCtx, chi.RouteCtxKey, route))
+	}
 	request := func(scans []OfflineTicketScanPayload) *httptest.ResponseRecorder {
 		payload, err := json.Marshal(SyncOfflineTicketScansRequest{SnapshotID: snapshot, DeviceID: "test-device", Scans: scans})
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := httptest.NewRequest(http.MethodPost, "/offline-sync", bytes.NewReader(payload))
-		route := chi.NewRouteContext()
-		route.URLParams.Add("id", event)
-		requestCtx := context.WithValue(ctx, auth.UserIDKey, owner)
-		requestCtx = context.WithValue(requestCtx, chi.RouteCtxKey, route)
 		w := httptest.NewRecorder()
-		handler.HandleSyncOfflineScans(w, r.WithContext(requestCtx))
+		handler.HandleSyncOfflineScans(w, gateRequest(owner, payload))
 		return w
 	}
 	for attempt := 0; attempt < 2; attempt++ {
@@ -118,17 +128,64 @@ func TestOfflineSyncAfterExpiryIntegration(t *testing.T) {
 		t.Fatalf("empty batch accepted: %d", response.Code)
 	}
 
-	t.Run("one winner across 100 concurrent online scans", func(t *testing.T) {
-		exec(`UPDATE events SET end_time=now()+interval '1 hour',status='published' WHERE id=$1`, event)
-		parallelConfig := cfg.Copy()
-		parallelConfig.MaxConns = 15
-		parallelPool, err := pgxpool.NewWithConfig(ctx, parallelConfig)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer parallelPool.Close()
+	exec(`UPDATE events SET end_time=now()+interval '1 hour',status='published' WHERE id=$1`, event)
+	parallelConfig := cfg.Copy()
+	parallelConfig.MaxConns = 15
+	parallelPool, err := pgxpool.NewWithConfig(ctx, parallelConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parallelPool.Close()
+	parallelHandler := NewHandler(db.New(parallelPool), parallelPool, "https://example.invalid")
+	t.Run("two gates synchronize the same ticket and retain separate results", func(t *testing.T) {
 		exec(`UPDATE tickets SET is_validated=false,validated_at=NULL WHERE validation_hash=$1`, hash)
-		parallelHandler := NewHandler(db.New(parallelPool), parallelPool, "https://example.invalid")
+		secondScanner = id(`INSERT INTO users(username,email,password_hash,role,is_active) VALUES($1,$2,'unused','user',TRUE) RETURNING id::text`, suffix+"-gate", suffix+"-gate@example.invalid")
+		exec(`INSERT INTO event_validation_staff(event_id,user_id,added_by) VALUES($1,$2,$3)`, event, secondScanner, owner)
+		users := [2]string{owner, secondScanner}
+		var payloads [2][]byte
+		for i, scanner := range users {
+			response := httptest.NewRecorder()
+			parallelHandler.HandleCreateOfflineSnapshot(response, gateRequest(scanner, nil))
+			var pack OfflineValidationSnapshotResponse
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &pack) != nil || len(pack.Tickets) != 1 || pack.Tickets[0].ValidationHash != hash {
+				t.Fatalf("gate %d did not receive the same ticket: %d %s", i+1, response.Code, response.Body.String())
+			}
+			localScan := OfflineTicketScanPayload{ClientScanID: id(`SELECT gen_random_uuid()::text`), ValidationHash: hash, ScannedAt: pack.GeneratedAt}
+			var err error
+			payloads[i], err = json.Marshal(SyncOfflineTicketScansRequest{SnapshotID: pack.SnapshotID, DeviceID: fmt.Sprintf("gate-%d", i+1), Scans: []OfflineTicketScanPayload{localScan}})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		start := make(chan struct{})
+		results := make(chan [2]*httptest.ResponseRecorder, len(users))
+		for i, scanner := range users {
+			go func() {
+				<-start
+				var attempts [2]*httptest.ResponseRecorder
+				for retry := range attempts {
+					attempts[retry] = httptest.NewRecorder()
+					parallelHandler.HandleSyncOfflineScans(attempts[retry], gateRequest(scanner, payloads[i]))
+				}
+				results <- attempts
+			}()
+		}
+		close(start)
+		counts := make(map[string]int)
+		for range users {
+			attempts := <-results
+			var result SyncOfflineTicketScansResponse
+			if attempts[0].Code != http.StatusOK || attempts[1].Code != http.StatusOK || attempts[0].Body.String() != attempts[1].Body.String() || json.Unmarshal(attempts[0].Body.Bytes(), &result) != nil || len(result.Results) != 1 {
+				t.Fatalf("gate synchronization or repeat returned inconsistent results: %s / %s", attempts[0].Body, attempts[1].Body)
+			}
+			counts[result.Results[0].Status]++
+		}
+		if counts["accepted"] != 1 || counts["already_validated"] != 1 {
+			t.Fatalf("unexpected offline gate results: %v", counts)
+		}
+	})
+	t.Run("one winner across 100 concurrent online scans", func(t *testing.T) {
+		exec(`UPDATE tickets SET is_validated=false,validated_at=NULL WHERE validation_hash=$1`, hash)
 		var eventUUID, ownerUUID pgtype.UUID
 		_ = eventUUID.Scan(event)
 		_ = ownerUUID.Scan(owner)

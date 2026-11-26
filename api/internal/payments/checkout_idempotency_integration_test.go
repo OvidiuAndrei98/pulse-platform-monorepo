@@ -3,12 +3,15 @@ package payments
 import (
 	"context"
 	"errors"
-	"github.com/jackc/pgx/v5/pgtype"
 	"net/http/httptest"
-	db "pulse-api/db/generated"
-	"pulse-api/internal/common"
 	"sync"
 	"testing"
+
+	db "pulse-api/db/generated"
+	"pulse-api/internal/common"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/stripe/stripe-go/v85"
 )
 
 func TestCheckoutRequestDeduplicatesConcurrentRetriesAndBindsInventory(t *testing.T) {
@@ -48,7 +51,7 @@ func TestCheckoutRequestDeduplicatesConcurrentRetriesAndBindsInventory(t *testin
 	requestCtx := context.WithValue(ctx, checkoutRequestContextKey{}, requestID)
 	expectedTotal := int64(5400)
 	requestCtx = context.WithValue(requestCtx, expectedCheckoutTotalKey{}, &expectedTotal)
-	order, _, _, _, _, _, err := h.reserveOrder(requestCtx, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Test", County: "Test", Country: "RO"})
+	order, _, _, _, accountID, _, err := h.reserveOrder(requestCtx, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Test", County: "Test", Country: "RO"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +69,16 @@ func TestCheckoutRequestDeduplicatesConcurrentRetriesAndBindsInventory(t *testin
 	if !errors.As(err, &conflict) || conflict.status != 409 {
 		t.Fatal("different payload silently reused", err)
 	}
-	h.persistCheckoutResponse(requestID, CreateCheckoutResponse{CheckoutURL: "https://example.invalid/checkout", OrderID: common.UUIDToString(order.ID), SessionID: "cs_test_idempotent"})
+	sessionID := "cs_test_idempotent_" + order.ID.String()
+	if _, err = pool.Exec(ctx, "UPDATE orders SET stripe_checkout_session_id=$1 WHERE id=$2", sessionID, order.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.retrieveSession = func(_ context.Context, id, account string) (*stripe.CheckoutSession, error) {
+		if id != sessionID || account != accountID {
+			t.Fatalf("retry looked up a different session: %s / %s", id, account)
+		}
+		return &stripe.CheckoutSession{ID: id, URL: "https://example.invalid/checkout", Status: stripe.CheckoutSessionStatusOpen}, nil
+	}
 	w := httptest.NewRecorder()
 	h.replayCheckoutRequest(w, httptest.NewRequest("POST", "/checkout", nil), requestID, "")
 	if w.Code != 201 {

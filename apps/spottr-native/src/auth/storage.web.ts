@@ -1,5 +1,5 @@
 import type { SessionStorage } from "./session";
-const key = "spottr-native.session.v1";
+import { sessionStorageKey as key } from './storageKey';
 export const sessionStorage: SessionStorage = {
   read: async () => localStorage.getItem(key),
   write: async (value) => {

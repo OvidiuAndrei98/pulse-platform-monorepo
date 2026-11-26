@@ -1,5 +1,21 @@
 type Promotion<E extends { id: string }> = { placement: string; event: E; campaignId: string };
 
+export const PROMOTION_REFRESH_MS = 60_000;
+
+export function promotionIsCurrent(promotion: { endsAt?: string; event: { endTime: string } }, now: number) {
+  return Date.parse(promotion.event.endTime) > now &&
+    (promotion.endsAt === undefined || Date.parse(promotion.endsAt) > now);
+}
+
+export function nextPromotionExpiry(promotions: readonly { endsAt?: string; event: { endTime: string } }[], now: number) {
+  let next: number | undefined;
+  for (const promotion of promotions) {
+    const expiry = Math.min(Date.parse(promotion.event.endTime), promotion.endsAt === undefined ? Infinity : Date.parse(promotion.endsAt));
+    if (expiry > now && (next === undefined || expiry < next)) next = expiry;
+  }
+  return next;
+}
+
 function hash(value: string) {
   let result = 2166136261;
   for (let index = 0; index < value.length; index += 1) {

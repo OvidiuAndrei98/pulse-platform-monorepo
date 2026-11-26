@@ -5,6 +5,7 @@ import { Platform, View } from 'react-native';
 import type { NavigationContainerRefWithCurrent, NavigationState } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { accountApi, useAuth } from '../auth/AuthProvider';
+import { ApiError } from '../data/http';
 import { usePreferences } from '../usePreferences';
 import { queryClient } from '../data/queries';
 import type { RootParamList } from '../navigation/types';
@@ -109,6 +110,7 @@ export function PushNavigation({ navigation, state }: { navigation: NavigationCo
       if (!item || item.id !== id) throw new Error('Invalid notification');
       consumeRef.current();
       if (item.type === 'ticket_purchased') openAccountPage(navigation, 'Tickets');
+      else if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
       else {
         const target = notificationDestination(item);
         if (target?.kind === 'event') navigation.navigate('Event', { id: target.id, presentation: 'page' });
@@ -117,9 +119,18 @@ export function PushNavigation({ navigation, state }: { navigation: NavigationCo
         else if (target?.kind === 'outing') navigation.navigate('GroupOuting', { groupId:target.groupId,planId: target.id });
         else navigation.navigate('Tabs', { screen: 'Home' });
       }
-      await accountApi('/notifications/' + id + '/read', { method: 'POST', token }).catch(() => {});
+      await accountApi('/notifications/' + id + '/read', { method: 'POST', token, body:{activityVersion:item.activityVersion ?? 0} }).catch(() => {});
       if (controller.getToken() === token) void queryClient.invalidateQueries({ queryKey: ['notifications', owner] });
-    })().catch(() => { if (active && controller.getToken() === token) setFailed(true); });
+    })().catch(error => {
+      if (!active || controller.getToken() !== token) return;
+      if (error instanceof ApiError && error.status === 404) {
+        consumeRef.current();
+        void queryClient.invalidateQueries({queryKey:['notifications', owner]});
+        navigation.navigate('Notifications');
+        return;
+      }
+      setFailed(true);
+    });
     return () => { active = false; };
   }, [ready, pending, canNavigate, owner, token, controller, navigation, retry]);
   if (!failed || !pending) return null;

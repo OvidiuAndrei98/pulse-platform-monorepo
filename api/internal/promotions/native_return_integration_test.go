@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,43 @@ import (
 	"pulse-api/internal/auth"
 	"pulse-api/internal/common"
 )
+
+func TestCancelledEventHidesAndExpiresOpenPromotionCheckout(t *testing.T) {
+	pool := promotionSecurityTestPool(t)
+	f := seedPromotionInvoiceFixture(t, pool, false)
+	ctx := context.Background()
+	var expirationCalls atomic.Int32
+	h := promotionCheckoutMock(t, pool, func(w http.ResponseWriter, r *http.Request) {
+		status := "open"
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/checkout/sessions/"+f.sessionID:
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/checkout/sessions/"+f.sessionID+"/expire":
+			expirationCalls.Add(1)
+			status = "expired"
+		default:
+			t.Errorf("unexpected Stripe request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": f.sessionID, "mode": "payment", "currency": "ron", "amount_total": 5000, "livemode": false, "status": status,
+			"url": "https://checkout.stripe.com/test", "metadata": map[string]string{"pulse_promotion_campaign_id": f.campaignID.String()},
+		})
+	})
+	if _, err := pool.Exec(ctx, `UPDATE events SET status='cancelled' WHERE id=$1`, f.eventID); err != nil {
+		t.Fatal(err)
+	}
+	w := callPromotionReconcile(h, f, f.campaignID.String())
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "checkoutUrl") {
+		t.Fatalf("cancelled event exposed an open checkout: %d %s", w.Code, w.Body.String())
+	}
+	h.expireCheckoutReservations(ctx)
+	var status string
+	if err := pool.QueryRow(ctx, `SELECT status FROM promotion_campaigns WHERE id=$1`, f.campaignID).Scan(&status); err != nil || status != "cancelled" || expirationCalls.Load() != 1 {
+		t.Fatalf("open checkout was not expired: status=%s calls=%d err=%v", status, expirationCalls.Load(), err)
+	}
+}
 
 func TestNativePromotionReconcileRequiresOwnerAndIsIdempotent(t *testing.T) {
 	pool := promotionSecurityTestPool(t)

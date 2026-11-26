@@ -3,7 +3,9 @@ package interactions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,6 +16,7 @@ import (
 	"pulse-api/internal/router"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -47,6 +50,7 @@ type PublicProfileResponse struct {
 	OrganizerName     string `json:"organizerName,omitempty"`
 	OrganizerVerified bool   `json:"organizerVerified"`
 	Relationship      string `json:"relationship"`
+	FriendRequestID   string `json:"friendRequestId,omitempty"`
 	FollowsOrganizer  bool   `json:"followsOrganizer"`
 	FollowerCount     int64  `json:"followerCount"`
 	EventCount        int64  `json:"eventCount"`
@@ -347,10 +351,18 @@ func (h *Handler) HandleGetEventComments(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	var req getEventCommentsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		router.RespondWithError(w, http.StatusBadRequest, "Request body invalid: "+err.Error())
-		return
+	// Browser fetch cannot send a JSON body with GET. Pagination belongs in the
+	// query string; an ordinary comments read must also work without parameters.
+	req := getEventCommentsRequest{Limit: 20}
+	for name, target := range map[string]*int32{"limit": &req.Limit, "offset": &req.Offset} {
+		if raw := r.URL.Query().Get(name); raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 32)
+			if err != nil || n < 0 || name == "limit" && (n < 1 || n > 100) {
+				router.RespondWithError(w, http.StatusBadRequest, "INVALID_PAGINATION")
+				return
+			}
+			*target = int32(n)
+		}
 	}
 
 	comments, err := h.Queries.GetCommentsForEvent(r.Context(), db.GetCommentsForEventParams{EventID: eventUUID, Limit: req.Limit, Offset: req.Offset})
@@ -424,10 +436,17 @@ func (h *Handler) publicProfileResponse(ctx context.Context, viewerID, profileID
 	if err != nil {
 		return PublicProfileResponse{}, err
 	}
+	var requestID pgtype.UUID
+	if relationship == "pending_received" {
+		requestID, err = h.Queries.IncomingFriendRequestID(ctx, db.IncomingFriendRequestIDParams{RequesterID: profileID, RecipientID: viewerID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return PublicProfileResponse{}, err
+		}
+	}
 	return PublicProfileResponse{
 		ID: profileID.String(), Username: username, AvatarURL: avatarURL.String, Bio: bio.String,
 		Role: role, OrganizerName: organizerName, OrganizerVerified: organizerVerified,
-		Relationship: relationship, FollowsOrganizer: followsOrganizer, FollowerCount: followerCount,
+		Relationship: relationship, FriendRequestID: common.UUIDToString(requestID), FollowsOrganizer: followsOrganizer, FollowerCount: followerCount,
 	}, nil
 }
 
@@ -610,23 +629,7 @@ func (h *Handler) HandleSendFriendRequest(w http.ResponseWriter, r *http.Request
 		router.RespondWithError(w, http.StatusInternalServerError, "Cererea nu a putut fi verificata")
 		return
 	}
-	if relationship == "pending_received" {
-		updated, err := h.Queries.AcceptFriendRequest(r.Context(), db.AcceptFriendRequestParams{RecipientID: viewerID, RequesterID: targetID})
-		if err != nil || updated == 0 {
-			router.RespondWithError(w, http.StatusInternalServerError, "Cererea nu a putut fi acceptata")
-			return
-		}
-		_ = h.Queries.CreateNotification(r.Context(), db.CreateNotificationParams{
-			UserID:  targetID,
-			Type:    "friend_accepted",
-			Title:   "Cerere de prietenie acceptata",
-			Body:    "Cererea ta de prietenie a fost acceptata.",
-			ActorID: viewerID,
-		})
-		router.RespondWithJSON(w, http.StatusOK, map[string]string{"relationship": "friends"})
-		return
-	}
-	if relationship == "friends" || relationship == "pending_sent" {
+	if relationship == "friends" || relationship == "pending_sent" || relationship == "pending_received" {
 		router.RespondWithJSON(w, http.StatusOK, map[string]string{"relationship": relationship})
 		return
 	}
@@ -635,14 +638,14 @@ func (h *Handler) HandleSendFriendRequest(w http.ResponseWriter, r *http.Request
 		router.RespondWithError(w, http.StatusInternalServerError, "Cererea nu a putut fi trimisa")
 		return
 	}
-	if created > 0 {
-		_ = h.Queries.CreateNotification(r.Context(), db.CreateNotificationParams{
-			UserID:  targetID,
-			Type:    "friend_request",
-			Title:   "Cerere noua de prietenie",
-			Body:    "Ai primit o cerere noua de prietenie.",
-			ActorID: viewerID,
-		})
+	if created == 0 {
+		relationship, err = h.Queries.GetFriendshipRelationship(r.Context(), db.GetFriendshipRelationshipParams{UserID: viewerID, FriendID: targetID})
+		if err != nil {
+			router.RespondWithError(w, http.StatusInternalServerError, "Cererea nu a putut fi verificata")
+			return
+		}
+		router.RespondWithJSON(w, http.StatusOK, map[string]string{"relationship": relationship})
+		return
 	}
 	router.RespondWithJSON(w, http.StatusCreated, map[string]string{"relationship": "pending_sent"})
 }
@@ -650,6 +653,7 @@ func (h *Handler) HandleSendFriendRequest(w http.ResponseWriter, r *http.Request
 type friendRequestAction struct {
 	Status         string `json:"status"`
 	NotificationID string `json:"notificationId,omitempty"`
+	RequestID      string `json:"requestId,omitempty"`
 }
 
 func (h *Handler) HandleRespondToFriendRequest(w http.ResponseWriter, r *http.Request) {
@@ -664,49 +668,31 @@ func (h *Handler) HandleRespondToFriendRequest(w http.ResponseWriter, r *http.Re
 		router.RespondWithError(w, http.StatusBadRequest, "Raspuns invalid")
 		return
 	}
-	var notificationID pgtype.UUID
-	if action.NotificationID != "" {
-		if err := notificationID.Scan(action.NotificationID); err != nil || !notificationID.Valid {
-			router.RespondWithError(w, http.StatusBadRequest, "ID notificare invalid")
-			return
-		}
+	var notificationID, requestID pgtype.UUID
+	if (action.NotificationID != "" && (notificationID.Scan(action.NotificationID) != nil || !notificationID.Valid)) ||
+		(action.RequestID != "" && (requestID.Scan(action.RequestID) != nil || !requestID.Valid)) ||
+		(!notificationID.Valid && !requestID.Valid) {
+		router.RespondWithError(w, http.StatusBadRequest, "Identitate cerere invalida")
+		return
 	}
-	removedNotifications := make([]string, 0)
-	var err error
-	if action.Status == "accepted" {
-		var updated int64
-		updated, err = h.Queries.AcceptFriendRequest(r.Context(), db.AcceptFriendRequestParams{RecipientID: viewerID, RequesterID: requesterID})
-		if err == nil && updated == 0 {
-			router.RespondWithError(w, http.StatusNotFound, "Cererea nu mai este disponibila")
-			return
-		}
-	} else {
-		var result db.DeclineFriendRequestRow
-		result, err = h.Queries.DeclineFriendRequest(r.Context(), db.DeclineFriendRequestParams{
-			RecipientID: viewerID, RequesterID: requesterID, NotificationID: notificationID,
-		})
-		if err == nil && !result.Declined {
-			router.RespondWithError(w, http.StatusNotFound, "Cererea nu mai este disponibila")
-			return
-		}
-		for _, id := range result.NotificationIds {
-			removedNotifications = append(removedNotifications, common.UUIDToString(id))
-		}
-	}
+	result, err := h.Queries.RespondToCurrentFriendRequest(r.Context(), db.RespondToCurrentFriendRequestParams{
+		RecipientID: viewerID, RequesterID: requesterID, NotificationID: notificationID, RequestID: requestID, Response: action.Status,
+	})
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Cererea nu a putut fi actualizata")
 		return
 	}
+	if !result.Changed {
+		router.RespondWithError(w, http.StatusNotFound, "Cererea nu mai este disponibila")
+		return
+	}
+	removedNotifications := make([]string, 0, len(result.NotificationIds))
+	for _, id := range result.NotificationIds {
+		removedNotifications = append(removedNotifications, common.UUIDToString(id))
+	}
 	relationship := "none"
 	if action.Status == "accepted" {
 		relationship = "friends"
-		_ = h.Queries.CreateNotification(r.Context(), db.CreateNotificationParams{
-			UserID:  requesterID,
-			Type:    "friend_accepted",
-			Title:   "Cerere de prietenie acceptata",
-			Body:    "Cererea ta de prietenie a fost acceptata.",
-			ActorID: viewerID,
-		})
 	}
 	router.RespondWithJSON(w, http.StatusOK, map[string]any{"relationship": relationship, "removedNotificationIds": removedNotifications})
 }
@@ -762,7 +748,7 @@ func (h *Handler) HandleGetFriendRequests(w http.ResponseWriter, r *http.Request
 	}
 	response := make([]PublicProfileResponse, 0, len(requests))
 	for _, request := range requests {
-		response = append(response, PublicProfileResponse{ID: request.ID.String(), Username: request.Username, AvatarURL: request.AvatarUrl.String, Bio: request.Bio.String, Role: request.Role.String, Relationship: "pending_received"})
+		response = append(response, PublicProfileResponse{ID: request.ID.String(), Username: request.Username, AvatarURL: request.AvatarUrl.String, Bio: request.Bio.String, Role: request.Role.String, Relationship: "pending_received", FriendRequestID: request.RequestID.String()})
 	}
 	router.RespondWithJSON(w, http.StatusOK, response)
 }

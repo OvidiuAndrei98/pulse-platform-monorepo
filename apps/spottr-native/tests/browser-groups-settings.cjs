@@ -38,7 +38,7 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
  assert.equal(await evaluate('!!document.querySelector("input[data-testid=group-rename-input]")'),false);
  assert.equal(await evaluate('document.body.innerText.includes("Delete group")'),false);
  for(const key of ['group-info-outings','group-info-shared','group-info-notifications','group-info-invite']){const r=await geometry(key);assert.ok(r.x>=0&&r.right<=320&&r.h>=44,'Bounded Info control '+key)}
- assert.ok(await evaluate('document.body.innerText.includes("2 members")&&document.body.innerText.includes("1 invited")'),'Accepted and pending membership counts remain distinct');
+ assert.ok(await evaluate('document.body.innerText.includes("2 members")&&document.body.innerText.includes("1 invitation pending")'),'Accepted and pending membership counts remain distinct');
  await shot('info-owner-320');
  await press('group-info-rename');await until(shown('group-rename-input'));
  assert.equal(await evaluate(disabled('group-rename-save')),true);const before=await actionCount();
@@ -46,7 +46,7 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
  await input('group-rename-input','After Hours QA');await evaluate('window.__permanentGroups.failNextRename=true');await press('group-rename-save');
  await until(`document.querySelector('[data-testid="group-info-action"] [role="alert"]')`);
  assert.equal(await evaluate(`${exists('group-rename-input')}.value`),'After Hours QA');assert.equal(await evaluate('window.__permanentGroups.group.name'),'Noi QA','A failed Save cannot fake success');await shot('rename-failed-draft');
- await press('group-rename-cancel');await sheetClosed();await press('group-info-rename');await until(shown('group-rename-input'));
+ await press('group-info-action-close');await sheetClosed();await press('group-info-rename');await until(shown('group-rename-input'));
  assert.equal(await evaluate(`${exists('group-rename-input')}.value`),'Noi QA','Cancel discards local rename draft');
  await input('group-rename-input','After Hours QA');await press('group-rename-save');await sheetClosed();await until(`${exists('group-info-name')}?.innerText==='After Hours QA'`);
  await press('group-info-back');await until(shown('friend-group'));assert.ok(await evaluate('document.body.innerText.includes("After Hours QA")'),'The same chat header receives the canonical rename');
@@ -55,8 +55,8 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
 
  // Accepted member receives no owner actions; pending access exposes no settings.
  await open('/groups/'+group+'/info','settings-member');await until(shown('group-info-member-'+id(2)));
- for(const key of ['group-info-rename','group-info-invite','group-remove-'+id(3),'group-transfer-'+id(1)])assert.equal(await evaluate('!!'+exists(key)),false,'Member lacks owner control '+key);
- await press('group-info-leave');await until(shown('group-info-confirm'));await press('group-info-cancel');await sheetClosed();assert.equal(await actionCount(),0);
+ for(const key of ['group-info-rename','group-info-invite','group-member-menu-'+id(3),'group-member-menu-'+id(1)])assert.equal(await evaluate('!!'+exists(key)),false,'Member lacks owner control '+key);
+ await press('group-info-leave');await until(shown('group-info-confirm'));await press('group-info-action-close');await sheetClosed();assert.equal(await actionCount(),0);
  await open('/groups/'+group+'/info','invited');await until('document.body.innerText.includes("Group invitation")');assert.equal(await evaluate('!!'+exists('group-info-rename')),false);assert.equal(await evaluate('!!'+exists('group-info-outings')),false);
  console.log('PASS native accepted-member/pending privacy and cancelled leave');
 
@@ -66,6 +66,7 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
  for(const person of [1,2,3])assert.equal(await evaluate('!!'+exists('group-invite-friend-'+id(person))),false,'Existing or pending members are absent from invite choices');
  await press('group-invite-friend-'+id(4));await press('group-invite-save');await sheetClosed();await until(shown('group-info-member-'+id(4)));
  assert.equal(await evaluate(`window.__permanentGroups.group.members.find(m=>m.userId==='${id(4)}').status`),'pending');
+ await press('group-member-menu-'+id(3));await until(shown('group-remove-'+id(3)));
  assert.ok((await evaluate(`${exists('group-remove-'+id(3))}.innerText`)).includes('Cancel invitation'));
  await press('group-remove-'+id(3));await until(shown('group-info-confirm'));assert.ok(await evaluate(`${exists('group-info-action')}.innerText.includes('Mihai QA')`),'Destructive confirmation names the pending invitee');await press('group-info-confirm');await sheetClosed();await until(`!${exists('group-info-member-'+id(3))}`);
  const removal=await evaluate('window.__permanentGroups.writes.filter(w=>w.body?.action==="remove").at(-1).body');assert.equal(removal.userId,id(3));
@@ -87,14 +88,14 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
  // A shared collection opens the canonical selector, sends once, returns to its source.
  await open('/groups/'+group+'/events');await until(shown('group-shared-find'));await press('group-shared-find');await until(shown('group-event-picker-page'));await until(shown('group-send-event-'+id(12)));
  assert.equal(await evaluate('window.__permanentGroups.writes.filter(w=>w.route.endsWith("/outings")).length'),0);
- await press('group-send-event-'+id(12));await until(shown('group-shared-page'));await until(`document.querySelector('[data-testid^="group-shared-event-"]')?.innerText.includes('SECOND NIGHT QA')`);
+ await press('group-send-event-'+id(12));await until(shown('group-shared-page'));await until(`document.querySelector('[data-testid^="group-event-reference-"]')?.innerText.includes('SECOND NIGHT QA')`);
  assert.equal(await evaluate('window.__permanentGroups.groups.length'),1);assert.equal(await evaluate('window.__permanentGroups.group.outings.length'),1);
  assert.equal(await evaluate('window.__permanentGroups.writes.filter(w=>w.route.endsWith("/messages")&&w.body?.eventId).length'),1);
  console.log('PASS native canonical event picker source return, refreshed collection and no extra outing/chat');
 
  // Ownership transfer updates the exact group; an acknowledged member leave
  // still exits even though private revocation removes the action component.
- await open('/groups/'+group+'/info');await until(shown('group-transfer-'+id(2)));await press('group-transfer-'+id(2));await until(shown('group-info-confirm'));await press('group-info-confirm');await sheetClosed();await until(`window.__permanentGroups.group.ownerId==='${id(2)}'`);assert.equal(await evaluate('!!'+exists('group-info-rename')),false);assert.equal(await evaluate('!!'+exists('group-info-invite')),false);
+ await open('/groups/'+group+'/info');await press('group-member-menu-'+id(2));await press('group-transfer-'+id(2));await until(shown('group-info-confirm'));await press('group-info-confirm');await sheetClosed();await until(`window.__permanentGroups.group.ownerId==='${id(2)}'`);assert.equal(await evaluate('!!'+exists('group-info-rename')),false);assert.equal(await evaluate('!!'+exists('group-info-invite')),false);
  await open('/groups/'+group+'/info','settings-member');await until(shown('group-info-leave'));await press('group-info-leave');await until(shown('group-info-confirm'));await press('group-info-confirm');await until('location.pathname==="/groups"');assert.equal(await evaluate('window.__permanentGroups.groups.length'),0);assert.equal(await evaluate('!!'+exists('group-info-action')),false);
  console.log('PASS native authority transfer and acknowledged leave after private revocation');
 
@@ -102,7 +103,7 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
  // never mutate canonical context; explicit impact consent preserves tickets.
  const detail='/groups/'+group+'/outings/'+plan;
  await open(detail,'edit');await until(shown('group-edit-context'));assert.equal(await evaluate('!!'+exists('group-menu-edit-night')+'||!!'+exists('group-menu-edit-city')),false);const ticketsBefore=await evaluate('JSON.stringify(window.__permanentGroups.tickets)'),oldDay=await evaluate('window.__permanentGroups.group.outings[0].outingDate'),nextDay=await evaluate('window.__permanentGroups.events[2].startTime.slice(0,10)');
- await press('group-edit-context');await until(shown('group-save-context'));assert.equal(await evaluate(disabled('group-save-context')),true);await chooseDate(nextDay);await evaluate('window.__permanentGroups.failNextContext={status:503,code:"TEMPORARY_FAILURE"}');await press('group-save-context');await until(`document.querySelector('[data-testid="group-night-editor"] [role="alert"]')`);assert.equal(await evaluate('window.__permanentGroups.group.outings[0].outingDate'),oldDay);assert.equal(await evaluate(`${exists('ribbon-day-'+nextDay)}?.getAttribute('aria-pressed')`),'true');await shot('context-failed-draft');await press('group-edit-night-cancel');await until(`!${exists('group-night-editor')}`);
+ await press('group-edit-context');await until(shown('group-save-context'));assert.equal(await evaluate(disabled('group-save-context')),true);await chooseDate(nextDay);await evaluate('window.__permanentGroups.failNextContext={status:503,code:"TEMPORARY_FAILURE"}');await press('group-save-context');await until(`document.querySelector('[data-testid="group-night-editor"] [role="alert"]')`);assert.equal(await evaluate('window.__permanentGroups.group.outings[0].outingDate'),oldDay);assert.equal(await evaluate(`${exists('ribbon-day-'+nextDay)}?.getAttribute('aria-pressed')`),'true');await shot('context-failed-draft');await press('group-night-editor-close');await until(`!${exists('group-night-editor')}`);
  await press('group-edit-context');await until(shown('group-save-context'));assert.equal(await evaluate(`${exists('ribbon-day-'+oldDay)}?.getAttribute('aria-pressed')`),'true');assert.equal(await evaluate(disabled('group-save-context')),true);await chooseDate(nextDay);await press('group-save-context');await until(shown('group-context-confirm'));assert.equal(await evaluate('window.__permanentGroups.group.outings[0].outingDate'),oldDay);await shot('context-impact');await press('group-context-confirm');await until(`!${exists('group-night-editor')}`);assert.equal(await evaluate('window.__permanentGroups.group.outings[0].id'),plan);assert.equal(await evaluate('window.__permanentGroups.group.outings[0].outingDate'),nextDay);assert.equal(await evaluate('JSON.stringify(window.__permanentGroups.tickets)'),ticketsBefore);
  console.log('PASS native single context editor, no-op, failed draft, cancel, impact and unchanged wallet');
 
@@ -111,7 +112,7 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
 
  // Closing an in-flight editor invalidates old error feedback, without
  // suppressing the genuine server acknowledgement or revocation semantics.
- await open(detail,'availability');await until(shown('group-edit-context'));await press('group-edit-context');await until(shown('group-save-context'));await chooseDate(nextDay);await evaluate('window.__permanentGroups.holdNextContext=true;window.__permanentGroups.failNextContext={status:503,code:"TEMPORARY_FAILURE"}');await press('group-save-context');await until('typeof window.__permanentGroups.releaseContext==="function"');await press('group-edit-night-cancel');await until(`!${exists('group-night-editor')}`);await press('group-edit-context');await until(shown('group-save-context'));await evaluate('window.__permanentGroups.releaseContext()');await until('window.__permanentGroups.failNextContext===null');await delay(100);assert.equal(await evaluate('!!document.querySelector("[data-testid=group-night-editor] [role=alert]")'),false);assert.equal(await evaluate('!!'+exists('group-context-impact')),false);await press('group-edit-night-cancel');await until(`!${exists('group-night-editor')}`);
+ await open(detail,'availability');await until(shown('group-edit-context'));await press('group-edit-context');await until(shown('group-save-context'));await chooseDate(nextDay);await evaluate('window.__permanentGroups.holdNextContext=true;window.__permanentGroups.failNextContext={status:503,code:"TEMPORARY_FAILURE"}');await press('group-save-context');await until('typeof window.__permanentGroups.releaseContext==="function"');await press('group-night-editor-close');await until(`!${exists('group-night-editor')}`);await press('group-edit-context');await until(shown('group-save-context'));await evaluate('window.__permanentGroups.releaseContext()');await until('window.__permanentGroups.failNextContext===null');await delay(100);assert.equal(await evaluate('!!document.querySelector("[data-testid=group-night-editor] [role=alert]")'),false);assert.equal(await evaluate('!!'+exists('group-context-impact')),false);await press('group-night-editor-close');await until(`!${exists('group-night-editor')}`);
  console.log('PASS native close/reopen while context request is pending discards stale editor feedback');
 
  // Selecting an optional event uses a page and returns into the existing
@@ -121,11 +122,11 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
  }
 
  await open('/groups/'+group+'/outings','settings-many');await until(shown('group-outings-more'));await scrollToFooter('group-outings-more');await press('group-outings-more');await until('window.__permanentGroups.reads.some(r=>r.includes("/outings?before="))');await until(`!${exists('group-outings-more')}`);assert.equal(await evaluate('!!'+exists('group-outings-empty')),false);
- await open('/groups/'+group+'/events','settings-many');await until(shown('group-shared-more'));await scrollToFooter('group-shared-more');await press('group-shared-more');await until('window.__permanentGroups.reads.some(r=>r.includes("collection=events")&&r.includes("before="))');await until(`!${exists('group-shared-more')}`);assert.equal(await evaluate('document.querySelectorAll("[data-testid^=group-shared-event-]").length<65'),true,'Shared events remain windowed instead of rendering the entire collection');await shot('shared-paginated');
+ await open('/groups/'+group+'/events','settings-many');await until(shown('group-shared-more'));await scrollToFooter('group-shared-more');await press('group-shared-more');await until('window.__permanentGroups.reads.some(r=>r.includes("collection=events")&&r.includes("before="))');await until(`!${exists('group-shared-more')}`);assert.equal(await evaluate('document.querySelectorAll("[data-testid^=group-event-reference-]").length<65'),true,'Shared events remain windowed instead of rendering the entire collection');await shot('shared-paginated');
  console.log('PASS native outing/shared cursor pagination and virtualized shared-event rows');
  // Focus refresh after opening an event must keep authorized older pages and
  // the source anchor, rather than replacing 65 loaded rows with the first 50.
- const olderEvent=id(10064),olderRow='group-shared-event-'+id(20064);
+ const olderEvent=id(10064),olderRow='group-event-reference-'+id(20064);
  await evaluate(`{const qa=window.__permanentGroups;qa.events.push({...qa.events[0],id:'${olderEvent}',title:'Shared event QA 64',ticketTypes:qa.events[0].ticketTypes.map(t=>({...t,eventId:'${olderEvent}'}))})}`);
  await scrollToFooter(olderRow);const sourcePosition=await evaluate(`(()=>{const list=${exists('group-shared-list')},r=${exists(olderRow)}.getBoundingClientRect();return{url:location.pathname+location.search,offset:list.scrollTop,anchor:r.top,headRequests:window.__permanentGroups.reads.filter(r=>r.includes('collection=events')&&!r.includes('before=')).length}})()`);
  await press(olderRow);await until(`location.pathname.includes('/events/${olderEvent}')`);await until(shown('event-outing'));

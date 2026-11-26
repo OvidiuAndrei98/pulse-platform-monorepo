@@ -98,6 +98,10 @@ func accountDeleteDB(t *testing.T) (*Handler, *pgxpool.Pool) {
 			user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 			address text NOT NULL
 		);
+		CREATE TABLE ticket_transfers (
+			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+			recipient_email text NOT NULL
+		);
 		CREATE TABLE user_media_deletion_jobs (
 			object_key text PRIMARY KEY,
 			attempts integer NOT NULL DEFAULT 0,
@@ -155,13 +159,16 @@ func TestDeleteAccountRemovesProfileTicketsAndRetainsDetachedOrder(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, `INSERT INTO ticket_transfers(recipient_email) VALUES('person@example.com'),('other@example.com')`); err != nil {
+		t.Fatal(err)
+	}
 
 	response := performDeleteAccountRequest(handler.HandleDeleteMe, userID, `{"confirmation":"PERSON@example.com","currentPassword":"current-password"}`)
 	if response.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d, body = %s", response.Code, response.Body.String())
 	}
 
-	for table, want := range map[string]int{"users": 0, "tickets": 0, "user_billing_details": 0, "orders": 1, "user_media_deletion_jobs": 1} {
+	for table, want := range map[string]int{"users": 0, "tickets": 0, "ticket_transfers": 1, "user_billing_details": 0, "orders": 1, "user_media_deletion_jobs": 1} {
 		var count int
 		if err = pool.QueryRow(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s", table)).Scan(&count); err != nil {
 			t.Fatal(err)
@@ -169,6 +176,10 @@ func TestDeleteAccountRemovesProfileTicketsAndRetainsDetachedOrder(t *testing.T)
 		if count != want {
 			t.Fatalf("%s count = %d, want %d", table, count, want)
 		}
+	}
+	var remainingRecipient string
+	if err = pool.QueryRow(ctx, `SELECT recipient_email FROM ticket_transfers`).Scan(&remainingRecipient); err != nil || remainingRecipient != "other@example.com" {
+		t.Fatalf("deletion removed the wrong recipient invitation: %q %v", remainingRecipient, err)
 	}
 	var detached, deletionMarked bool
 	if err = pool.QueryRow(ctx, `SELECT user_id IS NULL, account_owner_deleted_at IS NOT NULL FROM orders WHERE id = $1`, orderID).Scan(&detached, &deletionMarked); err != nil {

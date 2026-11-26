@@ -34,6 +34,8 @@ export type Event = Pick<
   | "commissionPerTicketBani"
   | "externalTicketUrl"
 > & {
+  status?: string;
+  ticketCatalogIncomplete?: boolean;
   giftPurchasesAvailable?:boolean;
   ticketTypes: Ticket[];
   lineup: Artist[];
@@ -99,8 +101,21 @@ export function normalizeEvent(value: unknown): Event | null {
   const artists = Array.isArray(data.lineup) ? data.lineup : [];
   const lat = finite(data.latitude),
     lon = finite(data.longitude);
+  const ticketTypes = tickets.flatMap((value) => {
+    const t = record(value), price = finite(t.priceRon), capacity = finite(t.capacity);
+    if (!string(t.id) || price === null || price < 0 || capacity === null || capacity < 0) return [];
+    const sold = finite(t.ticketsSold);
+    if (t.ticketsSold != null && (sold === null || sold < 0)) return [];
+    return [{
+      id: string(t.id), name: string(t.name), description: string(t.description),
+      priceRon: price, capacity, ticketsSold: sold ?? undefined,
+      startSales: string(t.startSales), endSales: string(t.endSales),
+    }];
+  });
   return {
     id: data.id.toLowerCase(),
+    status: string(data.status),
+    ...(data.ticketTypes !== null && !Array.isArray(data.ticketTypes) || ticketTypes.length !== tickets.length ? {ticketCatalogIncomplete:true} : {}),
     organizerId: string(data.organizerId),
     title: string(data.title),
     category: string(data.category),
@@ -118,32 +133,7 @@ export function normalizeEvent(value: unknown): Event | null {
     commissionPerTicketBani: finite(data.commissionPerTicketBani) ?? undefined,
     latitude: lat !== null && Math.abs(lat) <= 90 ? lat : null,
     longitude: lon !== null && Math.abs(lon) <= 180 ? lon : null,
-    ticketTypes: tickets.flatMap((value) => {
-      const t = record(value),
-        price = finite(t.priceRon),
-        capacity = finite(t.capacity),
-        sold = finite(t.ticketsSold);
-      if (
-        !string(t.id) ||
-        price === null ||
-        price < 0 ||
-        capacity === null ||
-        capacity < 0
-      )
-        return [];
-      return [
-        {
-          id: string(t.id),
-          name: string(t.name),
-          description: string(t.description),
-          priceRon: price,
-          capacity,
-          ticketsSold: sold === null ? undefined : Math.max(0, sold),
-          startSales: string(t.startSales),
-          endSales: string(t.endSales),
-        },
-      ];
-    }),
+    ticketTypes,
     lineup: artists.flatMap((value) => {
       const a = record(value);
       if (!string(a.id) || !string(a.name)) return [];

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
-import {conversationTitle,conversationPreview,decisionState,decisionQuestion,friendsEventGroups,groupEventDate,isCurrentOutingMessage,outingTitle,outingContextLabel} from '../src/social/groupPresentation';
+import {conversationTitle,conversationPreview,decisionState,decisionQuestion,friendsEventGroups,friendsEventParticipation,friendsInboxGroups,groupEventDate,groupEventStamp,groupLeaveRestriction,isCurrentOutingMessage,outingTitle,outingContextLabel} from '../src/social/groupPresentation';
 import {translate} from '../src/i18n/translate';
 import {parseGroups,parseMessages,type FriendGroup,type GroupMessage} from '../src/social/groups';
 import type {OutingPlan} from '../src/outings/model';
@@ -11,6 +11,22 @@ const p=(patch:Partial<OutingPlan>={}):OutingPlan=>({id:id(20),groupId:id(1),own
 const g=(patch:Partial<FriendGroup>={}):FriendGroup=>({id:id(1),name:'',ownerId:id(2),status:'accepted',revision:1,lastSeq:0,visibleAfterSeq:0,unread:0,muted:false,preview:'',members:[{userId:id(2),username:'Ana',status:'accepted'},{userId:id(3),username:'Radu',status:'accepted'},{userId:id(4),username:'Mara',status:'pending'}],outings:[],outingsHasMore:false,...patch});
 const en=(key:string,values?:Record<string,string|number>)=>translate('en',key,values);
 const option=(n:number)=>({eventId:id(n),title:'After dark',location:'Venue',startTime:'2026-11-18T21:00:00Z',available:true});
+
+test('Friends keeps all conversations and prioritizes pending invitations',()=>{
+ const conversations=[1,2,3,4].map(value=>g({id:id(value)}));
+ const invitation=g({id:id(9),status:'pending'});
+ assert.deepEqual(friendsInboxGroups(conversations),conversations);
+ assert.deepEqual(friendsInboxGroups([...conversations,invitation]),[invitation,...conversations]);
+});
+
+test('the group owner sees the applicable step before leaving',()=>{
+ const group=g();
+ assert.equal(groupLeaveRestriction(group,id(2)),'groups.transferRequired');
+ assert.equal(groupLeaveRestriction(group,id(3)),null);
+ const pendingOnly=g({members:group.members.filter(member=>member.userId!==id(3))});
+ assert.equal(groupLeaveRestriction(pendingOnly,id(2)),'groups.cancelInvitationsBeforeLeaving');
+ assert.equal(groupLeaveRestriction(g({members:[group.members[0]!]}),id(2)),null);
+});
 
 test('explicit conversation names are preserved; only genuinely unnamed groups derive names',()=>{
  assert.equal(conversationTitle(g({name:'Ana, Radu, Mara'}),id(2)),'Ana, Radu, Mara');
@@ -29,6 +45,8 @@ test('conversation previews localize structured outings without reinterpreting o
 test('event dates use the Bucharest occurrence, never the purchase time, and disambiguate year',()=>{
  assert.equal(groupEventDate('2027-01-01T00:30:00Z','en',now),'1 Jan 2027 · 02:30');
  assert.equal(groupEventDate('invalid','en',now),'');
+ assert.deepEqual(groupEventStamp('2026-12-31T22:30:00Z','en',now),{day:'1',month:'Jan',year:'2027',time:'00:30'});
+ assert.equal(groupEventStamp('2026-12-31T22:30:00Z','ro',Date.parse('2026-12-31T22:00:00Z'))?.year,'');
 });
 
 test('outing headings follow the saved date without duplicating it or rewriting explicit names',()=>{
@@ -99,6 +117,11 @@ test('message snapshots are validated before rendering and remain optional for o
  assert.deepEqual(parseMessages({items:[{...message,outingContext:context}],hasMore:false}).items[0]!.outingContext,context);
  for(const malformed of [{...context,candidateDates:'2026-11-18'},{...context,candidateDates:['2026-02-31']},{...context,decisionRound:0},{...context,chosenEventId:'bad-id'}])assert.throws(()=>parseMessages({items:[{...message,outingContext:malformed}],hasMore:false}),/INVALID_RESPONSE/);
  assert.throws(()=>parseMessages({items:[{...message,kind:'text',outingContext:context}],hasMore:false}),/INVALID_RESPONSE/);
+ // Older servers serialized an internal reference pin as an empty Go snapshot.
+ const pinned={...message,referenceMessageId:message.id,outingContext:{decisionRound:0,title:'',city:'',candidateDates:null}};
+ const restored=parseMessages({items:[message,pinned],references:[pinned],hasMore:false});
+ assert.deepEqual(restored.items[1],{...message,referenceMessageId:message.id});
+ assert.deepEqual(restored.references?.[0],restored.items[1]);
  assert.throws(()=>parseGroups([g({status:'pending',previewAuthor:'Private author'})]),/INVALID_RESPONSE/);
  assert.throws(()=>parseGroups([g({previewDate:'2026-02-31'})]),/INVALID_RESPONSE/);
 });
@@ -106,6 +129,9 @@ test('friend event projections count distinct authorized people and filter by kn
  const item=(patch:Partial<SocialFeedItem>={}):SocialFeedItem=>({activityType:'friend_ticket',occurredAt:'2026-11-14T00:00:00Z',actorId:id(3),actorUsername:'Radu',eventId:id(30),eventTitle:'After dark',eventStartTime:'2026-11-14T23:00:00Z',eventEndTime:'2026-11-15T23:00:00Z',eventLocation:'Venue',eventCity:'Bucuresti',...patch});
  const rows=friendsEventGroups([item(),item(),item({activityType:'friend_going'}),item({actorId:id(4),activityType:'friend_going'}),item({eventId:id(31),eventEndTime:'2026-11-15T10:00:00Z'}),item({activityType:'organizer_event'})],now);
  assert.equal(rows.length,1);assert.equal(rows[0]!.actors.length,2);assert.equal(rows[0]!.ticketActors.length,1);assert.equal(rows[0]!.goingActors.length,2);assert.equal(rows[0]!.eventLocation,'Venue');
+ assert.equal(friendsEventParticipation(rows[0]!, 39, en),'1 friend has a ticket · 1 other friend is going');
+ assert.equal(friendsEventParticipation(rows[0]!, 40, en),'Friends have tickets or are going');
+ assert.equal(friendsEventParticipation({...rows[0]!, ticketActors: []}, 40, en),'Friends are going');
 });
 test('social and decision copy pluralizes people without mixing them with ticket inventory',()=>{
  assert.equal(en('groups.friendsWithTickets',{count:1}),'1 friend has a ticket');assert.equal(en('groups.friendsWithTickets',{count:2}),'2 friends have tickets');

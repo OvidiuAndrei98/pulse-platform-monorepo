@@ -24,8 +24,8 @@ function FeedPoster({event}: {event: FeedEvent}) {
     <Image source={source} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" onError={() => setFailed(true)} />
   </View>;
 }
-function FeedSlide({event, height, working, onLike, onOpen, onPropose, footer}: {
-  event: FeedEvent; height: number; working: boolean; onLike: () => void; onOpen: () => void; onPropose: () => void; footer?: React.ReactNode;
+function FeedSlide({event, height, onLike, onOpen, onPropose, footer}: {
+  event: FeedEvent; height: number; onLike: () => void; onOpen: () => void; onPropose: () => void; footer?: React.ReactNode;
 }) {
   const {copy, language} = usePreferences('copy'), safe = useSafeAreaInsets(), toast = useToast();
   const share = async () => { try { await Share.share({title: event.title, message: event.title + '\n' + WEB_URL + '/events/' + event.id}); } catch { toast.show({key: 'feedback.shareFailed', kind: 'error'}); } };
@@ -41,7 +41,7 @@ function FeedSlide({event, height, working, onLike, onOpen, onPropose, footer}: 
         <ActionButton testID={'feed-open-' + event.id} title={copy('discovery.view')} onPress={onOpen} />
       </View>
       <View style={s.actions}>
-        <View style={{alignItems: 'center', gap: 5}}><ActionButton testID={'feed-like-' + event.id} accessibilityLabel={copy(event.liked ? 'discovery.unlike' : 'discovery.like', {event: event.title})} accessibilityState={{selected: event.liked}} tone="secondary" disabled={working} onPress={onLike} style={s.icon}><Heart size={25} color={event.liked ? colors.accent : 'white'} fill={event.liked ? colors.accent : 'none'} /></ActionButton><Text accessibilityLabel={copy('discovery.likes', {count: event.likeCount})} accessibilityLiveRegion="polite" style={s.count}>{event.likeCount}</Text></View>
+        <View style={{alignItems: 'center', gap: 5}}><ActionButton testID={'feed-like-' + event.id} accessibilityLabel={copy(event.liked ? 'discovery.unlike' : 'discovery.like', {event: event.title})} accessibilityState={{selected: event.liked}} tone="secondary" onPress={onLike} style={s.icon}><Heart size={25} color={event.liked ? colors.accent : 'white'} fill={event.liked ? colors.accent : 'none'} /></ActionButton><Text accessibilityLabel={copy('discovery.likes', {count: event.likeCount})} accessibilityLiveRegion="polite" style={s.count}>{event.likeCount}</Text></View>
         <ActionButton accessibilityLabel={copy('discovery.share')} tone="secondary" onPress={() => void share()} style={s.icon}><Share2 size={22} color="white" /></ActionButton>
         <ActionButton accessibilityLabel={copy('discovery.propose')} tone="secondary" onPress={onPropose} style={s.icon}><UsersRound size={23} color="white" /></ActionButton>
       </View>
@@ -72,8 +72,8 @@ const FeedContent = React.memo(function FeedContent({model}: {model: ReturnType<
     </View> : height > 0 && <FlatList key={owner} ref={list} testID="event-feed-list" data={model.items} keyExtractor={item => item.id} pagingEnabled decelerationRate="fast" snapToInterval={height} snapToAlignment="start" showsVerticalScrollIndicator={false} directionalLockEnabled
       windowSize={3} initialNumToRender={2} maxToRenderPerBatch={2} getItemLayout={(_, index) => ({length: height, offset: height * index, index})}
       onViewableItemsChanged={viewable.current} viewabilityConfig={{itemVisiblePercentThreshold: 65}}
-      extraData={{working: model.working, errors: model.likeErrors, footer, height}}
-      renderItem={({item, index}) => <FeedSlide event={item} height={height} working={model.working.includes(item.id)} onLike={() => like(item)} onOpen={() => navigation.navigate('Event', {id: item.id, presentation: 'sheet'})} onPropose={() => navigation.navigate('Groups', {eventId: item.id})} footer={index === model.items.length - 1 ? footer : undefined} />} />}
+      extraData={{errors: model.likeErrors, footer, height}}
+      renderItem={({item, index}) => <FeedSlide event={item} height={height} onLike={() => like(item)} onOpen={() => navigation.navigate('Event', {id: item.id, presentation: 'sheet'})} onPropose={() => navigation.navigate('Groups', {eventId: item.id})} footer={index === model.items.length - 1 ? footer : undefined} />} />}
     <View pointerEvents="none" style={[s.header, {top: Math.max(22, safe.top)}]}><Text accessibilityRole="header" style={s.heading}>{copy('discovery.title')}</Text><Text style={s.headerHint}>{copy('discovery.hint')}</Text></View>
     {model.ready && !model.pending && (model.error || likeFailed) && <View testID="feed-status-notice" pointerEvents="box-none" style={[s.notice, {top: Math.max(22, safe.top) + 64}]}>
       <Feedback compact title={copy(model.error ? model.items.length ? 'discovery.moreFailed' : 'discovery.loadFailed' : 'discovery.likeFailed')}

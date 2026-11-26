@@ -9,6 +9,38 @@ vars:
   POWERSHELL: '{{if eq OS "windows"}}powershell.exe{{else}}pwsh{{end}}'
 
 tasks:
+  simulator:
+    desc: "Pornește consola și API-ul izolat pentru simularea unei petreceri"
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action serve {{.CLI_ARGS}}'
+  simulator:open:
+    desc: "Deschide consola locală autentificată a simulatorului"
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action open'
+  simulator:run:
+    desc: "Rulează scenariul simulatorului prin aceeași configurație ca panoul"
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action run {{.CLI_ARGS}}'
+  simulator:status:
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action status'
+  simulator:report:
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action report'
+  simulator:stop:
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action stop'
+  simulator:cleanup:
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action cleanup'
+  simulator:native:
+    desc: "Pornește o sesiune Expo separată, conectată numai la simulator"
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action native {{.CLI_ARGS}}'
+  simulator:web:
+    desc: "Pornește Next pe 8094 cu API-ul simulatorului"
+    cmds:
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./tools/spottr-simulator.ps1 -Action web'
   setup:
     desc: "Instalează toate dependențele de monorepo"
     cmds:
@@ -32,6 +64,11 @@ tasks:
     dir: "{{.NEXT_APP_DIR}}"
     cmds:
       - node ../../tools/dev-next.cjs {{.CLI_ARGS}}
+
+  dev:native:
+    desc: "Pornește SPOTTR în Expo Go cu tunel pe portul 8081"
+    cmds:
+      - node ./apps/spottr-native/node_modules/expo/bin/cli start ./apps/spottr-native --go --no-dev --minify --tunnel ngrok --port 8081
 
   dev:
     desc: "Pornește întreaga platformă în mod paralel (Frontend + Backend)"

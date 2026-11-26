@@ -1,5 +1,7 @@
 import { captureHandledFailure, requestOperation } from '../diagnostics/handled';
 import { httpDiagnostic, type DiagnosticContext } from '@packages/app-core/diagnostics/context';
+import { simulatorPreview } from '../simulatorPreview';
+import { rewriteSimulatorMedia } from '../simulatorPreviewModel';
 
 export class ApiError extends Error {
   constructor(
@@ -118,7 +120,7 @@ export function createHttp(
           } : undefined,
         );
       }
-      return data as T;
+      return (simulatorPreview && base === simulatorPreview.apiURL ? rewriteSimulatorMedia(data, simulatorPreview) : data) as T;
     } catch (error) {
       if (timedOut) throw new ApiError(0, "TIMEOUT");
       const operation = requestOperation(path);

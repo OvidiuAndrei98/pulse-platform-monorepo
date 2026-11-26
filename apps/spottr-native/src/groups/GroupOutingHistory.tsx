@@ -31,7 +31,7 @@ export function GroupOutingHistory({planId,messages,more,onMore}:{planId:string;
      {Number.isFinite(date)&&<Text style={g.caption}>{new Date(date).toLocaleString(language,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}</Text>}
     </View>;
    })}
-   {(entries.length>limit||more)&&<ActionButton testID="group-history-more" title={copy('groups.older')} tone="ghost" busy={loading} onPress={()=>void loadMore()}/>}
+   {(entries.length>limit||more)&&<ActionButton testID="group-history-more" title={copy('groups.older')} tone="ghost" disabled={loading} onPress={()=>void loadMore()}/>}
   </View>}
  </View>;
 }

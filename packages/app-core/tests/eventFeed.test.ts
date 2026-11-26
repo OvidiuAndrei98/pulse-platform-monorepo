@@ -25,13 +25,29 @@ test('paging deduplicates repeated events and double loads share one request', a
   read.resolve({items: [event()], nextPage: 2}); await first; await store.load(true);
   assert.deepEqual(store.getSnapshot().items.map(e => e.id), [id(1), id(2)]); assert.equal(store.getSnapshot().nextPage, undefined);
 });
-test('like is explicit PUT, unlike DELETE, concurrent taps are ignored and counts come from server', async () => {
+test('like and unlike follow the last tap immediately and reconcile the server count', async () => {
   const write = deferred<unknown>(); const calls: string[] = [];
   const store = new EventFeedStore(async (_, method) => {calls.push(method); return method === 'GET' ? {items: [event()]} : method === 'PUT' ? write.promise : {liked: false, likeCount: 20};}, () => true);
   await store.load(); const like = store.setLike(id(1), true); await store.setLike(id(1), true); await store.setLike(id(1), false);
-  assert.equal(store.getSnapshot().items[0].likeCount, 6); assert.deepEqual(calls, ['GET', 'PUT']);
-  write.resolve({liked: true, likeCount: 21}); await like; await store.setLike(id(1), false);
+  assert.equal(store.getSnapshot().items[0].likeCount, 5); assert.equal(store.getSnapshot().items[0].liked, false); assert.deepEqual(calls, ['GET', 'PUT']);
+  write.resolve({liked: true, likeCount: 21}); await like;
   assert.deepEqual(calls, ['GET', 'PUT', 'DELETE']); assert.equal(store.getSnapshot().items[0].likeCount, 20);
+});
+test('a failed reversal restores the last server-confirmed choice and count', async () => {
+  const write = deferred<unknown>();
+  const store = new EventFeedStore(async (_, method) => {
+    if (method === 'GET') return {items: [event()]};
+    if (method === 'PUT') return write.promise;
+    throw Error('offline');
+  }, () => true);
+  await store.load();
+  const liking = store.setLike(id(1), true);
+  await store.setLike(id(1), false);
+  write.resolve({liked: true, likeCount: 18});
+  await liking;
+  assert.equal(store.getSnapshot().items[0].liked, true);
+  assert.equal(store.getSnapshot().items[0].likeCount, 18);
+  assert.deepEqual(store.getSnapshot().likeErrors, [id(1)]);
 });
 test('failed like restores the settled value, clears pending and can retry idempotently', async () => {
   let fail = true;

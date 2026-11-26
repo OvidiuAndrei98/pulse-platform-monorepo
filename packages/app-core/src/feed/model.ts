@@ -4,6 +4,7 @@ export type FeedEvent = components['schemas']['EventFeedItem'];
 export type FeedPage = components['schemas']['EventFeedPage'];
 export type LikeResult = components['schemas']['EventLikeResponse'];
 export type FeedRequest = (path: string, method: 'GET' | 'PUT' | 'DELETE', signal: AbortSignal) => Promise<unknown>;
+type LikeWrite = {controller: AbortController; desired: boolean; confirmed: LikeResult};
 export type FeedState = {
   items: FeedEvent[]; pending: boolean; loadingMore: boolean; nextPage?: number;
   error: boolean; likeErrors: readonly string[]; working: readonly string[];
@@ -33,7 +34,7 @@ export class EventFeedStore {
   private state: FeedState = {items: [], pending: true, loadingMore: false, error: false, likeErrors: [], working: []};
   private listeners = new Set<() => void>();
   private read?: AbortController;
-  private writes = new Map<string, AbortController>();
+  private writes = new Map<string, LikeWrite>();
   private versions = new Map<string, number>();
   private disposed = false;
   private loaded = false;
@@ -46,7 +47,7 @@ export class EventFeedStore {
     this.state = {...this.state, ...patch}; this.listeners.forEach(listener => listener());
   }
   activate() { this.disposed = false; }
-  dispose() { this.disposed = true; this.read?.abort(); this.read = undefined; this.writes.forEach(write => write.abort()); this.writes.clear(); }
+  dispose() { this.disposed = true; this.read?.abort(); this.read = undefined; this.writes.forEach(write => write.controller.abort()); this.writes.clear(); }
   async load(more = false) {
     if (!this.active() || this.read || more && !this.state.nextPage) return;
     const page = more ? this.state.nextPage! : 1, read = this.read = new AbortController(), versions = new Map(this.versions);
@@ -64,25 +65,47 @@ export class EventFeedStore {
     } catch { if (!read.signal.aborted && this.read === read) this.publish({error: true}); }
     finally { if (this.read === read) { this.read = undefined; this.publish({pending: false, loadingMore: false}); } }
   }
+  private showLike(eventId: string, write: LikeWrite) {
+    const liked = write.desired;
+    const likeCount = Math.max(0, write.confirmed.likeCount + Number(liked) - Number(write.confirmed.liked));
+    this.publish({items: this.state.items.map(item => item.id === eventId ? {...item, liked, likeCount} : item)});
+  }
   async setLike(eventId: string, liked: boolean) {
-    if (!this.active() || this.writes.has(eventId)) return;
-    const before = this.state.items.find(item => item.id === eventId);
-    if (!before || before.liked === liked) return;
-    const write = new AbortController(); this.writes.set(eventId, write);
+    if (!this.active()) return;
+    const item = this.state.items.find(row => row.id === eventId);
+    if (!item || item.liked === liked) return;
+    const pending = this.writes.get(eventId);
+    if (pending) {
+      pending.desired = liked;
+      this.showLike(eventId, pending);
+      return;
+    }
+    const write: LikeWrite = {controller: new AbortController(), desired: liked, confirmed: {liked: item.liked, likeCount: item.likeCount}};
+    this.writes.set(eventId, write);
     this.versions.set(eventId, (this.versions.get(eventId) ?? 0) + 1);
-    this.publish({working: [...this.writes.keys()], likeErrors: this.state.likeErrors.filter(id => id !== eventId),
-      items: this.state.items.map(item => item.id === eventId ? {...item, liked, likeCount: Math.max(0, item.likeCount + (liked ? 1 : -1))} : item)});
+    this.publish({working: [...this.writes.keys()], likeErrors: this.state.likeErrors.filter(id => id !== eventId)});
+    this.showLike(eventId, write);
     try {
-      const result = parseLike(await this.request('/events/' + eventId + '/likes', liked ? 'PUT' : 'DELETE', write.signal));
-      if (!this.active() || this.writes.get(eventId) !== write || write.signal.aborted) return;
-      this.publish({items: this.state.items.map(item => item.id === eventId ? {...item, ...result} : item)});
+      while (write.confirmed.liked !== write.desired) {
+        const target = write.desired;
+        const result = parseLike(await this.request('/events/' + eventId + '/likes', target ? 'PUT' : 'DELETE', write.controller.signal));
+        if (!this.active() || this.writes.get(eventId) !== write) return;
+        write.confirmed = result;
+        if (result.liked !== target) throw new Error('UNEXPECTED_LIKE_STATE');
+        this.showLike(eventId, write);
+      }
     } catch {
-      if (this.active() && !write.signal.aborted && this.writes.get(eventId) === write) this.publish({
-        items: this.state.items.map(item => item.id === eventId ? {...item, liked: before.liked, likeCount: before.likeCount} : item),
-        likeErrors: [...this.state.likeErrors, eventId],
-      });
+      if (this.active() && this.writes.get(eventId) === write) {
+        write.desired = write.confirmed.liked;
+        this.showLike(eventId, write);
+        this.publish({likeErrors: [...this.state.likeErrors, eventId]});
+      }
     } finally {
-      if (this.writes.get(eventId) === write) { this.writes.delete(eventId); this.publish({working: [...this.writes.keys()]}); }
+      if (this.writes.get(eventId) === write) {
+        this.writes.delete(eventId);
+        this.versions.set(eventId, (this.versions.get(eventId) ?? 0) + 1);
+        this.publish({working: [...this.writes.keys()]});
+      }
     }
   }
 }

@@ -149,6 +149,7 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
           {groupDiagnosticReports(rows).map(({ report: row, count }) => (
             <details key={row.id} className="rounded-2xl bg-white/5 p-4">
               <summary className="cursor-pointer">
+                {!!row.simulation&&<span className="block break-all text-xs text-muted-foreground">{ro?'Simulator de test':'Test simulator'} · {row.simulation.scenario} · {row.simulation.step} · {row.simulation.runId}</span>}
                 {diagnosticTitle(row, ro)} · {row.screen}
                 {!!row.failure && <span className="block text-xs text-muted-foreground">{diagnosticFailure(row, ro)}</span>}
                 {!!row.errorCode && <span className="block text-xs text-muted-foreground">{ro ? 'Raportat de client' : 'Client reported'}: {row.errorSource} · {row.errorCode} · {row.safeMessage}</span>}

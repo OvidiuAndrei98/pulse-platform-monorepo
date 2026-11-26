@@ -40,7 +40,7 @@ func NewHandler(queries *db.Queries, pool *pgxpool.Pool) *Handler {
 	}
 }
 
-func publicationParams(status string, raw *string) (string, pgtype.Timestamptz, error) {
+func publicationParams(status string, raw *string, endTime time.Time) (string, pgtype.Timestamptz, error) {
 	if status != "draft" && status != "scheduled" && status != "published" {
 		return "", pgtype.Timestamptz{}, fmt.Errorf("status invalid")
 	}
@@ -54,6 +54,9 @@ func publicationParams(status string, raw *string) (string, pgtype.Timestamptz, 
 	if err != nil || !publishAt.After(time.Now()) {
 		return "", pgtype.Timestamptz{}, fmt.Errorf("data publicarii trebuie sa fie in viitor")
 	}
+	if !publishAt.Before(endTime) {
+		return "", pgtype.Timestamptz{}, fmt.Errorf("data publicarii trebuie sa fie inainte de finalul evenimentului")
+	}
 	return status, pgtype.Timestamptz{Time: publishAt, Valid: true}, nil
 }
 
@@ -62,6 +65,9 @@ func publicationParams(status string, raw *string) (string, pgtype.Timestamptz, 
 func (h *Handler) StartEventExpiryWorker(ctx context.Context) {
 	expireEvents := func() {
 		runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		if err := h.Queries.CompleteEndedEvents(runCtx); err != nil {
+			log.Printf("event expiry worker: %v", err)
+		}
 		publishedIDs, err := h.Queries.PublishDueEvents(runCtx)
 		if err != nil {
 			log.Printf("scheduled publishing worker: %v", err)
@@ -71,9 +77,6 @@ func (h *Handler) StartEventExpiryWorker(ctx context.Context) {
 					log.Printf("scheduled event notification failed: %v", err)
 				}
 			}
-		}
-		if err := h.Queries.CompleteEndedEvents(runCtx); err != nil {
-			log.Printf("event expiry worker: %v", err)
 		}
 		if _, err := h.Queries.RemoveStaleEventBannerReferences(runCtx); err != nil {
 			log.Printf("event banner stale reference cleanup: %v", err)
@@ -187,7 +190,12 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, "Vibe is required")
 		return
 	}
-	status, publishAt, err := publicationParams(req.Status, req.PublishAt)
+	startTime, endTime, validInterval := common.ParseTimeInterval(req.StartTime, req.EndTime)
+	if !validInterval {
+		router.RespondWithError(w, http.StatusBadRequest, "Intervalul evenimentului este invalid")
+		return
+	}
+	status, publishAt, err := publicationParams(req.Status, req.PublishAt, endTime)
 	if err != nil {
 		router.RespondWithError(w, http.StatusBadRequest, err.Error())
 		return
@@ -198,13 +206,6 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 			router.RespondWithError(w, http.StatusBadRequest, "Locația nu a putut fi verificată")
 			return
 		}
-	}
-
-	startTime, startErr := time.Parse(time.RFC3339, req.StartTime)
-	endTime, endErr := time.Parse(time.RFC3339, req.EndTime)
-	if startErr != nil || endErr != nil || !endTime.After(startTime) {
-		router.RespondWithError(w, http.StatusBadRequest, "Intervalul evenimentului este invalid")
-		return
 	}
 
 	tx, err := h.DB.Begin(ctx)
@@ -256,8 +257,11 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, t := range req.TicketTypes {
-		tStart, _ := time.Parse(time.RFC3339, t.StartSales)
-		tEnd, _ := time.Parse(time.RFC3339, t.EndSales)
+		tStart, tEnd, validSales := common.ParseTimeInterval(t.StartSales, t.EndSales)
+		if !validSales {
+			router.RespondWithError(w, http.StatusBadRequest, "Intervalul de vanzare a biletului este invalid")
+			return
+		}
 
 		err = qtx.CreateTicketType(ctx, db.CreateTicketTypeParams{
 			EventID:     newEvent.ID,
@@ -344,7 +348,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	existingEvent, err := h.Queries.GetEventWithStats(r.Context(), eventUUID)
+	existingEvent, err := h.Queries.GetEventForCheckout(r.Context(), eventUUID)
 	if err != nil {
 		router.RespondWithError(w, http.StatusNotFound, "Evenimentul nu a fost gasit")
 		return
@@ -353,15 +357,6 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusForbidden, "Nu ai permisiunea sa modifici acest eveniment")
 		return
 	}
-	if existingEvent.Status == "completed" || existingEvent.EndTime.Time.Before(time.Now()) {
-		router.RespondWithError(w, http.StatusConflict, "Evenimentele incheiate nu mai pot fi modificate. Foloseste evenimentul ca template.")
-		return
-	}
-	if existingEvent.Status == "cancel_pending" || existingEvent.Status == "refunding" || existingEvent.Status == "cancelled" {
-		router.RespondWithError(w, http.StatusConflict, "Evenimentul nu poate fi modificat cat timp anularea sau refundurile sunt procesate")
-		return
-	}
-
 	var organizerUUID pgtype.UUID
 	if err := organizerUUID.Scan(userID); err != nil || !organizerUUID.Valid {
 		router.RespondWithError(w, http.StatusBadRequest, "ID organizator invalid")
@@ -394,30 +389,12 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, "Vibe is required")
 		return
 	}
-	googlePlaceID := req.GooglePlaceID
-	if googlePlaceID == "" {
-		locationChanged := req.LocationName != existingEvent.LocationName ||
-			req.Latitude != existingEvent.Latitude ||
-			req.Longitude != existingEvent.Longitude
-		if locationChanged {
-			router.RespondWithError(w, http.StatusBadRequest, "Selecteaza o locatie din sugestiile Google dupa ce modifici locatia")
-			return
-		}
-		googlePlaceID = existingEvent.GooglePlaceID
-	}
-
-	startTime, err := time.Parse(time.RFC3339, req.StartTime)
-	if err != nil {
-		router.RespondWithError(w, http.StatusBadRequest, "Data startTime invalida")
+	startTime, endTime, validInterval := common.ParseTimeInterval(req.StartTime, req.EndTime)
+	if !validInterval {
+		router.RespondWithError(w, http.StatusBadRequest, "Intervalul evenimentului este invalid")
 		return
 	}
-
-	endTime, err := time.Parse(time.RFC3339, req.EndTime)
-	if err != nil {
-		router.RespondWithError(w, http.StatusBadRequest, "Data endTime invalida")
-		return
-	}
-	status, publishAt, err := publicationParams(req.Status, req.PublishAt)
+	status, publishAt, err := publicationParams(req.Status, req.PublishAt, endTime)
 	if err != nil {
 		router.RespondWithError(w, http.StatusBadRequest, err.Error())
 		return
@@ -437,12 +414,32 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusConflict, "Evenimentul nu mai poate fi modificat")
 		return
 	}
-	var currentExternalURL pgtype.Text
-	if err := tx.QueryRow(r.Context(), `SELECT external_ticket_url FROM events WHERE id = $1`, eventUUID).Scan(&currentExternalURL); err != nil {
-		router.RespondWithError(w, http.StatusInternalServerError, "Modul de vanzare al evenimentului nu a putut fi verificat")
+	// The lock may have waited for a cancellation, publication or another edit.
+	// Base every state-dependent check on the event read under that lock.
+	currentEvent, err := qtx.GetEventForCheckout(r.Context(), eventUUID)
+	if err != nil {
+		router.RespondWithError(w, http.StatusInternalServerError, "Evenimentul nu a putut fi verificat")
 		return
 	}
-	if externalURL.Valid && !currentExternalURL.Valid {
+	if currentEvent.Status == "completed" || !currentEvent.EndTime.Time.After(time.Now()) {
+		router.RespondWithError(w, http.StatusConflict, "Evenimentele incheiate nu mai pot fi modificate. Foloseste evenimentul ca template.")
+		return
+	}
+	if currentEvent.Status == "cancel_pending" || currentEvent.Status == "refunding" || currentEvent.Status == "cancelled" {
+		router.RespondWithError(w, http.StatusConflict, "Evenimentul nu poate fi modificat cat timp anularea sau refundurile sunt procesate")
+		return
+	}
+	googlePlaceID := req.GooglePlaceID
+	if googlePlaceID == "" {
+		locationChanged := req.LocationName != currentEvent.LocationName ||
+			req.Latitude != currentEvent.Latitude || req.Longitude != currentEvent.Longitude
+		if locationChanged {
+			router.RespondWithError(w, http.StatusBadRequest, "Selecteaza o locatie din sugestiile Google dupa ce modifici locatia")
+			return
+		}
+		googlePlaceID = currentEvent.GooglePlaceID
+	}
+	if externalURL.Valid && !currentEvent.ExternalTicketUrl.Valid {
 		var hasSpottrTicketingArtifacts bool
 		if err := tx.QueryRow(r.Context(), `
 			SELECT EXISTS (SELECT 1 FROM ticket_types WHERE event_id = $1)
@@ -514,8 +511,11 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 
 	// 5. Procesare Bilete (Upsert: Update dacă are ID, Insert dacă nu are ID)
 	for _, t := range req.TicketTypes {
-		startSales, _ := time.Parse(time.RFC3339, t.StartSales)
-		endSales, _ := time.Parse(time.RFC3339, t.EndSales)
+		startSales, endSales, validSales := common.ParseTimeInterval(t.StartSales, t.EndSales)
+		if !validSales {
+			router.RespondWithError(w, http.StatusBadRequest, "Intervalul de vanzare a biletului este invalid")
+			return
+		}
 
 		var ticketUUID pgtype.UUID
 		if t.ID != nil && *t.ID != "" {
@@ -571,7 +571,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusInternalServerError, "Eroare la finalizarea tranzactiei")
 		return
 	}
-	if existingEvent.Status != "published" && event.Status == "published" {
+	if currentEvent.Status != "published" && event.Status == "published" {
 		if err := h.Queries.CreateOrganizerEventNotifications(r.Context(), event.ID); err != nil {
 			log.Printf("organizer event notification failed for event %s: %v", idStr, err)
 		}
@@ -650,6 +650,26 @@ func (h *Handler) HandleDeleteEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if orders > 0 {
 		router.RespondWithError(w, http.StatusConflict, "Evenimentul are comenzi de bilete si nu poate fi sters")
+		return
+	}
+
+	// An event can have a paid promotion without having sold any tickets.
+	// Keep campaigns whose Stripe checkout or payment still needs a record.
+	var hasPromotionPayments bool
+	if err := tx.QueryRow(r.Context(), `
+		SELECT EXISTS (
+			SELECT 1 FROM promotion_campaigns campaign
+			WHERE campaign.event_id = $1
+			  AND (campaign.status IN ('pending_payment', 'active', 'scheduled')
+			       OR campaign.paid_at IS NOT NULL OR campaign.stripe_payment_intent_id IS NOT NULL
+			       OR EXISTS (SELECT 1 FROM promotion_checkout_reviews review
+			                  WHERE review.campaign_id = campaign.id AND review.status = 'needs_review'))
+		)`, eventUUID).Scan(&hasPromotionPayments); err != nil {
+		router.RespondWithError(w, http.StatusInternalServerError, "Promovarile evenimentului nu au putut fi verificate")
+		return
+	}
+	if hasPromotionPayments {
+		router.RespondWithError(w, http.StatusConflict, "Evenimentul are promovari platite sau in curs si nu poate fi sters. Foloseste cererea de anulare.")
 		return
 	}
 

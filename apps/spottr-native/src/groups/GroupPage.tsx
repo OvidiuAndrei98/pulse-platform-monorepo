@@ -26,7 +26,7 @@ export function GroupAccess({model,groupId,children}:{model:ReturnType<typeof us
  if(!group||group.status!=='accepted'||model.revoked.includes(groupId))return <View style={g.content}><Feedback compact title={copy(model.error??(group?.status==='pending'?'groups.invited':'groups.accessLost'))} retry={()=>void model.store.load(groupId)}/></View>;
  return <>{children}</>;
 }
-export function GroupSettingRow({title,subtitle,icon:Icon,onPress,children,testID,danger=false,disabled=false}:{title:string;subtitle?:string;icon?:LucideIcon;onPress?:()=>void;children?:React.ReactNode;testID?:string;danger?:boolean;disabled?:boolean}){
+export function GroupSettingRow({title,subtitle,icon:Icon,onPress,children,testID,danger=false,disabled=false,expanded}:{title:string;subtitle?:string;icon?:LucideIcon;onPress?:()=>void;children?:React.ReactNode;testID?:string;danger?:boolean;disabled?:boolean;expanded?:boolean}){
  const body=<>{Icon&&<Icon size={21} color={danger?colors.danger:colors.muted}/>}<View style={{flex:1,minWidth:0,gap:4}}><Text style={[g.body,danger&&{color:colors.danger}]}>{title}</Text>{!!subtitle&&<Text style={g.muted}>{subtitle}</Text>}</View>{children??(onPress&&<ChevronRight size={18} color={colors.muted}/>)}</>;
- return onPress?<OutingPressable testID={testID} disabled={disabled} accessibilityLabel={title} onPress={onPress} style={g.setting}>{body}</OutingPressable>:<View testID={testID} style={g.setting}>{body}</View>;
+ return onPress?<OutingPressable testID={testID} disabled={disabled} accessibilityLabel={title} accessibilityState={{expanded}} onPress={onPress} style={g.setting}>{body}</OutingPressable>:<View testID={testID} style={g.setting}>{body}</View>;
 }

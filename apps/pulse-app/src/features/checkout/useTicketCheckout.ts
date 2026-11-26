@@ -1,6 +1,6 @@
 "use client";
 import { checkoutTotals } from "@packages/app-core/checkout/totals";
-import { checkoutRequestKey } from "@packages/app-core/checkout/requestKey";
+import { checkoutRequestKey, isDefinitiveCheckoutRejection } from "@packages/app-core/checkout/requestKey";
 import {outingCheckoutRecovery,type OutingCheckoutRecovery} from '@packages/app-core/outings/experience';
 
 import { revealDrawerField, useDrawerViewport } from "@/components/ui/useDrawerViewport";
@@ -53,8 +53,9 @@ export function useTicketCheckout({
 }) {
 
   const { t, i18n } = useTranslation();
-  const { user } = useDataProvider();
+  const { user, getToken } = useDataProvider();
   const userId = user?.properties.id;
+  const token = getToken();
   const id = useId();
   const [savedBilling, setSavedBilling] = useState<InvoiceDetails | null>(null);
   const [billingSource, setBillingSource] = useState<"saved" | "new">("new");
@@ -82,6 +83,8 @@ export function useTicketCheckout({
   const scrollRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const submittingRef = useRef(false);
+  const savingBillingRef = useRef(false);
+  const checkoutScope = useRef(0);
   const checkoutIntent = useRef<{ payload: string; key: string } | null>(null);
   const externalCheckoutRef = useRef(false);
   const checkoutResetTimerRef = useRef<number | null>(null);
@@ -257,19 +260,33 @@ export function useTicketCheckout({
     if (open) setHistoryDismissed(false);
   }, [open]);
 
+  useLayoutEffect(() => {
+    return () => { checkoutScope.current++; };
+  }, [open, event.id, userId, token]);
+
+  useEffect(() => {
+    resetCheckoutPending();
+    savingBillingRef.current = false;
+    setSavingBilling(false);
+  }, [open, event.id, userId, token, resetCheckoutPending]);
+
+  // Check the live token as well as the render scope. Session storage can
+  // change before React commits the account switch or closes this drawer.
+  const isCurrentRequest = (scope: number) =>
+    checkoutScope.current === scope && getToken() === token;
+
   useEffect(() => {
     setStep("tickets");
     setFurthestStep(0);
     setBillingSource("new");
     setBillingLoading(false);
     setRememberBilling(false);
-    resetCheckoutPending();
     setBillingAttempted(false);
     setGuestEmail(user?.properties.email ?? "");
     setInvoiceDetails(emptyInvoiceDetails(user?.properties.username ?? ""));
   }, [
     event.id,
-    resetCheckoutPending,
+    token,
     userId,
     user?.properties.email,
     user?.properties.username,
@@ -307,13 +324,14 @@ export function useTicketCheckout({
       return;
     }
     let active = true;
+    const isCurrent = () => active && getToken() === token;
     setSavedBilling(null);
     setBillingSource("new");
     setRememberBilling(false);
     setBillingLoading(Boolean(userId));
     readSavedBillingDetails(userId)
       .then((value) => {
-        if (!active) return;
+        if (!isCurrent()) return;
         setSavedBilling(value);
         if (value) {
           setInvoiceDetails({ ...value });
@@ -321,15 +339,15 @@ export function useTicketCheckout({
         }
       })
       .catch(() => {
-        if (active && userId) toast.error(t("checkout.billingLoadFailed"));
+        if (isCurrent() && userId) toast.error(t("checkout.billingLoadFailed"));
       })
       .finally(() => {
-        if (active) setBillingLoading(false);
+        if (isCurrent()) setBillingLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [userId, open, t]);
+  }, [userId, token, getToken, open, t]);
 
   const changeStep = (next: "tickets" | "billing" | "summary") => {
     if (busy) return;
@@ -356,7 +374,7 @@ export function useTicketCheckout({
   };
   const continueStep = async () => {
     if (
-      busy ||
+      !open || getToken() !== token || busy || savingBillingRef.current || submittingRef.current ||
       billingLoading ||
       !ticketCount ||
       promo.isValidating ||
@@ -370,17 +388,24 @@ export function useTicketCheckout({
     }
     if (!validateBilling()) return;
     if (userId && billingSource === "new" && rememberBilling) {
+      const scope = checkoutScope.current;
+      savingBillingRef.current = true;
       setSavingBilling(true);
       try {
         const saved = await saveBillingDetails(invoiceDetails, userId);
+        if (!isCurrentRequest(scope)) return;
         setSavedBilling(saved);
         setInvoiceDetails(saved);
         setBillingSource("saved");
         setRememberBilling(false);
       } catch {
+        if (!isCurrentRequest(scope)) return;
         toast.error(t("checkout.billingSaveFailed"));
       } finally {
-        setSavingBilling(false);
+        if (isCurrentRequest(scope)) {
+          savingBillingRef.current = false;
+          setSavingBilling(false);
+        }
       }
     }
     (document.activeElement as HTMLElement)?.blur();
@@ -388,27 +413,34 @@ export function useTicketCheckout({
     setStep("summary");
   };
   const forgetBilling = async () => {
+    if (!open || getToken() !== token || busy || savingBillingRef.current || submittingRef.current) return;
+    const scope = checkoutScope.current;
+    savingBillingRef.current = true;
     setSavingBilling(true);
     try {
       await removeSavedBillingDetails(userId);
+      if (!isCurrentRequest(scope)) return;
       setSavedBilling(null);
       setBillingSource("new");
       setInvoiceDetails(emptyInvoiceDetails(user?.properties.username ?? ""));
       setRememberBilling(false);
     } catch {
-      toast.error(t("checkout.billingRemoveFailed"));
+      if (isCurrentRequest(scope)) toast.error(t("checkout.billingRemoveFailed"));
     } finally {
-      setSavingBilling(false);
+      if (isCurrentRequest(scope)) {
+        savingBillingRef.current = false;
+        setSavingBilling(false);
+      }
     }
   };
 
   const handleCheckout = async () => {
     if (
-      !ticketCount ||
+      !open || getToken() !== token || !ticketCount ||
       !selectionAvailable ||
       purchaseUnavailable ||
       busy ||
-      submittingRef.current ||
+      submittingRef.current || savingBillingRef.current ||
       promo.isValidating ||
       Boolean(promo.code && !promo.applied)
     )
@@ -418,6 +450,7 @@ export function useTicketCheckout({
 
     submittingRef.current = true;
     setIsCheckingOut(true);
+    const scope = checkoutScope.current;
     try {
       const body = {
         ...(outing?{outing}:{}),
@@ -433,6 +466,7 @@ export function useTicketCheckout({
         params: { path: { id: event.id } }, body,
         idempotencyKey: checkoutIntent.current.key,
       });
+      if (!isCurrentRequest(scope)) return;
       externalCheckoutRef.current = true;
       checkoutResetTimerRef.current = window.setTimeout(
         resetCheckoutPending,
@@ -440,7 +474,8 @@ export function useTicketCheckout({
       );
       window.location.assign(checkout.checkoutUrl);
     } catch (error) {
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 425 && error.status !== 429) checkoutIntent.current = null;
+      if (!isCurrentRequest(scope)) return;
+      if (error instanceof ApiError && isDefinitiveCheckoutRejection(error.status)) checkoutIntent.current = null;
       const recovery=outing?outingCheckoutRecovery(error):undefined;
       if(recovery&&onOutingRecovery){
         resetCheckoutPending();
@@ -452,11 +487,16 @@ export function useTicketCheckout({
         setFurthestStep(0);
         setStep("tickets");
         try {
-          onEventRefresh?.(await User.getPublicEventById(event.id));
+          if (onEventRefresh) {
+            const refreshed = await User.getPublicEventById(event.id);
+            if (!isCurrentRequest(scope)) return;
+            onEventRefresh(refreshed);
+          }
         } catch {
           // Keep the checkout fail-closed even if the follow-up refresh fails.
         }
       }
+      if (!isCurrentRequest(scope)) return;
       const message =
         error instanceof ApiError
           ? error.detail || error.title

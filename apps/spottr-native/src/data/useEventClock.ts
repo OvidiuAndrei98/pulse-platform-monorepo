@@ -6,19 +6,19 @@ type ClockEvent = Pick<Event, "startTime" | "endTime"> & {
   ticketTypes?: readonly { startSales: string; endSales: string }[];
 };
 
-export function useEventClock(event?: ClockEvent) {
+export function useEventClock(event?: ClockEvent, nextDeadline?: number) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const boundaries = [
       event?.startTime,
       event?.endTime,
       ...(event?.ticketTypes?.flatMap((t) => [t.startSales, t.endSales]) ?? []),
-    ]
-      .map((value) => Date.parse(value || ""))
-      .filter((value) => value > Date.now());
+    ].map((value) => Date.parse(value || ""));
+    if (nextDeadline !== undefined) boundaries.push(nextDeadline);
+    const currentTime = Date.now();
     const delay = Math.max(
       1,
-      Math.min(60_000, ...boundaries.map((value) => value - Date.now() + 1)),
+      Math.min(60_000, ...boundaries.filter((value) => value > now).map((value) => value - currentTime + 1)),
     );
     const timer = setTimeout(() => setNow(Date.now()), delay);
     const subscription = AppState.addEventListener("change", (state) => {
@@ -28,6 +28,6 @@ export function useEventClock(event?: ClockEvent) {
       clearTimeout(timer);
       subscription.remove();
     };
-  }, [event, now]);
+  }, [event, nextDeadline, now]);
   return now;
 }

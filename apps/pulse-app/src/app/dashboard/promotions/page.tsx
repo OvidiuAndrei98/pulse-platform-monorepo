@@ -12,7 +12,7 @@ import {
   Rows3,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
@@ -36,14 +36,22 @@ import {
   validatePromotionBillingDetails,
 } from "@/features/promotions/PromotionBillingDetailsFields";
 import { normalizedCUI, promotionBillingFromSaved, savedCompanyBilling } from "@packages/app-core/promotions/promotionBilling";
+import { checkoutRequestKey, isDefinitiveCheckoutRejection } from "@packages/app-core/checkout/requestKey";
+import { createPromotionCheckoutGuard, PromotionQuoteError } from "@packages/app-core/promotions/checkout";
+import { promotionDates } from "@packages/app-core/promotions/promotionDates";
+import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
+import { ApiError } from "@packages/api-client/client";
 import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
 
-const toDateKey = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
 export default function PromotionsPage() {
-  const { t, i18n } = useTranslation();
   const { user } = useDataProvider();
+  return <OrganizerPromotions key={user?.properties.id} />;
+}
+
+function OrganizerPromotions() {
+  const { t, i18n } = useTranslation();
+  const { user, getToken } = useDataProvider();
+  const token = getToken();
   const { events } = User.useOrganizerEvents(user);
   const [plans, setPlans] = useState<PromotionPlan[]>([]);
   const [campaigns, setCampaigns] = useState<PromotionCampaign[]>([]);
@@ -54,6 +62,13 @@ export default function PromotionsPage() {
   const [startDate, setStartDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [checkingOut, setCheckingOut] = useState(false);
+  const submitting = useRef(false);
+  const mounted = useRef(false);
+  const intent = useRef<ReturnType<typeof checkoutRequestKey> | null>(null);
+  const [prepareCheckout] = useState(createPromotionCheckoutGuard);
+  const verifying = useRef(false);
+  const [checkingCampaign, setCheckingCampaign] = useState<string | null>(null);
+  const [resumable, setResumable] = useState<{ id: string; url: string } | null>(null);
   const [availability, setAvailability] =
     useState<PromotionAvailability | null>(null);
   const [checkingAvailability, setCheckingAvailability] = useState(false);
@@ -70,6 +85,20 @@ export default function PromotionsPage() {
   const billingErrors = billingAttempted
     ? getPromotionBillingFieldErrors(billingDetails)
     : {};
+
+  useEffect(() => {
+    mounted.current = true;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      submitting.current = false;
+      setCheckingOut(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      mounted.current = false;
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -114,10 +143,12 @@ export default function PromotionsPage() {
 
   useEffect(() => {
     if (!user) return;
+    let active = true;
     Promise.allSettled([
       user.listPromotionPlans(),
       user.listPromotionCampaigns(),
     ]).then(([plansResult, campaignsResult]) => {
+      if (!active || getToken() !== token) return;
       if (plansResult.status === "fulfilled") {
         setPlans(
           plansResult.value.map((plan) => ({
@@ -137,24 +168,60 @@ export default function PromotionsPage() {
       }
       setLoading(false);
     });
-  }, [t, user]);
+    return () => { active = false; };
+  }, [t, user, getToken, token]);
 
   useEffect(() => {
     if (!user) return;
     const interval = window.setInterval(() => {
       user
         .listPromotionCampaigns()
-        .then(setCampaigns)
+        .then((result) => { if (getToken() === token) setCampaigns(result); })
         .catch(() => undefined);
     }, 15_000);
     return () => window.clearInterval(interval);
-  }, [user]);
+  }, [user, getToken, token]);
+
+  const verifyPayment = useCallback(async (id: string) => {
+    if (!user || !token || getToken() !== token || verifying.current || submitting.current) return;
+    const current = () => mounted.current && getToken() === token;
+    verifying.current = true;
+    setCheckingCampaign(id);
+    setResumable(null);
+    try {
+      const result = await user.reconcilePromotionCheckout(id);
+      if (!current()) return;
+      if (result.campaignId !== id) throw new Error("INVALID_CAMPAIGN_RESPONSE");
+      if (result.status === "pending_payment") {
+        if (result.checkoutUrl) setResumable({ id, url: result.checkoutUrl });
+        toast.info(t("promotions.paymentAwaiting"));
+      } else if (result.status === "cancelled") {
+        toast.info(t("promotions.paymentCancelled"));
+      } else if (["scheduled", "active", "completed"].includes(result.status)) {
+        toast.success(t("promotions.paymentReceived"));
+      }
+      void user.listPromotionCampaigns().then((refreshed) => {
+        if (current()) setCampaigns(refreshed);
+      }).catch(() => undefined);
+    } catch {
+      if (current()) toast.error(t("promotions.paymentCheckFailed"));
+    } finally {
+      verifying.current = false;
+      setCheckingCampaign(null);
+    }
+  }, [getToken, t, token, user]);
 
   useEffect(() => {
-    const payment = new URLSearchParams(window.location.search).get("payment");
-    if (payment === "success") toast.success(t("promotions.paymentReceived"));
-    if (payment === "cancelled") toast.info(t("promotions.paymentCancelled"));
-  }, [t]);
+    if (!user || !token) return;
+    const url = new URL(window.location.href);
+    const payment = url.searchParams.get("payment");
+    if (payment !== "success" && payment !== "cancelled") return;
+    const id = url.searchParams.get("campaignId");
+    url.searchParams.delete("payment");
+    url.searchParams.delete("campaignId");
+    window.history.replaceState(window.history.state, "", url);
+    if (id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) void verifyPayment(id);
+  }, [token, user, verifyPayment]);
 
   const eligibleEvents = useMemo(
     () =>
@@ -165,7 +232,7 @@ export default function PromotionsPage() {
     [events],
   );
   useEffect(() => {
-    if (!eventId && eligibleEvents[0]) setEventId(eligibleEvents[0].id);
+    if (!eligibleEvents.some((event) => event.id === eventId)) setEventId(eligibleEvents[0]?.id ?? "");
   }, [eligibleEvents, eventId]);
   const visiblePlans = plans.filter((plan) => plan.placement === placement);
   const selectedPlan = visiblePlans.find((plan) => plan.id === planId);
@@ -181,34 +248,14 @@ export default function PromotionsPage() {
   );
 
   const dateOptions = useMemo(() => {
-    const result: { value: string; label: string }[] = [];
-    const now = new Date();
-    for (let index = 0; index < 90; index += 1) {
-      const date = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() + index,
-      );
-      if (planId === "thu_sat" && date.getDay() !== 4) continue;
-      const campaignEnd = new Date(
-        date.getFullYear(),
-        date.getMonth(),
-        date.getDate() + (selectedPlan?.days ?? 1),
-      );
-      if (selectedEvent && campaignEnd > new Date(selectedEvent.endTime))
-        continue;
-      result.push({
-        value: toDateKey(date),
-        label: new Intl.DateTimeFormat(locale, {
-          weekday: "short",
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }).format(date),
-      });
-    }
-    return result;
-  }, [locale, planId, selectedEvent, selectedPlan?.days]);
+    if (!selectedPlan || !selectedEvent) return [];
+    const format = new Intl.DateTimeFormat(locale, {
+      weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
+    });
+    return promotionDates(selectedPlan, selectedEvent.endTime).map((value) => ({
+      value, label: format.format(new Date(value)),
+    }));
+  }, [locale, selectedEvent, selectedPlan]);
   useEffect(() => {
     if (!dateOptions.some((option) => option.value === startDate))
       setStartDate(dateOptions[0]?.value ?? "");
@@ -233,42 +280,73 @@ export default function PromotionsPage() {
   }, [placement, planId, startDate, user]);
 
   const checkout = async () => {
-    if (!user || !organizerProfile || !eventId || !startDate || !selectedPlan) return;
+    if (!user || !token || getToken() !== token || submitting.current || verifying.current
+      || organizerProfile?.verificationStatus !== "approved" || billingLoading
+      || !selectedEvent || !selectedPlan || !dateOptions.some(({ value }) => value === startDate)) return;
     setBillingAttempted(true);
     const billingError = validatePromotionBillingDetails(billingDetails);
     if (billingError) {
       toast.error(t(billingError));
       return;
     }
+    submitting.current = true;
     setCheckingOut(true);
+    const current = () => mounted.current && getToken() === token;
+    let redirecting = false;
     try {
+      const payload = { eventId, plan: planId, placement, startDate, billingDetails };
+      const signature = JSON.stringify({ userId: user.properties.id, payload, quotedPrice: selectedPlan.acceptsExpectedTotal ? selectedPlan.amountRon : undefined });
+      intent.current = checkoutRequestKey(intent.current, signature);
+      const { key } = intent.current;
       if (billingSource === "new" && rememberBilling) {
         try {
           const saved = promotionBillingFromSaved(await saveBillingDetails(
             savedCompanyBilling(billingDetails, organizerProfile),
             user.properties.id,
           ));
+          if (!current()) return;
           setSavedBilling(saved);
-          setBillingDetails(saved);
           setBillingSource("saved");
           setRememberBilling(false);
         } catch {
-          toast.error(t("checkout.billingSaveFailed"));
+          if (current()) toast.error(t("checkout.billingSaveFailed"));
         }
       }
-      const result = await user.createPromotionCheckout({
-        eventId,
-        plan: planId,
-        placement,
-        startDate,
-        billingDetails,
+      if (!current()) return;
+      const result = await prepareCheckout({
+        plan: selectedPlan, eventId, startDate, key,
+        create: price => user.createPromotionCheckout({ ...payload, ...price }, key),
+        campaigns: () => user.listPromotionCampaigns(),
       });
-      window.location.assign(result.checkoutUrl);
+      if (!current()) return;
+      openPromotionCheckout(result.checkoutUrl);
+      redirecting = true;
     } catch (error) {
+      if (!current()) return;
+      if (error instanceof ApiError && isDefinitiveCheckoutRejection(error.status)) intent.current = null;
+      if ((error instanceof ApiError && error.status === 409 && error.title === "PROMOTION_PRICE_CHANGED") ||
+          (error instanceof PromotionQuoteError && error.reason === "priceChanged")) {
+        toast.info(t("promotions.priceChanged"));
+        try {
+          const refreshed = await user.listPromotionPlans();
+          if (current()) setPlans(refreshed);
+        } catch {
+          if (current()) toast.error(t("promotions.loadFailed"));
+        }
+        return;
+      }
       toast.error(
-        error instanceof Error ? error.message : t("promotions.checkoutFailed"),
+        error instanceof PromotionQuoteError ? t("promotions.verifyReservedPrice") :
+          error instanceof ApiError ? error.detail || error.title : t("promotions.checkoutFailed"),
       );
-      setCheckingOut(false);
+      void user.listPromotionCampaigns().then((result) => {
+        if (current()) setCampaigns(result);
+      }).catch(() => undefined);
+    } finally {
+      if (!redirecting) {
+        submitting.current = false;
+        setCheckingOut(false);
+      }
     }
   };
 
@@ -508,7 +586,7 @@ export default function PromotionsPage() {
                 type="button"
                 onClick={() => void checkout()}
                 disabled={
-                  checkingOut || billingLoading || !eventId || !startDate || !selectedPlan
+                  checkingOut || !!checkingCampaign || billingLoading || !selectedEvent || !startDate || !selectedPlan
                   || organizerProfile?.verificationStatus !== "approved"
                   || checkingAvailability
                   || (placement === "home_banner" && availability?.availableSlots === 0)
@@ -553,10 +631,12 @@ export default function PromotionsPage() {
                   <p className="mt-1 text-xs text-muted-foreground">
                     {new Intl.DateTimeFormat(locale, {
                       dateStyle: "medium",
+                      timeZone: DISCOVERY_TIME_ZONE,
                     }).format(new Date(campaign.startsAt))}{" "}
                     –{" "}
                     {new Intl.DateTimeFormat(locale, {
                       dateStyle: "medium",
+                      timeZone: DISCOVERY_TIME_ZONE,
                     }).format(new Date(campaign.endsAt))}
                   </p>
                 </div>
@@ -586,6 +666,22 @@ export default function PromotionsPage() {
               <p className="mt-3 text-right text-xs text-muted-foreground">
                 {t("promotions.paymentSummary", { amount: campaign.amountRon })}
               </p>
+              {campaign.status === "pending_payment" && (
+                <div className="mt-3 flex flex-wrap justify-end gap-2">
+                  <button type="button" disabled={!!checkingCampaign || checkingOut} className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold disabled:opacity-50" onClick={() => void verifyPayment(campaign.id)}>
+                    {checkingCampaign === campaign.id ? t("promotions.checkingPayment") : t("promotions.checkPayment")}
+                  </button>
+                  {resumable?.id === campaign.id && (
+                    <UIActionButton type="button" disabled={!!checkingCampaign || checkingOut} className="px-4 py-2 text-xs" onClick={() => {
+                      if (getToken() !== token) return;
+                      try { openPromotionCheckout(resumable.url); }
+                      catch { toast.error(t("promotions.checkoutFailed")); }
+                    }}>
+                      {t("promotions.resumePayment")}
+                    </UIActionButton>
+                  )}
+                </div>
+              )}
               {campaign.invoiceStatus && (
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3 text-xs">
                   <span className="text-muted-foreground">
@@ -625,6 +721,17 @@ export default function PromotionsPage() {
       </section>
     </main>
   );
+}
+
+function openPromotionCheckout(value: string) {
+  const url = new URL(value);
+  const hosted = url.origin === "https://checkout.stripe.com";
+  const hostname = window.location.hostname;
+  const simulator = window.location.protocol === "http:" && url.protocol === "http:"
+    && (url.hostname === hostname || (hostname === "localhost" && url.hostname === "127.0.0.1"))
+    && url.port === "8091" && url.pathname.startsWith("/__simulation/payment/");
+  if ((!hosted && !simulator) || url.username || url.password) throw new Error("INVALID_STRIPE_LINK");
+  window.location.assign(url.href);
 }
 
 function Stat({

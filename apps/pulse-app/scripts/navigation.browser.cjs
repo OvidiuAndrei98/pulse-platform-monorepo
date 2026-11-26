@@ -3,17 +3,14 @@
 // Override NAVIGATION_TEST_URL / CHROME_PATH when needed. No account is used.
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const { once } = require("node:events");
+const { createChromeProfile } = require("../../spottr-native/tests/chrome-profile.cjs");
 
 const base = process.env.NAVIGATION_TEST_URL || "http://127.0.0.1:3100";
 const chrome = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-navigation-"));
-const child = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+let child, socket;
+const profile = createChromeProfile("pulse-navigation", () => ({ child, socket }));
+child = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile.path}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let socket;
 
 async function run() {
   const endpoint = await new Promise((resolve, reject) => {
@@ -86,9 +83,9 @@ async function run() {
 
   await navigate("/events");
   await evaluate(`${button("Map")}.click()`);
-  await until("document.querySelector('.leaflet-container')");
+  await until("document.querySelector('.maplibregl-map')");
   await evaluate("document.querySelector('button[aria-label=\"Home\"]').click()");
-  await until("location.pathname === '/' && !document.querySelector('.leaflet-container')");
+  await until("location.pathname === '/' && !document.querySelector('.maplibregl-map')");
   await delay(300);
   assert.deepEqual(lifecycleWarnings, [], "Map → Home must not update React during useInsertionEffect");
   console.log("PASS Map → Home without insertion-effect warnings");
@@ -131,17 +128,10 @@ async function run() {
   assert.deepEqual(errors, [], "No uncaught runtime errors");
   assert.deepEqual(lifecycleWarnings, [], "No insertion-effect warnings across navigation flows");
   console.log("PASS filters are not restored after refresh; no runtime exceptions");
-  await send("Target.closeTarget", { targetId });
 }
 
-const deadline = setTimeout(() => { child.kill(); console.error("Browser test exceeded 60s"); process.exitCode = 1; }, 60000);
+const deadline = setTimeout(() => { console.error("Browser test exceeded 60s"); process.exitCode = 1; void profile.cleanup(); }, 60000);
 run().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {
   clearTimeout(deadline);
-  socket?.close();
-  if (child.exitCode === null) { const exited = once(child, "exit"); child.kill(); await Promise.race([exited, delay(2000)]); }
-  // The only recursive removal is the dedicated profile created by this test.
-  const resolved = path.resolve(profile);
-  if (path.dirname(resolved) === path.resolve(os.tmpdir()) && path.basename(resolved).startsWith("pulse-navigation-")) {
-    fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  }
+  await profile.cleanup();
 });

@@ -26,7 +26,7 @@ function createApiProxy(apiUrl, { timeoutMs = 15000 } = {}) {
     [/^\/outings\/meeting-point\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, ['POST']],
     [/^\/event-feed$/, ['GET']],
     [/^\/events\/[0-9a-f-]{36}\/likes$/i, ['PUT', 'DELETE']],
-    [/^\/media\/events\/[0-9a-f-]{36}\/[0-9a-f]+\.(?:jpe?g|png|webp)$/i, ['GET']],
+    [/^\/media\/(?:events|organizer-updates)\/[0-9a-f-]{36}\/[0-9a-f]+\.(?:jpe?g|png|webp)$/i, ['GET']],
     [/^\/events\/[0-9a-f-]{36}\/attendees$/i, ['GET']],
     [/^\/events\/[0-9a-f-]{36}\/safety-group$/i, ['GET', 'POST']],
     [/^\/events\/[0-9a-f-]{36}\/safety-group\/(?:respond|invite|messages|help|help-resolved)$/i, ['POST']],
@@ -122,7 +122,7 @@ function createApiProxy(apiUrl, { timeoutMs = 15000 } = {}) {
     const allowed = publicPath.test(endpoint) ? ['GET', 'HEAD'] : routes.find(([pattern]) => pattern.test(endpoint))?.[1];
     if (!allowed) { fail(403, 'This endpoint is not available in the preview proxy.'); return; }
     if (!allowed.includes(req.method)) { fail(405, 'Method not allowed for this preview endpoint.'); return; }
-    const headers = { Accept: endpoint.startsWith('/media/events/') ? 'image/*' : 'application/json' };
+    const headers = { Accept: endpoint.startsWith('/media/') ? 'image/*' : 'application/json' };
     if (/^Bearer [^\s]+$/.test(req.headers.authorization || '')) headers.Authorization = req.headers.authorization;
     if (/^[0-9a-f-]{36}$/i.test(req.headers['idempotency-key'] || '')) headers['Idempotency-Key'] = req.headers['idempotency-key'];
     if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type'];

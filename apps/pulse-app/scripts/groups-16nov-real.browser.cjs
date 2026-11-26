@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {withBrowser}=require('../../spottr-native/tests/browser-harness.cjs');
 const fixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../api/.tmp/friends-browser-fixture.json'),'utf8'));
 const extra=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../api/.tmp/friends-browser-web-extra.json'),'utf8'));
-const origin='http://localhost:8084';for(const value of [origin,fixture.baseUrl])if(!['localhost','127.0.0.1'].includes(new URL(value).hostname))throw Error('LOCAL_ONLY');if(!fixture.testOnly)throw Error('ISOLATED_FIXTURE_REQUIRED');
+const origin=process.env.GROUPS_NEXT_URL||'http://localhost:8085';for(const value of [origin,fixture.baseUrl])if(!['localhost','127.0.0.1'].includes(new URL(value).hostname))throw Error('LOCAL_ONLY');if(!fixture.testOnly)throw Error('ISOLATED_FIXTURE_REQUIRED');
 const previous=fs.readFileSync(path.join(__dirname,'groups-real-api.browser.cjs'),'utf8');
 const bootstrap=new Function(previous.slice(previous.indexOf('function bootstrap('),previous.indexOf('async function visit('))+';return bootstrap')();
 const resultPath=path.join(__dirname,'../.tmp/groups-16nov-real.json'),result={checks:[],requests:[],screenshots:[],startedAt:new Date().toISOString()};

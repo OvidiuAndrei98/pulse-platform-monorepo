@@ -1,12 +1,12 @@
 "use client";
 import {useEffect,useMemo,useRef,useSyncExternalStore} from 'react';
-import {GroupsStore} from '@packages/app-core/social/groups';
+import {groupViewFeedback,GroupsStore} from '@packages/app-core/social/groups';
 import {ApiClient} from '@packages/api-client/client';
 import type {paths} from '@packages/api-client/schema';
 import {useDataProvider} from '@/core/DataProviderContext';
 import {startVisiblePolling} from '@/lib/visiblePolling';
 import {groupSession} from '@/lib/groupsSession';
-export function useGroups(groupId?:string){
+export function useGroups(groupId?:string,planId?:string){
  const auth=useDataProvider(),actor=auth.user?.properties.id,token=auth.getToken(),current=useRef(auth);current.current=auth;
  const store=useMemo(()=>{
   const key=(actor??'')+':'+(token??'');return groupSession(key,()=>new GroupsStore(async(path,method,body,signal)=>{
@@ -19,5 +19,5 @@ export function useGroups(groupId?:string){
  },[actor,token]);
  const state=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot);
  useEffect(()=>{if(!actor)return;void store.load(groupId);return startVisiblePolling(()=>store.load(groupId),5000)},[store,actor,groupId]);
- return {...state,store,user:auth.user,ready:!auth.loading};
+ return {...state,...groupViewFeedback(state,groupId,planId),store,user:auth.user,ready:!auth.loading};
 }

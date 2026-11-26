@@ -6,14 +6,17 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	db "pulse-api/db/generated"
+	"pulse-api/internal/common"
+	"pulse-api/internal/router"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stripe/stripe-go/v85"
-	"net/http"
-	"pulse-api/internal/common"
-	"pulse-api/internal/router"
-	"strings"
-	"time"
 )
 
 type checkoutRequestContextKey struct{}
@@ -86,50 +89,48 @@ func (h *CheckoutHandler) replayCheckoutRequest(w http.ResponseWriter, r *http.R
 		h.replayNativePaymentSheet(w, r, id)
 		return
 	}
-	var response []byte
-	var orderID pgtype.UUID
-	var storedSessionID pgtype.Text
-	var created time.Time
-	if err := h.db.QueryRow(r.Context(), `SELECT cr.response,cr.order_id,cr.created_at,o.stripe_checkout_session_id
-FROM checkout_requests cr LEFT JOIN orders o ON o.id=cr.order_id WHERE cr.id=$1`, id).Scan(&response, &orderID, &created, &storedSessionID); err != nil {
+	w.Header().Set("Cache-Control", "no-store")
+	var orderID, eventID pgtype.UUID
+	var sessionID, accountID, chargeType pgtype.Text
+	var status db.OrderStatus
+	var needsRefundReview bool
+	if err := h.db.QueryRow(r.Context(), `
+SELECT cr.order_id, o.event_id, o.stripe_checkout_session_id, o.stripe_connected_account_id, o.stripe_charge_type,
+       COALESCE(o.status, 'pending'), COALESCE(o.stripe_refund_needs_attention, FALSE)
+FROM checkout_requests cr LEFT JOIN orders o ON o.id = cr.order_id WHERE cr.id = $1`, id).
+		Scan(&orderID, &eventID, &sessionID, &accountID, &chargeType, &status, &needsRefundReview); err != nil {
 		router.RespondWithError(w, 503, "Cererea nu a putut fi verificata")
 		return
 	}
-	if len(response) > 0 && time.Since(created) < 20*time.Minute {
-		var result CreateCheckoutResponse
-		if json.Unmarshal(response, &result) == nil {
-			// Responses saved by older versions did not include the Session ID.
-			if result.SessionID == "" && storedSessionID.Valid {
-				result.SessionID = storedSessionID.String
-			}
-			if result.SessionID != "" {
-				router.RespondWithJSON(w, http.StatusCreated, result)
-				return
+	if orderID.Valid && status == db.OrderStatusFailed && !sessionID.Valid && !needsRefundReview {
+		router.RespondWithError(w, http.StatusConflict, "Sesiunea de plata nu a fost creata. Reincearca.")
+		return
+	}
+	if orderID.Valid && sessionID.Valid {
+		result := CreateCheckoutResponse{OrderID: common.UUIDToString(orderID), SessionID: sessionID.String}
+		if status == db.OrderStatusCompleted || status == db.OrderStatusRefunded {
+			result.CheckoutURL = h.checkoutSuccessURL(client, common.UUIDToString(eventID), sessionID.String, origins...)
+		} else if stripeAccount := checkoutStripeAccount(chargeType, accountID); !needsRefundReview && (chargeType.String != directChargeType || stripeAccount != "") {
+			// Cached URLs cannot tell whether this exact session is still payable.
+			session, err := h.retrieveCheckoutSession(r.Context(), sessionID.String, stripeAccount)
+			if err == nil && session != nil && session.ID == sessionID.String {
+				switch session.Status {
+				case stripe.CheckoutSessionStatusComplete:
+					result.CheckoutURL = h.checkoutSuccessURL(client, common.UUIDToString(eventID), session.ID, origins...)
+				case stripe.CheckoutSessionStatusExpired:
+					if err := h.ReleaseExpiredCheckout(r.Context(), *session, stripeAccount); err == nil {
+						router.RespondWithError(w, http.StatusConflict, "Sesiunea de plata a expirat. Reincearca.")
+						return
+					}
+				case stripe.CheckoutSessionStatusOpen:
+					if status == db.OrderStatusPending {
+						result.CheckoutURL = session.URL
+					}
+				}
 			}
 		}
-	}
-	if orderID.Valid {
-		var sessionID, accountID pgtype.Text
-		var eventID pgtype.UUID
-		var status string
-		err := h.db.QueryRow(r.Context(), `SELECT stripe_checkout_session_id,stripe_connected_account_id,event_id,status::text FROM orders WHERE id=$1`, orderID).Scan(&sessionID, &accountID, &eventID, &status)
-		if err == nil && sessionID.Valid && accountID.Valid {
-			session, err := h.retrieveCheckoutSession(r.Context(), sessionID.String, accountID.String)
-			if err == nil && session != nil {
-				url := session.URL
-				if session.Status == stripe.CheckoutSessionStatusComplete {
-					url = h.checkoutSuccessURL(client, common.UUIDToString(eventID), session.ID, origins...)
-				} else if session.Status == stripe.CheckoutSessionStatusExpired {
-					router.RespondWithError(w, http.StatusConflict, "Sesiunea de plata a expirat. Reincearca.")
-					return
-				}
-				if url != "" {
-					router.RespondWithJSON(w, http.StatusCreated, CreateCheckoutResponse{CheckoutURL: url, OrderID: common.UUIDToString(orderID), SessionID: session.ID})
-					return
-				}
-			}
-		} else if err == nil && status == "failed" {
-			router.RespondWithError(w, http.StatusConflict, "Sesiunea de plata nu a fost creata. Reincearca.")
+		if result.CheckoutURL != "" {
+			router.RespondWithJSON(w, http.StatusCreated, result)
 			return
 		}
 	}
@@ -146,15 +147,4 @@ func (h *CheckoutHandler) releaseUnreservedRequest(id pgtype.UUID) {
 	// An order link survives every HTTP/Stripe timeout; only a rolled-back
 	// reservation can be retried as a new operation with this key.
 	_, _ = h.db.Exec(ctx, `DELETE FROM checkout_requests WHERE id=$1 AND order_id IS NULL`, id)
-}
-
-func (h *CheckoutHandler) persistCheckoutResponse(id pgtype.UUID, response CreateCheckoutResponse) {
-	if !id.Valid {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	payload, _ := json.Marshal(response)
-	// If this write fails, replay recovers the already-bound Stripe Session.
-	_, _ = h.db.Exec(ctx, `UPDATE checkout_requests SET response=$2 WHERE id=$1 AND order_id IS NOT NULL`, id, payload)
 }

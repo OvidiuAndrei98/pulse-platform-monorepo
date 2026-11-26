@@ -42,7 +42,7 @@ func seedWardrobeDeletionFixture(t *testing.T, pool *pgxpool.Pool) (ownershipFix
 	return f, zone, slot
 }
 
-func deleteWardrobeEvent(h *Handler, f ownershipFixture) *httptest.ResponseRecorder {
+func deleteEventRequest(h *Handler, f ownershipFixture) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("DELETE", "/dashboard/events/"+f.eventID.String(), nil)
 	route := chi.NewRouteContext()
 	route.URLParams.Add("id", f.eventID.String())
@@ -68,7 +68,7 @@ func TestEventDeletionAllowsUnusedWardrobeAndPreservesAllCustodyHistory(t *testi
 					t.Fatal(err)
 				}
 			}
-			w := deleteWardrobeEvent(NewHandler(db.New(pool), pool), f)
+			w := deleteEventRequest(NewHandler(db.New(pool), pool), f)
 			if status == "setup_only" {
 				if w.Code != 204 {
 					t.Fatalf("setup-only event deletion returned %d: %s", w.Code, w.Body.String())
@@ -108,7 +108,7 @@ func TestEventDeletionSeesDepositCommittedWhileWaitingForEventLock(t *testing.T)
 		t.Fatal(err)
 	}
 	response := make(chan *httptest.ResponseRecorder, 1)
-	go func() { response <- deleteWardrobeEvent(NewHandler(db.New(pool), pool), f) }()
+	go func() { response <- deleteEventRequest(NewHandler(db.New(pool), pool), f) }()
 	blocked := false
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

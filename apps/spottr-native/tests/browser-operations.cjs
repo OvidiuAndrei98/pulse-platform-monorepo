@@ -11,13 +11,12 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     const user = { id: id(2), username: 'Operations QA', email: 'qa@example.test', role, hasPassword: true, preferredLanguage: 'en', createdAt: '2026-10-07T12:00:00Z' };
     if (query.get('guest')) localStorage.removeItem('spottr-native.session.v1');
     else localStorage.setItem('spottr-native.session.v1', JSON.stringify({ token: 'operations-qa-only', user }));
-    const qa = window.__qa = { requests: [], writes: [], unexpected: [], user, failSafety: query.get('failure') === 'safety', failAdmin: false, messageDelay: 0, group: null, scanCount: 0, clipboardFails: true, copied: [], createdAccess: null };
+    const qa = window.__qa = { requests: [], writes: [], unexpected: [], user, scanCount: 0, clipboardFails: true, copied: [], createdAccess: null };
     // Never write to the host clipboard. Exercise Expo's rejected async write
     // and false legacy fallback, then a successful retry with the exact link.
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { if (qa.clipboardFails) throw new DOMException('QA clipboard denied', 'NotAllowedError'); qa.copied.push(text); } } });
     const execCommand = document.execCommand.bind(document);
     document.execCommand = (command, ...args) => command === 'copy' ? false : execCommand(command, ...args);
-    const friend = n => ({ userId: id(n), username: 'Friend ' + n });
     const event = { id: id(1), organizerId: id(2), title: 'QA Night', description: 'A simulated event for regression checks.', category: 'TECHNO', city: 'Bucuresti', locationName: 'QA Club', startTime: '2026-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', status: 'published', latitude: 44.43, longitude: 26.1, ticketTypes: [], lineup: [], canManage: role !== 'user' };
     if (query.has('ended')) {
       event.startTime = '2020-01-01T12:00:00Z'; event.endTime = '2020-01-01T20:00:00Z';
@@ -27,9 +26,6 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     }
     qa.validationEvents = query.has('ended') ? [] : [event];
     if (query.has('mixedAccess')) qa.validationEvents.push({ ...event, id: id(9), organizerId: id(8), title: 'Assigned gate', canManage: false });
-    const accepted = () => ({ id: id(5), eventId: id(1), ownerId: id(2), eventTitle: event.title, eventLocation: event.locationName, startTime: event.startTime, endTime: event.endTime, expiresAt: '2035-10-12T04:00:00Z', currentMemberStatus: 'accepted', canSendHelp: true, currentUserNeedsHelp: false, members: [{ ...friend(2), status: 'accepted' }, { ...friend(3), status: 'accepted' }], messages: [] });
-    if (query.get('group') === 'accepted') qa.group = accepted();
-    if (query.get('group') === 'pending') qa.group = { ...accepted(), currentMemberStatus: 'pending' };
     qa.organizer = { userId: id(20), username: 'Organizer', email: 'org@example.test', cui: '123456', companyName: 'QA Club SRL', verificationStatus: 'pending', submittedAt: '2026-10-10T18:00:00Z', updatedAt: '2026-10-10T18:00:00Z', stripeDetailsSubmitted: false, stripeChargesEnabled: false, stripePayoutsEnabled: false };
     window.fetch = async (url, options = {}) => {
       const parsed = new URL(String(url), location.origin);
@@ -44,23 +40,8 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       if (route === '/events') return reply([event]);
       if (route === '/events/' + id(1)) return reply(event);
       if (route.endsWith('/social')) return reply({ goingCount: 0, interestedCount: 0 });
-      if (route.endsWith('/safety-group')) {
-        if (qa.failSafety) return reply({}, 503);
-        if (method === 'POST') qa.group = accepted();
-        return reply({ canCreate: !qa.group, ticketValidated: true, eligibleFriends: [friend(3), friend(4)].filter(friend => !qa.group?.members.some(member => member.userId === friend.userId)), group: qa.group });
-      }
-      if (route.includes('/safety-group/')) {
-        if (route.endsWith('/respond')) qa.group = body.status === 'accepted' ? accepted() : null;
-        else if (route.endsWith('/invite')) for (const userId of body.friendIds) qa.group.members.push({ userId, username: 'Invited friend', status: 'pending' });
-        else {
-          if (route.endsWith('/messages') && qa.messageDelay) await new Promise(resolve => setTimeout(resolve, qa.messageDelay));
-          const kind = route.endsWith('/help') ? 'help' : route.endsWith('/help-resolved') ? 'help_resolved' : 'message';
-          qa.group.messages.push({ id: id(100 + qa.group.messages.length), senderId: id(2), senderUsername: user.username, kind, content: body.content, createdAt: new Date().toISOString() });
-          if (kind !== 'message') qa.group.currentUserNeedsHelp = kind === 'help';
-        }
-        return reply({ success: true });
-      }
-      if (route === '/admin/organizers') return qa.failAdmin ? reply({}, 503) : reply([qa.organizer]);
+      if (route === '/outings/groups') return reply([]);
+      if (route === '/admin/organizers') return reply([qa.organizer]);
       if (route.endsWith('/verification')) { qa.organizer.verificationStatus = body.status; await new Promise(resolve => setTimeout(resolve, 150)); return reply(qa.organizer); }
       if (route.startsWith('/admin/')) return reply([]);
       if (route === '/dashboard/events') return reply([event]);
@@ -89,39 +70,11 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   const open = async path => { await call('Page.navigate', { url: base + path }); };
   const textButton = label => `Array.from(document.querySelectorAll('[role="button"]')).find(el => el.textContent.trim() === ${JSON.stringify(label)})`;
   const pressText = async label => { const expression = textButton(label); await until(expression); await evaluate(`${expression}.click()`); };
-  const point = async name => evaluate(`{const el=document.querySelector('[data-testid="${name}"]');el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();({x:r.x+r.width/2,y:r.y+r.height/2})}`);
-  const hold = async (milliseconds) => { const p = await point('safety-hold-help'); await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...p, button: 'left', clickCount: 1 }); await delay(milliseconds); await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...p, button: 'left', clickCount: 1 }); };
-
-  await open('/events/' + id(1) + '/group?failure=safety'); await until(`document.querySelector('[data-testid="safety-retry"]')`);
-  await evaluate('window.__qa.failSafety=false'); await click('safety-retry'); await until(`document.querySelector('[data-testid="safety-create"]')`);
-  assert.equal(await evaluate(`document.querySelector('[data-testid="safety-create"]').getAttribute('aria-disabled')`), 'true');
-  await click('safety-friend-' + id(3)); await click('safety-create'); await until(`document.querySelector('[data-testid="safety-hold-help"]')`);
-  assert.equal(await evaluate(`window.__qa.writes.filter(v=>v.route.endsWith('/safety-group')).length`), 1);
-  await hold(350); await delay(1550); assert.equal(await evaluate(`window.__qa.writes.filter(v=>v.route.endsWith('/help')).length`), 0, 'Releasing a short hold must cancel help');
-  await hold(1600); await until(`document.querySelector('[data-testid="safety-resolve-help"]')`);
-  assert.equal(await evaluate(`window.__qa.writes.filter(v=>v.route.endsWith('/help')).length`), 1);
-  await click('safety-resolve-help'); await until(`document.querySelector('[data-testid="safety-hold-help"]')`);
-  await evaluate(`document.querySelector('[data-testid="safety-hold-help"]').focus()`);
-  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await delay(300);
-  await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await delay(1500);
-  assert.equal(await evaluate(`window.__qa.writes.filter(v=>v.route.endsWith('/help')).length`), 1, 'A short keyboard press must not dispatch help');
-  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 }); await delay(1550);
-  await call('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
-  await until(`document.querySelector('[data-testid="safety-resolve-help"]')`);
-  assert.equal(await evaluate(`window.__qa.writes.filter(v=>v.route.endsWith('/help')).length`), 2, 'A held Space key dispatches exactly one help request');
-  await click('safety-resolve-help'); await until(`document.querySelector('[data-testid="safety-hold-help"]')`);
-  await input('safety-message-input', 'First message'); await evaluate('window.__qa.messageDelay=750'); await click('safety-send'); await input('safety-message-input', 'New draft');
-  await until(`document.querySelector('[data-testid="safety-messages"]').textContent.includes('First message')`);
-  assert.equal(await evaluate(`document.querySelector('[data-testid="safety-message-input"]').value`), 'New draft');
-  if (await evaluate(`!!document.querySelector('[data-testid="safety-feedback"]')`)) await click('safety-feedback');
-  await click('safety-invite-open'); await click('safety-friend-' + id(4)); await click('safety-invite-send'); await until(`!document.querySelector('[data-testid="safety-invite-panel"]')`);
-  await capture('safety-group-operations');
-  assert.deepEqual(await evaluate('window.__qa.unexpected'), []);
-  console.log('PASS safety error/retry, creation, cancelled/full help hold, resolve, message race and invitation');
-
-  await open('/events/' + id(1) + '/group?group=pending'); await until(`document.querySelector('[data-testid="safety-accept"]')`); await click('safety-accept'); await until(`document.querySelector('[data-testid="safety-message-input"]')`);
-  await open('/events/' + id(1) + '/group?group=pending'); await until(`document.querySelector('[data-testid="safety-decline"]')`); await click('safety-decline'); await until(`document.querySelector('[data-testid="safety-create"]')`);
-  console.log('PASS safety accept/decline return to the correct state');
+  await open('/events/' + id(1) + '/group');
+  await until("document.body.innerText.includes('Your groups')");
+  await until("window.__qa.requests.some(request => request.route === '/outings/groups')");
+  assert.equal(await evaluate("window.__qa.requests.some(request => request.route.includes('/safety-group'))"), false);
+  console.log('PASS legacy event group entry opens permanent groups without calling the retired chat API');
 
   await open('/admin?role=user'); await until(`document.body.innerText.includes('Administrator access required')`); await delay(300);
   assert.equal(await evaluate(`window.__qa.requests.filter(v=>v.route.startsWith('/admin/')).length`), 0);

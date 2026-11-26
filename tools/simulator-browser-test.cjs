@@ -1,0 +1,30 @@
+// Real embedded console, no intercepted API responses. Needs task simulator.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { withBrowser } = require('../apps/spottr-native/tests/browser-harness.cjs');
+const session = JSON.parse(fs.readFileSync(path.join(__dirname, '../api/.tmp/night-simulator/session.json')));
+if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(session.controlURL)) throw Error('Non-local console rejected');
+withBrowser(async ({ call, evaluate, until, capture, errors }) => {
+  await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await call('Page.navigate', { url: session.controlURL + '/unlock?token=' + encodeURIComponent(session.token) });
+  await until("document.querySelector('#state')?.textContent==='IDLE'");
+  assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth"), true);
+  await evaluate("document.querySelector('#preset').value='smoke';document.querySelector('#preset').dispatchEvent(new Event('change'));document.querySelector('#prepare').click()");
+  await until("document.querySelector('#state')?.textContent==='PREPARED'");
+  await capture('simulator-prepared');
+  await evaluate("document.querySelector('#start').click()");
+  await until("document.querySelector('#state')?.textContent==='PASS'", 60000);
+  const report = await evaluate("fetch('/control/report').then(r=>r.json())");
+  assert.equal(report.completedActors, 8); assert.ok(report.achieved.ticketsScanned>0); assert.equal(report.unexpectedFailures,0);
+  await evaluate("document.querySelector('#mark').click()");
+  assert.equal(await evaluate("(async()=>{for(let i=0;i<40;i++){const s=await fetch('/control/status').then(r=>r.json());if(s.report.diagnosticsSaved===1)return true;await new Promise(r=>setTimeout(r,100))}return false})()"),true);
+  await capture('simulator-passed');
+  await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await capture('simulator-mobile');
+  assert.equal(await evaluate("document.documentElement.scrollWidth<=innerWidth"), true);
+  await evaluate("document.querySelector('#cleanup').click()");
+  await until("document.querySelector('#state')?.textContent==='IDLE'");
+  assert.deepEqual(errors, []);
+  console.log('Console QA passed: authenticated open, prepare, start, real smoke, report, admin marker, cleanup, desktop/mobile overflow, no console errors.');
+}).catch(error => { console.error(error); process.exitCode=1; });

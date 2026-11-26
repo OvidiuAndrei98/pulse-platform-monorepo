@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
-import {groupConversationRows,pinnedOutingPresentation,isCanonicalGroupReference} from '@packages/app-core/social/groupPresentation';
+import {groupConversationRows,groupChosenHistory,groupConversationDay,groupOutingPredecessors,groupNightDate,pinnedOutingPresentation,isCanonicalGroupReference} from '@packages/app-core/social/groupPresentation';
 const {find,hooks,modules,deferred,settle}=require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 
 function fixture(platform='ios'){
@@ -11,7 +11,7 @@ function fixture(platform='ios'){
  const message=(seq:number,senderId='friend')=>({id:'message-'+seq,seq,senderId,username:senderId,kind:'text',content:'Message '+seq,createdAt:'2026-11-15T21:00:00Z'});
  const group={id:gid,name:'Friends',ownerId:uid,status:'accepted',joinedAt:'2026-11-15T20:00:00Z',visibleAfterSeq:0,lastSeq:1,members:[],outings:[]};
  const sent=deferred();
- const model:any={ready:true,loading:false,user:{id:uid},groups:[group],messages:{[gid]:[message(1)]},drafts:{[gid]:'Hello'},revoked:[],more:{},collection:{},historyMore:{},friends:[],
+ const model:any={ready:true,loading:false,hasLoadedList:true,messageErrors:{},user:{id:uid},groups:[group],messages:{[gid]:[message(1)]},drafts:{[gid]:'Hello'},revoked:[],more:{},collection:{},historyMore:{},friends:[],
   store:{read:(_id:string,seq:number)=>{reads.push(seq);return Promise.resolve(true)},send:()=>sent.promise}};
  const symbols=(names:string[])=>Object.fromEntries(names.map(name=>[name,name]));
  const mocks:any={
@@ -20,7 +20,7 @@ function fixture(platform='ios'){
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom:34})},'lucide-react-native':symbols(['ArrowUp','BellOff','CalendarDays','Check','ChevronRight','Images','Plus','UsersRound']),
   '@packages/app-core/social/groups':{groupMembershipCounts:()=>({accepted:2,pending:0}),preferredGroupOuting:()=>undefined},
   '@packages/app-core/outings/model':{planningCityKey:(value:string)=>value,planningToday:()=>''},
-  '@packages/app-core/outings/presentation':{outingDate:()=>''}, './GroupContent':{GroupAvatar:'GroupAvatar',EventPreview:'EventPreview',OutingSummary:'OutingSummary',ConversationRow:'ConversationRow',MessageMeta:'MessageMeta'},'./GroupEventReference':{GroupEventReference:'GroupEventReference'},'./groupStyles':{groupStyles:{}},'@packages/app-core/social/groupPresentation':{conversationTitle:(group:any)=>group.name,groupConversationRows,pinnedOutingPresentation,isCanonicalGroupReference},'./useGroups':{useGroups:()=>model},
+  '@packages/app-core/outings/presentation':{outingDate:()=>''}, './GroupContent':{GroupAvatar:'GroupAvatar',EventPreview:'EventPreview',OutingSummary:'OutingSummary',ConversationRow:'ConversationRow',MessageMeta:'MessageMeta'},'./GroupEventReference':{GroupEventReference:'GroupEventReference'},'./groupStyles':{groupStyles:{}},'@packages/app-core/social/groupPresentation':{conversationTitle:(group:any)=>group.name,groupConversationRows,groupChosenHistory,groupConversationDay,groupOutingPredecessors,groupNightDate,pinnedOutingPresentation,isCanonicalGroupReference},'./useGroups':{useGroups:()=>model},
   '../usePreferences':{usePreferences:()=>({copy:(key:string)=>key,language:'en'})},'../data/events':{formatDate:()=>''},'../ui/theme':{colors:{}},
   '../ui/Text':symbols(['Text']),'../ui/ActionButton':symbols(['ActionButton']),'../ui/GlassPressable':symbols(['GlassPressable']),
   '../ui/FormInput':symbols(['FormInput']),'../ui/AppSheet':symbols(['AppSheet']),'../ui/AppSheetScrollView':symbols(['AppSheetScrollView']),

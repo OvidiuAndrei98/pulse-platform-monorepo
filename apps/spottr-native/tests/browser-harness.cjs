@@ -3,7 +3,7 @@ const { spawn } = require('node:child_process');
 const { createChromeProfile } = require('./chrome-profile.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function withBrowser(run, { fakeCamera = false } = {}) {
-  const dist = path.resolve(__dirname, '../dist'), artifacts = path.resolve(__dirname, '../artifacts');
+  const dist = path.resolve(__dirname, process.env.SPOTTR_WEB_DIST || '../dist'), artifacts = path.resolve(__dirname, '../artifacts');
   fs.mkdirSync(artifacts, { recursive: true });
   let child, socket;
   const browserProfile = createChromeProfile('checkout', () => ({ child, socket, server }));

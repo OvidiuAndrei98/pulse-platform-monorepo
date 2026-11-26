@@ -1,0 +1,55 @@
+[
+  {
+    "own": {
+      "width": 252,
+      "height": 216,
+      "photo": 156,
+      "titleBottom": 424.203125,
+      "photoBottom": 450.390625,
+      "overflow": false
+    },
+    "afterReentries": {
+      "width": 252,
+      "height": 216,
+      "photo": 156,
+      "titleBottom": 424.203125,
+      "photoBottom": 450.390625,
+      "overflow": false
+    }
+  },
+  {
+    "incomingLong": {
+      "width": 252,
+      "height": 284.75,
+      "photo": 224.75,
+      "titleBottom": 458.953125,
+      "photoBottom": 485.140625,
+      "overflow": false
+    },
+    "afterReentries": {
+      "width": 252,
+      "height": 284.75,
+      "photo": 224.75,
+      "titleBottom": 458.953125,
+      "photoBottom": 485.140625,
+      "overflow": false
+    },
+    "simulatedText200": {
+      "width": 252,
+      "height": 956.046875,
+      "photo": 846.453125,
+      "titleBottom": 1026.0625,
+      "photoBottom": 1106.84375,
+      "overflow": false
+    }
+  },
+  {
+    "pendingInvitationNotRecipient": true
+  },
+  {
+    "onlyConcreteCaption": [
+      "Ana QA changed the outing city.\n04:14"
+    ],
+    "rawHistoryInDetail": true
+  }
+]

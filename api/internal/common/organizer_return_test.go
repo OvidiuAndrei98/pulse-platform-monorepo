@@ -9,8 +9,8 @@ func TestOrganizerReturnURLsKeepWebAndFixedNativeDestinations(t *testing.T) {
 	for _, tc := range []struct{ client, flow, status, expected string }{
 		{"", "connect", "complete", "/dashboard?stripe=complete"},
 		{"", "connect", "refresh", "/dashboard?stripe=refresh"},
-		{"", "promotion", "complete", "/dashboard/promotions?payment=success"},
-		{"", "promotion", "cancelled", "/dashboard/promotions?payment=cancelled"},
+		{"", "promotion", "complete", "/dashboard/promotions?campaignId=id&payment=success"},
+		{"", "promotion", "cancelled", "/dashboard/promotions?campaignId=id&payment=cancelled"},
 	} {
 		if got := OrganizerReturnURL("https://spottr.test", tc.client, tc.flow, tc.status, "id"); got != "https://spottr.test"+tc.expected {
 			t.Fatalf("unexpected return %s", got)

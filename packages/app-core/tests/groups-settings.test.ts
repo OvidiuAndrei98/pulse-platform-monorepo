@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {strict as assert} from 'node:assert';
-import {GroupsStore,GroupActionError,groupFailure,type FriendGroup} from '../src/social/groups';
+import {GroupsStore,GroupActionError,groupFailure,groupViewFeedback,type FriendGroup} from '../src/social/groups';
 import type {OutingPlan,OutingsRequest} from '../src/outings/model';
 const id=(n:number)=>`33333333-3333-4333-8333-${String(n).padStart(12,'0')}`;
 const gid=id(1),actor=id(2),pid=id(30);
@@ -84,7 +84,10 @@ test('a legitimate coordinator or administrator refusal never ejects an accepted
 test('a 404 on canonical detail is not enough when its route is unavailable but the real group list still contains membership',async()=>{
  let fail=false;const store=setup(async(path)=>{if(path.endsWith('/messages'))return page;if(path==='/outings/groups')return[group()];if(fail)throw{status:404,code:'NOT_FOUND'};return group()});
  await store.load(gid);fail=true;await store.load(gid);
- assert.equal(store.getSnapshot().groups.length,1);assert.equal(store.getSnapshot().messages[gid]!.length,1);assert.equal(store.getSnapshot().error,'groups.operationUnavailable');
+ const state=store.getSnapshot();
+ assert.equal(state.groups.length,1);assert.equal(state.messages[gid]!.length,1);
+ assert.equal(groupViewFeedback(state,gid).readError,'groups.operationUnavailable');
+ assert.equal(groupViewFeedback(state).error,null);
 });
 
 test('old API membership loss is confirmed by an available authoritative group list before purging',async()=>{
@@ -98,7 +101,8 @@ test('an ambiguous Forbidden response is verified, while unavailable verificatio
   let denied=false;const store=setup(async(path)=>{if(denied){if(path==='/outings/groups'&&absent)return[];throw{status:403,title:'Forbidden'}}if(path.endsWith('/messages'))return page;return group()});
   await store.load(gid);denied=true;await store.load(gid);
   assert.equal(store.getSnapshot().revoked.includes(gid),absent);
-  assert.equal(store.getSnapshot().error,absent?'groups.accessLost':'groups.actionForbidden');
+  assert.equal(groupViewFeedback(store.getSnapshot(),gid).readError,absent?'groups.accessLost':'groups.actionForbidden');
+  assert.equal(groupViewFeedback(store.getSnapshot()).error,null);
  }
 });
 

@@ -9,7 +9,8 @@
     "./maps/vectorMap": "./src/maps/vectorMap.ts",
     "./maps/style.css": "./src/maps/vectorMap.css",
     "./tickets/ticketPdf": "./src/tickets/ticketPdf.ts",
-    "./auth/credentialFill": "./src/auth/credentialFill.ts"
+    "./auth/credentialFill": "./src/auth/credentialFill.ts",
+    "./posterTone": "./src/posterTone.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

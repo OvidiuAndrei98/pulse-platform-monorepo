@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"log"
-	"strings"
 	"sync"
 	"time"
 
@@ -35,11 +34,12 @@ func (h *CheckoutHandler) reconcileCheckoutSession(ctx context.Context, sessionI
 	if order.Status == db.OrderStatusRefunded {
 		return string(order.Status), orderID, nil
 	}
-	if !order.StripeConnectedAccountID.Valid || strings.TrimSpace(order.StripeConnectedAccountID.String) == "" {
+	stripeAccount := checkoutStripeAccount(order.StripeChargeType, order.StripeConnectedAccountID)
+	if order.StripeChargeType.String == directChargeType && stripeAccount == "" {
 		return "", "", errors.New("comanda nu are contul Stripe conectat")
 	}
 
-	session, err := h.retrieveCheckoutSession(ctx, sessionID, order.StripeConnectedAccountID.String)
+	session, err := h.retrieveCheckoutSession(ctx, sessionID, stripeAccount)
 	if err != nil {
 		return "", "", err
 	}
@@ -52,7 +52,7 @@ func (h *CheckoutHandler) reconcileCheckoutSession(ctx context.Context, sessionI
 	if metadataOrderID := firstStripeMetadata(session.Metadata, "spottr_order_id", "pulse_order_id"); metadataOrderID != orderID {
 		return "", "", errors.New("comanda Stripe nu corespunde sesiunii")
 	}
-	if err := h.recordHostedPaymentAttempt(ctx, order, session.PaymentIntent, order.StripeConnectedAccountID.String); err != nil {
+	if err := h.recordHostedPaymentAttempt(ctx, order, session.PaymentIntent, stripeAccount); err != nil {
 		return "", "", err
 	}
 
@@ -65,7 +65,7 @@ func (h *CheckoutHandler) reconcileCheckoutSession(ctx context.Context, sessionI
 		if session.PaymentIntent != nil {
 			paymentIntentID = session.PaymentIntent.ID
 		}
-		if err := h.FulfillCheckout(ctx, session.ID, paymentIntentID, orderID, order.StripeConnectedAccountID.String, session.Livemode); err != nil {
+		if err := h.FulfillCheckout(ctx, session.ID, paymentIntentID, orderID, stripeAccount, session.Livemode); err != nil {
 			// Fulfillment commits tickets before sending email. Treat the payment as
 			// completed if only post-commit delivery failed; the worker will retry
 			// delivery on its next idempotent pass.
@@ -91,7 +91,7 @@ func (h *CheckoutHandler) reconcileCheckoutSession(ctx context.Context, sessionI
 		}
 		return string(updated.Status), orderID, nil
 	case stripe.CheckoutSessionStatusExpired:
-		if err := h.ReleaseExpiredCheckout(ctx, *session, order.StripeConnectedAccountID.String); err != nil {
+		if err := h.ReleaseExpiredCheckout(ctx, *session, stripeAccount); err != nil {
 			return "", "", err
 		}
 		// Completion and expiry deliveries may race. Return the committed local

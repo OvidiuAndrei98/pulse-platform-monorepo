@@ -4,19 +4,18 @@
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
-const { once } = require("node:events");
+const { createChromeProfile } = require("../../spottr-native/tests/chrome-profile.cjs");
 
 const base = process.env.NAVIGATION_TEST_URL || "http://localhost:3100";
 const sheetOnly = process.argv.includes("--sheet-only");
 const passOnly = process.argv.includes("--pass-only");
 const connectionOnly = process.argv.includes("--connection-only");
 const chrome = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-tickets-"));
-const child = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+let child, socket;
+const profile = createChromeProfile("pulse-tickets", () => ({ child, socket }));
+child = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile.path}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let socket;
 
 async function run() {
   const endpoint = await new Promise((resolve, reject) => {
@@ -105,8 +104,19 @@ async function run() {
       if (node.tagName === 'IFRAME' && node.contentDocument) {
         const write = node.contentDocument.write.bind(node.contentDocument);
         node.contentDocument.write = (...args) => {
-          if (args.join('').includes('data-ticket-pdf')) window.__pdfMarkup = args.join('');
-          return write(...args);
+          write(...args);
+          const markup = args.join('');
+          if (!markup.includes('data-ticket-pdf')) return;
+          window.__pdfMarkup = markup;
+          if (window.__pauseTicketPdf) {
+            window.__pausedTicketPdfFrame = node;
+            const image = node.contentDocument.querySelector('img');
+            const decode = image.decode.bind(image);
+            image.decode = async () => {
+              await new Promise(resolve => { window.__resumeTicketPdf = resolve; });
+              await decode();
+            };
+          }
         };
       }
       return result;
@@ -183,11 +193,13 @@ async function run() {
           const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,canvas.width,canvas.height);
           const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
           return {fits:preview.scrollHeight<=preview.clientHeight+1 && preview.scrollWidth<=preview.clientWidth+1 && bounds.top>=viewport.top-1 && bounds.bottom<=viewport.bottom+1,
+            previewWidth:preview.clientWidth,scrollWidth:preview.scrollWidth,previewHeight:preview.clientHeight,scrollHeight:preview.scrollHeight,
+            passTop:bounds.top,passBottom:bounds.bottom,viewportTop:viewport.top,viewportBottom:viewport.bottom,
             bottomGap:preview.getBoundingClientRect().bottom-download.getBoundingClientRect().bottom,
             qrWidth:qr.width,decoded:window.jsQR(pixels.data,pixels.width,pixels.height)?.data,
             details:pass.textContent};
         })()`);
-        assert.ok(fit.fits, `Ticket has no scroll or clipping at ${fitWidth}x${fitHeight}`);
+        assert.ok(fit.fits, `Ticket has no scroll or clipping at ${fitWidth}x${fitHeight}: ${JSON.stringify(fit)}`);
         assert.ok(Math.abs(fit.bottomGap-28)<1, 'PDF button stays 28px above the bottom');
         assert.equal(fit.decoded,'0123456789abcdef'.repeat(4), `Rendered QR decodes at ${fitWidth}x${fitHeight} (${fit.qrWidth}px)`);
         for (const text of ['Next Night','VIP admission','next-two','Test venue','01.10.2099']) assert.ok(fit.details.includes(text),text+' is preserved');
@@ -447,30 +459,42 @@ async function run() {
     await delay(500);
     return;
   }
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.__api.fail=true; window.__api.empty=true;'});
+  const emptyTicketFixture = await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.__api.fail=true; window.__api.empty=true;'});
   await navigate('/users/me/tickets');
   await until("document.querySelector('[role=alert] button')");
   await evaluate("window.__api.fail=false; document.querySelector('[role=alert] button').click()");
   await until("document.querySelector('main a[href=\"/events\"]')");
   assert.equal(await evaluate("document.querySelectorAll('[data-ticket-event]').length"),0);
+  await call('Page.removeScriptToEvaluateOnNewDocument', emptyTicketFixture);
   console.log('PASS failed request retry and empty upcoming state');
   // Exercise the actual batch renderer with real jsPDF/html2canvas, without
   // creating invitations, sending email, or requiring a dashboard account.
   const ts = require('typescript');
-  const compiled = name => ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/components/tickets',name),'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;
-  const design = JSON.parse(fs.readFileSync(path.join(__dirname,'../../../api/internal/email/ticket-design.json'),'utf8'));
+  const compiled = relativePath => ts.transpileModule(fs.readFileSync(path.join(__dirname, relativePath), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+  }).outputText;
+  const sharedTickets = '../../../packages/app-core/src/tickets';
   const qr = await require('qrcode').toDataURL('fixture-invitation', {width:700,margin:4});
   await evaluate(fs.readFileSync(require.resolve('jspdf/dist/jspdf.umd.min.js'),'utf8') + ';true');
   await evaluate(fs.readFileSync(require.resolve('html2canvas/dist/html2canvas.min.js'),'utf8') + ';true');
   const batch = await evaluate(`(async () => {
     const designExports = {};
-    new Function('require','exports',${JSON.stringify(compiled('ticketDesign.ts'))})(() => (${JSON.stringify(design)}),designExports);
+    new Function('exports',${JSON.stringify(compiled(sharedTickets + '/design.ts'))})(designExports);
     const htmlExports = {};
-    new Function('require','exports',${JSON.stringify(compiled('ticketPdfHtml.ts'))})(() => designExports,htmlExports);
+    new Function('require','exports',${JSON.stringify(compiled(sharedTickets + '/ticketPdfHtml.ts'))})(() => designExports,htmlExports);
     const pdfExports = {};
-    new Function('require','exports',${JSON.stringify(compiled('ticketPdf.ts'))})(name => name === './ticketDesign' ? designExports : name === './ticketPdfHtml' ? htmlExports : name === 'jspdf' ? window.jspdf : name === 'html2canvas' ? window.html2canvas : {toDataURL:async () => ${JSON.stringify(qr)}},pdfExports);
+    const modules = {
+      '@packages/app-core/tickets/ticketPdfHtml': htmlExports,
+      jspdf: window.jspdf,
+      html2canvas: window.html2canvas,
+      qrcode: {toDataURL:async () => ${JSON.stringify(qr)}},
+    };
+    new Function('require','exports',${JSON.stringify(compiled('../../../packages/browser-core/src/tickets/ticketPdf.ts'))})(name => {
+      if (!Object.hasOwn(modules, name)) throw Error('Unexpected PDF dependency: ' + name);
+      return modules[name];
+    },pdfExports);
     const exports = {};
-    new Function('require','exports',${JSON.stringify(compiled('invitationBatchPdf.ts'))})(() => pdfExports,exports);
+    new Function('require','exports',${JSON.stringify(compiled('../src/components/tickets/invitationBatchPdf.ts'))})(() => pdfExports,exports);
     const before = document.querySelectorAll('iframe').length;
     const result = await exports.createInvitationBatchPdf({title:'Noapte în București <test>',startTime:'2099-10-01T18:00:00Z',locationName:'Venue'},[
       {id:'second',status:'active',batchIndex:2,label:'Guest',validationHash:'two'},
@@ -514,7 +538,13 @@ async function run() {
   await evaluate(`${button('Manage')}.click()`);
   await evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Invitations') && b.textContent.includes('0 invitations')).click()");
   await until("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Choose invitation type')");
-  await evaluate("(()=>{const input=document.querySelector('input[placeholder=\"Name or label\"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Guest');input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  const inviteLabel = "Array.from(document.querySelectorAll('label')).find(label => label.textContent.trim() === 'Name or label')?.control";
+  await until(inviteLabel);
+  await evaluate(`(() => {
+    const input = ${inviteLabel};
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Guest');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
   assert.equal(await evaluate(`${button('Generate invitation')}.disabled`),true,'Type required even with a label');
   await evaluate(`${button('Choose invitation type')}.click()`);
   assert.ok(!(await evaluate("Array.from(document.querySelectorAll('[role=option]')).some(o=>o.textContent.includes('General invitation'))")));
@@ -524,21 +554,26 @@ async function run() {
   assert.equal(await evaluate('window.__api.invitation.ticketTypeId'),'11111111-2222-4333-8444-666666666666');
   await until("Array.from(document.querySelectorAll('button')).some(b=>b.textContent.trim()==='Choose invitation type')");
   console.log('PASS invitation has no generic or automatic selection and requires an event ticket type');
+
+  await navigate('/users/me/tickets');
+  await until("document.querySelector('[data-ticket-event]')");
+  await clickTab('Upcoming');
+  await clickTab('Show QR');
+  await until("document.querySelector('[data-ticket-preview]')");
+  await evaluate(`window.__pauseTicketPdf = true; ${button('Download PDF')}.click()`);
+  await until('window.__resumeTicketPdf');
+  await evaluate("window.dispatchEvent(new Event('spottr:session-expired'))");
+  await until("!localStorage.getItem('pulse_token') && !document.querySelector('[data-ticket-preview]')");
+  await evaluate('window.__resumeTicketPdf()');
+  await until('window.__pausedTicketPdfFrame && !window.__pausedTicketPdfFrame.isConnected');
+  assert.equal(await evaluate('window.__pdf?.download ?? null'), null, 'Expired session cannot deliver its pending PDF');
+  console.log('PASS session expiry discards the pending ticket download');
   assert.deepEqual(errors, [], "No uncaught runtime errors");
   assert.deepEqual(lifecycleWarnings, [], "No insertion-effect warnings");
-  await send("Target.closeTarget", { targetId });
-  await send("Browser.close");
-  await delay(500);
 }
 
-const deadline = setTimeout(() => { child.kill(); console.error("Browser test exceeded 120s"); process.exitCode = 1; }, 120000);
+const deadline = setTimeout(() => { console.error("Browser test exceeded 120s"); process.exitCode = 1; void profile.cleanup(); }, 120000);
 run().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {
   clearTimeout(deadline);
-  socket?.close();
-  if (child.exitCode === null) { const exited = once(child, "exit"); child.kill(); await Promise.race([exited, delay(2000)]); }
-  // The only recursive removal is the dedicated profile created by this test.
-  const resolved = path.resolve(profile);
-  if (path.dirname(resolved) === path.resolve(os.tmpdir()) && path.basename(resolved).startsWith("pulse-tickets-")) {
-    fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-  }
+  await profile.cleanup();
 });

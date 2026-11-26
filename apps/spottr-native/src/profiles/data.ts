@@ -19,6 +19,7 @@ export function parseProfile(value: unknown, expectedId?: string): PublicProfile
   return {
     id: value.id.toLowerCase(), username: value.username as string,
     role: value.role as PublicProfile['role'], relationship: value.relationship as PublicProfile['relationship'],
+    friendRequestId: isEventId(value.friendRequestId) ? value.friendRequestId : undefined,
     preferredLanguage: value.preferredLanguage === 'ro' ? 'ro' : 'en',
     avatarUrl: httpUrl(value.avatarUrl), bio: text(value.bio), organizerName: text(value.organizerName),
     organizerVerified: value.organizerVerified === true, followsOrganizer: value.followsOrganizer === true,
@@ -80,7 +81,8 @@ export function createProfilesApi(request: ReturnType<typeof createHttp>) {
         return { followsOrganizer: result.followsOrganizer, followerCount: Math.max(0, profile.followerCount + Number(result.followsOrganizer) - Number(profile.followsOrganizer)) };
       }
       const result = await request(action === 'remove' ? '/friends/' + id : '/friends/request/' + id, {
-        token, method: action === 'remove' ? 'DELETE' : action === 'accept' ? 'PUT' : 'POST', ...(action === 'accept' ? { body: { status: 'accepted' } } : {}),
+        token, method: action === 'remove' ? 'DELETE' : action === 'accept' ? 'PUT' : 'POST',
+        ...(action === 'accept' ? { body: { status: 'accepted', requestId: profile.friendRequestId } } : {}),
       });
       // The incoming request can arrive while this screen is open. The server
       // may have connected them already: preserve that authoritative response.

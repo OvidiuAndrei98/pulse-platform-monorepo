@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
+import {GroupsStore} from '@packages/app-core/social/groups';
+import type {OutingsRequest} from '@packages/app-core/outings/model';
 import {colors,tokens} from '../src/ui/theme';
 const {find,hooks,modules,deferred,settle}=require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 const id=(value:number)=>'00000000-0000-4000-8000-'+String(value).padStart(12,'0');
@@ -25,10 +27,45 @@ function fixture(){
 
 test('a raw share stays independent even if another outing already contains the same event',async()=>{
  const f=fixture(),tree=f.render(),preview=find(tree,(n:any)=>n.type==='EventPreview');
- assert.equal(tree.props.dataSet.referenceState,'shared');assert.equal(preview.props.variant,'media');
+ assert.equal(tree.props.dataSet.referenceState,'shared');assert.equal(preview.props.variant,'chat');
  assert.ok(find(tree,(n:any)=>n.props?.testID==='group-create-outing'));
  assert.equal(f.writes.length,0);assert.equal(f.loads.length,0);
  preview.props.onPress();assert.deepEqual(f.navigation,[['event',f.event.id]]);
+});
+
+test('an in-flight proposal does not disable the next source card or place its error in the conversation',async()=>{
+ const first=fixture(),second=fixture();
+ second.message.id=id(208);second.event.id=id(211);
+ const pending=deferred(),other=deferred(),requests:string[]=[];
+ const members=first.group.members.map((m:{userId:string})=>({...m,username:'Member'}));
+ const plan={...second.plan,status:'accepted',members,options:[{...second.plan.options[0],eventId:second.event.id}]};
+ const group={...first.group,members,name:'Group',revision:1,joinedAt:'2026-11-15T18:00:00Z',visibleAfterSeq:0,lastSeq:0,unread:0,muted:false,outings:[]};
+ const request:OutingsRequest=async(path,method,body)=>{
+  if(method==='POST'){
+   requests.push((body as {sourceMessageId:string}).sourceMessageId);
+   return requests.length===1?pending.promise:other.promise;
+  }
+  return (path.endsWith('/messages')?{items:[],hasMore:false}:group) as any;
+ };
+ const store=new GroupsStore(request,()=>true,()=>id(700));
+ await store.load(group.id);
+ const draw=(card:ReturnType<typeof fixture>)=>card.render({store,busy:store.getSnapshot().busy});
+ const button=(card:ReturnType<typeof fixture>)=>find(draw(card),(node:any)=>node.props?.testID==='group-create-outing');
+ button(first).props.onPress();
+ assert.equal(button(first).props.accessibilityState.busy,true);
+ assert.equal(button(second).props.disabled,false);
+ button(second).props.onPress();
+ assert.equal(button(second).props.accessibilityState.busy,true);
+ pending.reject(new Error('offline'));
+ await settle();
+ assert.deepEqual(requests,[first.message.id,second.message.id]);
+ assert.ok(find(draw(first),(node:any)=>node.props?.accessibilityRole==='alert'));
+ assert.equal(find(draw(second),(node:any)=>node.props?.accessibilityRole==='alert'),undefined);
+ assert.equal(store.getSnapshot().error,null);
+ other.resolve(plan);await settle();
+ assert.equal(button(second).props.accessibilityState.busy,false);
+ assert.equal(find(draw(second),(node:any)=>node.props?.accessibilityRole==='alert'),undefined);
+ first.h.unmount();second.h.unmount();
 });
 
 test('proposing passes the source message and performs no automatic navigation or attendance',async()=>{
@@ -86,9 +123,19 @@ test('an older explicit reference hydrates its own missing outing instead of bor
  const f=fixture();f.bind({outingId:id(77)});
  const tree=f.render();
  assert.equal(tree.props.dataSet.referenceState,'loading');assert.deepEqual(f.loads,[[f.group.id,id(77)]]);
+ assert.equal(find(tree,(n:any)=>n.type==='EventPreview').props.variant,'chat','The source photo keeps its geometry while the outing loads');
  assert.equal(find(tree,(n:any)=>['AttendanceResponse','EventPreference'].includes(n.type)),undefined);
  find(tree,(n:any)=>n.type==='EventPreview').props.onPress();assert.deepEqual(f.navigation,[['outing',id(77)]]);
  assert.equal(f.writes.length,0);
+});
+
+test('removing the proposed event after hydration shows its historical reference without active controls',()=>{
+ const f=fixture();f.bind();f.plan.options=[];
+ const tree=f.render();
+ assert.equal(tree.props.dataSet.referenceState,'unavailable');
+ assert.equal(find(tree,(n:any)=>n.type==='EventPreview').props.variant,'message');
+ assert.equal(find(tree,(n:any)=>['AttendanceResponse','EventPreference'].includes(n.type)),undefined);
+ assert.equal(f.loads.length,0);
 });
 
 test('adding a missing alternative to a reused outing retains the same explicit source ID',async()=>{

@@ -19,7 +19,7 @@ import { GlassPressable } from '../ui/GlassPressable';
 import { ActionIcon } from '../ui/ActionIcon';
 import { colors, tokens } from '../ui/theme';
 import { notificationText, formatNotificationTime } from '@packages/app-core/notifications/content';
-import { groupNotifications, notificationDestination, pendingRequestNotifications, type Notification } from './data';
+import { groupNotifications, notificationDestination, type Notification } from './data';
 import { useNotifications } from './useNotifications';
 import { PushPreference } from './PushProvider';
 
@@ -34,14 +34,14 @@ function NotificationsInbox({ navigation }: Props) {
   const { copy, language } = usePreferences('copy');
   const { user, ready } = useAuth('account');
   const safe = useSafeAreaInsets(), client = useQueryClient(), query = useNotifications();
-  const compact = useWindowDimensions().width < 360;
-  const social = useSocial({ includeFriends: false, includeFeed: false });
+  const {width, fontScale} = useWindowDimensions();
+  const compact = width < 360 || fontScale > 1.25;
+  const social = useSocial({ includeFriends: false, includeFeed: false, includeRequests: false });
   const [settings, setSettings] = useState(false), [refreshing, setRefreshing] = useState(false);
   useFocusEffect(useCallback(() => {
     if (user) void query.refetch({ cancelRefetch: false });
   }, [user?.id, query.refetch]));
   const sections = useMemo(() => groupNotifications(query.data?.items ?? []), [query.data?.items]);
-  const activeRequests = useMemo(() => pendingRequestNotifications(query.data?.items ?? [], (social.requests.data ?? []).map(request => request.id)), [query.data?.items, social.requests.data]);
   // Reuse Home/detail data; published events missing from that cache are loaded
   // only when their notification row is rendered by the virtualized list.
   const cachedEvents = useMemo(() => {
@@ -66,7 +66,7 @@ function NotificationsInbox({ navigation }: Props) {
     else if (target?.kind === 'profile') navigation.navigate('PublicProfile', { id: target.id });
   };
   const respond = async (item: Notification, status: 'accepted' | 'declined') => {
-    if (item.actorId && await social.respond(item.actorId, status, item.id) && status === 'accepted') await query.markRead(item);
+    if (item.actorId) await social.respond(item.actorId, status, item.id, item.friendRequestId);
   };
   const refresh = async () => {
     setRefreshing(true);
@@ -105,6 +105,7 @@ function NotificationsInbox({ navigation }: Props) {
       initialNumToRender={12}
       maxToRenderPerBatch={8}
       windowSize={7}
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       refreshing={refreshing}
       onRefresh={() => void refresh()}
       ListHeaderComponent={<>
@@ -118,7 +119,7 @@ function NotificationsInbox({ navigation }: Props) {
       renderSectionHeader={({ section }) => <Text accessibilityRole="header" testID={'notifications-section-' + section.key} style={s.sectionTitle}>{copy('notifications.section.' + section.key)}</Text>}
       renderItem={({ item }) => <NotificationRow item={item} cachedEvent={item.eventId ? cachedEvents.get(item.eventId) : undefined}
         onPress={() => select(item)} copy={copy} language={language}
-        activeRequest={activeRequests.has(item.id)}
+        activeRequest={item.type === 'friend_request'}
         compact={compact} responding={!!social.pendingId} pending={social.pendingId === item.actorId} onRespond={status => void respond(item, status)} />}
     />}
   </View>;
@@ -131,32 +132,39 @@ function NotificationRow({ item, cachedEvent, onPress, copy, language, activeReq
 }) {
   const published = item.type === 'organizer_event';
   const purchased = item.type === 'ticket_purchased';
-  const eventQuery = useQuery({ queryKey: ['event', item.eventId], enabled: (published || purchased) && !!item.eventId && !cachedEvent,
+  const friendTickets = item.type === 'friend_event_tickets';
+  const eventQuery = useQuery({ queryKey: ['event', item.eventId], enabled: (published || purchased) && !item.eventTitle && !!item.eventId && !cachedEvent,
     staleTime: 300_000, refetchOnWindowFocus: false,
     queryFn: ({ signal }) => eventsApi.event(item.eventId!, signal) });
-  const event = cachedEvent ?? eventQuery.data, image = event?.bannerUrl;
-  const content = published && event?.title
+  const event = cachedEvent ?? eventQuery.data, image = item.eventImageUrl ?? event?.bannerUrl;
+  const content = !item.eventTitle && published && event?.title
     ? { title: copy('notifications.organizerEventTitle'), body: copy('notifications.organizerEventNamedBody', { name: item.actorUsername || 'SPOTTR', event: event.title }) }
-    : purchased && event?.title ? { title: copy('notifications.ticketPurchasedNamedTitle', { event: event.title }), body: copy('notifications.ticketPurchasedBody') }
+    : !item.eventTitle && purchased && event?.title ? { title: copy('notifications.ticketPurchasedNamedTitle', { event: event.title }), body: copy('notifications.ticketPurchasedBody') }
     : notificationText(item, copy);
-  const time = formatNotificationTime(item.createdAt, copy, value => formatDate(value, language, false, { deviceTime: true }));
-  const social = ['friend_request', 'friend_accepted', 'organizer_event', 'ticket_transfer'].includes(item.type);
+  const time = formatNotificationTime(item.activityAt ?? item.createdAt, copy, value => formatDate(value, language, false, { deviceTime: true }));
+  const social = friendTickets || ['friend_request', 'friend_accepted', 'organizer_event', 'ticket_transfer'].includes(item.type);
   const name = item.actorUsername, nameIndex = name ? content.body.indexOf(name) : -1;
   const body = social && name && nameIndex >= 0 ? <>{content.body.slice(0, nameIndex)}<Text style={s.strong}>{name}</Text>{content.body.slice(nameIndex + name.length)}</> : content.body;
-  return <Pressable testID={'notification-' + item.id} accessibilityRole="button"
-    accessibilityLabel={[content.title, content.body, time, !item.isRead ? copy('notifications.unreadItem') : ''].filter(Boolean).join('. ')}
-    onPress={onPress} style={({ pressed }) => [s.row, pressed && s.rowPressed]}>
-    <NotificationAvatar item={item} image={image} />
-    <View style={s.rowBody}>
-      <Text style={s.message}>
-        {!social && <Text style={s.strong}>{content.title}{'\n'}</Text>}
-        {body}{' '}<Text style={s.time}>{time}</Text>
-      </Text>
-    </View>
+  return <View testID={'notification-' + item.id} style={s.row}>
+    <Pressable testID={'notification-open-' + item.id} accessibilityRole="button"
+      accessibilityLabel={[social ? '' : content.title, content.body, time, !item.isRead ? copy('notifications.unreadItem') : ''].filter(Boolean).join('. ')}
+      onPress={onPress} style={({ pressed }) => [s.rowMain, pressed && s.rowPressed]}>
+      <NotificationAvatar item={item} image={image} />
+      <View style={s.rowBody}>
+        <Text style={s.message}>
+          {!social && <Text style={s.strong}>{content.title}{'\n'}</Text>}
+          {body}{' '}<Text style={s.time}>{time}</Text>
+        </Text>
+      </View>
+      {image && (friendTickets || published || item.actorAvatarUrl) && <View testID={'notification-preview-' + item.id} style={s.preview}>
+        <EventImage uri={image} fadeIn={false} style={StyleSheet.absoluteFill} />
+      </View>}
+      {!item.isRead && !activeRequest && <View testID={'notification-dot-' + item.id} style={s.unreadDot} />}
+    </Pressable>
       {activeRequest && <View style={[s.requestActions, compact && s.requestActionsCompact]}>
         <Pressable testID={'notification-accept-' + item.id} accessibilityRole="button"
           accessibilityLabel={copy('notifications.acceptRequest', { name: item.actorUsername || copy('notifications.someone') })}
-          disabled={responding} onPress={event => { event.stopPropagation(); onRespond('accepted'); }}
+          disabled={responding} onPress={() => onRespond('accepted')}
           style={s.requestTarget}>
           {({ pressed }) => <View style={[s.requestButton, s.accept, pressed && { backgroundColor: colors.actionHover }, responding && s.disabled]}>
             {pending ? <ActivityIndicator size="small" color="white" /> : <Text style={s.requestLabel}>{copy('notifications.accept')}</Text>}
@@ -164,21 +172,26 @@ function NotificationRow({ item, cachedEvent, onPress, copy, language, activeReq
         </Pressable>
         <Pressable testID={'notification-delete-' + item.id} accessibilityRole="button"
           accessibilityLabel={copy('notifications.deleteRequest', { name: item.actorUsername || copy('notifications.someone') })}
-          disabled={responding} onPress={event => { event.stopPropagation(); onRespond('declined'); }}
+          disabled={responding} onPress={() => onRespond('declined')}
           style={s.requestTarget}>
           {({ pressed }) => <View style={[s.requestButton, s.decline, pressed && { opacity: 0.7 }, responding && s.disabled]}>
             <Text style={s.requestLabel}>{copy('notifications.delete')}</Text>
           </View>}
         </Pressable>
       </View>}
-    {image && (published || item.actorAvatarUrl) && <View testID={'notification-preview-' + item.id} style={s.preview}>
-      <EventImage uri={image} fadeIn={false} style={StyleSheet.absoluteFill} />
-    </View>}
-    {!item.isRead && !activeRequest && <View testID={'notification-dot-' + item.id} style={s.unreadDot} />}
-  </Pressable>;
+  </View>;
 }
 
 function NotificationAvatar({ item, image }: { item: Notification; image?: string }) {
+  if (item.type === 'friend_event_tickets') {
+    const friends = item.friends ?? [];
+    const [first, second] = friends;
+    if (first && !second) return <SocialPhoto uri={first.avatarUrl ?? undefined} initial={first.username} initialSize={18} style={s.avatar} />;
+    if (friends.length > 1) return <View style={s.avatar} aria-hidden>
+      {friends.map((friend, index) => <SocialPhoto key={friend.id} uri={friend.avatarUrl ?? undefined} initial={friend.username}
+        initialSize={12} style={[s.stackedAvatar, index === 1 ? s.secondAvatar : undefined]} />)}
+    </View>;
+  }
   if (item.actorAvatarUrl || item.actorUsername) return <SocialPhoto uri={item.actorAvatarUrl} initial={item.actorUsername} initialSize={18} style={s.avatar} />;
   if (image) return <EventImage uri={image} fadeIn={false} style={s.eventAvatar} />;
   const Icon = item.type.startsWith('safety_') ? ShieldAlert : item.type === 'ticket_purchased' ? Ticket : item.type === 'organizer_event' ? Calendar
@@ -196,6 +209,7 @@ const s = StyleSheet.create({
   list: { flex: 1 },
   sectionTitle: { color: colors.text, fontSize: tokens.type.section.size, fontWeight: '700', paddingHorizontal: tokens.spacing.lg, paddingTop: tokens.spacing.xl, paddingBottom: tokens.spacing.md, letterSpacing: -0.3 },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: tokens.spacing.md, paddingHorizontal: tokens.spacing.lg, gap: tokens.spacing.md, minHeight: 80 },
+  rowMain: { flex: 1, minWidth: 0, minHeight: tokens.control.regular, flexDirection: 'row', alignItems: 'center', gap: tokens.spacing.md },
   rowPressed: { backgroundColor: colors.surface },
   rowBody: { flex: 1, minWidth: 0 },
   message: { color: colors.text, fontSize: 14, lineHeight: 21 },
@@ -210,6 +224,8 @@ const s = StyleSheet.create({
   requestLabel: { color: colors.onAction, fontSize: 13, fontWeight: '600' },
   disabled: { opacity: 0.5 },
   avatar: { width: tokens.control.large, height: tokens.control.large, borderRadius: tokens.control.large / 2, flexShrink: 0 },
+  stackedAvatar: { position: 'absolute', left: 0, top: 1, width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: colors.bg },
+  secondAvatar: { left: 14, top: 12 },
   eventAvatar: { width: tokens.control.large, height: tokens.control.large, borderRadius: tokens.radius.field, flexShrink: 0 },
   icon: { backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   preview: { width: tokens.control.compact, height: tokens.control.regular, borderRadius: tokens.spacing.sm, overflow: 'hidden', flexShrink: 0 },

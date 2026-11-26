@@ -484,7 +484,7 @@ withBrowser(
     );
     await textClick("Refresh");
     await until(
-      `document.body.innerText.includes('2 deposits · 2 items remaining')`,
+      `document.querySelector('[data-testid="wardrobe-unclaimed-summary"]')?.textContent.includes('2 deposits · 2 unclaimed items')`,
     );
     assert.equal(
       await evaluate(
@@ -518,7 +518,7 @@ withBrowser(
     );
     await textClick("I verified and handed over the items");
     await until(
-      `document.body.innerText.includes('1 deposit · 1 item remaining')`,
+      `document.querySelector('[data-testid="wardrobe-unclaimed-summary"]')?.textContent.includes('1 deposit · 1 unclaimed item')`,
     );
     assert.ok(
       await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),

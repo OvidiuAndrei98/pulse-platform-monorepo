@@ -13,6 +13,7 @@ import {
   updateClientQuery,
 } from "@/lib/clientQueryCache";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
+import { reconcileFriendRequestNotices } from "@packages/app-core/notifications/content";
 import { loadEventPages } from "@/features/events/loadEventPages";
 import { apiRoot } from "./apiRoot";
 import type { EventPageSet } from "@/features/events/eventPages";
@@ -103,9 +104,10 @@ export function clearSessionCaches(userId: string): void {
 function markNotificationReadInList(
   list: NotificationList,
   notificationId: string,
+  activityVersion?: number,
 ): NotificationList {
   const notification = list.items.find((item) => item.id === notificationId);
-  if (!notification || notification.isRead) return list;
+  if (!notification || notification.isRead || notification.activityVersion !== activityVersion) return list;
 
   return {
     ...list,
@@ -114,6 +116,11 @@ function markNotificationReadInList(
       item.id === notificationId ? { ...item, isRead: true } : item,
     ),
   };
+}
+
+async function loadNotificationInbox(): Promise<NotificationList> {
+  const api = ApiClient.instance;
+  return reconcileFriendRequestNotices(await api.get("/notifications"), () => api.get("/friends/requests"));
 }
 
 export class User {
@@ -387,16 +394,24 @@ export class User {
   async respondToFriendRequest(
     profileId: string,
     status: "accepted" | "declined",
+    requestId?: string,
   ): Promise<void> {
-    await ApiClient.instance.put("/friends/request/{userId}", {
+    const result = await ApiClient.instance.put("/friends/request/{userId}", {
       params: { path: { userId: profileId } },
-      body: { status },
+      body: { status, requestId },
     });
+    const removed = new Set(result.removedNotificationIds);
+    updateClientQuery<NotificationList>(queryKey.notifications(this._properties.id), list => ({
+      ...list,
+      items: list.items.filter(item => !removed.has(item.id)),
+      unreadCount: Math.max(0,list.unreadCount-list.items.filter(item => !item.isRead && removed.has(item.id)).length),
+    }));
     void refreshClientQuery(
       queryKey.friends(this._properties.id),
       () => ApiClient.instance.get("/friends") as Promise<PublicProfile[]>,
       { force: true },
     );
+    this.refreshNotifications();
   }
 
   async removeFriend(profileId: string): Promise<void> {
@@ -413,32 +428,33 @@ export class User {
       () => ApiClient.instance.get("/feed") as Promise<SocialFeedItem[]>,
       { force: true },
     );
+    this.refreshNotifications();
   }
 
-  async markAllNotificationsRead(): Promise<void> {
-    await ApiClient.instance.post("/notifications/read-all");
-    updateClientQuery<NotificationList>(
+  private refreshNotifications(): void {
+    void refreshClientQuery<NotificationList>(
       queryKey.notifications(this._properties.id),
-      (notifications) => ({
-        ...notifications,
-        unreadCount: 0,
-        items: notifications.items.map((notification) => ({
-          ...notification,
-          isRead: true,
-        })),
-      }),
+      loadNotificationInbox,
+      {force:true},
     );
   }
 
-  async markNotificationRead(notificationId: string): Promise<void> {
+  async markAllNotificationsRead(snapshot: string): Promise<void> {
+    await ApiClient.instance.post("/notifications/read-all", {body:{snapshot}});
+    this.refreshNotifications();
+  }
+
+  async markNotificationRead(notificationId: string, activityVersion?: number): Promise<void> {
     await ApiClient.instance.post("/notifications/{id}/read", {
       params: { path: { id: notificationId } },
+      body: {activityVersion: activityVersion ?? 0},
     });
     updateClientQuery<NotificationList>(
       queryKey.notifications(this._properties.id),
       (notifications) =>
-        markNotificationReadInList(notifications, notificationId),
+        markNotificationReadInList(notifications, notificationId, activityVersion),
     );
+    this.refreshNotifications();
   }
 
   private refreshOrganizerEvents(): Promise<void> {
@@ -737,9 +753,17 @@ export class User {
 
   async createPromotionCheckout(
     payload: WritableSchema<"CreatePromotionCheckoutPayload">,
+    idempotencyKey?: string,
   ): Promise<ReadableSchema<"PromotionCheckoutResponse">> {
     return ApiClient.instance.post("/dashboard/promotions/checkout", {
       body: payload,
+      idempotencyKey,
+    });
+  }
+
+  async reconcilePromotionCheckout(campaignId: string): Promise<ReadableSchema<"PromotionReconciliationResponse">> {
+    return ApiClient.instance.post("/dashboard/promotions/{id}/reconcile", {
+      params: { path: { id: campaignId } },
     });
   }
 
@@ -833,25 +857,19 @@ export class User {
     notificationsLoading: boolean;
     notificationsError?: Error;
     refresh: () => Promise<boolean>;
-    markRead: (notificationId: string) => void;
+    markRead: (notification: AppNotification) => void;
   } {
     const viewerId = user?.properties.id;
     const query = useCachedClientQuery<NotificationList | undefined>(
       viewerId ? queryKey.notifications(viewerId) : null,
-      () =>
-        ApiClient.instance.get("/notifications") as Promise<NotificationList>,
+      loadNotificationInbox,
       undefined,
       { staleTimeMs: SOCIAL_CACHE_TTL },
     );
 
-    const markRead = (notificationId: string) => {
+    const markRead = (notification: AppNotification) => {
       if (!user) return;
-      updateClientQuery<NotificationList>(
-        queryKey.notifications(user.properties.id),
-        (notifications) =>
-          markNotificationReadInList(notifications, notificationId),
-      );
-      void user.markNotificationRead(notificationId).catch(() => {
+      void user.markNotificationRead(notification.id, notification.activityVersion).catch(() => {
         void query.retry();
       });
     };

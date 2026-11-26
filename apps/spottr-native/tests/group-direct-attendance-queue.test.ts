@@ -44,3 +44,16 @@ test('other in-flight mutations and revoked voting permission do not authorize n
  const f=fixture();f.state.busy=true;let action=f.draw();assert.equal(action.disabled,true);await action.choose('yes');assert.equal(f.requests.length,0);
  f.state.busy=false;f.state.allowed=false;action=f.draw();await action.choose('no');assert.equal(f.requests.length,0);f.h.unmount();
 });
+
+test('an old round settling cannot clear the pending choice or show an error in a new round',async()=>{
+ const f=fixture();
+ void f.draw().choose('yes');
+ f.state.scope='plan:round2:actor';f.state.busy=false;
+ assert.equal(f.draw().pending,null);
+ void f.draw().choose('no');
+ assert.deepEqual(f.requests.map(row=>row.answer),['yes','no']);
+ f.requests[0]!.reply.reject(new GroupActionError('groups.contextStale'));
+ await settle();
+ assert.equal(f.draw().pending,'no');assert.equal(f.draw().failure,null);
+ await f.finish(1);assert.equal(f.draw().pending,null);f.h.unmount();
+});

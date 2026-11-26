@@ -77,6 +77,7 @@ export function createEventsApi(
           ? [
               {
                 campaignId: row.campaignId as string,
+                endsAt: typeof row.endsAt === "string" ? row.endsAt : undefined,
                 placement:
                   row.placement === "feed"
                     ? ("feed" as const)

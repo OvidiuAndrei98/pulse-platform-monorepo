@@ -67,9 +67,10 @@
 .brightness svg { width: 13px; height: 13px; color: var(--primary); }
 @container ticket-preview (max-height: 500px) {
   .heading { font-size: 23px; }
-  .actions { flex-direction: row; align-items: center; }
-  .paging { flex: 1; }
-  .download { flex: 1; width: auto; padding: 0 12px; }
+  .actions { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; }
+  .actionLinks, .download { grid-column: 1 / -1; }
+  .paging { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 4px; text-align: center; }
+  .paging + .download { grid-column: auto; padding-inline: 8px; }
 }
 /* Short windows put the information beside the QR instead of shrinking a
    tall portrait ticket down to an unusable stamp. */

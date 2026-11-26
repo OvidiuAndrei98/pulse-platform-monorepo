@@ -142,6 +142,39 @@ func TestUnnamedGroupsAndMessageContextCompatibility(t *testing.T) {
 	if len(messages) != 1 || messages[0].OutingContext != nil || messages[0].OutingID != p.ID {
 		t.Fatal("legacy message compatibility lost")
 	}
+	// Some historical sources were pinned before snapshots were recorded. Both
+	// projections must expose their identity without fabricating a decision round.
+	source := messages[0]
+	mustExec(t, f.pool, `UPDATE friend_group_messages SET outing_context=jsonb_build_object('referenceMessageId',id::text) WHERE group_id=$1 AND id=$2`, g.ID, source.ID)
+	assertPinned := func(t *testing.T, got groupMessage) {
+		t.Helper()
+		if got.ReferenceMessageID != source.ID || got.OutingContext != nil {
+			t.Fatalf("reference-only message projected as ref=%q, context=%+v", got.ReferenceMessageID, got.OutingContext)
+		}
+		if got.ID != source.ID || got.RequestID != source.RequestID || got.SenderID != sid(f.users[0]) || got.Username != source.Username ||
+			got.Seq != source.Seq || !got.CreatedAt.Equal(source.CreatedAt) || got.OutingID != p.ID || got.EventID != sid(f.event) || got.Kind != source.Kind {
+			t.Fatalf("historical message changed identity on read: %+v", got)
+		}
+	}
+	items, _ := messagesAs(t, f, g, f.users[1], "")
+	if len(items) != 1 {
+		t.Fatalf("expected one visible pinned source, got %d", len(items))
+	}
+	assertPinned(t, items[0])
+	// Exclude the source from the page so this can only be an explicit reference read.
+	page := f.call("GET", "/groups/"+g.ID+"/messages?before=1&references="+source.ID, nil, f.users[1])
+	want(t, page, 200)
+	var targeted struct {
+		Items      []groupMessage `json:"items"`
+		References []groupMessage `json:"references"`
+	}
+	if err := json.Unmarshal(page.Body.Bytes(), &targeted); err != nil {
+		t.Fatal(err)
+	}
+	if len(targeted.Items) != 0 || len(targeted.References) != 1 {
+		t.Fatalf("expected no page items and one targeted reference, got %d and %d", len(targeted.Items), len(targeted.References))
+	}
+	assertPinned(t, targeted.References[0])
 	w := f.call("POST", "/groups", map[string]any{"requestId": key(t, f), "name": "", "friendIds": []string{sid(f.users[1])}}, f.users[0])
 	want(t, w, 201)
 	var extra friendGroup
@@ -170,23 +203,19 @@ func TestFriendsSocialProjectionDistinctPeopleAndPrivateAttendance(t *testing.T)
 	}
 	count := 0
 	ticketCount := 0
-	goingCount := 0
 	for _, item := range items {
 		if item.EventID == f.event && item.ActorID == f.users[0] {
 			count++
 			if item.ActivityType == "friend_ticket" {
 				ticketCount++
 			}
-			if item.ActivityType == "friend_going" {
-				goingCount++
-			}
 			if !item.EventEndTime.Valid || item.EventLocation != "Venue" || item.EventCity != "Bucuresti" {
 				t.Fatal("feed lost factual event context")
 			}
 		}
 	}
-	if count != 2 || ticketCount != 1 || goingCount != 1 {
-		t.Fatalf("two tickets and RSVP must preserve one factual activity of each kind: total=%d tickets=%d going=%d", count, ticketCount, goingCount)
+	if count != 1 || ticketCount != 1 {
+		t.Fatalf("tickets and RSVP for the same event must show one ticket activity: total=%d tickets=%d", count, ticketCount)
 	}
 	mustExec(t, f.pool, `UPDATE users SET show_attendance_publicly=FALSE WHERE id=$1`, f.users[0])
 	items, err = q.ListSocialFeed(context.Background(), f.users[1])

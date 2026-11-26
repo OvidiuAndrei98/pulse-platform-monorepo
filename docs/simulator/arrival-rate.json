@@ -1,0 +1,13 @@
+{
+  "preset": "party",
+  "people": 50,
+  "concurrency": 8,
+  "durationSeconds": 180,
+  "thinkMinMs": 500,
+  "thinkMaxMs": 1800,
+  "model": "arrival-rate",
+  "journeysPerMinute": 60,
+  "seed": 42017,
+  "capacity": 50,
+  "incident": "none"
+}

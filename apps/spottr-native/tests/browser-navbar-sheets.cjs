@@ -30,7 +30,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
       if (route.startsWith('/profiles/')) return reply({ id: id(2), username: 'Organizer QA' });
       if (route === '/notifications') return reply({ items: [], unreadCount: 0 });
       if (route === '/users/me/billing-details') return reply({ details: null });
-      if (/^\/(users\/me\/(saved-events|hidden-categories|tickets|orders)|promotions\/active|friends|friends\/requests|feed|outings\/plans|dashboard\/ticket-validation\/events)$/.test(route) || route.endsWith('/attendees') || route.endsWith('/updates')) return reply([]);
+      if (/^\/(users\/me\/(saved-events|hidden-categories|tickets|orders)|promotions\/active|friends|friends\/requests|feed|outings\/groups|dashboard\/ticket-validation\/events)$/.test(route) || route.endsWith('/attendees') || route.endsWith('/updates')) return reply([]);
       qa.unexpected.push({ route, method }); return reply([]);
     };
     qa.visibleBar = () => Array.from(document.querySelectorAll('[data-testid="tab-bar"]')).reverse().find(node => {
@@ -99,7 +99,8 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await until(`document.querySelector('[data-testid="quick-connect-sheet"]')`); await delay(650);
   await inspect('quick-connect-open', true); await click('sheet-handle'); await until(`!document.querySelector('[data-testid="quick-connect-sheet"]')`); await delay(650);
   await finish('quick-connect-round-trip', 'Profile');
-  check((await evaluate('window.__sheetNavbarQA.unexpected')).length === 0, 'All sheet API requests are covered by explicit fixtures');
+  const unexpected = await evaluate('window.__sheetNavbarQA.unexpected');
+  check(unexpected.length === 0, `Uncovered sheet API requests: ${JSON.stringify(unexpected)}`);
   check((await evaluate('window.__sheetNavbarQA.writes')).length === 0, 'Navigation never mutates accounts, tickets or events');
   fs.writeFileSync(path.join(__dirname, '../artifacts/navbar-sheets-motion.json'), JSON.stringify({ results, failures }, null, 2));
   assert.deepEqual(errors, [], 'No browser runtime errors');

@@ -14,6 +14,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     else localStorage.setItem('spottr-native.session.v1', JSON.stringify({ token: 'organizer-ui-fixture', user }));
     const qa = window.__qa = { requests: [], opened: [], status: 'pending_payment', stripe: false, blockPopup: false, failReconcile: false, dismiss: false };
     qa.failProfile = parameters.get('failProfile') === '1';
+    qa.legacyPromotionApi = parameters.get('legacyPromotionApi') === '1';
     qa.savedBilling = billingFixture ? { type: 'company', name: 'Fixture Club', taxId: 'RO123456', registrationNumber: '', address: 'Saved street 1', city: 'Bucuresti', county: 'Bucuresti', sector: 'Sector 3', country: 'Romania' } : null;
     if (parameters.get('legacyBilling') === '1') qa.savedBilling.sector = '';
     qa.profile = { id: id(2), userId: id(1), cui: 'RO123456', companyName: 'Fixture Club', verificationStatus: 'approved', isVerified: true, stripeAccountId: 'acct_fixture', stripeChargesEnabled: false, stripePayoutsEnabled: false, organizerAgreementVersion: '2026-10-18' };
@@ -26,7 +27,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     window.fetch = async (url, options = {}) => {
       if (!String(url).includes('/api/v1/')) return original(url, options);
       const parsed = new URL(url, location.origin), route = parsed.pathname.split('/api/v1')[1], method = options.method || 'GET';
-      qa.requests.push({ route, method, query: parsed.search, body: options.body });
+      qa.requests.push({ route, method, query: parsed.search, body: options.body, key: new Headers(options.headers).get('Idempotency-Key') });
       const reply = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
       if (route === '/auth/login') return reply({ token: 'organizer-ui-fixture' });
       if (route === '/users/me') return reply(user);
@@ -38,11 +39,20 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       if (route === '/dashboard/events') return reply([qa.event]);
       if (route === '/dashboard/stripe/status') return reply({ ...qa.profile, stripeChargesEnabled: qa.stripe, stripePayoutsEnabled: qa.stripe });
       if (route === '/dashboard/stripe/account-link') return reply({ url: 'https://connect.stripe.com/setup/fixture' });
-      if (route === '/dashboard/promotions/plans') return reply([{ id: 'one_day', placement: 'home_banner', name: 'One day', description: 'Fixture', days: 1, amountRon: 50 }, { id: 'one_day', placement: 'feed', name: 'One day', description: 'Fixture', days: 1, amountRon: 10 }]);
+      if (route === '/dashboard/promotions/plans') return reply([{ id: 'one_day', placement: 'home_banner', name: 'One day', description: 'Fixture', days: 1, amountRon: qa.catalogPrice ?? 50 }, { id: 'one_day', placement: 'feed', name: 'One day', description: 'Fixture', days: 1, amountRon: 10 }].map(plan => qa.legacyPromotionApi ? plan : { ...plan, acceptsExpectedTotal: true }));
       if (route === '/dashboard/promotions/availability') return reply({ capacity: 5, availableSlots: 5 });
       if (route.startsWith('/dashboard/promotions/') && route.endsWith('/reconcile')) return qa.failReconcile ? reply({}, 503) : reply({ campaignId: route.split('/')[3], status: qa.status, ...(qa.status === 'pending_payment' ? { checkoutUrl: 'https://checkout.stripe.com/c/pay/owned_session' } : {}) });
-      if (route === '/dashboard/promotions/checkout') { qa.created = true; return reply({ checkoutUrl: 'https://checkout.stripe.com/c/pay/new_session', campaignId: id(51) }, 201); }
-      if (route === '/dashboard/promotions') return reply(billingFixture && !qa.created ? [] : [{ id: id(billingFixture ? 51 : 50), eventId: id(10), eventTitle: 'Organizer QA night', plan: 'one_day', placement: 'feed', status: qa.status, startsAt: '2035-01-01T00:00Z', endsAt: '2035-01-02T00:00Z', amountRon: 10, impressionsCount: 0, clicksCount: 0, ctr: 0 }]);
+      if (route === '/dashboard/promotions/checkout') {
+        if (qa.legacyPromotionApi && Object.hasOwn(JSON.parse(options.body), 'expectedTotalBani')) {
+          return reply({ error: 'Request body invalid' }, 400);
+        }
+        qa.created = JSON.parse(options.body);
+        return reply({ checkoutUrl: 'https://checkout.stripe.com/c/pay/new_session', campaignId: id(51) }, 201);
+      }
+      if (route === '/dashboard/promotions') {
+        if (qa.created && qa.campaignListUnavailable) return reply({}, 503);
+        return reply(billingFixture && !qa.created ? [] : [{ id: id(qa.created ? 51 : 50), eventId: id(10), eventTitle: 'Organizer QA night', plan: 'one_day', placement: qa.created?.placement ?? 'feed', status: qa.status, startsAt: (qa.created?.startDate ?? '2035-01-01') + 'T00:00:00+02:00', endsAt: '2035-01-02T00:00Z', amountRon: qa.reservedPrice ?? (qa.created?.placement === 'home_banner' ? 50 : 10), impressionsCount: 0, clicksCount: 0, ctr: 0 }]);
+      }
       if (route === '/notifications') return reply({ items: [], unreadCount: 0 });
       return reply([]);
     };
@@ -52,11 +62,11 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     await evaluate(`Array.from(document.querySelectorAll('[role="button"]')).find(el=>el.textContent.trim()===${JSON.stringify(text)}||el.getAttribute('aria-label')===${JSON.stringify(text)}).click()`);
   };
   await call('Page.navigate', { url: base + '/organizers/agreement' });
-  await until(`document.body.innerText.includes('Organizer agreement') && document.body.innerText.includes('Commission and settlement')`);
+  await until(`document.body?.innerText.includes('Organizer agreement') && document.body?.innerText.includes('Commission and settlement')`);
   assert.equal(await evaluate(`window.__qa.opened.length`), 0);
   await capture('native-organizer-agreement');
   await call('Page.navigate', { url: base + '/organizers/stripe-connect' });
-  await until(`document.body.innerText.includes('Stripe Connect') && document.body.innerText.includes('View')`);
+  await until(`document.body?.innerText.includes('Stripe Connect') && document.body?.innerText.includes('View')`);
   assert.equal(await evaluate(`window.__qa.opened.length`), 0);
   await capture('native-organizer-stripe-information');
   await call('Page.navigate', { url: base + '/organizer/return?flow=connect&status=complete' });
@@ -64,7 +74,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.equal(await evaluate(`window.__qa.stripe`), false, 'A complete return is not proof of activated Stripe');
   await evaluate(`window.__qa.blockPopup=true`);
   await press('Continue Stripe');
-  await until(`document.body.innerText.includes("We couldn't load")`);
+  await until(`document.body?.innerText.includes("We couldn't load")`);
   assert.equal(await evaluate(`window.__qa.requests.filter(r=>r.route==='/dashboard/stripe/account-link').length`), 0, 'Blocked popup must not create onboarding');
   await evaluate(`window.__qa.blockPopup=false`);
   // Existing account chooses Continue setup rather than creating a separate account.
@@ -74,30 +84,29 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.equal(await evaluate(`window.__qa.requests.filter(r=>r.route==='/dashboard/stripe/account-link').length`), 1);
   assert.match(await evaluate(`window.__qa.requests.find(r=>r.route==='/dashboard/stripe/account-link').query`), /client=native-preview/);
   await call('Page.navigate', { url: base + '/organizer/return?flow=promotion&status=complete&campaignId=' + campaignId });
-  await until(`window.__qa.requests.some(r=>r.route.endsWith('/reconcile')) && document.body.innerText.includes('Awaiting payment')`);
+  await until(`window.__qa.requests.some(r=>r.route.endsWith('/reconcile')) && document.body?.innerText.includes('Awaiting payment')`);
   assert.equal(await evaluate(`window.__qa.status`), 'pending_payment', 'Do not present paid state from redirect');
   await evaluate(`window.__qa.failReconcile=true`);
   await press('Try again');
-  await until(`document.body.innerText.includes("We couldn't load")`);
+  await until(`document.body?.innerText.includes("We couldn't load")`);
   await evaluate(`window.__qa.failReconcile=false`);
   await press('Try again');
-  await until(`document.body.innerText.includes('Awaiting payment')`);
+  await until(`document.body?.innerText.includes('Awaiting payment')`);
   // The recovery action reopens the verified existing session; no checkout POST.
-  await until(`Array.from(document.querySelectorAll('[role="button"]')).filter(el=>el.textContent.trim()==='Pay and promote' && el.getAttribute('aria-disabled')!=='true').length>=1`);
-  await evaluate(`Array.from(document.querySelectorAll('[role="button"]')).find(el=>el.textContent.trim()==='Pay and promote' && el.getAttribute('aria-disabled')!=='true').click()`);
-  await until(`window.__qa.status==='scheduled' && document.body.innerText.includes('Scheduled')`);
+  await press('Continue payment');
+  await until(`window.__qa.status==='scheduled' && document.body?.innerText.includes('Scheduled')`);
   assert.equal(await evaluate(`window.__qa.opened[0]`), 'https://checkout.stripe.com/c/pay/owned_session');
   assert.equal(await evaluate(`window.__qa.requests.filter(r=>r.route==='/dashboard/promotions/checkout').length`), 0);
   await capture('native-promotion-return');
   await call('Page.navigate', { url: base + '/dashboard/promotions?billingFixture=1' });
-  await until(`document.body.innerText.includes('Saved street 1')`);
+  await until(`document.body?.innerText.includes('Saved street 1')`);
   await until(`Array.from(document.querySelectorAll('[role="radio"]')).some(el=>el.textContent.includes('One day') && el.querySelector('svg.lucide-check'))`);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('[role="radio"]')).some(el=>el.textContent.includes('One day') && el.querySelector('svg.lucide-check'))`), true, 'Original plan radio has its check indicator');
   assert.equal(await evaluate(`!!document.querySelector('input[aria-label="Billing address"]')`), false, 'Saved billing starts selected');
   await evaluate(`Array.from(document.querySelectorAll('[role="radio"]')).find(el=>el.textContent.trim()==='Use or edit different details').click()`);
   await until(`document.querySelector('input[aria-label="Billing address"]')`);
   await press('Pay and promote');
-  await until(`document.body.innerText.includes('Please fill in this field')`);
+  await until(`document.body?.innerText.includes('Please fill in this field')`);
   assert.equal(await evaluate(`window.__qa.opened.length`), 0, 'Invalid billing never opens a purchase');
   const fillLabel = async (label, value) => { await evaluate(`{const el=document.querySelector('input[aria-label="${label}"]');el.focus();el.select();}`); await call('Input.insertText', { text: value }); };
   await fillLabel('Billing address', 'New street 2'); await fillLabel('City', 'București');
@@ -106,9 +115,11 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await evaluate(`document.querySelector('[role="button"][aria-label="Sector"]').click()`); await press('Sector 2');
   await until(`!document.querySelector('[data-testid="sheet-handle"]')`);
   await evaluate(`{const el=Array.from(document.querySelectorAll('[role="button"]')).find(el=>el.textContent.trim()==='Pay and promote');el.click();el.click();}`);
-  await until(`window.__qa.requests.some(r=>r.route==='/dashboard/promotions/checkout') && document.body.innerText.includes('Scheduled')`);
+  await until(`window.__qa.requests.some(r=>r.route==='/dashboard/promotions/checkout') && document.body?.innerText.includes('Scheduled')`);
   assert.equal(await evaluate(`window.__qa.requests.filter(r=>r.route==='/dashboard/promotions/checkout').length`), 1);
   const billingBody = await evaluate(`JSON.parse(window.__qa.requests.find(r=>r.route==='/dashboard/promotions/checkout').body)`);
+  assert.equal(billingBody.expectedTotalBani, 5000);
+  assert.match(await evaluate(`window.__qa.requests.find(r=>r.route==='/dashboard/promotions/checkout').key`), /^[a-f0-9-]{36}$/);
   assert.equal(billingBody.billingDetails.sector, 'Sector 2'); assert.equal(billingBody.billingDetails.county, 'Bucuresti'); assert.equal(billingBody.client, 'native-preview');
   assert.equal(await evaluate(`window.__qa.savedBilling.type`), 'company'); assert.equal(await evaluate(`window.__qa.savedBilling.taxId`), 'RO123456'); assert.equal(await evaluate(`window.__qa.savedBilling.address`), 'New street 2');
   await capture('native-promotion-billing');
@@ -116,19 +127,37 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await until(`document.querySelector('input[aria-label="Billing address"]')?.value==='Saved street 1'`);
   assert.equal(await evaluate(`!!document.querySelector('[role="button"][aria-label="Sector"]')`), true, 'Incomplete saved Bucharest address is editable immediately');
   await press('Pay and promote');
-  await until(`document.body.innerText.includes('Select the sector')`);
+  await until(`document.body?.innerText.includes('Select the sector')`);
   assert.equal(await evaluate(`window.__qa.opened.length`), 0, 'Legacy invalid data shows validation and cannot create a payment');
   await evaluate(`document.querySelector('[role="button"][aria-label="Sector"]').click()`); await press('Sector 2');
   await until(`!document.querySelector('[data-testid="sheet-handle"]')`);
   await press('Pay and promote');
-  await until(`window.__qa.requests.some(r=>r.route==='/dashboard/promotions/checkout') && document.body.innerText.includes('Scheduled')`);
+  await until(`window.__qa.requests.some(r=>r.route==='/dashboard/promotions/checkout') && document.body?.innerText.includes('Scheduled')`);
   assert.equal(await evaluate(`JSON.parse(window.__qa.requests.find(r=>r.route==='/dashboard/promotions/checkout').body).billingDetails.sector`), 'Sector 2');
   await call('Page.navigate', { url: base + '/dashboard/promotions?failProfile=1&billingFixture=1' });
-  await until(`document.body.innerText.includes("We couldn't load")`);
+  await until(`document.body?.innerText.includes("We couldn't load")`);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('[role="button"]')).find(el=>el.textContent.trim()==='Pay and promote')?.getAttribute('aria-disabled')`), 'true', 'Missing company profile blocks purchase with visible retry');
   assert.equal(await evaluate(`window.__qa.opened.length`), 0);
   await evaluate(`window.__qa.failProfile=false`); await press('Try again');
-  await until(`document.body.innerText.includes('Saved street 1') && Array.from(document.querySelectorAll('[role="button"]')).find(el=>el.textContent.trim()==='Pay and promote')?.getAttribute('aria-disabled')!=='true'`);
+  await until(`document.body?.innerText.includes('Saved street 1') && Array.from(document.querySelectorAll('[role="button"]')).find(el=>el.textContent.trim()==='Pay and promote')?.getAttribute('aria-disabled')!=='true'`);
+  await call('Page.navigate', { url: base + '/dashboard/promotions?billingFixture=1&legacyPromotionApi=1' });
+  await until(`document.body?.innerText.includes('Saved street 1')`);
+  await evaluate(`window.__qa.campaignListUnavailable=true`);
+  await press('Pay and promote');
+  await until(`document.body?.innerText.includes("We couldn't verify the price")`);
+  assert.equal(await evaluate(`window.__qa.opened.length`), 0);
+  await evaluate(`window.__qa.campaignListUnavailable=false; window.__qa.reservedPrice=60; window.__qa.catalogPrice=60`);
+  await press('Pay and promote');
+  await until(`document.body?.innerText.includes('The price of this plan changed')`);
+  assert.equal(await evaluate(`window.__qa.opened.length`), 0);
+  await until(`document.body?.innerText.includes('60 RON')`);
+  await press('Pay and promote');
+  await until(`document.body?.innerText.includes('Scheduled') && window.__qa.opened.length===1`);
+  assert.deepEqual(await evaluate(`window.__qa.requests.filter(r=>r.route==='/dashboard/promotions/checkout').map(r=>Object.hasOwn(JSON.parse(r.body), 'expectedTotalBani'))`), [false], 'One compatible POST, even across price-verification retries');
+  await call('Page.navigate', { url: base + '/dashboard/promotions' });
+  await press('Check payment');
+  await until(`window.__qa.requests.some(r=>r.route.endsWith('/reconcile'))`);
+  assert.equal(await evaluate(`window.__qa.requests.find(r=>r.route.endsWith('/reconcile')).route`), '/dashboard/promotions/' + campaignId + '/reconcile');
   await call('Page.navigate', { url: base + '/organizer/return?flow=promotion&status=complete&campaignId=' + campaignId + '&guest=1' });
   await until(`document.querySelector('[data-testid="auth-screen"]')`);
   assert.equal(await evaluate(`window.__qa.requests.filter(r=>r.route.endsWith('/reconcile')).length`), 0, 'Guest return must wait for authentication');

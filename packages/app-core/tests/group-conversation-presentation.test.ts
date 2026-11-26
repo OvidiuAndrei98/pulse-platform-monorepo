@@ -21,11 +21,14 @@ const message = (seq: number, patch: Partial<GroupMessage> = {}): GroupMessage =
 });
 
 test('history grouping preserves both list directions and every original author, timestamp and snapshot', () => {
-  const originals = [message(1), message(2), message(3)];
+  const initial = message(0);
+  const originals = [1, 2, 3].map(seq => message(seq, {senderId:id(2),username:'Ana',createdAt:`2026-11-15T12:00:${10*seq}Z`,
+    outingContext:{...initial.outingContext!,city:'City '+seq}}));
   for (const input of [originals, [...originals].reverse()]) {
-    const rows = groupConversationRows(input, [plan()]);
-    assert.equal(rows.length, 1);
-    const row = rows[0]!;
+    const chronological=input[0]!.seq===1;
+    const rows = groupConversationRows(chronological?[initial,...input]:[...input,initial], [plan()]);
+    assert.equal(rows.length, 2);
+    const row = rows.find(row=>row.kind==='updates')!;
     assert.equal(row.kind, 'updates');
     if (row.kind !== 'updates') throw new Error('missing grouped history');
     assert.equal(row.id, 'outing-updates:' + originals[0]!.id);
@@ -39,8 +42,9 @@ test('history grouping preserves both list directions and every original author,
 });
 
 test('appending a newer historical version keeps the existing conversation anchor key', () => {
-  const initial = groupConversationRows([message(2), message(1)], [plan()]);
-  const next = groupConversationRows([message(3), message(2), message(1)], [plan()]);
+  const seed=message(0), changes=[1,2,3].map(seq=>message(seq,{senderId:id(2),username:'Ana',createdAt:`2026-11-15T12:00:${10*seq}Z`,outingContext:{...seed.outingContext!,city:'City '+seq}}));
+  const initial = groupConversationRows([...changes.slice(0,2).reverse(),seed], [plan()]);
+  const next = groupConversationRows([...changes.reverse(),seed], [plan()]);
   assert.equal(initial[0]!.id, next[0]!.id);
 });
 
@@ -49,14 +53,23 @@ test('history never crosses ordinary messages, shared events, another outing, cu
   const current = message(6, { outingContext: { title: p.title, city: p.city!, outingDate: p.outingDate, decisionRound: p.decisionRound!, candidateDates: ['2026-11-20'] } });
   const input = [message(1), message(2), message(3, { kind: 'text', content: 'See you there', outingId: undefined, outingContext: undefined }), message(4), message(5, { kind: 'event', eventId: id(30), outingId: undefined, outingContext: undefined }), current, message(7), message(8, { outingId: id(21) }), message(10), message(11)];
   const rows = groupConversationRows(input, [p, plan({ id: id(21) })]);
-  assert.deepEqual(rows.map(row => row.kind === 'updates' ? row.messages.map(child => child.seq) : [row.message.seq]), [[1, 2], [3], [4], [5], [6], [7], [8], [10, 11]]);
+  assert.deepEqual(rows.map(row => row.kind === 'updates' ? row.messages.map(child => child.seq) : [row.message.seq]), [[1], [2], [3], [4], [5], [6], [7], [8], [10], [11]]);
   assert.deepEqual(rows.flatMap(row => row.kind === 'updates' ? row.messages : [row.message]), input);
 });
 
 test('unresolved outings remain individual messages instead of being falsely classified as historical', () => {
   const input = [message(1), message(2)];
   assert.deepEqual(groupConversationRows(input, []).map(row => row.kind), ['message', 'message']);
-  assert.deepEqual(groupConversationRows([message(1, { outingContext: undefined }), message(2, { outingContext: undefined })], [plan()])[0]?.kind, 'updates');
+  assert.deepEqual(groupConversationRows([message(1, { outingContext: undefined }), message(2, { outingContext: undefined })], [plan()]).map(row=>row.kind), ['message','message']);
+});
+
+test('a group measures one minute from the first operation and stops across actor or local day', () => {
+  const seed=message(0);
+  const change=(seq:number,createdAt:string,senderId=id(2))=>message(seq,{senderId,createdAt,outingContext:{...seed.outingContext!,city:'City '+seq}});
+  const utc='2026-11-15T';
+  assert.deepEqual(groupConversationRows([seed,change(1,utc+'12:00:10Z'),change(2,utc+'12:01:10Z'),change(3,utc+'12:01:11Z')],[plan()]).map(row=>row.kind==='updates'?row.count:1),[1,2,1]);
+  assert.ok(groupConversationRows([seed,change(1,utc+'12:00:10Z'),change(2,utc+'12:00:20Z',id(3))],[plan()]).every(row=>row.kind==='message'));
+  assert.ok(groupConversationRows([seed,change(1,utc+'21:59:50Z'),change(2,utc+'22:00:00Z')],[plan()]).every(row=>row.kind==='message'));
 });
 
 test('the pinned outing is deterministic and ignores navigation order, invitations and expired context', () => {

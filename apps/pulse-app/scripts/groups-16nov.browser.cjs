@@ -11,12 +11,20 @@ function cases(){
  if(mode==='many'){p.members=Array.from({length:8},(_,i)=>({...p.members[0],userId:id(i+1),username:'Guest '+(i+1)+(i===6?' with a longer display name':''),hasTicket:false,ticketState:'none'}));q.group.members=p.members.map(m=>({...m}));}
  if(mode==='pending'){q.group.members[2].status='pending';p.members=p.members.slice(0,2);}
  if(mode==='states'){p.members[0].hasTicket=true;p.members[0].ticketState='valid';p.members[1].ticketState='offered';p.members[2].ticketState='unknown';p.members[2].hasTicket=undefined;}
- if(mode!=='solo'){const base=q.events[0].ticketTypes[0];q.events[0].ticketTypes.push({...base,id:id(80),name:'VIP access',description:'Balcony and fast entry',priceRon:90});}
- window.fetch=async(input,init={})=>{const url=new URL(typeof input==='string'?input:input.url,location.href);if(url.pathname.endsWith('/attendance')&&init.method==='POST'&&q.holdAttendance){q.holdAttendance=false;await new Promise(resolve=>q.releaseAttendance=resolve)}return original(input,init)};
+ if(mode==='none'){q.events[0].ticketTypes=[];p.members[0].ticketState='unknown';p.members[0].hasTicket=undefined;}
+ if(mode==='soldout')q.events[0].ticketTypes[0].ticketsSold=q.events[0].ticketTypes[0].capacity;
+ if(mode==='upcoming')q.events[0].ticketTypes[0].startSales=new Date(Date.now()+3600000).toISOString();
+ if(mode==='error')q.failTicketAvailability=true;
+ if(!['solo','none','soldout','upcoming','error'].includes(mode)){const base=q.events[0].ticketTypes[0];q.events[0].ticketTypes.push({...base,id:id(80),name:'VIP access',description:'Balcony and fast entry',priceRon:90});}
+ window.fetch=async(input,init={})=>{const url=new URL(typeof input==='string'?input:input.url,location.href);if(q.failTicketAvailability&&url.pathname.endsWith('/events/'+id(10)))return new Response(JSON.stringify({error:'TEMPORARY_FAILURE'}),{status:503,headers:{'content-type':'application/json'}});if(url.pathname.endsWith('/attendance')&&init.method==='POST'&&q.holdAttendance){q.holdAttendance=false;await new Promise(resolve=>q.releaseAttendance=resolve)}return original(input,init)};
 }
 withBrowser(async({call,evaluate,until,click,delay,capture,errors})=>{
  await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+fixture+')();'+references+';references();('+cases.toString()+')()'});
  const results=[],open=async(ui='multi',detail=false,actor='conversation')=>{await call('Page.navigate',{url:origin+root+(detail?'/outings/'+id(30):'')+'?case='+actor+'&ui='+ui});await until('document.querySelector("[data-testid='+(detail?'group-outing':'group-composer')+']")',40000)};
+ if(process.env.GROUPS_QA_ONLY==='offers'){
+  for(const [mode,label] of [['none','no tickets on sale'],['soldout','sold out'],['upcoming','opened yet'],['error','verify ticket availability']]){
+   await open(mode,true);await click('group-buy');await until(`document.querySelector('[data-testid=outing-ticket-status]')?.textContent.toLowerCase().includes('${label}')`);const panel=await evaluate(`(()=>{const d=document.querySelector('dialog[open]');return {height:d.offsetHeight,controls:d.querySelectorAll('[data-testid^=outing-recipient-], [data-testid=outing-recipients-continue], [data-testid=group-ticket-total]').length,retry:!!d.querySelector('[data-testid=outing-ticket-retry]')}})()`);assert.equal(panel.controls,0);assert.equal(panel.retry,mode==='error');assert.ok(panel.height<400);console.log(mode,panel);await capture('groups-next-ticket-offer-'+mode);if(mode==='error'){await evaluate('window.__permanentGroups.failTicketAvailability=false');await click('outing-ticket-retry');await until('document.querySelector("[data-testid=outing-recipients-continue]")?.disabled===false');console.log('Real retry restores form')}
+  }return;}
  const value=()=>evaluate('document.querySelector("[data-testid=group-message-response]").dataset.value');
  await open();await until('document.querySelector("[data-testid=group-message-response-yes]")');
  const geometry=()=>evaluate('(()=>{const n=document.querySelector("[data-testid=group-message-response]");return {height:n.getBoundingClientRect().height,width:n.getBoundingClientRect().width}})()');

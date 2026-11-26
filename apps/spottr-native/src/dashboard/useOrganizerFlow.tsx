@@ -99,7 +99,7 @@ export function useOrganizerFlow() {
           )}
         {state.expected && state.checkoutUrl && (
           <Action
-            title={copy("promotions.payAndPromote")}
+            title={copy("promotions.resumePayment")}
             disabled={state.busy}
             onPress={() =>
               void flow.current!.start(

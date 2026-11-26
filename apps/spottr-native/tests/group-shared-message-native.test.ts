@@ -13,13 +13,14 @@ const id=(value:number)=>'00000000-0000-4000-8000-'+String(value).padStart(12,'0
 function fixture({received=false,associated=true,image=true,width=390,longTitle=false}={}){
  const h=hooks();let currentHooks=h;
  const react={...Object.fromEntries(Object.keys(h.react).map(key=>[key,(...args:any[])=>currentHooks.react[key](...args)])),memo:(component:unknown)=>component,useLayoutEffect:(...args:any[])=>currentHooks.react.useEffect(...args)};
+ Object.assign(react,{default:react});
  const render=(instance:any,fn:()=>any)=>{currentHooks=instance;return instance.render(fn)};
  const event={id:id(10),title:longTitle?'An international headliner with a second live set and an extended closing night':'AFTER DARK',city:'București',location:'Piața Unirii',startTime:'2099-11-20T20:00:00Z',endTime:'2099-11-21T04:00:00Z',status:'published',...(image?{imageUrl:'https://example.invalid/poster.webp'}:{})};
  const plan={id:id(30),groupId:id(20),title:'Our night',ownerId:id(1),status:'accepted',city:event.city,outingDate:'2099-11-20',candidateDates:[],lifecycle:'choosing_event',expiresAt:'2099-11-22T20:00:00Z',decisionRound:1,revision:1,members:[],options:[{eventId:event.id,title:event.title,startTime:event.startTime,imageUrl:event.imageUrl,location:event.location,available:true,reactions:[]}]};
  const group={id:id(20),name:'Friends',ownerId:id(1),status:'accepted',joinedAt:'2026-11-15T20:00:00Z',visibleAfterSeq:0,lastSeq:1,members:[{userId:id(1),username:'Franco',status:'accepted'},{userId:id(2),username:'Ana',status:'accepted'}],outings:associated?[plan]:[]};
  const message={id:id(109),seq:1,senderId:id(received?2:1),username:received?'Ana':'Franco',kind:'event',content:'',createdAt:'2026-11-15T21:00:00Z',event,...(associated?{outingId:plan.id,referenceMessageId:id(109)}:{})};
  const navigation:any[]=[],writes:any[]=[];
- const model:any={ready:true,user:{id:id(1)},groups:[group],messages:{[group.id]:[message]},drafts:{},revoked:[],more:{},collection:{},historyMore:{},friends:[],store:{read:()=>Promise.resolve(true),getSnapshot:()=>({error:null}),loadPlan:async()=>null,createOuting:async(...args:any[])=>{writes.push(args);return plan},planAction:async(...args:any[])=>{writes.push(args);return plan}}};
+ const model:any={ready:true,user:{id:id(1)},groups:[group],messages:{[group.id]:[message]},messageErrors:{},drafts:{},revoked:[],more:{},collection:{},historyMore:{},friends:[],store:{read:()=>Promise.resolve(true),getSnapshot:()=>({error:null}),loadPlan:async()=>null,createOuting:async(...args:any[])=>{writes.push(args);return plan},planAction:async(...args:any[])=>{writes.push(args);return plan}}};
  const copy=(key:string)=>({'groups.viewOuting':'Open outing','groups.proposeOuting':'Propose outing','outings.v2.proposeShort':'Propose','groups.destinationPending':'Choosing the destination'}[key]??key);
  const mocks:any={react,'react-native':{...symbols('View','FlatList','ScrollView','Pressable','ActivityIndicator'),Platform:{OS:'ios'},StyleSheet:{create:(v:any)=>v,flatten,absoluteFill:{position:'absolute',top:0,right:0,bottom:0,left:0}},useWindowDimensions:()=>({width,height:844})},
   '@react-navigation/native':{useNavigation:()=>({navigate:(...args:any[])=>navigation.push(args),canGoBack:()=>true,goBack(){}}),useIsFocused:()=>true},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom:34})},
@@ -27,7 +28,7 @@ function fixture({received=false,associated=true,image=true,width=390,longTitle=
   './useGroups':{useGroups:()=>model},'../usePreferences':{usePreferences:()=>({copy,language:'en'})},'../auth/AuthProvider':{useAuth:()=>({user:model.user})},'../ui/theme':{colors,tokens,screenPadding},
   '../ui/Text':symbols('Text'),'../ui/ActionButton':symbols('ActionButton'),'../ui/FormInput':symbols('FormInput'),'./GroupComposerInput':symbols('GroupComposerInput'),'../ui/common':symbols('EventImage','Feedback','Loading'),'../ui/KeyboardForms':symbols('FormScrollView'),
   '../outings/OutingPrimitives':symbols('OutingPressable','MemberAvatar'),'./GroupMenu':symbols('GroupMenu'),'./GroupBack':symbols('GroupBack'),'./GroupOutingCard':symbols('GroupOutingCard','EventPreference','AttendanceResponse'),'./GroupHistoryUpdates':symbols('GroupHistoryUpdates'),'../ui/GlassInputSurface':symbols('GlassInputSurface'),
-  './GroupChatKeyboard':symbols('GroupChatKeyboardProvider','GroupChatScrollView','GroupComposerDock'),'../ui/AccentPressable':symbols('AccentPressable'),
+  './GroupChatKeyboard':symbols('GroupChatKeyboardProvider','GroupChatScrollView','GroupComposerDock'),'../ui/AccentPressable':symbols('AccentPressable'),'./readPosterTone':{readGroupPosterTone:async()=>false},
   '../outings/PlanTicketRecipients':symbols('PlanTicketRecipients'),'../checkout/useCheckoutReservation':{useCheckoutReservation:()=>({busy:false,error:null,open(){},resume(){},cancel(){}})}};
  const loader=modules(mocks),screen=loader.load(path.resolve(__dirname,'../src/groups/GroupsScreen.tsx'));
  const root=render(h,()=>screen.FriendGroupScreen({id:group.id})),list=find(root,(n:any)=>n.props?.testID==='group-messages');
@@ -56,7 +57,7 @@ test('an explicitly associated shared event opens only its bound outing and reta
 });
 
 test('unassociated shared events retain explicit Propose without creating an outing just by rendering',async()=>{
- const f=fixture({associated:false});assert.equal(f.action.type,'OutingPressable');assert.equal(find(f.action,(n:any)=>n.type==='Text').props.children,'Propose outing');assert.equal(f.writes.length,0);
+ const f=fixture({associated:false});assert.equal(f.action.type,'OutingPressable');assert.equal(f.action.props.accessibilityLabel,'Propose outing');assert.equal(f.writes.length,0);
  await f.action.props.onPress();await new Promise(resolve=>setImmediate(resolve));
  assert.equal(f.writes.length,1);assert.equal(f.writes[0][0],f.group.id);assert.equal(f.writes[0][1].eventId,f.event.id);assert.equal(f.writes[0][1].sourceMessageId,f.message.id);
  assert.equal(f.navigation.length,0,'Proposing evolves the original card without forcing a route change');
@@ -105,7 +106,7 @@ test('the complete associated shared-event cell stays content-sized across hidde
    const measured=cell.getComputedHeight(),cover=nodes.get('group-shared-preview-'+f.message.id+'-cover');
    assert.ok(measured>200&&measured<650,JSON.stringify({width,received,image,height,measured,longTitle,fontScale}));
    if(expected!==undefined)assert.equal(measured,expected,'Covering/restoring the viewport cannot grow the shared cell');expected=measured;
-   assert.ok(cover.getComputedHeight()>=150&&cover.getComputedHeight()<500,'Cover reserves a compact baseline and expands only for its real text');if(!longTitle&&fontScale===1)assert.ok(cover.getComputedHeight()<=160,'Ordinary text keeps the requested 150?160 point photo');
+   assert.ok(Math.abs(cover.getComputedHeight()-cover.getComputedWidth()/2.85)<=1,'The photo keeps its wide proportion without growing for the caption');
    assert.equal(nodes.get('group-create-outing'),undefined,'There is no second proposal button inside the canonical reference');
   }
   viewport.freeRecursive();

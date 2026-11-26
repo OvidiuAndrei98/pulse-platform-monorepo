@@ -1,34 +1,87 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {GroupActionError} from '@packages/app-core/social/groups';
-export type AttendanceAnswer='yes'|'no'|'unanswered';
 
-/** One request at a time. A rapid tap replaces only the queued intent, never
- * races the current request or lets an older acknowledgement win visually. */
-export function useDirectAttendance({current,allowed,busy,scope,save,getError}:{current:AttendanceAnswer;allowed:boolean;busy:boolean;scope:string;save:(value:AttendanceAnswer)=>Promise<unknown>;getError?:()=>string|null|undefined}){
- const [pending,setPending]=useState<AttendanceAnswer|null>(null),[failure,setFailure]=useState<{value:AttendanceAnswer;key:string}|null>(null);
- const alive=useRef(true),working=useRef(false),desired=useRef<AttendanceAnswer|null>(null),shown=useRef(current),confirmed=useRef(current),latest=useRef({allowed,busy,scope,save,getError});
- latest.current={allowed,busy,scope,save,getError};if(!working.current){shown.current=current;confirmed.current=current}
- useEffect(()=>{alive.current=true;return()=>{alive.current=false;desired.current=null}},[]);
- const submit=async(value:AttendanceAnswer)=>{
-  if(!alive.current||!latest.current.allowed||latest.current.busy&&!working.current)return;
-  desired.current=value;shown.current=value;setPending(value);setFailure(null);
-  if(working.current)return;
-  working.current=true;const requestScope=latest.current.scope;
-  try{
-   while(alive.current&&desired.current!==null&&latest.current.allowed&&latest.current.scope===requestScope){
-    const answer=desired.current;desired.current=null;
-    if(answer===confirmed.current)continue;
-    try{const result=await latest.current.save(answer);if(!result)throw new GroupActionError(latest.current.getError?.()??'groups.responseSaveError');confirmed.current=answer}
-    catch(error){
-     if(!alive.current||latest.current.scope!==requestScope)return;
-     const key=error instanceof GroupActionError?error.key:latest.current.getError?.()??'groups.responseSaveError';
-     // A new round or revoked membership must not replay a queued old answer.
-     if(['groups.responseContextChanged','groups.contextStale','groups.accessLost','groups.sessionEnded','groups.invitationPending'].includes(key))desired.current=null;
-     if(desired.current===null){setFailure({value:answer,key});shown.current=confirmed.current;break}
+export type AttendanceAnswer = 'yes' | 'no' | 'unanswered';
+type Failure = {value: AttendanceAnswer; key: string};
+type Feedback = {scope: string; pending: AttendanceAnswer | null; failure: Failure | null};
+type Options = {
+  current: AttendanceAnswer;
+  allowed: boolean;
+  busy: boolean;
+  scope: string;
+  save: (value: AttendanceAnswer) => Promise<unknown>;
+  getError?: () => string | null | undefined;
+};
+
+const invalidContext = new Set([
+  'groups.responseContextChanged', 'groups.contextStale', 'groups.accessLost',
+  'groups.sessionEnded', 'groups.invitationPending',
+]);
+
+/** Only the latest tap needs to follow an in-flight request. Each actor and
+ * decision round owns its queue so stale replies cannot alter a new choice. */
+export function useDirectAttendance(options: Options) {
+  const {scope, current, allowed, busy} = options;
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const latest = useRef(options);
+  latest.current = options;
+  const queue = useRef({scope, confirmed: current, shown: current, next: null as AttendanceAnswer | null, working: false});
+  if (queue.current.scope !== scope) {
+    queue.current = {scope, confirmed: current, shown: current, next: null, working: false};
+  }
+  const state = queue.current;
+  if (!state.working) {
+    state.shown = current;
+    state.confirmed = current;
+  }
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  const submit = async (value: AttendanceAnswer) => {
+    const active = () => alive.current && queue.current === state;
+    if (!active() || !latest.current.allowed || (latest.current.busy && !state.working)) return;
+    state.next = value;
+    state.shown = value;
+    setFeedback({scope, pending: value, failure: null});
+    if (state.working) return;
+
+    state.working = true;
+    let failure: Failure | null = null;
+    try {
+      while (active() && latest.current.allowed && state.next !== null) {
+        const answer = state.next;
+        state.next = null;
+        if (answer === state.confirmed) continue;
+        try {
+          const saved = await latest.current.save(answer);
+          if (!saved) throw new GroupActionError(latest.current.getError?.() ?? 'groups.responseSaveError');
+          state.confirmed = answer;
+        } catch (error) {
+          if (!active()) return;
+          const key = error instanceof GroupActionError ? error.key : latest.current.getError?.() ?? 'groups.responseSaveError';
+          if (invalidContext.has(key) || state.next === null) {
+            failure = {value: answer, key};
+            break;
+          }
+        }
+      }
+    } finally {
+      state.working = false;
+      state.next = null;
+      state.shown = state.confirmed;
+      if (active()) setFeedback({scope, pending: null, failure});
     }
-   }
-  }finally{working.current=false;desired.current=null;if(alive.current){setPending(null)}}
- };
- const choose=(value:'yes'|'no')=>submit(shown.current===value?'unanswered':value);
- return {pending,failure,choose,retry:()=>failure?submit(failure.value):Promise.resolve(),disabled:!allowed||busy&&!working.current};
+  };
+
+  const failure = feedback?.scope === scope ? feedback.failure : null;
+  return {
+    pending: feedback?.scope === scope ? feedback.pending : null,
+    failure,
+    choose: (value: 'yes' | 'no') => submit(state.shown === value ? 'unanswered' : value),
+    retry: () => failure ? submit(failure.value) : Promise.resolve(),
+    disabled: !allowed || (busy && !state.working),
+  };
 }
