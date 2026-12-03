@@ -66,8 +66,10 @@ export function useEvents(filters: EventFilters = {}, enabled = true) {
 
 export function seedEvent(event: EventPage["items"][number]) {
   // List responses can have less detail; keep them visible while detail refreshes.
-  if (!queryClient.getQueryData(["event", event.id]))
-    queryClient.setQueryData(["event", event.id], event, { updatedAt: 0 });
+  if (!queryClient.getQueryData(["event", event.id])) {
+    const { stats: _viewerStats, ...publicEvent } = event;
+    queryClient.setQueryData(["event", event.id], publicEvent, { updatedAt: 0 });
+  }
 }
 
 export function useEvent(id: string) {
@@ -103,17 +105,36 @@ export function homeEventsQueryOptions(api = eventsApi) {
     ...manualRefreshOptions,
     queryKey: ["home-events"],
     queryFn: async ({ signal }) => {
-      const pages: EventPage[] = [];
-      for (let n = 1; ; n++) {
-        const page = await api.page({}, n, signal);
-        ensurePageProgress(
-          page,
-          mergePages(pages).map((e) => e.id),
-        );
-        pages.push(page);
-        if (!nextPage(page)) return mergePages(pages);
-      }
+      return completeHomeCatalog(api, {}, signal);
     },
+  });
+}
+
+async function completeHomeCatalog(api: typeof eventsApi, filters: EventFilters, signal: AbortSignal, local = false) {
+  const pages: EventPage[] = [];
+  for (let n = 1; ; n++) {
+    const page = await api.page(filters, n, signal, local);
+    ensurePageProgress(page, mergePages(pages).map(e => e.id));
+    pages.push(page);
+    if (!nextPage(page)) return mergePages(pages);
+  }
+}
+
+export function useLocalCatalog(city: string | null, account: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['local-home-events', city, account],
+    enabled: !!city && enabled,
+    queryFn: ({ signal }) => completeHomeCatalog(eventsApi, { homeCity: city!, startsAfter: new Date().toISOString() }, signal, true),
+  });
+}
+
+export function useLocalPromotions(city: string | null, account: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['local-home-promotions', city, account],
+    enabled: !!city && enabled,
+    staleTime: PROMOTION_REFRESH_MS,
+    refetchInterval: enabled ? PROMOTION_REFRESH_MS : false,
+    queryFn: ({ signal }) => eventsApi.promotions(signal, city!),
   });
 }
 

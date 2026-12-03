@@ -30,6 +30,11 @@ async function requestNativeLocationPermission() {
 export async function requestCurrentLocation(
   options: LocationOptions = {},
 ): Promise<Coordinates> {
+  const { latitude, longitude } = await requestLocationFix(options);
+  return [latitude, longitude];
+}
+
+export async function requestLocationFix(options: LocationOptions = {}) {
   if (isNativePlatform()) {
     const permission = await requestNativeLocationPermission();
     if (permission.location !== "granted") {
@@ -41,16 +46,16 @@ export async function requestCurrentLocation(
       maximumAge: options.maximumAge ?? 0,
       timeout: options.timeout ?? 20_000,
     });
-    return [position.coords.latitude, position.coords.longitude];
+    return position.coords;
   }
 
-  return new Promise<Coordinates>((resolve, reject) => {
+  return new Promise<Pick<GeolocationCoordinates, "latitude" | "longitude" | "accuracy">>((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(new Error("GEOLOCATION_UNSUPPORTED"));
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => resolve([coords.latitude, coords.longitude]),
+      ({ coords }) => resolve(coords),
       reject,
       {
         enableHighAccuracy: options.enableHighAccuracy ?? true,

@@ -7,12 +7,14 @@ import { Coordinates } from "@packages/app-core/events/types";
 
 export function EventsMapLayout({
   events,
+  loading,
   distanceKm,
   cityCenter,
   userLocation,
   onUserLocationChange,
 }: {
   events: Event[];
+  loading?: boolean;
   distanceKm: number;
   cityCenter: Coordinates | null;
   userLocation: Coordinates | null;
@@ -49,6 +51,7 @@ export function EventsMapLayout({
       )}
       <EventsMapView
         events={events}
+        loading={loading}
         selectedId={selectedId}
         onSelect={setSelectedId}
         fullScreenOnMobile

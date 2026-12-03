@@ -24,12 +24,18 @@ function ribbon(group:boolean,reduced=false){
  const {DiscoveryDateRibbon}=modules({
   react:{...react,default:react},'react-native':{...symbols('View','Pressable','VirtualizedList'),Platform:{OS:'ios'},StyleSheet:{create:(value:any)=>value,absoluteFill:{}},useWindowDimensions:()=>({width:390,height:844})},
   'react-native-reanimated':{...animated,default:animated,ReduceMotion:{System:'system'},useReducedMotion:()=>reduced,
+   withTiming:(value:unknown)=>value,runOnJS:(callback:Function)=>callback,
+   useAnimatedReaction:(read:()=>boolean,react:(current:boolean,previous:boolean|null)=>void)=>{
+    const current=read(), previous=h.react.useRef(null as boolean|null);
+    h.react.useEffect(()=>{react(current,previous.current);previous.current=current},[current]);
+   },
    useSharedValue:(value:any)=>h.react.useRef({value}).current,useDerivedValue:(derive:()=>unknown)=>({value:derive()}),useAnimatedStyle:(derive:()=>unknown)=>derive(),withSpring:(value:unknown)=>value},
   'lucide-react-native':symbols('CalendarDays','ChevronLeft','RotateCcw'),
   '../data/queries':{useHomeEvents:()=>({data:undefined,isError:false})},
   '../usePreferences':{usePreferences:()=>({copy:(key:string)=>key,language:'en'})},
   '../ui/GlassSurface':{GlassSurface:'GlassSurface',supportsLiquidGlass:false},'../ui/Text':symbols('Text'),'../ui/theme':{colors:{}},
   './DateRibbonMask':symbols('DateRibbonMask'),'./MorphVisibility':symbols('MorphVisibility'),
+  '../ui/useReducedMotionPreference':{useReducedMotionPreference:()=>reduced},
   './searchMorph':{iosSearchOpenSpring:{},iosSearchCloseSpring:{},smoothMorphPhase:()=>1,
    searchMorphGeometry:()=>({searchWidth:350,searchHeight:54,radius:27,searchX:0,searchY:0,sourceScale:1,fieldScaleY:1})},
   './useDateRibbonSound':{useDateRibbonSound:()=>()=>{}},'./useDateRibbonHaptics':{useDateRibbonHaptics:()=>()=>{}},

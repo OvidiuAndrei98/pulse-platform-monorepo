@@ -64,6 +64,14 @@ INSERT INTO user_hidden_event_categories (user_id, category) VALUES ($1, UPPER($
 -- name: ShowEventCategory :exec
 DELETE FROM user_hidden_event_categories WHERE user_id = $1 AND category = UPPER($2);
 
+-- name: GetHomeGenres :one
+SELECT genres FROM user_home_genres WHERE user_id = $1;
+
+-- name: SaveHomeGenres :one
+INSERT INTO user_home_genres (user_id, genres) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET genres = EXCLUDED.genres
+RETURNING genres;
+
 -- name: GetUserBillingDetails :one
 SELECT user_id, billing_type, name, tax_id, registration_number, address, city, county, sector, country, updated_at
 FROM user_billing_details

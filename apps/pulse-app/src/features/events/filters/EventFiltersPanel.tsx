@@ -1,135 +1,165 @@
-import { CalendarDays, Check, ChevronDown, MapPin, SlidersHorizontal, X } from "lucide-react";
-import { useId, useState } from 'react';
-import { motion, useReducedMotion } from "framer-motion";
+import { CalendarDays, Check, ChevronDown, MapPin, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
+import { cityCenters, eventCities } from "@packages/app-core/events/constants";
 import {
-  eventCities,
-  eventDateFilters,
-  eventVibes,
-} from "@packages/app-core/events/constants";
-import { eventCategories } from "@packages/app-core/events/categories";
-import { EventFilters } from "@packages/app-core/events/types";
-import { DiscoveryCalendar } from './DiscoveryCalendar';
-import { ThemedSelect } from '../form/ThemedSelect';
-import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
+  atmospheres, dateFilterLabels, eventTypes, filterOptionLabel, maximumDistance,
+  otherMusic, primaryMusic, settings, setDiscoverySetting, toggleDiscoveryOption,
+} from "@packages/app-core/events/discoveryFilters";
+import type { EventFilters } from "@packages/app-core/events/types";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { DrawerTitle } from "@/components/ui/drawer";
+import { DiscoveryCalendar } from "./DiscoveryCalendar";
+import s from "./discoveryFilters.module.css";
 
-const dateLabelKeys: Record<string, string> = {
-  "See all": "filters.seeAll",
-  Tonight: "filters.tonight",
-  Tomorrow: "filters.tomorrow",
-  "This weekend": "filters.weekend",
-  "Next week": "filters.nextWeek",
-};
-
-export function EventFiltersPanel({
-  filters,
-  onChange,
-  onClose,
-  onReset,
-  onApply,
-  compact = false,
-  distanceReady = true,
-  error = '',
-}: {
+type Props = {
   filters: EventFilters;
   onChange: (filters: EventFilters) => void;
   onClose: () => void;
   onReset: () => void;
   onApply: () => void;
-  compact?: boolean;
-  distanceReady?: boolean;
-  error?:string;
-}) {
-  const { t } = useTranslation();
-  const reduced = useReducedMotion();
-  const [calendarOpen,setCalendarOpen]=useState(false),calendarId=useId();
-  const customDate=filters.date==='Custom'&&!!filters.dateFrom;
-  const toggle = (key: "categories" | "vibes", value: string) => {
-    const values = filters[key];
-    onChange({
-      ...filters,
-      [key]: values.includes(value)
-        ? values.filter((item) => item !== value)
-        : [...values, value],
-    });
+  distanceReady: boolean;
+  error: boolean;
+};
+
+export function EventFiltersPanel({ filters, onChange, onClose, onReset, onApply, distanceReady, error }: Props) {
+  const { t, i18n } = useTranslation();
+  const [dates, setDates] = useState(false);
+  const [location, setLocation] = useState(false);
+  const [genres, setGenres] = useState(false);
+  const [types, setTypes] = useState(false);
+  const [more, setMore] = useState(false);
+  const dateRow = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (error) {
+      setDates(true);
+      dateRow.current?.focus();
+    }
+  }, [error]);
+  const gps = !filters.city && distanceReady && filters.distance > 0;
+  const place = filters.city || t(gps ? "filters.currentLocation" : "filters.allCities");
+  const hiddenCount = otherMusic.filter(value => filters.categories.includes(value)).length;
+  const selectedTypes = eventTypes.filter(value => filters.categories.includes(value));
+  const selectCount = filters.vibes.length;
+  const caption = (values: string[]) => values.length <= 1
+    ? values.map(value => t(filterOptionLabel(value))).join("") || t("filters.any")
+    : t("filters.selected", { count: values.length });
+  const dateLabel = filters.date === "Custom" && filters.dateFrom
+    ? [filters.dateFrom, filters.dateTo === filters.dateFrom ? undefined : filters.dateTo].filter(Boolean)
+      .map(day => new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "short", timeZone: "UTC" })
+        .format(new Date(day + "T12:00:00Z"))).join(" – ")
+    : filters.date === "Tomorrow" || filters.date === "Next week" ? t(dateFilterLabels[filters.date]) : "";
+  const setDate = (date: keyof typeof dateFilterLabels) => {
+    onChange({ ...filters, date, dateFrom: undefined, dateTo: undefined });
+    setDates(false);
   };
-
-  return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center justify-between px-6 pt-5">
-        <motion.div layoutId="filter-morph-inner" className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4 text-primary" strokeWidth={2.2} />
-          <span className="text-sm font-semibold">{t("filters.title")}</span>
-        </motion.div>
-        <button type="button" aria-label={t("common.close")} onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full border border-white/15 bg-white/5">
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <motion.div
-        initial="hidden"
-        animate="show"
-        variants={{ hidden: {}, show: { transition: { staggerChildren: reduced?0:0.05, delayChildren: reduced?0:0.15 } } }}
-        className="min-h-0 flex-1 select-none space-y-6 overflow-y-auto overscroll-contain px-6 pb-4 pt-5"
-      >
-        {!compact && <FilterSection title={t("filters.when")}>
-          <div className="flex flex-wrap gap-2">
-            {eventDateFilters.map((date) => (
-              <FilterChip key={date} active={filters.date === date} onClick={() => {setCalendarOpen(false);onChange({ ...filters, date, dateFrom:undefined,dateTo:undefined });}}>
-                {t(dateLabelKeys[date])}
-              </FilterChip>
-            ))}
-            <FilterChip active={calendarOpen||customDate} expanded={calendarOpen} controls={calendarId} testId="filters-calendar-toggle"
-              label={customDate?`${t('filters.calendar')}: ${filters.dateFrom}${filters.dateTo&&filters.dateTo!==filters.dateFrom?' – '+filters.dateTo:''}`:undefined}
-              onClick={()=>setCalendarOpen(value=>!value)}>
-              <CalendarDays aria-hidden className="h-3.5 w-3.5"/>{t('filters.calendar')}
-              {customDate?<Check aria-hidden className="h-3.5 w-3.5"/>:<ChevronDown aria-hidden className={`h-3.5 w-3.5 ${calendarOpen?'rotate-180':''}`}/>}
-            </FilterChip>
-          </div>
-          <div id={calendarId} hidden={!calendarOpen}>{calendarOpen&&<DiscoveryCalendar from={filters.dateFrom} to={filters.dateTo} onChange={(dateFrom,dateTo)=>onChange({...filters,date:dateFrom?'Custom':'See all',dateFrom,dateTo})}/>}</div>
-        </FilterSection>}
-        {!compact && <FilterSection title={t("filters.city")}>
-          <ThemedSelect label={t('filters.city')} value={filters.city} onChange={city=>onChange({...filters,city})} placeholder={t('filters.allCities')} icon={MapPin} options={[{value:'',label:t('filters.allCities')},...eventCities.map(city=>({value:city,label:city}))]}/>
-        </FilterSection>}
-        <FilterSection title={t("filters.categories")}>
-          <div className="flex flex-wrap gap-2">
-            {eventCategories.map((category) => (
-              <FilterChip key={category} active={filters.categories.includes(category)} onClick={() => toggle("categories", category)}>
-                {filters.categories.includes(category) && <Check className="h-3 w-3" strokeWidth={3} />}
-                {category}
-              </FilterChip>
-            ))}
-          </div>
-        </FilterSection>
-        <FilterSection title={t("filters.vibe")}>
-          <div className="flex flex-wrap gap-2">
-            {eventVibes.map((vibe) => (
-              <FilterChip key={vibe} active={filters.vibes.includes(vibe)} onClick={() => toggle("vibes", vibe)}>
-                {filters.vibes.includes(vibe) && <Check className="h-3 w-3" strokeWidth={3} />}
-                {vibe}
-              </FilterChip>
-            ))}
-          </div>
-        </FilterSection>
-        <FilterSection title={`${t("filters.distance")} · ${t("filters.distanceValue", { distance: filters.distance })}`}>
-          <input aria-label={t('filters.distance')} type="range" min={1} max={50} disabled={!distanceReady} value={filters.distance} onChange={(event) => onChange({ ...filters, distance: Number(event.target.value) })} className="w-full accent-primary disabled:opacity-40" />
-          {!distanceReady&&<p className="text-xs text-muted-foreground">{t('filters.distanceHint')}</p>}
-          <div className="mt-1 flex justify-between text-[11px] text-muted-foreground"><span>{t("filters.distanceValue", { distance: 1 })}</span><span>{t("filters.distanceValue", { distance: 50 })}</span></div>
-        </FilterSection>
-      </motion.div>
-      {error&&<p role="alert" className="shrink-0 px-6 pb-3 text-sm text-red-400">{error}</p>}
-      <div className="relative flex shrink-0 items-center gap-3 border-t border-white/10 px-6 py-4">
-        <button type="button" onClick={()=>{setCalendarOpen(false);onReset();}} className="flex-1 rounded-full border border-white/15 bg-white/5 py-3 text-sm font-medium">{t("common.reset")}</button>
-        <UIActionButton type="button" onClick={()=>{if(!compact&&filters.date==='Custom'&&filters.dateFrom&&!filters.dateTo)setCalendarOpen(true);onApply();}} className="flex-[1.6] py-3 text-xl font-bold">{t("common.applyFilters")}</UIActionButton>
-      </div>
-    </div>
+  const options = (values: readonly string[], key: "categories" | "vibes") => values.map(value =>
+    <Chip key={value} active={filters[key].includes(value)}
+      onClick={() => onChange({ ...filters, [key]: toggleDiscoveryOption(filters[key], value) })}>
+      {t(filterOptionLabel(value))}
+    </Chip>,
   );
+
+  return <>
+    <div className={s.handle} data-testid="sheet-handle" aria-hidden />
+    <header className={s.header}>
+      <DrawerTitle className={s.title}>{t("filters.title")}</DrawerTitle>
+      <button type="button" className={s.reset} onClick={() => { onReset(); setDates(false); setLocation(false); }}>{t("common.reset")}</button>
+      <button type="button" className={s.close} data-testid="filters-close" aria-label={t("common.close")} onClick={onClose}><X size={19} aria-hidden /></button>
+    </header>
+    <div className={s.body} data-testid="filters-scroll">
+      <section>
+        <h3>{t("filters.when")}</h3>
+        <div className={s.chips}>{(["See all", "Tonight", "This weekend"] as const).map(date =>
+          <Chip key={date} active={filters.date === date} onClick={() => setDate(date)}>{t(dateFilterLabels[date])}</Chip>,
+        )}</div>
+        <button ref={dateRow} type="button" className={s.row} data-testid="filters-calendar-toggle" aria-expanded={dates}
+          aria-controls="filters-dates" onClick={() => setDates(value => !value)}>
+          <CalendarDays size={16} aria-hidden /><span>{t("filters.chooseDatesAction")}</span>
+          {dateLabel && <span className={s.value}>{dateLabel}</span>}<ChevronDown size={16} aria-hidden />
+        </button>
+        <Disclosure id="filters-dates" open={dates}>
+          <div className={s.chips}>{(["Tomorrow", "Next week"] as const).map(date =>
+            <Chip key={date} active={filters.date === date} onClick={() => setDate(date)}>{t(dateFilterLabels[date])}</Chip>,
+          )}</div>
+          <DiscoveryCalendar from={filters.dateFrom} to={filters.dateTo} onChange={(dateFrom, dateTo) =>
+            onChange({ ...filters, date: dateFrom ? "Custom" : "See all", dateFrom, dateTo })} />
+        </Disclosure>
+      </section>
+      <section>
+        <button type="button" className={s.row} data-testid="discovery-city-field" aria-expanded={location}
+          aria-controls="filters-location" onClick={() => setLocation(value => !value)}>
+          <MapPin size={17} aria-hidden /><span className={s.sectionLabel}>{t("filters.location")}</span>
+          <span className={s.value}>{place}</span><ChevronDown size={16} aria-hidden />
+        </button>
+        <Disclosure id="filters-location" open={location}>
+          <div className={s.chips} data-testid="discovery-city-field-options">
+            <Chip active={!filters.city && !gps} onClick={() => { onChange({ ...filters, city: "", distance: 0 }); setLocation(false); }}>{t("filters.allCities")}</Chip>
+            {gps && <Chip active onClick={() => setLocation(false)}>{t("filters.currentLocation")}</Chip>}
+            {eventCities.map(city => <Chip key={city} active={city === filters.city}
+              onClick={() => { onChange({ ...filters, city }); setLocation(false); }}>{city}</Chip>)}
+          </div>
+        </Disclosure>
+        {(Boolean(cityCenters[filters.city]) || gps) && <label className={s.distance}>
+          <span>{t(gps ? "filters.currentDistance" : "filters.cityDistance")}</span>
+          <strong>{filters.distance ? t("filters.distanceValue", { distance: filters.distance }) : t("filters.anyDistance")}</strong>
+          <input data-vaul-no-drag data-testid="filter-distance" type="range" min={0} max={maximumDistance} value={filters.distance}
+            aria-valuetext={filters.distance ? t("filters.distanceValue", { distance: filters.distance }) : t("filters.anyDistance")}
+            onChange={event => onChange({ ...filters, distance: Number(event.target.value) })} />
+        </label>}
+      </section>
+      <section>
+        <div className={s.sectionHeading}>
+          <h3>{t("filters.music")}</h3>
+          <button type="button" className={s.moreLink} aria-expanded={genres} aria-controls="filters-genres" onClick={() => setGenres(value => !value)}>
+            {t("filters.allGenres")}{hiddenCount > 0 && ` · ${t("filters.selected", { count: hiddenCount })}`}
+          </button>
+        </div>
+        <div className={s.chips}>{options(primaryMusic, "categories")}</div>
+        <Disclosure id="filters-genres" open={genres}><div className={`${s.chips} ${s.expanded}`}>{options(otherMusic, "categories")}</div></Disclosure>
+      </section>
+      <section>
+        <button type="button" className={s.row} aria-expanded={types} aria-controls="filters-event-types" onClick={() => setTypes(value => !value)}>
+          <span className={s.sectionLabel}>{t("filters.eventType")}</span><span className={s.value}>{caption(selectedTypes)}</span><ChevronDown size={16} aria-hidden />
+        </button>
+        <Disclosure id="filters-event-types" open={types}><div className={s.chips}>{options(eventTypes, "categories")}</div></Disclosure>
+      </section>
+      <section>
+        <button type="button" className={s.row} aria-expanded={more} aria-controls="filters-more" onClick={() => setMore(value => !value)}>
+          <span className={s.sectionLabel}>{t("filters.moreFilters")}</span><span className={s.value}>{selectCount ? t("filters.selected", { count: selectCount }) : t("filters.any")}</span>
+          <ChevronDown size={16} aria-hidden />
+        </button>
+        <Disclosure id="filters-more" open={more}>
+          <h4>{t("filters.atmosphere")}</h4>
+          <div className={s.chips}>{options(atmospheres, "vibes")}</div>
+          <h4>{t("filters.setting")}</h4>
+          <div className={s.chips}>
+            <Chip active={!settings.some(value => filters.vibes.includes(value))} onClick={() => onChange(setDiscoverySetting(filters, ""))}>{t("filters.any")}</Chip>
+            {settings.map(value => <Chip key={value} active={filters.vibes.includes(value)} onClick={() => onChange(setDiscoverySetting(filters, value))}>{t(filterOptionLabel(value))}</Chip>)}
+          </div>
+        </Disclosure>
+      </section>
+    </div>
+    <footer className={s.footer}>
+      {error && <p role="alert">{t("filters.chooseRangeEnd")}</p>}
+      <ActionButton type="button" data-testid="apply-filters" className={s.apply} onClick={onApply}>{t("filters.showEvents")}</ActionButton>
+    </footer>
+  </>;
 }
 
-function FilterSection({ title, children }: { title: string; children: React.ReactNode }) {
-  const reduced=useReducedMotion();
-  return <motion.div variants={{ hidden: { opacity: 0, y: reduced?0:8 }, show: { opacity: 1, y: 0 } }}><p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">{title}</p>{children}</motion.div>;
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return <button type="button" aria-pressed={active} onClick={onClick} className={s.chip}>
+    <Check aria-hidden size={12} className={active ? "" : s.invisible} />{children}
+  </button>;
 }
 
-function FilterChip({ children, active, onClick,expanded,controls,testId,label }: { children: React.ReactNode; active?: boolean; onClick: () => void;expanded?:boolean;controls?:string;testId?:string;label?:string }) {
-  return <button type="button" aria-pressed={expanded===undefined?!!active:undefined} aria-expanded={expanded} aria-controls={controls} aria-label={label} data-testid={testId} onClick={onClick} className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm transition-colors ${active ? "border-primary/60 bg-primary/15 text-white" : "border-white/15 bg-white/5 text-foreground/85 hover:bg-white/10"}`}>{children}</button>;
+function Disclosure({ id, open, children }: { id: string; open: boolean; children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  return <div id={id} inert={!open}>
+    <AnimatePresence initial={false}>
+      {open && <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }}
+        transition={{ duration: reduced ? 0 : .2, ease: [0.2, 0, 0, 1] }} className={s.disclosure}>{children}</motion.div>}
+    </AnimatePresence>
+  </div>;
 }

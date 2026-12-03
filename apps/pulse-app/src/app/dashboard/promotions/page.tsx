@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
+import { localHomeEnabled } from "@/features/events/home/config";
 import {
   type OrganizerProfile,
   type PromotionAvailability,
@@ -404,8 +405,8 @@ function OrganizerPromotions() {
                     ? t("promotions.bannerName")
                     : t("promotions.feedName");
                   const description = option === "home_banner"
-                    ? t("promotions.bannerDescription")
-                    : t("promotions.feedDescription");
+                    ? t(localHomeEnabled ? "localHome.bannerDescription" : "promotions.bannerDescription")
+                    : t(localHomeEnabled ? "localHome.feedDescription" : "promotions.feedDescription");
                   return (
                     <button
                       key={option}

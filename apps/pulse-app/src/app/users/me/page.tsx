@@ -19,6 +19,8 @@ import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
 import { ProfileAvatarUpload } from "@/components/profile/ProfileAvatarUpload";
 import { PersonalDetailsForm } from "@/components/profile/PersonalDetailsForm";
 import { PasswordResetRequest } from "@/components/profile/PasswordResetRequest";
+import { ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
+import settings from "@/components/profile/ProfileSettings.module.css";
 import { LanguagePreferenceRow } from "@/components/profile/LanguagePreferenceRow";
 import { AttendancePrivacyRow } from "@/components/profile/AttendancePrivacyRow";
 import { EventPreferencesRow, HiddenEventCategories } from "@/components/profile/HiddenEventCategories";
@@ -47,6 +49,9 @@ import {
   Sparkles,
   Bookmark,
   ShieldCheck,
+  CircleHelp,
+  FileText,
+  type LucideIcon,
 } from "lucide-react";
 
 type TicketData = {
@@ -234,7 +239,7 @@ export default function MePage() {
   };
 
   return (
-    <div className="relative min-h-screen w-full pb-[110px] text-foreground overflow-y-auto">
+    <div className="relative min-h-screen w-full bg-black pb-[110px] text-foreground overflow-y-auto">
       <div className="app-page-gutter mx-auto max-w-md pt-[max(1.5rem,var(--native-safe-top))] md:max-w-7xl md:pt-8">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-12 items-start">
           <div className="md:col-span-4 md:sticky md:top-16 space-y-6">
@@ -305,9 +310,9 @@ export default function MePage() {
               <h2 className="mb-3 text-lg font-semibold">
                 {t("userProfile.accountSecurity")}
               </h2>
-              <div className="overflow-hidden rounded-[26px] border border-white/10 bg-white/5">
+              <div className={settings.group}>
                 <Row
-                  icon={User}
+                  icon={User} tint="#ff477e"
                   label={t("userProfile.personalDetails")}
                   hint={t("userProfile.personalDetailsHint")}
                   isOpen={activeRow === "details-desktop"}
@@ -321,7 +326,7 @@ export default function MePage() {
                   </div>
                 </Row>
                 <Row
-                  icon={Lock}
+                  icon={Lock} tint="#bf9aff"
                   label={t("userProfile.changePassword")}
                   isOpen={activeRow === "password-desktop"}
                   onClick={() => toggleRow("password-desktop")}
@@ -330,12 +335,12 @@ export default function MePage() {
                     <PasswordResetRequest email={user.properties.email} />
                   </div>
                 </Row>
-                <Row icon={Ticket} label={t('outings.transfers')} onClick={()=>router.push('/ticket-transfers')}/>
+                <Row icon={Ticket} tint="#ffba52" label={t('outings.transfers')} onClick={()=>router.push('/ticket-transfers')}/>
                 <LanguagePreferenceRow />
                 {!isOrganizer && <EventPreferencesRow hiddenCount={hiddenCategoryCount} onOpen={openPreferences} />}
                 <AttendancePrivacyRow />
                 <Row
-                  icon={Trash2}
+                  icon={Trash2} tint="#ff7378"
                   label={t("userProfile.deleteAccount")}
                   danger
                   onClick={openDeleteDialog}
@@ -344,7 +349,7 @@ export default function MePage() {
             </section>
 
             <button
-              className="hidden md:flex mountaineer w-full items-center justify-center gap-2 rounded-[26px] border border-red-500/25 bg-red-500/10 px-4 py-3.5 text-sm font-semibold text-red-400 transition hover:bg-red-500/15"
+              className={`${settings.logout} hidden md:flex`}
               onClick={handleLogout}
             >
               <LogOut className="h-4 w-4" /> {t("userProfile.logout")}
@@ -568,9 +573,9 @@ export default function MePage() {
                 <h2 className="mb-3 text-lg font-semibold">
                   {t("userProfile.accountSecurity")}
                 </h2>
-                <div className="overflow-hidden rounded-[26px] border border-white/10 bg-white/5">
+                <div className={settings.group}>
                   <Row
-                    icon={User}
+                    icon={User} tint="#ff477e"
                     label={t("userProfile.personalDetails")}
                     hint={t("userProfile.personalDetailsHint")}
                     isOpen={activeRow === "details-mobile"}
@@ -584,7 +589,7 @@ export default function MePage() {
                     </div>
                   </Row>
                   <Row
-                    icon={Lock}
+                    icon={Lock} tint="#bf9aff"
                     label={t("userProfile.changePassword")}
                     isOpen={activeRow === "password-mobile"}
                     onClick={() => toggleRow("password-mobile")}
@@ -593,12 +598,12 @@ export default function MePage() {
                       <PasswordResetRequest email={user.properties.email} />
                     </div>
                   </Row>
-                  <Row icon={Ticket} label={t('outings.transfers')} onClick={()=>router.push('/ticket-transfers')}/>
+                  <Row icon={Ticket} tint="#ffba52" label={t('outings.transfers')} onClick={()=>router.push('/ticket-transfers')}/>
                 <LanguagePreferenceRow />
                   {!isOrganizer && <EventPreferencesRow hiddenCount={hiddenCategoryCount} onOpen={openPreferences} />}
                   <AttendancePrivacyRow />
                   <Row
-                    icon={Trash2}
+                    icon={Trash2} tint="#ff7378"
                     label={t("userProfile.deleteAccount")}
                     danger
                     onClick={openDeleteDialog}
@@ -611,9 +616,9 @@ export default function MePage() {
               <h2 className="mb-3 text-lg font-semibold md:text-sm md:font-medium md:text-muted-foreground">
                 {t("userProfile.supportLegal")}
               </h2>
-              <div className="overflow-hidden rounded-[26px] border border-white/10 bg-white/5">
+              <div className={settings.group}>
                 <Row
-                  icon={ChevronRight}
+                  icon={CircleHelp} tint="#42adff"
                   label={t("userProfile.helpSupport")}
                   hint={t("userProfile.helpHint")}
                   isOpen={activeRow === "help"}
@@ -623,13 +628,13 @@ export default function MePage() {
                     {t("userProfile.helpText")}
                   </p>
                 </Row>
-                <Row icon={ChevronRight} label={t("userProfile.terms")} onClick={() => router.push("/legal/terms")} />
-                <Row icon={ChevronRight} label={t("userProfile.privacy")} onClick={() => router.push("/legal/privacy")} />
+                <Row icon={FileText} tint="#bac2d0" label={t("userProfile.terms")} onClick={() => router.push("/legal/terms")} />
+                <Row icon={ShieldCheck} tint="#53d98a" label={t("userProfile.privacy")} onClick={() => router.push("/legal/privacy")} />
               </div>
             </section>
 
             <button
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3.5 text-sm font-semibold text-red-400 transition hover:bg-red-500/15 md:hidden"
+              className={`${settings.logout} flex md:hidden`}
               onClick={handleLogout}
             >
               <LogOut className="h-4 w-4" /> {t("userProfile.logout")}
@@ -672,7 +677,8 @@ export default function MePage() {
 
 // COMPONENTA ROW MODIFICATĂ PENTRU A SUPORTA DESCHIDEREA SMOOTH
 function Row({
-  icon: Icon,
+  icon,
+  tint,
   label,
   hint,
   danger,
@@ -680,7 +686,8 @@ function Row({
   onClick,
   children,
 }: {
-  icon: React.ComponentType<{ className?: string }>;
+  icon: LucideIcon;
+  tint: string;
   label: string;
   hint?: string;
   danger?: boolean;
@@ -691,45 +698,17 @@ function Row({
   const isExpandable = !!children;
 
   return (
-    <div className="border-b border-white/5 last:border-b-0">
-      {/* Zona superioară interactivă (Butonul standard) */}
-      <button
+    <div>
+      <ProfileSettingsRow
+        icon={icon}
+        tint={tint}
+        label={label}
+        hint={isOpen ? undefined : hint}
+        danger={danger}
         onClick={onClick}
         disabled={!onClick}
-        className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition ${
-          onClick
-            ? "hover:bg-white/[0.04] cursor-pointer"
-            : "cursor-default"
-        } ${danger ? "text-red-400" : "text-white"}`}
-      >
-        <span
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${danger ? "bg-red-500/10" : "bg-white/5"}`}
-        >
-          <Icon
-            className={`h-4 w-4 ${danger ? "text-red-400" : "text-muted-foreground"}`}
-          />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{label}</p>
-          {hint && !isOpen && (
-            <p className="truncate text-[11px] text-muted-foreground mt-0.5">
-              {hint}
-            </p>
-          )}
-        </div>
-
-        {/* Schimbăm direcția iconiței/săgeții în funcție de starea acordionului */}
-        {isExpandable && (
-          <motion.div
-            animate={{ rotate: isOpen ? 90 : 0 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
-          >
-            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-          </motion.div>
-        )}
-      </button>
-
-      {/* Zona care se lasă în jos la click */}
+        aria-expanded={isExpandable ? !!isOpen : undefined}
+      />
       <AnimatePresence initial={false}>
         {isOpen && children && (
           <motion.div

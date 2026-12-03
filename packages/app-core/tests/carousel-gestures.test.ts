@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { carouselCardAction, dismissCarouselDrag, verticalCarouselDrag } from '@packages/app-core/events/map/carouselGestures';
+import { carouselAxis, carouselIndex, carouselNeedsSettle, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, isIPhoneBrowser, mapCardPresentation, mapCardToggleBounds } from '@packages/app-core/events/map/carouselGestures';
 import { selectCalendarDay } from '@packages/app-core/events/discoveryFilters';
 
 test('calendar uses two taps for both a range and a single day',()=>{
@@ -9,14 +9,92 @@ test('calendar uses two taps for both a range and a single day',()=>{
   assert.deepEqual(selectCalendarDay(first.dateFrom,first.dateTo,'2026-11-01',true),{dateFrom:'2026-11-01',dateTo:'2026-11-01'});
   assert.deepEqual(selectCalendarDay(first.dateFrom,first.dateTo,'2026-10-31',true),{dateFrom:'2026-10-31',dateTo:'2026-11-01'});
 });
-test('map cards select inactive neighbors and open only the active event',()=>{
-  assert.equal(carouselCardAction('b','a'),'select');
-  assert.equal(carouselCardAction('b','b'),'open');
-  assert.equal(carouselCardAction('b',null),'select');
+test('map carousel selection follows event identity when results reorder or shrink', () => {
+  const first = { id: 'a' }, middle = { id: 'b' }, last = { id: 'c' };
+  assert.equal(carouselIndex([last, first, middle], 'c', 2), 0);
+  assert.equal(carouselIndex([first, middle], 'c', 2), 1);
+  assert.equal(carouselIndex([first, last], 'b', 1), 1);
+  assert.equal(carouselIndex([], 'c', 2), 0);
 });
-test('carousel dismiss gesture is deliberate downward movement, never horizontal browsing',()=>{
-  assert.equal(verticalCarouselDrag(0,13),true);
-  assert.equal(dismissCarouselDrag(0,47),false);
-  assert.equal(dismissCarouselDrag(0,48),true);
-  for(const [dx,dy] of [[80,60],[100,1],[20,-80],[0,0],[40,40]])assert.equal(dismissCarouselDrag(dx!,dy!),false);
+test('short interruptions preserve the original target and fast releases can reverse it', () => {
+  assert.equal(carouselReleaseTarget({ progress: .5, target: 1 }, .42, -.5, 112), 1);
+  assert.equal(carouselReleaseTarget({ progress: .5, target: 0 }, .56, .5, 112), 0);
+  assert.equal(carouselReleaseTarget({ progress: 1, target: 1 }, .9, -5, 112), 0);
+  assert.equal(carouselReleaseTarget({ progress: 0, target: 0 }, .4, .5, 112), 1);
+  assert.equal(carouselReleaseTarget({ progress: 1, target: 1 }, .6, 0, 112), 0);
+});
+test('a distant map selection keeps independent visible and target windows bounded', () => {
+  assert.deepEqual(carouselRailWindow(75, 4, 70), [2,3,4,5,6,68,69,70,71,72]);
+  assert.deepEqual(carouselRailWindow(3, 0, 2), [0,1,2]);
+  assert.deepEqual(carouselRailWindow(0, 0, 0), []);
+});
+test('reordering keeps the fractional position of the same visible event', () => {
+  assert.ok(Math.abs(carouselRebase(1.2, ['a','b','c'], ['b','c','a'], 2) - .2) < .001);
+  assert.equal(carouselRebase(1.2, ['a','b','c'], ['a','c'], 1), 1);
+});
+test('invalid input cannot send non-finite geometry to the native view', () => {
+  const frame = mapCardPresentation(NaN, Infinity, NaN, -10, Infinity, false);
+  assert.ok(Object.values(frame).every(Number.isFinite));
+  assert.ok(frame.width > 0 && frame.height > 0 && frame.radius > 0);
+});
+test('a rest release does not bounce again and an actual slow return is more damped', () => {
+  assert.equal(carouselNeedsSettle(1, 1), false);
+  assert.equal(carouselNeedsSettle(0, 0), false);
+  assert.equal(carouselNeedsSettle(.75, 1), true);
+  const tap = carouselPresentationSpring(1);
+  const cancelledDrag = carouselPresentationSpring(1, 0);
+  const flick = carouselPresentationSpring(1, 10);
+  assert.equal(tap.mass, 1);
+  assert.equal(tap.velocity, undefined);
+  assert.ok(cancelledDrag.damping > tap.damping);
+  assert.equal(cancelledDrag.velocity, 0);
+  assert.equal(flick.damping, tap.damping);
+  assert.equal(flick.velocity, 6);
+});
+test('the first movement selects one carousel axis and iPhone detection excludes iPad', () => {
+  assert.equal(carouselAxis(12, 12, true), 'horizontal');
+  assert.equal(carouselAxis(4, -12, false), 'vertical');
+  assert.equal(carouselAxis(12, 4, false), 'ignored');
+  assert.equal(isIPhoneBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), true);
+  assert.equal(isIPhoneBrowser('Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)'), false);
+  assert.equal(isIPhoneBrowser('Mozilla/5.0 (Linux; Android 15)'), false);
+});
+
+test('the card changes aspect continuously and scales artwork around its bottom centre', () => {
+  const dimensions = [330, 160, 118, 44] as const;
+  const closed = mapCardPresentation(0, ...dimensions, false);
+  const open = mapCardPresentation(1, ...dimensions, false);
+  assert.equal(closed.height, 44);
+  assert.equal(closed.artworkOpacity, 0);
+  assert.equal(closed.pillOpacity, 1);
+  assert.equal(open.height, 160);
+  assert.equal(open.artworkOpacity, 1);
+  assert.equal(open.pillOpacity, 0);
+  for (const p of [.75, .5, .25]) {
+    const frame = mapCardPresentation(p, ...dimensions, false);
+    assert.equal(frame.width, frame.scale * 330);
+    assert.equal(frame.height, 44 + 116 * p);
+    assert.ok(frame.artworkOpacity < .9 || frame.pillOpacity < .1);
+    assert.ok(frame.artworkOpacity + frame.pillOpacity > .2, 'the surface is never visually empty');
+  }
+  const mid = mapCardPresentation(.75, ...dimensions, false);
+  const toggle = mapCardToggleBounds(.75, mid, 390, 330, 160);
+  assert.equal(toggle.height, 44);
+  assert.equal(toggle.left + toggle.width / 2, 195 + (330 / 2 - 27) * mid.scale);
+  assert.equal(mapCardPresentation(.5, ...dimensions, true).scale, 1);
+});
+
+test('the cover fades in early and the pill label yields before the event details', () => {
+  for (const reduced of [false, true]) {
+    const frame = (p: number) => mapCardPresentation(p, 330, 160, 118, 44, reduced);
+    assert.ok(frame(.12).artworkOpacity > 0);
+    assert.equal(frame(.12).detailsOpacity, 0);
+    assert.equal(frame(1).detailsOpacity, 1);
+    for (let step = 0; step <= 100; step++) {
+      const { artworkOpacity, detailsOpacity, pillOpacity } = frame(step / 100);
+      assert.ok(artworkOpacity + pillOpacity > .2, 'no visually empty interval in either direction');
+      assert.ok(detailsOpacity <= artworkOpacity, 'details never outrun the cover');
+      assert.ok(detailsOpacity === 0 || pillOpacity === 0, 'the two labels never overlap');
+    }
+  }
 });

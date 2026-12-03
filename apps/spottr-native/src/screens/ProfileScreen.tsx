@@ -1,18 +1,18 @@
 import { openAccountPage } from '../navigation/accountNavigation';
 import { AccentPressable } from '../ui/AccentPressable';
 import { GlassPressable } from '../ui/GlassPressable';
-import { FormInput as TextInput, formStyles } from '../ui/FormInput';
+import { FormInput } from '../ui/FormInput';
 import { uploadProfileAvatar } from "../profile/avatar";
 import { DeleteAccountSheet } from "../profile/DeleteAccountSheet";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
-  Platform,
   Pressable as NativePressable,
   ScrollView,
   StyleSheet,
   Switch,
+  type TextInputInstance,
   View,
 } from "react-native";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
@@ -359,9 +359,11 @@ export function ProfileScreen() {
         <View style={{ gap: 12 }}>
           <Text style={s.section}>{copy("userProfile.accountSecurity")}</Text>
           <View testID="profile-account-settings" style={s.panel}>
-            <Row icon={Ticket} title={copy('outings.transfers')} onPress={()=>navigation.navigate('TicketTransfers')}/>
+            <Row icon={Ticket} tileColor="#ffba52" title={copy('outings.transfers')} onPress={()=>navigation.navigate('TicketTransfers')}/>
             <Row
               testID="profile-details-toggle"
+              separator
+              tileColor="#ff477e"
               icon={UserRound}
               title={copy("userProfile.personalDetails")}
               hint={copy("userProfile.personalDetailsHint")}
@@ -369,29 +371,30 @@ export function ProfileScreen() {
               onPress={() => toggle("details")}
             />
             <ProfileDisclosure expanded={row === "details"} testID="profile-details-content">
-              <View style={s.form}>
-                <Text style={formStyles.profileLabel}>{copy("profile.displayName")}</Text>
-                <TextInput variant="profile"
-                  invalid={notices.details?.key === "profile.displayNameTooShort"}
-                  accessibilityLabel={copy("profile.displayName")}
-                  value={username}
-                  onChangeText={value => { setUsername(value); clearNotice("details"); }}
-                  editable={!busy}
-                  maxLength={50}
-                  style={s.input}
-                />
-                {notices.details?.key === "profile.displayNameTooShort" && <ProfileFeedback action="details" notice={notices.details} />}
-                <Text style={formStyles.profileLabel}>{copy("profile.bio")}</Text>
-                <TextInput variant="profile"
-                  placeholder={copy("profile.bioPlaceholder")}
-                  accessibilityLabel={copy("profile.bio")}
-                  value={bio}
-                  onChangeText={value => { setBio(value); clearNotice("details"); }}
-                  editable={!busy}
-                  maxLength={500}
-                  multiline
-                  style={[s.input, { minHeight: 84 }]}
-                />
+              <View style={s.detailsForm}>
+                <View style={s.detailFields}>
+                  <PersonalDetailField
+                    label={copy("profile.displayName")}
+                    invalid={notices.details?.key === "profile.displayNameTooShort"}
+                    value={username}
+                    onChangeText={value => { setUsername(value); clearNotice("details"); }}
+                    editable={!busy}
+                    maxLength={50}
+                  />
+                  {notices.details?.key === "profile.displayNameTooShort" && (
+                    <View style={s.fieldError}><ProfileFeedback action="details" notice={notices.details} /></View>
+                  )}
+                  <View style={s.fieldDivider} />
+                  <PersonalDetailField
+                    label={copy("profile.bio")}
+                    placeholder={copy("profile.bioPlaceholder")}
+                    value={bio}
+                    onChangeText={value => { setBio(value); clearNotice("details"); }}
+                    editable={!busy}
+                    maxLength={500}
+                    multiline
+                  />
+                </View>
                 <AuthButton
                   testID="profile-details-save"
                   compact
@@ -413,6 +416,7 @@ export function ProfileScreen() {
             </ProfileDisclosure>
             <Row
               testID="profile-password-toggle"
+              tileColor="#bf9aff"
               separator
               icon={Lock}
               title={copy("userProfile.changePassword")}
@@ -442,10 +446,11 @@ export function ProfileScreen() {
             </ProfileDisclosure>
             <Row
               testID="profile-language-toggle"
+              tileColor="#42adff"
               separator
               icon={Globe2}
               title={copy("profile.language")}
-              hint={language === "ro" ? "Română" : "English"}
+              value={language === "ro" ? "Română" : "English"}
               disabled={busy}
               expanded={row === "language"}
               onPress={() => toggle("language")}
@@ -461,7 +466,7 @@ export function ProfileScreen() {
                     aria-checked={language === value}
                     disabled={busy}
                     onPress={() => void selectLanguage(value)}
-                    style={({ pressed }) => [s.languageOption, { backgroundColor: language === value ? "#ff004414" : pressed ? "#ffffff08" : "transparent", opacity: busy ? 0.5 : 1 }]}
+                    style={({ pressed }) => [s.languageOption, language === value && s.settingsSelected, pressed && s.settingsPressed, busy && s.settingsDisabled]}
                   >
                     <Text style={{ color: language === value ? colors.accent : colors.text, fontSize: 14 }}>{value === "ro" ? "Română" : "English"}</Text>
                     {language === value && <Check size={17} color={colors.accent} />}
@@ -475,6 +480,7 @@ export function ProfileScreen() {
               <Row
                 separator
                 icon={SlidersHorizontal}
+                tileColor="#ff9f3c"
                 title={copy("hiddenCategories.preferencesTitle")}
                 hint={
                   hidden.data?.length
@@ -489,6 +495,7 @@ export function ProfileScreen() {
             <Row
               separator
               icon={UsersRound}
+              tileColor="#53d98a"
               title={copy("profile.attendancePrivacy")}
               hint={copy(
                 user.showAttendancePublicly
@@ -513,6 +520,7 @@ export function ProfileScreen() {
             {notices.privacy && <View style={s.rowFeedback}><ProfileFeedback action="privacy" notice={notices.privacy} /></View>}
             <Row
               testID="profile-delete-account"
+              tileColor="#ff7378"
               separator
               icon={Trash2}
               title={copy("userProfile.deleteAccount")}
@@ -526,6 +534,7 @@ export function ProfileScreen() {
           <View testID="profile-support-settings" style={s.panel}>
             <Row
               testID="profile-help-toggle"
+              tileColor="#42adff"
               icon={CircleHelp}
               title={copy("userProfile.helpSupport")}
               hint={copy("userProfile.helpHint")}
@@ -540,31 +549,33 @@ export function ProfileScreen() {
             <Row
               separator
               icon={FileText}
+              tileColor="#bac2d0"
               title={copy("userProfile.terms")}
               onPress={() => navigation.navigate('Legal', { document: 'terms' })}
             />
             <Row
               separator
               icon={ShieldCheck}
+              tileColor="#53d98a"
               title={copy("userProfile.privacy")}
               onPress={() => navigation.navigate('Legal', { document: 'privacy' })}
             />
           </View>
         </View>
         {link.error && <AuthMessage text={copy("feedback.actionFailed")} />}
-        <AccentPressable fallback={Pressable} glassColor="rgba(0, 0, 0, 0.15)" testID="profile-logout"
+        <NativePressable testID="profile-logout"
           accessibilityRole="button"
           onPress={() => {
             void auth.controller.logout();
             navigation.navigate("Tabs", { screen: "Home" });
           }}
-          style={[s.logout, Platform.OS === 'ios' && { alignSelf: 'stretch', height: 48 }]}
+          style={({ pressed }) => [s.panel, s.logout, pressed && s.settingsPressed]}
         >
           <LogOut color="#f87171" size={16} />
           <Text style={{ color: "#f87171", fontSize: 14, fontWeight: "600" }}>
             {copy("userProfile.logout")}
           </Text>
-        </AccentPressable>
+        </NativePressable>
         <Text style={{ color: "#ffffff66", textAlign: "center", fontSize: 10 }}>
           SPOTTR
         </Text>
@@ -587,6 +598,36 @@ export function ProfileScreen() {
     </>
   );
 }
+type PersonalDetailFieldProps = Pick<
+  React.ComponentProps<typeof FormInput>,
+  "multiline" | "invalid" | "editable" | "value" | "onChangeText" | "maxLength" | "placeholder"
+> & { label: string };
+
+function PersonalDetailField({ label, multiline, invalid, ...input }: PersonalDetailFieldProps) {
+  const ref = useRef<TextInputInstance>(null);
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={s.detailField}>
+      {(focused || invalid) && <View pointerEvents="none" style={[s.fieldMark, invalid && { backgroundColor: colors.danger }]} />}
+      <Text accessible={false} onPress={() => ref.current?.focus()} style={[s.fieldLabel, focused && s.fieldLabelFocused]}>
+        {label}
+      </Text>
+      <FormInput
+        {...input}
+        ref={ref}
+        variant="bare"
+        focusOwner="container"
+        accessibilityLabel={label}
+        invalid={invalid}
+        multiline={multiline}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={[s.fieldValue, multiline && s.bioValue]}
+      />
+    </View>
+  );
+}
+
 function ProfileFeedback({ action, notice }: { action: ProfileAction; notice?: ProfileNotice }) {
   const { copy } = usePreferences();
   if (!notice) return null;
@@ -603,6 +644,8 @@ function ProfileFeedback({ action, notice }: { action: ProfileAction; notice?: P
 }
 function Row({
   icon: Icon,
+  tileColor,
+  value,
   title,
   hint,
   onPress,
@@ -614,6 +657,8 @@ function Row({
   testID,
 }: {
   icon: LucideIcon;
+  tileColor?: string;
+  value?: string;
   title: string;
   hint?: string;
   onPress?: () => void;
@@ -630,25 +675,21 @@ function Row({
     return () => cancelAnimation(rotation);
   }, [expanded, rotation]);
   const chevronMotion = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
-  const foreground = danger ? "#f87171" : expanded ? colors.accent : colors.text;
+  const foreground = danger ? "#f87171" : colors.text;
   const content = (
     <>
-      <View style={s.rowIcon}>
-        <Icon size={19} color={danger || expanded ? foreground : colors.muted} />
+      <View style={tileColor ? s.settingsTile : s.rowIcon}>
+        <Icon size={tileColor ? 20 : 19} color={tileColor ?? (danger || expanded ? foreground : colors.muted)} />
       </View>
       <View style={{ flex: 1 }}>
         <Text
-          style={{
-            color: foreground,
-            fontSize: 14,
-            lineHeight: 20,
-            fontWeight: "600",
-          }}
+          style={[tileColor ? s.settingsLabel : s.rowLabel, { color: foreground }]}
         >
           {title}
         </Text>
         {hint && <Text style={s.hint}>{hint}</Text>}
       </View>
+      {value && <Text style={s.settingsValue}>{value}</Text>}
       {trailing ?? <Animated.View style={chevronMotion}><ChevronRight size={16} color={expanded ? colors.accent : colors.muted} /></Animated.View>}
     </>
   );
@@ -663,12 +704,12 @@ function Row({
           aria-expanded={expanded}
           onPress={onPress}
           disabled={disabled}
-          style={({ pressed }) => [s.row, { backgroundColor: expanded ? "#ff00440a" : pressed ? "#ffffff08" : "transparent", opacity: disabled ? 0.5 : 1 }]}
+          style={({ pressed }) => [s.row, tileColor && s.settingsRow, expanded && s.settingsSelected, pressed && s.settingsPressed, disabled && s.settingsDisabled]}
         >
           {content}
         </NativePressable>
       ) : (
-        <View style={s.row}>{content}</View>
+        <View style={[s.row, tileColor && s.settingsRow]}>{content}</View>
       )}
     </View>
   );
@@ -715,11 +756,20 @@ const s = StyleSheet.create({
   more: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   hint: { fontSize: 12, lineHeight: 18, color: colors.muted, marginTop: 3 },
   panel: {
-    borderRadius: 22,
-    backgroundColor: "#09090b",
+    borderRadius: 26,
+    borderCurve: "continuous",
+    backgroundColor: "#1c1c1e",
     overflow: "hidden",
   },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: "#ffffff0a", marginLeft: 48, marginRight: 16 },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: "#38383a", marginLeft: 54, marginRight: 14 },
+  settingsRow: { minHeight: 50, paddingVertical: 9, paddingHorizontal: 14 },
+  settingsSelected: { backgroundColor: "#252527" },
+  settingsPressed: { backgroundColor: "#303032" },
+  settingsDisabled: { opacity: 0.5 },
+  settingsTile: { width: 28, height: 28, flexShrink: 0, borderRadius: 8, borderCurve: "continuous", backgroundColor: "#121214", alignItems: "center", justifyContent: "center" },
+  settingsLabel: { fontSize: 16, lineHeight: 22, fontWeight: "500" },
+  settingsValue: { maxWidth: "44%", color: colors.muted, fontSize: 15, textAlign: "right" },
+  rowLabel: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -755,7 +805,16 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#ffffff1a",
   },
-  input: formStyles.profile,
+  detailsForm: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16, gap: 12 },
+  detailFields: { backgroundColor: "#29292c", borderRadius: 17, borderCurve: "continuous", overflow: "hidden" },
+  detailField: { paddingHorizontal: 15, paddingVertical: 11, gap: 2 },
+  fieldLabel: { color: "#b4b4bb", fontSize: 13, lineHeight: 18, fontWeight: "500" },
+  fieldLabelFocused: { color: colors.text },
+  fieldValue: { minHeight: 28, padding: 0, borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", color: colors.text, fontFamily: "Inter_400Regular", fontSize: 16, lineHeight: 24 },
+  bioValue: { minHeight: 72, paddingVertical: 0, textAlignVertical: "top" },
+  fieldDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 15, backgroundColor: "#46464a" },
+  fieldMark: { position: "absolute", start: 5, top: 14, bottom: 14, width: 2, borderRadius: 1, backgroundColor: "#aaaab1" },
+  fieldError: { paddingHorizontal: 15, paddingBottom: 10 },
   form: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20, gap: 10 },
   languageMenu: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 4 },
   languageOption: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
@@ -763,14 +822,12 @@ const s = StyleSheet.create({
   rowFeedback: { paddingHorizontal: 16, paddingBottom: 16 },
   help: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20, marginTop: 0, lineHeight: 20 },
   logout: {
-    padding: 14,
-    borderRadius: 16,
+    minHeight: 50,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
     flexDirection: "row",
     gap: 8,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#ef44441a",
-    borderWidth: 1,
-    borderColor: "#ef444440",
   },
 });

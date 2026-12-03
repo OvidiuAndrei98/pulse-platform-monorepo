@@ -35,6 +35,7 @@ export type Event = Pick<
   | "externalTicketUrl"
 > & {
   status?: string;
+  stats?: { isFavorited?: boolean; goingCount?: number };
   ticketCatalogIncomplete?: boolean;
   giftPurchasesAvailable?:boolean;
   ticketTypes: Ticket[];
@@ -49,8 +50,13 @@ export type EventFilters = {
   category?: string;
   vibe?: string;
   city?: string;
+  homeCity?: string;
   startsAfter?: string;
   startsBefore?: string;
+  latMin?: number;
+  latMax?: number;
+  lonMin?: number;
+  lonMax?: number;
 };
 
 export const categories = [
@@ -95,10 +101,15 @@ export function httpUrl(value: unknown): string | undefined {
 }
 
 export function normalizeEvent(value: unknown): Event | null {
+  return normalizeCatalogEvent(value, false);
+}
+
+export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean): Event | null {
   const data = record(value);
   if (!isEventId(data.id)) return null;
   const tickets = Array.isArray(data.ticketTypes) ? data.ticketTypes : [];
   const artists = Array.isArray(data.lineup) ? data.lineup : [];
+  const stats = record(data.stats);
   const lat = finite(data.latitude),
     lon = finite(data.longitude);
   const ticketTypes = tickets.flatMap((value) => {
@@ -115,6 +126,10 @@ export function normalizeEvent(value: unknown): Event | null {
   return {
     id: data.id.toLowerCase(),
     status: string(data.status),
+    ...(includeHomeStats && data.stats ? { stats: {
+      isFavorited: typeof stats.isFavorited === 'boolean' ? stats.isFavorited : undefined,
+      goingCount: typeof stats.goingCount === 'number' && Number.isSafeInteger(stats.goingCount) && stats.goingCount >= 0 ? stats.goingCount : undefined,
+    } } : {}),
     ...(data.ticketTypes !== null && !Array.isArray(data.ticketTypes) || ticketTypes.length !== tickets.length ? {ticketCatalogIncomplete:true} : {}),
     organizerId: string(data.organizerId),
     title: string(data.title),

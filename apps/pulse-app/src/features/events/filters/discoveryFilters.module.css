@@ -1,0 +1,112 @@
+.sheet {
+  --filter-gutter: clamp(16px, 5vw, 22px);
+  --filter-divider: rgb(255 255 255 / 8%);
+  --filter-muted: #aaa7b0;
+  --filter-surface: #111113;
+  margin-inline: auto;
+  width: min(100%, 520px);
+  max-height: min(760px, calc(100dvh - max(24px, env(safe-area-inset-top)) - 12px));
+  border-radius: 30px 30px 0 0;
+  border-color: var(--filter-divider);
+  background: var(--filter-surface);
+  color: #f6f5f7;
+}
+
+.backdrop { background: rgb(0 0 0 / 65%); backdrop-filter: none; }
+.sheet[data-vaul-drawer], .backdrop[data-vaul-overlay] { animation-duration: 320ms; }
+.sheet[data-vaul-drawer][data-state="closed"], .backdrop[data-vaul-overlay][data-state="closed"] { animation-duration: 250ms; }
+.sheet button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+
+.handle {
+  flex: none;
+  width: 36px;
+  height: 4px;
+  margin: 10px auto 4px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 36%);
+}
+
+.header,
+.footer {
+  flex: none;
+  padding-inline: var(--filter-gutter);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+}
+
+.title { flex: 1; font-size: 25px; font-weight: 600; }
+.reset { min-height: 44px; padding-inline: 5px; font-size: 14px; color: var(--filter-muted); }
+.close { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #232326; }
+
+.body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px var(--filter-gutter) 12px;
+}
+
+.body section { padding-block: 9px; }
+.body section + section { border-top: 1px solid var(--filter-divider); }
+.body h3, .sectionLabel { font-size: 16px; font-weight: 600; }
+.body h3 { margin-bottom: 8px; }
+.body h4 { margin: 10px 0 7px; color: var(--filter-muted); font-size: 14px; font-weight: 500; }
+.sectionHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.moreLink { min-height: 36px; text-align: end; color: var(--filter-muted); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 42px;
+  padding: 6px clamp(8px, 2.4vw, 12px);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #202023;
+  font-size: 14px;
+  text-align: start;
+}
+.chip[aria-pressed="true"] { border-color: rgb(255 0 74 / 40%); background: rgb(255 0 74 / 14%); }
+.chip svg, .row svg { flex: none; }
+.chip svg { color: #ff527e; }
+.invisible { visibility: hidden; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  text-align: start;
+  font-size: 14px;
+}
+.row svg { color: var(--filter-muted); }
+.row span:first-of-type { flex: 1; }
+.row[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.value { color: var(--filter-muted); text-align: end; }
+.disclosure { overflow: clip; }
+.expanded { padding-top: 8px; }
+.distance { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-top: 8px; color: var(--filter-muted); font-size: 13px; }
+.distance strong { color: #f6f5f7; font-weight: 500; }
+.distance input { width: 100%; min-height: 28px; accent-color: var(--color-primary, #ff0044); }
+.footer { padding-top: 12px; padding-bottom: max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--filter-divider); }
+.footer p { margin-bottom: 8px; color: #ff9aaf; font-size: 14px; }
+.apply { width: 100%; min-height: 52px; border-radius: 999px; font-size: 16px; font-weight: 600; }
+.count { position: absolute; top: -3px; right: -3px; min-width: 17px; padding-inline: 2px; border-radius: 999px; background: #d9003a; color: white; font-size: 11px; line-height: 17px; text-align: center; }
+
+@media (min-width: 768px) {
+  .sheet { width: min(520px, calc(100% - 32px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet[data-vaul-drawer], .sheet[data-vaul-drawer][data-state="closed"],
+  .backdrop[data-vaul-overlay], .backdrop[data-vaul-overlay][data-state="closed"] {
+    animation-duration: 1ms;
+    transition-duration: 1ms !important;
+  }
+}

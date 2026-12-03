@@ -3,9 +3,12 @@ const {withBrowser}=require('./browser-harness.cjs');
 
 withBrowser(async({base,call,evaluate,until,click,input,delay,capture,errors})=>{
   const next=!!process.env.MAP_TEST_URL,origin=process.env.MAP_TEST_URL||base;
+  const recording = Boolean(process.env.RECORD_DISCOVER_FILTERS);
   assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
-  await call('Emulation.setDeviceMetricsOverride',{width:1152,height:900,deviceScaleFactor:1,mobile:false});
-  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await call('Emulation.setDeviceMetricsOverride', recording
+    ? {width:320,height:680,deviceScaleFactor:1,mobile:true}
+    : {width:1152,height:900,deviceScaleFactor:1,mobile:false});
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:process.env.RECORD_DISCOVER_FILTERS?'no-preference':'reduce'}]});
   await call('Page.addScriptToEvaluateOnNewDocument',{source:`(${function mock(){
     localStorage.removeItem('spottr-native.session.v1');localStorage.removeItem('pulse_token');localStorage.setItem('i18nextLng','en');
     const original=fetch.bind(window);window.__discovery={requests:[]};
@@ -17,128 +20,152 @@ withBrowser(async({base,call,evaluate,until,click,input,delay,capture,errors})=>
       if(route==='/promotions/active')return reply([]);return reply([]);
     };
   }.toString()})();`});
-  await call('Page.navigate',{url:origin+'/events'});await delay(650);await until(`document.querySelector('[data-testid="discovery-search"]')`);
+  await evaluate(`location.href=${JSON.stringify(origin+'/events')}`);
+  await until(`document.body?.innerText.includes('House event 1')`, 55000);
   const centeredFilter=await evaluate(`(()=>{const button=document.querySelector('[data-testid="event-filters"]'),icon=button.querySelector('svg'),r=button.getBoundingClientRect(),s=icon.getBoundingClientRect();return Math.abs(r.x+r.width/2-s.x-s.width/2)<1&&Math.abs(r.y+r.height/2-s.y-s.height/2)<1;})()`);
   assert.equal(centeredFilter,true,'Filter icon stays centered in the Glass fallback');
-  await input('discovery-search','House');
-  await until(`window.__discovery.requests.some(q=>q.q==='House')`);
-  await until(`document.body.innerText.includes('House event 1')&&!document.body.innerText.includes('Rock event 2')`);
-  // Desktop Escape clears and keeps focus on the visible input.
+  if (!recording) {
+    await input('discovery-search','House');
+    await until(`window.__discovery.requests.some(q=>q.q==='House')`);
+    await until(`document.body.innerText.includes('House event 1')&&!document.body.innerText.includes('Rock event 2')`);
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'discovery-search');
+    await until(`document.querySelector('[data-testid="discovery-search"]').value===''&&document.body.innerText.includes('Rock event 2')`);
+  }
+  const pressText=async(text)=>{await evaluate(`(()=>{const root=document.querySelector('dialog[open]')||[...document.querySelectorAll('[aria-modal="true"]')].at(-1)||document;const el=[...root.querySelectorAll('button,[role="button"],[role="radio"]')].find(el=>el.textContent.trim()===${JSON.stringify(text)});if(!el)throw Error('Missing button '+${JSON.stringify(text)}+' in '+root.innerText);el.click();})()`);};
+  const sheet = '[data-testid="discovery-filters-sheet"]';
+  const openFilters = async () => {
+    await until(`(()=>{const e=${button('event-filters')};if(!e)return false;const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`);
+    await click('event-filters');
+    await until('document.querySelector('+JSON.stringify(sheet)+')');
+    await delay(550);
+  };
+  const waitClosed = async () => until('!document.querySelector('+JSON.stringify(sheet)+')');
+  const filter = text => '([...document.querySelectorAll('+JSON.stringify(sheet)+' + " button," + '+JSON.stringify(sheet)+' + " [role=button]")].find(node=>node.getClientRects().length&&node.textContent.trim()==='+JSON.stringify(text)+'))';
+  const tap = async label => {
+    await until(filter(label));
+    await evaluate(filter(label)+'.click()');
+  };
+  const pressed = label => evaluate(filter(label)+'.getAttribute("aria-pressed")');
+  const button = id => 'document.querySelector('+JSON.stringify('[data-testid="'+id+'"]')+')';
+  const applied = async () => evaluate(button('applied-filter-count')+'?.textContent || ""');
+  const expectCount = count => until(button('applied-filter-count')+'?.textContent==='+JSON.stringify(String(count)));
+  const drag = async distance => {
+    const handle = await evaluate(`(()=>{const r=${button('sheet-handle')}.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    await call('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await call('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ ...handle, id:1 }] });
+    for(let i=1;i<=8;i++){
+      await delay(35);
+      await call('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ x:handle.x,y:handle.y+distance*i/8,id:1 }] });
+    }
+    await call('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+    await call('Emulation.setTouchEmulationEnabled', { enabled: false });
+  };
+
+  await call('Emulation.setDeviceMetricsOverride',{width:320,height:680,deviceScaleFactor:1,mobile:true});
+  await delay(300);
+  if (!next && await evaluate(`(() => {const e=${button('discovery-search-back')};if(!e)return false;const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`)) {
+    await click('discovery-search-back');
+  }
+  if (process.env.RECORD_DISCOVER_FILTERS) await capture('discover-filters-start');
+  await openFilters();
+  assert.equal(await applied(), '');
+  assert.equal(await pressed('Any date'), 'true');
+  await tap('House');
+  assert.equal(await pressed('House'), 'true');
+  assert.equal(await applied(), '', 'The indicator describes the applied filters, not the draft');
+  await click('apply-filters');
+  await waitClosed();
+  await expectCount(1);
+  await until('window.__discovery.requests.some(q=>q.category==="HOUSE")');
+
+  await openFilters();
+  assert.equal(await pressed('House'), 'true');
+  await tap('Tonight');
+  await tap('Techno');
+  await drag(36);
+  await delay(550);
+  assert.equal(await pressed('Tonight'), 'true', 'A short drag keeps the draft');
+  assert.equal(await pressed('Techno'), 'true');
+  await drag(440);
+  await waitClosed();
+  await openFilters();
+  assert.equal(await pressed('House'), 'true');
+  assert.equal(await pressed('Tonight'), 'false', 'A completed dismiss discards the draft');
+  assert.equal(await pressed('Techno'), 'false');
+  await tap('Techno');
+  await tap('Reset');
+  assert.equal(await pressed('House'), 'false');
+  await click('filters-close');
+  await waitClosed();
+  assert.equal(await applied(), '1', 'Closing after Reset preserves House');
+  await openFilters();
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'discovery-search');
-  await until(`document.querySelector('[data-testid="discovery-search"]').value===''&&document.body.innerText.includes('Rock event 2')`);
-  const pressText=async(text)=>{await evaluate(`(()=>{const root=document.querySelector('dialog[open]')||[...document.querySelectorAll('[aria-modal="true"]')].at(-1)||document;const el=[...root.querySelectorAll('button,[role="button"],[role="radio"]')].find(el=>el.textContent.trim()===${JSON.stringify(text)});if(!el)throw Error('Missing button '+${JSON.stringify(text)}+' in '+root.innerText);el.click();})()`);};
-  const clearSearch=async()=>{await evaluate(`document.querySelector('[data-testid="discovery-toolbar"] [aria-label="Clear search"]').click()`);await delay(250);};
-  await input('discovery-search','Rock');await clearSearch();
-  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'discovery-search','Desktop X returns focus to the visible input');
-  await input('discovery-search','House');
-  await call('Emulation.setDeviceMetricsOverride',{width:320,height:700,deviceScaleFactor:1,mobile:true});await delay(300);
-  assert.equal(await evaluate(`(()=>{const el=document.querySelector('[data-testid="discovery-search"]');return el?.value==='House'&&el.getBoundingClientRect().width>60;})()`),true,'Desktop-to-mobile keeps an active query visible');
-  await clearSearch();
-  if(!next){assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'discovery-search','Clear keeps the field focused');await click('discovery-search-back');await delay(150);}
-  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'discovery-search-toggle','Dismissal restores the round trigger');
-  await call('Emulation.setDeviceMetricsOverride',{width:1152,height:900,deviceScaleFactor:1,mobile:false});await delay(300);
-  await click('discovery-city');
-  if(!next)await click('discovery-city-field');
-  await until(next?`document.querySelector('[data-testid="discovery-city-options"]')`:`document.querySelector('[data-testid="discovery-city-field-options"]')`);
-  if(next)await evaluate(`(()=>{const option=[...document.querySelectorAll('[role="option"]')].find(el=>el.textContent.trim()==='Bucuresti');option.click();})()`);
-  else await pressText('Bucuresti');
-  if(!next)await pressText('Apply filters');
-  await delay(350);
-  await until(`window.__discovery.requests.some(q=>q.city==='Bucuresti')`);
-  const key=async(key,code=key,number=key.length===1?key.toUpperCase().charCodeAt(0):({Enter:13,ArrowDown:40,ArrowUp:38,Home:36,End:35,Escape:27,Tab:9}[key]||0))=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:number,...(key==='Enter'?{text:'\r',unmodifiedText:'\r'}:{})});await call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:number});};
-  if(!next)await click('discovery-city');
-  const focusId=next?'discovery-city':'discovery-city-field';
-  await key('Tab');await evaluate(`document.querySelector('[data-testid="${focusId}"]').focus()`);await delay(50);
-  const focusSkin=await evaluate(`(()=>{const node=document.querySelector('[data-testid="${focusId}"]'),s=getComputedStyle(node);return {color:s.outlineColor,width:s.outlineWidth,radius:s.borderRadius};})()`);
-  assert.equal(focusSkin.color,'rgb(255, 0, 68)');assert.equal(focusSkin.width,'2px');assert.notEqual(focusSkin.radius,'0px');
-  if(!next){
-    await click('discovery-city-field');await until(`document.querySelector('[data-testid="discovery-city-field-options"]')`);
-    assert.equal(await evaluate(`!![...document.querySelectorAll('[data-testid="discovery-city-field-options"] [role=button]')].find(node=>getComputedStyle(node).borderTopColor==='rgb(255, 0, 68)')`),true);
-    await capture('native-dropdown-focus');await key('Escape');await until(`!document.querySelector('[data-testid="discovery-city-field-options"]')`);
-    await pressText('Apply filters');
+  await waitClosed();
+  assert.equal(await applied(), '1', 'Escape discarded Reset and preserved House');
+
+  await openFilters();
+  assert.equal(await pressed('House'), 'true');
+  await tap('All genres');
+  await tap('Trance');
+  await tap('All genres · 1 selected');
+  await tap('Event typeAny');
+  await tap('Concert');
+  await tap('More filtersAny');
+  await tap('Chill');
+  await tap('Indoor');
+  await tap('Outdoor');
+  assert.equal(await pressed('Indoor'), 'false');
+  assert.equal(await pressed('Outdoor'), 'true');
+  await click('discovery-city-field');
+  await tap('Bucuresti');
+  const radius = button('filter-distance');
+  await until(radius);
+  await evaluate('(()=>{const e='+radius+';e.focus()})()');
+  for(let i=0;i<5;i++){
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
   }
-  if(next){
-    await evaluate(`document.querySelector('[data-testid="discovery-city"]').focus()`);await key('ArrowDown');
-    await until(`document.querySelector('[role="listbox"]')`);await key('End');
-    assert.equal(await evaluate(`(()=>{const e=document.querySelector('[data-testid="discovery-city"]');return document.getElementById(e.getAttribute('aria-activedescendant')).textContent.trim();})()`),'Sibiu');
-    await key('Home');await key('ArrowDown');await key('Enter');
-    assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'discovery-city');
-    await key('Enter');for(const character of 'Cluj')await key(character);await key('Enter');
-    await until(`document.querySelector('[data-testid="discovery-city"]').textContent.includes('Cluj-Napoca')`);
-    await key('Enter');await key('Home');await key('ArrowDown');await key('Enter');
-    await key('Enter');await key('Escape');assert.equal(await evaluate(`document.querySelector('[data-testid="discovery-city"]').getAttribute('aria-expanded')`),'false');
-    await key('Enter');await key('Tab');assert.equal(await evaluate(`!!document.querySelector('[role="listbox"]')`),false,'Tab dismisses the custom menu');
-    await click('discovery-city');await click('discovery-search');assert.equal(await evaluate(`!!document.querySelector('[role="listbox"]')`),false,'Outside pointer dismisses the custom menu');
-  }
-  // Monthly ranges remain an advanced filter; the ribbon's undo only clears.
-  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await delay(250);
-  await click('event-filters');await click('filters-calendar-toggle');await until(`document.querySelector('[data-testid="discovery-calendar"]')`);
-  const days=await evaluate(`[...document.querySelectorAll('[data-testid^="discovery-day-"]')].filter(el=>el.getAttribute('aria-disabled')!=='true'&&!el.disabled).map(el=>el.dataset.testid.slice(14)).slice(-5)`);
-  const day=days[0];assert.match(day,/^\d{4}-\d{2}-\d{2}$/);
-  await click('discovery-day-'+day);
-  assert.equal(await evaluate(`document.querySelector('[data-testid="discovery-calendar"]')?.querySelectorAll('[role="radio"],input[type="radio"]').length`),0,'Calendar has no single/range mode selector');
-  await click('discovery-day-'+day);
-  if(next){const selected=await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('[data-testid="discovery-day-${day}"]'));return{size:parseFloat(s.fontSize),weight:Number(s.fontWeight),color:s.color,background:s.backgroundColor};})()`);assert.ok(selected.size>=18.67&&selected.weight>=700);assert.equal(selected.color,'rgb(255, 255, 255)');}
-  await pressText('Apply filters');await until(`window.__discovery.requests.some(q=>q.startsBefore&&q.startsAfter)`);
-  await call('Emulation.setDeviceMetricsOverride',{width:1152,height:900,deviceScaleFactor:1,mobile:false});
-  await delay(350);
-  await click('event-filters');await delay(350);
-  assert.equal(await evaluate(`!!(document.querySelector('dialog[open]')||document.querySelector('[aria-modal="true"]'))?.querySelector('[data-testid="discovery-calendar"]')`),false,'Desktop filters exclude city/calendar');
-  await pressText('Reset');await pressText('Apply filters');
-  assert.ok(await evaluate(`window.__discovery.requests.at(-1).startsBefore`),'Desktop filter reset keeps selected dates');
-  assert.equal(await evaluate(`window.__discovery.requests.at(-1).city`),'Bucuresti','Desktop filter reset keeps the separate city');
-  await capture((next?'next-':'')+'discovery-desktop-toolbar');
-  await call('Emulation.setDeviceMetricsOverride',{width:320,height:700,deviceScaleFactor:1,mobile:true});await delay(350);
-  await click('discovery-search-toggle');await input('discovery-search','Rock');
-  await until(`window.__discovery.requests.some(q=>q.q==='Rock')`);
-  const bounds=await evaluate(`(()=>{const bar=document.querySelector('[data-testid="discovery-toolbar"]'),field=document.querySelector('[data-testid="discovery-search"]'),r=bar.getBoundingClientRect(),f=field.getBoundingClientRect();return{left:r.left,right:r.right,field:f.width,screen:innerWidth};})()`);
-  assert.ok(bounds.left>=0&&bounds.right<=bounds.screen+.5&&bounds.field>=60,'Expanded search fits 320px');
-  await capture((next?'next-':'')+'discovery-mobile-search');
-  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await delay(250);
-  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'discovery-search-toggle');
-  if(next){for(let i=0;i<4;i++){await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});assert.equal(await evaluate(`!!document.activeElement?.closest('[inert]')`),false);}}
-  await click('event-filters');await until(`document.querySelector('[data-testid="filters-calendar-toggle"]')`);
-  const calendarToggle=`document.querySelector('[data-testid="filters-calendar-toggle"]')`;
-  assert.equal(await evaluate(`${calendarToggle}.getAttribute('aria-expanded')`),'false','Mobile calendar starts collapsed, even with a selected date');
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="discovery-calendar"]')`),false);
-  assert.ok(await evaluate(`!!document.getElementById(${calendarToggle}.getAttribute('aria-controls'))`),'Disclosure controls an existing container');
-  await delay(650);
-  await capture((next?'next-':'')+'discovery-mobile-calendar-collapsed');
-  await evaluate(`${calendarToggle}.focus()`);
-  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),'filters-calendar-toggle','Calendar disclosure is keyboard focusable');
-  await key('Enter');await until(`document.querySelector('[data-testid="discovery-calendar"]')`);
-  assert.ok(await evaluate(`(()=>{const s=getComputedStyle(${calendarToggle});return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>0;})()`),'Calendar disclosure has a visible keyboard focus indicator');
-  assert.equal(await evaluate(`document.querySelector('[data-testid="discovery-day-${day}"]').getAttribute('aria-pressed')`),'true','Opening the calendar preserves the selected single day');
-  await key(' ','Space',32);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="discovery-calendar"]')`),false,'Closing removes calendar controls from the focus order');
-  await click('filters-calendar-toggle');await until(`document.querySelector('[data-testid="discovery-calendar"]')`);
-  assert.equal(await evaluate(`document.querySelector('[data-testid="discovery-day-${day}"]').getAttribute('aria-pressed')`),'true','Closing and reopening keeps the date');
-  await pressText('Clear dates');
-  if(next){
-    const field=`document.querySelector('dialog[open] [role="combobox"][aria-label="City"]')`;
-    await evaluate(`${field}.focus()`);await key('Enter');await until(`document.querySelector('[role="listbox"]')`);
-    assert.equal(await evaluate(`(()=>{const r=document.querySelector('[role="listbox"]').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;})()`),true,'Themed menu escapes dialog clipping and fits 320px');
-    await capture('next-discovery-mobile-dropdown');await key('Escape');
-    assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`),true,'Escape closes only the nested select');
-  }
-  await click('discovery-day-'+day);
+  await evaluate(button('filters-scroll')+'.scrollTop=9999');
+  assert.ok(await evaluate('(()=>{const body='+button('filters-scroll')+',footer='+button('apply-filters')+';return body.scrollWidth<=body.clientWidth+1&&footer.getBoundingClientRect().bottom<=innerHeight+1&&footer.getBoundingClientRect().top>=body.getBoundingClientRect().bottom-1})()'),'320px sheet scrolls without clipping or moving the footer');
+  await capture((next?'next-':'native-web-')+'discover-filters-expanded');
+  await click('apply-filters');
+  await waitClosed();
+  await expectCount(5);
+  await until('window.__discovery.requests.some(q=>q.category==="HOUSE,TRANCE,CONCERT"&&q.vibe==="Chill,Outdoor"&&q.latMin&&q.lonMax&&!q.city)');
+
+  await openFilters();
   await click('filters-calendar-toggle');
-  await pressText('Apply filters');await until(`document.querySelector('[role="alert"]')?.textContent.includes('last day')`);
-  assert.equal(await evaluate(`${calendarToggle}.getAttribute('aria-expanded')`),'true','Validation reopens an incomplete range');
+  await until(button('discovery-calendar'));
+  const day = await evaluate('[...document.querySelectorAll("[data-testid^=discovery-day-]")].filter(el=>el.getAttribute("aria-disabled")!=="true"&&!el.disabled).at(-3)?.dataset.testid');
+  await click(day);
+  await click('apply-filters');
+  await until('document.querySelector("[role=alert]")?.textContent.includes("last day")');
+  assert.equal(await applied(), '5', 'Incomplete ranges do not apply');
+  await click(day);
+  await click('apply-filters');
+  await waitClosed();
+  await expectCount(6);
+  await until('window.__discovery.requests.some(q=>q.startsBefore&&q.category==="HOUSE,TRANCE,CONCERT")');
+
+  await click('discovery-calendar-toggle');
+  const ribbonDay = button(day.replace('discovery-day-','ribbon-day-'));
+  await until(ribbonDay+'?.getAttribute("aria-pressed")==="true"');
+  await click('discovery-calendar-close');
   await delay(350);
-  assert.ok(await evaluate(`(()=>{const alert=document.querySelector('[role="alert"]'),a=alert.getBoundingClientRect(),dialog=alert.closest('dialog,[aria-modal="true"]')?.getBoundingClientRect();return a.top>=0&&a.bottom<=innerHeight&&a.width>0&&(!dialog||(a.top>=dialog.top&&a.bottom<=dialog.bottom));})()`),'Incomplete range error is visible inside the dialog');
-  await capture((next?'next-':'')+'discovery-mobile-calendar');
-  await click('discovery-day-'+days[3]);await pressText('Apply filters');
-  await until(`!(document.querySelector('dialog[open]')||document.querySelector('[aria-modal="true"]'))`);
-  await click('event-filters');await until(`${calendarToggle}`);
-  assert.equal(await evaluate(`${calendarToggle}.getAttribute('aria-expanded')`),'false','Reopening filters starts compact');
-  await pressText('Reset');await click('filters-calendar-toggle');
-  assert.equal(await evaluate(`document.querySelector('[data-testid="discovery-calendar"]').querySelectorAll('[aria-pressed="true"],[aria-selected="true"]').length`),0,'Reset clears custom dates');
-  await pressText('Tonight');
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="discovery-calendar"]')`),false,'A quick period collapses the calendar');
-  await pressText('Apply filters');
-  assert.equal(errors.length,0,errors.join('\n'));
-  console.log((next?'Next':'Native web')+' discovery search, calendar, preserved desktop filters, mobile expansion and range validation: PASS');
+  await openFilters();
+  await tap('Reset');
+  await click('apply-filters');
+  await waitClosed();
+  await until('!'+button('applied-filter-count'));
+  await openFilters();
+  assert.equal(await pressed('Any date'), 'true');
+  assert.ok(await evaluate('!'+radius), 'No radius control for All cities');
+  await capture((next?'next-':'native-web-')+'discover-filters-default');
+  if (process.env.RECORD_DISCOVER_FILTERS) await capture('discover-filters-end');
+  assert.deepEqual(errors,[]);
+  console.log((next?'Next':'Native web')+' Discover search, draft/discard, OR filters, radius and active calendar: PASS');
+
 }).catch(error=>{console.error(error);process.exitCode=1;});

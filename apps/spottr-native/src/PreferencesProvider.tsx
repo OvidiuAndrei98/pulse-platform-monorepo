@@ -130,6 +130,9 @@ export function PreferencesProvider({ children }: React.PropsWithChildren) {
           await accountApi('/events/' + event.id + '/favorite', { method: target ? 'POST' : 'DELETE', token });
           if (controller.getToken() !== token) return;
           entry.confirmed = target;
+          queryClient.setQueriesData<Event[]>({
+            predicate: query => query.queryKey[0] === 'local-home-events' && query.queryKey[2] === user.id,
+          }, rows => rows?.map(row => row.id === event.id ? { ...row, stats: { ...row.stats, isFavorited: target } } : row));
         }
       } catch {
         if (controller.getToken() === token) {

@@ -41,6 +41,6 @@ export const defaultEventFilters: EventFilters = {
   categories: [],
   vibes: [],
   date: "See all",
-  distance: 15,
+  distance: 0,
   city: "",
 };

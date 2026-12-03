@@ -48,7 +48,7 @@ function modules(mocks = {}, globals = {}) {
   const cache = new Map();
   let canonicalMocks;
   const resolveLocal = value => [value,value+'.ts',value+'.tsx',value+'.json'].find(candidate=>fs.existsSync(candidate)&&fs.statSync(candidate).isFile());
-  const context = vm.createContext({ console, Date, Error, TypeError, URL, Map, Set, Promise, Event, setTimeout, clearTimeout, ...globals });
+  const context = vm.createContext({ console, Date, Error, TypeError, URL, Map, Set, Promise, Event, setTimeout, clearTimeout, process: { env: {} }, ...globals });
   function load(file) {
     const requested=file;
     if (file.startsWith('@packages/')) file = resolveWorkspace(file);
@@ -63,6 +63,13 @@ function modules(mocks = {}, globals = {}) {
       }
     }
     if (cache.has(file)) return cache.get(file);
+    if (file.endsWith('.module.css')) {
+      const classes = {};
+      for (const [, name] of fs.readFileSync(file, 'utf8').matchAll(/\.([a-zA-Z_][\w-]*)/g)) classes[name] = name;
+      const css = { __esModule: true, default: classes };
+      cache.set(file, css);
+      return css;
+    }
     const exports = {}; cache.set(file, exports);
     if(file.endsWith('.json')){const value=JSON.parse(fs.readFileSync(file,'utf8'));const json={...value,default:value,__esModule:true};cache.set(file,json);return json;}
     const require = name => {

@@ -8,10 +8,14 @@ export type ProfileParamList = {
   Orders: undefined;
 };
 export type FriendsParamList = { FriendsHome: undefined; FriendsManage: undefined };
+export type HomeShortcut = {
+  city: string; kind: 'live' | 'tonight' | 'upcoming' | 'nearby' | 'genre';
+  genre?: string; coords?: readonly [number, number]; visit: number;
+};
 export type TabsParamList = {
   Home: undefined;
   Explore:
-    | { category?: string; focusSearch?: boolean; date?: string }
+    | { category?: string; focusSearch?: boolean; date?: string; home?: HomeShortcut; manualVisit?: number }
     | undefined;
   Friends: NavigatorScreenParams<FriendsParamList> | undefined;
   Feed: undefined;

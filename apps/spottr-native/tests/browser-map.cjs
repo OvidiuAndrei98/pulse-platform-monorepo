@@ -1,10 +1,12 @@
 const assert = require('node:assert/strict');
 const { withBrowser } = require('./browser-harness.cjs');
 
-withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors }) => {
+withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors, onCDPEvent }) => {
   const next=!!process.env.MAP_TEST_URL,origin=process.env.MAP_TEST_URL||base;
+  const hasScaledContent = process.env.MAP_BASELINE !== '1';
   assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
-  await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-reduced-transparency',value:'no-preference'}]});
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock(isNext) {
     const original = window.fetch.bind(window), qa = window.__qa = { requests: [], positions: 0, denyLocation: false };
     qa.windowErrors = [];
     // ResizeObserver's ErrorEvent has no exception object, so CDP's usual
@@ -16,20 +18,27 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
     const position = { coords: { latitude: 44.4323, longitude: 26.1063, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() };
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition(success, failure) { qa.positions++; qa.denyLocation ? failure({ code: 1, message: 'Denied' }) : success(position); }, watchPosition(success) { success(position); return 1; }, clearWatch() {} } });
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: qa.denyLocation ? 'denied' : 'granted', addEventListener() {}, removeEventListener() {} }) } });
-    const event = n => ({ id: id(n), organizerId:id(3), title: 'Map event ' + n, category: 'TECHNO', locationName: 'QA Club', city: 'Bucuresti', description: 'Map event test description', latitude: n===3?44.4723:44.4323, longitude: n===3?26.1663:26.1063, startTime: '2020-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', ticketTypes: [], lineup: [] });
+    const cover = (isNext ? '' : location.origin) + '/party-event.webp';
+    const event = n => ({ id: id(n), organizerId:id(3), title: 'Map event ' + n, category: 'TECHNO', locationName: 'QA Club', city: 'Bucuresti', description: 'Map event test description', latitude: n===3?44.4723:44.4323, longitude: n===3?26.1663:26.1063, startTime: '2020-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', bannerUrl: n !== 2 ? cover : undefined, ticketTypes: [], lineup: [] });
     window.fetch = async (url, options = {}) => {
       const parsed = new URL(String(url), location.origin);
       if (!parsed.pathname.includes('/api/v1/')) { if (parsed.origin === location.origin || parsed.hostname === 'tiles.openfreemap.org') return original(url, options); throw new Error('Unexpected external fetch'); }
       const route = parsed.pathname.split('/api/v1')[1]; qa.requests.push(route);
       const reply = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
-      if (route === '/events') return reply([event(1), event(2), event(3)]);
+      if (route === '/events') {
+        const results = new URLSearchParams(location.search).get('qaResults');
+        return reply(Array.from({ length: results === null ? 3 : Number(results) }, (_, index) => event(index + 1)));
+      }
       if (route.startsWith('/profiles/')) return reply({id:id(3),username:'QA organizer',companyName:'QA Events',followersCount:0});
-      if (route.endsWith('/social')) return reply({ goingCount: 0, interestedCount: 0 });
+      if (route.endsWith('/social')) return reply({
+        goingCount: 0, interestedCount: 0, ticketHolderCount: 0, ticketsSoldCount: 0,
+        manualGoingCount: 0, currentUserStatus: 'none', friends: [],
+      });
       if (route.endsWith('/updates') || route === '/promotions/active' || route.endsWith('/attendees')) return reply([]);
       if (route.startsWith('/events/')) return reply(event(Number(route.slice(-1))));
       return reply([]);
     };
-  }.toString()})();` });
+  }.toString()})(${next});` });
   await call('Page.navigate', { url: origin + '/events' + (next?'?view=map':'') });
   if(!next){await until(`document.querySelector('[data-testid="events-map-toggle"]')`);await evaluate(`document.querySelector('[data-testid="events-map-toggle"]').click()`);}
   await until(`document.querySelector('[data-testid="event-map"] .spottr-map-cluster')`);
@@ -44,83 +53,384 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await until(`document.querySelectorAll('.spottr-map-pin').length>=1`);
   const first='map-event-card-00000000-0000-4000-8000-000000000001',second='map-event-card-00000000-0000-4000-8000-000000000002';
   await until(`document.querySelector('[data-testid="map-events-carousel"]')`);
-  const handle=await evaluate(`(()=>{const node=document.querySelector('[data-testid="map-carousel-toggle"]'),r=node.getBoundingClientRect(),s=getComputedStyle(node);return{width:r.width,height:r.height,border:s.borderTopWidth,fill:s.backgroundColor,icons:node.querySelectorAll('svg').length};})()`);
-  assert.equal(handle.width,52,'Expanded handle has a compact frame');assert.equal(handle.height,44,'The transparent button retains a full touch target');
-  assert.equal(handle.fill,'rgba(0, 0, 0, 0)');assert.equal(parseFloat(handle.border),0);assert.equal(handle.icons,0,'Only the grip is visible, no oversized pill or chevron');
-  assert.deepEqual(await evaluate(`(()=>{const node=document.querySelector('[data-testid="map-carousel-toggle"]'),grip=node.firstElementChild.getBoundingClientRect();return{width:grip.width,height:grip.height};})()`),{width:28,height:3},'The visible handle is only a discreet line');
-  const hit=await evaluate(`(()=>{const node=document.querySelector('[data-testid="map-carousel-toggle"]'),r=node.getBoundingClientRect(),y=r.top+5,x=r.left+r.width/2;return{x,y,hits:node.contains(document.elementFromPoint(x,y))};})()`);
-  assert.equal(hit.hits,true,'The transparent touch area extends well beyond the visible grip');
-  await call('Input.dispatchMouseEvent',{type:'mousePressed',x:hit.x,y:hit.y,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:hit.x,y:hit.y,button:'left',clickCount:1});
-  await until(`document.querySelector('[data-testid="map-carousel-toggle"]').getAttribute('aria-expanded')==='false'`);
-  assert.ok(await evaluate(`document.querySelector('[data-testid="map-carousel-toggle"]').getBoundingClientRect().height>=44`),'Collapsed control remains a labeled touch target');
-  await click('map-carousel-toggle');await delay(300);
-  const geometry=await evaluate(`{const card=document.querySelector('[data-testid="${first}"]').getBoundingClientRect(),bar=document.querySelector('[data-bottom-nav] [data-bottom-nav-glass]')||document.querySelector('[data-testid="tab-bar"]'),nav=bar?.getBoundingClientRect();({left:card.left,right:card.right,top:card.top,bottom:card.bottom,navTop:nav?.top??innerHeight-86})}`);
-  assert.ok(geometry.left>=0&&geometry.right<=390,'The first card fits the narrow viewport');
-  assert.ok(geometry.bottom<=geometry.navTop-4,'Cards remain above bottom navigation');
-  assert.equal(await evaluate(`document.querySelector('.maplibregl-ctrl-attrib').getBoundingClientRect().bottom<=document.querySelector('[data-testid="map-events-carousel"]').getBoundingClientRect().top-4`),true,'Map attribution remains above the carousel');
-  assert.equal(await evaluate(`!!document.querySelector('.event-preview-popup')||!!document.querySelector('[data-testid="map-event-preview"]')`),false,'Mobile uses the bottom carousel, not anchored popups');
-  for(let step=0;step<30;step++){
-    if(await evaluate(`document.activeElement?.getAttribute('data-testid')===${JSON.stringify(first)}`))break;
-    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
-    await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
-  }
-  assert.equal(await evaluate(`document.activeElement?.getAttribute('data-testid')`),first,'An event card is reachable by Tab');
-  await until(`(()=>{const s=getComputedStyle(document.activeElement);return s.outlineStyle==='solid'&&parseFloat(s.outlineWidth)>=2})()`);
-  const focusContrast=await evaluate(`(()=>{
-    const style=getComputedStyle(document.activeElement),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-    const luminance=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0)};
-    const a=luminance(style.outlineColor),b=luminance(style.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-  })()`);
-  assert.ok(focusContrast>=3,'Keyboard focus outline contrasts at least 3:1 with the card');
+  const third = 'map-event-card-00000000-0000-4000-8000-000000000003';
+  const selector = id => `document.querySelector('[data-testid="${id}"]')`;
+  const height = id => `${selector(id)}?.getBoundingClientRect().height`;
+  const toggle = selector('map-carousel-toggle');
+  const dialog = next ? `document.querySelector('[role="dialog"]')` : selector('event-sheet');
+  const attribution = `document.querySelector('.maplibregl-ctrl-attrib')`;
+  const centred = id => `(() => {
+    const card = ${selector(id)}?.getBoundingClientRect();
+    const tray = ${selector('map-events-tray')}?.getBoundingClientRect();
+    return card && tray && Math.abs(card.left + card.width/2 - (tray.left + tray.width/2)) < 1;
+  })()`;
+  const pin = n => selector('map-pin-00000000-0000-4000-8000-' + String(n).padStart(12, '0'));
+  const closeDetails = async () => {
+    if (next) {
+      await call('Input.dispatchKeyEvent', {type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+      await call('Input.dispatchKeyEvent', {type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+    } else await click('sheet-handle');
+    await until(`!${dialog}`);
+  };
+  const drag = async (id, dx, dy, {steps=10, interval=18, hold=0, mid, onStep, cancel=false}={}) => {
+    const point = await evaluate(`(() => {
+      const r=${selector(id)}.getBoundingClientRect(), left=Math.max(0,r.left), right=Math.min(innerWidth,r.right);
+      return {x:left+(right-left)*${dx>0?.18:dx<0?.82:.5},y:r.top+r.height*.46};
+    })()`);
+    await call('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{...point,id:1}]});
+    for (let step=1;step<=steps;step++) {
+      await call('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x:point.x+dx*step/steps,y:point.y+dy*step/steps,id:1}]});
+      if (interval) await delay(interval);
+      if (onStep) await onStep(step);
+    }
+    if (mid) await mid();
+    if (hold) await delay(hold);
+    await call('Input.dispatchTouchEvent', {type:cancel?'touchCancel':'touchEnd',touchPoints:[]});
+  };
+  const waitOpen = async id => { await until(`${toggle}?.getAttribute('aria-expanded')==='true' && Math.abs(${height(id)} - 160) < .15 && ${centred(id)}`); };
+  const material = selector('map-carousel-material');
+  const waitClosed = async id => { await until(`${toggle}?.getAttribute('aria-expanded')==='false' && ${height(id)} <= (${material} ? 44.75 : 49)`); };
+  const pressToggle = async () => click('map-carousel-toggle');
+  const stateGeometry = async id => {
+    const g = await evaluate(`(() => {
+      const c=${selector(id)}.getBoundingClientRect(), tray=${selector('map-events-tray')}.getBoundingClientRect();
+      const nav=(document.querySelector('[data-bottom-nav-glass]') || ${selector('tab-bar')})?.getBoundingClientRect();
+      const a=${attribution}.getBoundingClientRect();
+      return {width:c.width,height:c.height,bottom:c.bottom,viewport:tray.width,inset:c.left-tray.left,navGap:nav?.top-c.bottom,creditGap:c.top-a.bottom};
+    })()`);
+    assert.ok(Math.abs(g.width-(g.viewport-60))<1 && Math.abs(g.inset-30)<1 && Math.abs(g.height-160)<1, JSON.stringify(g));
+    assert.ok(g.creditGap>=4 && Math.abs(g.navGap-12)<2, JSON.stringify(g));
+    return g;
+  };
+  await waitOpen(first);
+  const original = await stateGeometry(first);
   await capture((next?'next-':'')+'map-mobile-carousel');
-  // Tapping the visible neighbor selects and brings it into view, never opens it.
-  const neighbor=await evaluate(`(()=>{const r=document.querySelector('[data-testid="${second}"]').getBoundingClientRect();return{x:r.left+Math.min(20,(innerWidth-r.left)/2),y:r.top+r.height/2};})()`);
-  await call('Input.dispatchMouseEvent',{type:'mousePressed',...neighbor,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...neighbor,button:'left',clickCount:1});
-  await until(`(()=>{const r=document.querySelector('[data-testid="${second}"]').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;})()`);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="event-sheet"]')||!!document.querySelector('dialog[open],[aria-modal="true"]')`),false,'Neighbor tap selects without opening details');
-  await evaluate(`document.querySelector('[data-testid="${first}"]').click()`);await delay(600);
-  await click('map-carousel-toggle');await delay(150);
-  assert.equal(await evaluate(`document.querySelector('[data-testid="map-carousel-toggle"]').getAttribute('aria-expanded')`),'false');
-  assert.equal(await evaluate(`(()=>{const r=document.querySelector('[data-testid="map-events-carousel"]')?.getBoundingClientRect();return !!r&&r.height>0;})()`),false,'Cards can be hidden');
-  assert.ok(await evaluate(`document.querySelector('.maplibregl-ctrl-attrib').getBoundingClientRect().bottom<=document.querySelector('[data-testid="map-carousel-toggle"]').getBoundingClientRect().top-4`),'Attribution stays visible above the collapsed tray');
+  assert.equal(await evaluate(`getComputedStyle(${selector(first)}.parentElement).clipPath`),'none','Standard browser uses rounded corners');
+  await pressToggle(); await waitClosed(first);
+  assert.match(await evaluate(`${toggle}.textContent`),/3 events/);
+  assert.equal(await evaluate(`${selector(first)}.tabIndex`),-1);
+  assert.ok(await evaluate(`(() => {const r=${selector('map-events-tray')}.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+20)?.classList.contains('maplibregl-canvas')})()`),'Collapsed cards leave the map interactive');
   await capture((next?'next-':'')+'map-collapsed-tray');
-  await click('map-carousel-toggle');await delay(350);
-  // A downward gesture starts near the card bottom and ends outside the tray.
-  await call('Emulation.setTouchEmulationEnabled',{enabled:true});
-  const drag=await evaluate(`(()=>{const r=document.querySelector('[data-testid="${first}"]').getBoundingClientRect();return{x:r.left+70,y:r.bottom-14};})()`);
-  await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...drag,id:1}]});
-  for(let step=1;step<=8;step++){await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:drag.x,y:drag.y+step*8,id:1}]});await delay(16);}
-  await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await until(`document.querySelector('[data-testid="map-carousel-toggle"]')?.getAttribute('aria-expanded')==='false'`);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="event-sheet"]')||!!document.querySelector('dialog[open],[aria-modal="true"]')`),false,'Drag-to-hide does not activate a card');
-  await delay(300);await evaluate(`document.querySelector('[data-testid="map-pin-00000000-0000-4000-8000-000000000001"]').click()`);
-  await until(`document.querySelector('[data-testid="map-carousel-toggle"]')?.getAttribute('aria-expanded')==='true'`);
-  await delay(400);
-  await call('Emulation.setTouchEmulationEnabled',{enabled:true});
-  const touch=await evaluate(`{const r=document.querySelector('[data-testid="${first}"]').getBoundingClientRect();({x:r.left+r.width*.75,y:r.top+r.height*.5})}`);
-  await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...touch,id:1}]});
-  for(let step=1;step<=10;step++){await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:touch.x-step*18,y:touch.y,id:1}]});await delay(16);}
-  await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await delay(300);
-  await until(`document.querySelector('[data-testid="map-pin-00000000-0000-4000-8000-000000000002"]')?.getAttribute('aria-pressed')==='true'||document.querySelector('[data-testid="map-pin-00000000-0000-4000-8000-000000000003"]')?.getAttribute('aria-pressed')==='true'`);
-  await until(`Number(document.querySelector('[data-testid="event-map"]').dataset.zoom)>17`);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="event-sheet"]')||!!document.querySelector('[role="dialog"]')`),false,'A swipe never opens an event');
-  await evaluate(`document.querySelector('[title="Map event 2"]').click()`);
-  await until(`(()=>{const r=document.querySelector('[data-testid="${second}"]')?.getBoundingClientRect();return r&&r.left>=0&&r.right<=innerWidth})()`);
-  await click(second);
-  await until(next?`!!document.querySelector('[role="dialog"]')`:`!!document.querySelector('[data-testid="event-sheet"]')`);await delay(650);
-  await capture((next?'next-':'')+'map-carousel-event-sheet');
-  if(next){await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await until(`!document.querySelector('[role="dialog"]')`);}
-  else{await click('sheet-handle');await until(`!document.querySelector('[data-testid="event-sheet"]')`);}
-  await until(`document.querySelector('[data-testid="map-events-carousel"]')`);
-  const swipe=await evaluate(`{const r=document.querySelector('[data-testid="${second}"]').getBoundingClientRect();({x:r.left+r.width*.75,y:r.top+r.height*.5})}`);
-  await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...swipe,id:1}]});
-  for(let step=1;step<=10;step++){await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:swipe.x-step*24,y:swipe.y,id:1}]});await delay(16);}
-  await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await until(`document.querySelector('[data-testid="map-pin-00000000-0000-4000-8000-000000000003"]')?.getAttribute('aria-pressed')==='true'`);
-  await until(`Math.abs(Number(document.querySelector('[data-testid="event-map"]').dataset.latitude)-44.4723)<.001&&Math.abs(Number(document.querySelector('[data-testid="event-map"]').dataset.longitude)-26.1663)<.001`);
-  assert.ok(await evaluate(`Number(document.querySelector('[data-testid="event-map"]').dataset.pitch)>=45`),'Event focus keeps the 3D pitch');
-  await delay(600);await capture((next?'next-':'')+'map-vector-3d-focus');
-  console.log('PASS '+(next?'Next':'Native web')+' bottom carousel, cluster expansion, pin/card synchronization, swipe safety, sheet and return');
+  await pressToggle(); await waitOpen(first);
+  const rightPeek = await evaluate(`(() => {const r=${selector(second)}.getBoundingClientRect();return {x:r.left+8,y:r.top+80}})()`);
+  assert.ok(Math.abs(original.viewport-rightPeek.x+8-20)<1, JSON.stringify(rightPeek));
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...rightPeek,button:'left',clickCount:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',...rightPeek,button:'left',clickCount:1});
+  await until(`${dialog}?.textContent.includes('Map event 2')`);
+  await delay(650);
+  await closeDetails();
+  await waitOpen(first);
+  await delay(350);
+  await call('Emulation.setTouchEmulationEnabled', {enabled:true});
+  const panSamples = [];
+  const samplePan = async () => panSamples.push(await evaluate(`[...${selector('map-events-carousel')}.querySelectorAll('[data-testid^="map-event-card"]')].map(e=>[e.getAttribute('data-testid').slice(-1),Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().height)])`));
+  await drag(first,-210,20,{mid:samplePan});
+  try { await waitOpen(second); } catch (error) { await samplePan(); console.log(panSamples); throw error; }
+  await until(`${pin(2)}?.getAttribute('aria-pressed')==='true'`);
+  await stateGeometry(second);
+  await drag(second,-210,0,{mid:samplePan});
+  try { await waitOpen(third); } catch (error) { await samplePan(); console.log(panSamples); throw error; }
+  await until(`${pin(3)}?.getAttribute('aria-pressed')==='true'`);
+  await stateGeometry(third);
+  const content = id => selector(id.replace('map-event-card-', 'map-card-content-'));
+  assert.equal(await evaluate(`Boolean(${content(third)})`), hasScaledContent);
+  const sampleScale = id => evaluate(`(() => {
+    const surface = ${selector(id)}.getBoundingClientRect();
+    const group = ${content(id)};
+    const bounds = group.getBoundingClientRect();
+    const title = [...group.querySelectorAll('strong, div')].find(node => node.textContent === 'Map event ' + '${id.slice(-1)}');
+    return { width: bounds.width, height: bounds.height, baseWidth: group.offsetWidth, baseHeight: group.offsetHeight,
+      bottom: bounds.bottom, surfaceWidth: surface.width, surfaceHeight: surface.height, surfaceBottom: surface.bottom,
+      titleHeight: title?.getBoundingClientRect().height, titleLayout: title?.offsetHeight,
+      opacity: Number(getComputedStyle(group).opacity) };
+  })()`);
+  const expanded = hasScaledContent ? await sampleScale(third) : null;
+  const pillHeight = hasScaledContent ? 44 : 48;
+  const prefix = next ? 'next-' : '';
+  await capture(prefix + 'map-scale-open');
+  await drag(third, 0, original.height - pillHeight, {
+    steps: 12, interval: 45,
+    onStep: async step => {
+      if (![3, 6, 9].includes(step)) return;
+      await delay(110);
+      const progress = 1 - step / 12;
+      if (hasScaledContent) {
+        const frame = await sampleScale(third);
+        const neighbor = await sampleScale(second);
+        assert.ok(frame.width < expanded.width && Math.abs(frame.width - frame.surfaceWidth) < 1, JSON.stringify(frame));
+        assert.ok(Math.abs(frame.surfaceHeight - (pillHeight + (original.height - pillHeight) * progress)) < 1.5, JSON.stringify(frame));
+        assert.ok(Math.abs(frame.height / expanded.height - frame.width / expanded.width) < .01, JSON.stringify(frame));
+        assert.ok(Math.abs(frame.bottom - expanded.bottom) < 1 && Math.abs(frame.surfaceBottom - expanded.bottom) < 1, JSON.stringify(frame));
+        assert.equal(frame.baseWidth, expanded.baseWidth);
+        assert.equal(frame.baseHeight, expanded.baseHeight);
+        assert.equal(frame.titleLayout, expanded.titleLayout);
+        assert.ok(Math.abs(frame.titleHeight / expanded.titleHeight - frame.width / expanded.width) < .015, JSON.stringify(frame));
+        assert.ok(Math.abs(neighbor.width / expanded.width - frame.width / expanded.width) < .01, JSON.stringify(neighbor));
+        assert.ok(frame.opacity > 0, 'Artwork is still visible during the handoff');
+        console.log('Card at', progress, JSON.stringify({ width: frame.width, height: frame.height, title: frame.titleHeight, opacity: frame.opacity }));
+      }
+      await capture(prefix + 'map-scale-' + progress * 100);
+    },
+  });
+  await waitClosed(third);
+  if (hasScaledContent) {
+    assert.equal((await sampleScale(third)).opacity, 0, 'The image and its placeholder do not tint the collapsed pill');
+    assert.equal(await evaluate(`getComputedStyle(${material}).backdropFilter`), 'blur(16px)', await evaluate(`JSON.stringify({media:matchMedia('(prefers-reduced-transparency: reduce)').matches, css:${material}.getAttribute('style'), blur:getComputedStyle(${material}).getPropertyValue('--bottom-nav-blur')})`));
+    assert.ok(await evaluate(`Math.abs(${material}.getBoundingClientRect().height - 44)<1`));
+  }
+  await capture(prefix + 'map-scale-closed');
+  await click('map-zoom-out');
+  await delay(320);
+  await capture(prefix + 'map-scale-map-moved');
+  await pressToggle(); await waitOpen(third);
+  await capture(prefix + 'map-scale-reopened');
+  await pressToggle(); await waitClosed(third);
+  const restored = await evaluate(`new Promise(resolve=>{
+    const button=${toggle},samples=[];const start=performance.now();button.click();
+    const read=()=>{const c=${selector(third)}.getBoundingClientRect(),a=${selector(first)}.getBoundingClientRect(),n=${selector(second)}.getBoundingClientRect();
+      samples.push({h:c.height,cx:c.left+c.width/2,a:a.right,peek:n.right,credit:${attribution}.getBoundingClientRect().bottom-c.top});
+      if(performance.now()-start<550)requestAnimationFrame(read);else resolve(samples);};
+    requestAnimationFrame(read);
+  })`);
+  await waitOpen(third);
+  assert.ok(restored.some(f=>f.h>58&&f.h<150), 'The selected card visibly morphs from the pill');
+  assert.ok(restored.some(f=>f.h>48&&f.h<159&&f.peek>0), 'Neighbor is visible before the selected card is fully open');
+  assert.ok(restored.every(f=>f.a<0&&Math.abs(f.cx-original.viewport/2)<1&&f.credit<=-4), 'No first-card flash or attribution overlap');
+  const interrupted = await evaluate(`new Promise(resolve=>{
+    const button=${toggle},samples=[];button.click();
+    const start=performance.now();let reversed=false;
+    const read=()=>{const h=${height(third)};samples.push(h);
+      if(!reversed&&h<148&&h>55){reversed=true;button.click();}
+      if(performance.now()-start<550)requestAnimationFrame(read);else resolve(samples);};
+    requestAnimationFrame(read);
+  })`);
+  assert.ok(Math.min(...interrupted)>49&&Math.min(...interrupted)<148, 'Reversing mid-flight does not jump to the collapsed end');
+  await waitOpen(third);
+  await pressToggle(); await waitClosed(third);
+  const interruptedOpening = await evaluate(`new Promise(resolve=>{
+    const button=${toggle},samples=[];button.click();
+    const start=performance.now();let reversed=false;
+    const read=()=>{const h=${height(third)};samples.push(h);
+      if(!reversed&&h>58&&h<148){reversed=true;button.click();}
+      if(performance.now()-start<550)requestAnimationFrame(read);else resolve(samples);};
+    requestAnimationFrame(read);
+  })`);
+  assert.ok(Math.max(...interruptedOpening)>58&&Math.max(...interruptedOpening)<159, 'Interrupted opening returns without flashing the full card');
+  await waitClosed(third);
+  await pressToggle(); await waitOpen(third);
+  await drag(third,0,24,{hold:110,mid:async()=>{
+    const h=await evaluate(height(third));
+    assert.ok(h>90&&h<150, 'Downward drag changes geometry before release: '+h);
+    await capture((next?'next-':'')+'map-interactive-morph');
+  }});
+  await waitOpen(third);
+  await drag(third,0,68);
+  await waitClosed(third);
+  assert.equal(await evaluate(`!!${dialog}`),false,'Drag never opens the event');
+  await drag('map-carousel-toggle',0,-66);
+  await waitOpen(third);
+  await drag(third,214,3,{steps:5,interval:0});
+  await drag('map-events-tray',0,68);
+  await waitClosed(second);
+  await pressToggle(); await waitOpen(second);
+  await until(`${pin(2)}?.getAttribute('aria-pressed')==='true'`);
+  await drag(second,-180,0);
+  await waitOpen(third);
+  await until(`Math.abs(Number(${selector('event-map')}.dataset.latitude)-44.4723)<.001`);
+  await capture((next?'next-':'')+'map-last-card');
+  console.log('PASS '+(next?'Next':'Expo Web')+' centre, neighbor tap, diagonal axis lock, frame-by-frame restoration, drag cancellation and horizontal-to-vertical handoff');
+
+  if (hasScaledContent) {
+    const record = !!process.env.RECORD_MAP_TRIGGER;
+    await delay(350);
+    await evaluate(`(${function setup(record) {
+      const byId = id => document.querySelector('[data-testid="' + id + '"]');
+      const get = name => document.querySelector(name);
+      const tray = byId('map-events-tray'), map = byId('event-map');
+      const button = byId('map-carousel-toggle');
+      const opacity = node => node ? Number(getComputedStyle(node).opacity) : 0;
+      const marks = [], frames = [];
+      let step = '', origin, phase = '', marking, lastFrame;
+      const cleanups = [];
+      const time = () => performance.now();
+      const mark = (type, reason = '', eventTime = time()) => marks.push({ type, reason, step, t: eventTime });
+      if (record) {
+        marking = document.createElement('div');
+        marking.style.cssText = 'position:fixed;z-index:9999;inset:0;pointer-events:none;color:white;font:600 12px monospace';
+        marking.innerHTML = '<div style="position:absolute;top:104px;left:8px;padding:8px 10px;background:#111e;border-radius:8px"></div><i style="position:absolute;display:none;width:24px;height:24px;margin:-12px;border:2px solid #ff0055;border-radius:50%;box-sizing:border-box"></i>';
+        document.body.append(marking);
+      }
+      const sample = t => {
+        const area = tray.getBoundingClientRect();
+        const card = [...tray.querySelectorAll('[data-testid^="map-event-card-"]')].sort((a,b) => {
+          const offset = el => { const r = el.getBoundingClientRect(); return Math.abs(r.x + r.width / 2 - area.x - area.width / 2); };
+          return offset(a) - offset(b);
+        })[0];
+        const id = card?.dataset.testid.replace('map-event-card-', '');
+        const h = byId('map-carousel-material').getBoundingClientRect().height;
+        const target = button.getAttribute('aria-expanded');
+        const art = opacity(byId('map-card-content-' + id));
+        const copy = art * opacity(byId('map-card-copy-' + id));
+        const selected = get('.spottr-map-pin[aria-pressed="true"]')?.dataset.testid.slice(-1);
+        const point = [map.dataset.latitude, map.dataset.longitude, map.dataset.zoom].join('/');
+        const p = (h - 44) / 116;
+        const velocity = lastFrame && t > lastFrame.t ? (p - lastFrame.p) / ((t - lastFrame.t) / 1000) : 0;
+        if (lastFrame?.target !== target) mark('target', target, t);
+        if (lastFrame?.selected !== selected) mark('selectedPin', selected, t);
+        const offsets = Object.fromEntries([...tray.querySelectorAll('[data-testid^="map-event-card-"]')].map(node => {
+          const r = node.getBoundingClientRect();
+          return [node.dataset.testid.slice(-1), r.x + r.width / 2 - area.x - area.width / 2];
+        }));
+        lastFrame = { t, h, p, velocity, target, art, copy, id: id?.slice(-1), selected, point, step, offsets };
+        frames.push(lastFrame);
+        if (marking) marking.firstElementChild.textContent = step + ' · ' + (phase || 'repaus') + ' · ' + Math.round(h) + ' px';
+        raf = requestAnimationFrame(sample);
+      };
+      for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click']) {
+        const callback = e => {
+          const hit = e.target.closest?.('[data-testid]');
+          if (type === 'pointerdown') {
+            if (!hit || !/map-(event-card|carousel-toggle|pin)-?/.test(hit.dataset.testid)) return;
+            origin = { x: e.clientX, y: e.clientY, axis: '' };
+            phase = 'atingere';
+            mark(type, hit.dataset.testid);
+          } else if (type === 'pointermove') {
+            if (!origin) return;
+            const dx = Math.abs(e.clientX - origin.x), dy = Math.abs(e.clientY - origin.y);
+            if (!origin.axis && Math.hypot(dx, dy) >= 8) {
+              origin.axis = dy > dx * 1.15 ? 'vertical' : 'orizontal';
+              mark('axis', origin.axis);
+              phase = 'drag ' + origin.axis;
+            }
+          } else if (type === 'click') {
+            if (!hit || !/map-(event-card|carousel-toggle|pin)-?/.test(hit.dataset.testid)) return;
+            mark(type, hit.dataset.testid);
+            phase = 'tap';
+          } else {
+            if (!origin) return;
+            mark(type, origin.axis);
+            phase = type === 'pointercancel' ? 'anulat' : 'eliberat';
+            origin = null;
+          }
+          if (marking && type !== 'click') {
+            const dot = marking.lastElementChild;
+            dot.style.display = origin ? 'block' : 'none';
+            dot.style.left = e.clientX + 'px';
+            dot.style.top = e.clientY + 'px';
+          }
+        };
+        document.addEventListener(type, callback, true);
+        cleanups.push(() => document.removeEventListener(type, callback, true));
+      }
+      let raf = requestAnimationFrame(sample);
+      window.__mapTrigger = {
+        step(name) { step = name; phase = ''; mark('test'); },
+        finish() { cancelAnimationFrame(raf); marking?.remove(); cleanups.forEach(fn => fn()); return { marks, frames }; },
+      };
+    }.toString()})(${record})`);
+    const setStep = name => evaluate(`window.__mapTrigger.step(${JSON.stringify(name)})`);
+    await capture(prefix + 'map-trigger-start');
+    await setStep('Închidere');
+    const closePoint = await evaluate(`(() => { const r=${toggle}.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+    await call('Input.dispatchMouseEvent', {type:'mousePressed', ...closePoint, button:'left',clickCount:1});
+    await delay(110);
+    assert.ok(Math.abs((await evaluate(height(third))) - 160) < 1, 'Touch-down does not compress the card');
+    assert.equal(await evaluate(`getComputedStyle(${toggle}).backgroundColor`), 'rgba(0, 0, 0, 0)', 'The close control has no grey press tint');
+    await call('Input.dispatchMouseEvent', {type:'mouseReleased', ...closePoint,button:'left',clickCount:1});
+    await waitClosed(third);
+    await setStep('Deschidere din pastilă');
+    await pressToggle();
+    await waitOpen(third);
+    await delay(300);
+    await setStep('Drag anulat');
+    await drag(third,0,29,{steps:5,interval:40,cancel:true});
+    await waitOpen(third);
+    await delay(300);
+    await setStep('Eliberare la capăt');
+    await drag(third,0,-36,{steps:2,interval:0});
+    await delay(360);
+    await setStep('Eliberare rapidă');
+    await drag(third,0,66,{steps:2,interval:0});
+    await waitClosed(third);
+    await setStep('Pin cu pastila închisă');
+    // Exercise the map's own click handler even if the earlier fly-to left this pin off-screen.
+    await evaluate(`${pin(2)}.click()`);
+    await waitOpen(second);
+    await delay(300);
+    await setStep('Alt pin cu cardul deschis');
+    await evaluate(`${pin(3)}.click()`);
+    await waitOpen(third);
+    await delay(320);
+    await setStep('Atingeri rapide pe pini');
+    await evaluate(`new Promise(resolve => {
+      ${pin(2)}.click();
+      setTimeout(() => { ${pin(1)}.click(); resolve(); }, 95);
+    })`);
+    await waitOpen(first);
+    await delay(250);
+    await until(`${pin(1)}?.getAttribute('aria-pressed')==='true'`);
+    await setStep('Inversare către pinul inițial');
+    await evaluate(`new Promise(resolve => {
+      ${pin(3)}.click();
+      setTimeout(() => { ${pin(1)}.click(); ${pin(1)}.click(); resolve(); }, 95);
+    })`);
+    await waitOpen(first);
+    await delay(250);
+    await setStep('Un pin preia controlul de la drag');
+    await evaluate(`${pin(3)}.click()`);
+    await drag('map-carousel-toggle',-76,0,{steps:4,interval:21,mid:async()=>{ await evaluate(`${pin(3)}.click()`); }});
+    await waitOpen(third);
+    await evaluate(`${pin(1)}.click()`);
+    await waitOpen(first);
+    await delay(250);
+    await setStep('Închidere în timpul slide-ului');
+    await evaluate(`new Promise(resolve => {
+      ${pin(3)}.click();
+      setTimeout(() => { ${toggle}.click(); resolve(); }, 90);
+    })`);
+    await until(`${toggle}?.getAttribute('aria-expanded')==='false' && ${height('map-carousel-material')}<44.75`);
+    await delay(140);
+    assert.equal(await evaluate(`${toggle}.getAttribute('aria-expanded')`), 'false', 'A superseded slide cannot reopen the tray');
+    await setStep('Aceeași selecție, redeschisă');
+    await pressToggle();
+    await waitOpen(third);
+    await delay(330);
+    const trace = await evaluate('window.__mapTrigger.finish()');
+    if (record) require('node:fs').writeFileSync(process.env.RECORD_MAP_TRIGGER, JSON.stringify(trace, null, 2));
+    await capture(prefix + 'map-trigger-end');
+    const frames = name => trace.frames.filter(f => f.step === name);
+    const marks = (name, type) => trace.marks.filter(m => m.step === name && m.type === type);
+    const closeUp = marks('Închidere', 'pointerup')[0];
+    const closeFirst = frames('Închidere').find(f => f.h < 158);
+    assert.ok(closeUp && closeFirst && closeFirst.t >= closeUp.t, 'Close starts after the accepted tap');
+    const open = frames('Deschidere din pastilă');
+    assert.ok(open.some(f => f.p > 0 && f.p < .29 && f.art > 0 && f.copy === 0), 'Photo begins before the type comes in');
+    const firstNearOpen = open.findIndex(f => f.h >= 158);
+    assert.ok(firstNearOpen >= 0 && open.slice(firstNearOpen).every(f => f.h >= 158),
+      'After reaching the open geometry, its settle does not compress the card again');
+    assert.ok(frames('Drag anulat').some(f => f.h < 144), 'Cancelled drag exercised the actual morph');
+    assert.equal(marks('Drag anulat', 'pointercancel').length, 1);
+    assert.equal(marks('Drag anulat', 'target').length, 0);
+    const endpoint = frames('Eliberare la capăt').map(f => f.h);
+    assert.ok(endpoint.every(h => Math.abs(h - 160) < .6), 'Release at the end cannot start a second bounce: ' + JSON.stringify(endpoint));
+    const pinArtwork = frames('Pin cu pastila închisă').filter(f => f.art > .04);
+    assert.ok(pinArtwork.length && pinArtwork.every(f => f.id === '2'), 'Only the requested card is shown during pin opening');
+    assert.ok(frames('Alt pin cu cardul deschis').every(f => Math.abs(f.h - 160) < 1), 'Changing pins does not restart the morph');
+    assert.ok(frames('Alt pin cu cardul deschis').some(f =>
+      f.offsets[2] < -18 && f.offsets[2] > -305 && f.offsets[3] > 18 && f.offsets[3] < 305),
+    'An open pin selection moves the outgoing and incoming cards through real intermediate positions');
+    assert.equal(new Set(frames('Alt pin cu cardul deschis').map(f => f.point)).size, 1, 'The map camera stays still during the pin-triggered slide');
+    assert.equal(frames('Atingeri rapide pe pini').at(-1).id, '1', 'A → B → C keeps the last requested card');
+    assert.ok(frames('Inversare către pinul inițial').some(f => Math.abs(f.offsets[1] ?? 0) > 5),
+      'The first tap gets the rail moving before it reverses');
+    assert.equal(frames('Inversare către pinul inițial').at(-1).id, '1', 'Returning to the initial pin interrupts an in-flight slide');
+    assert.ok(frames('Aceeași selecție, redeschisă').filter(f => f.art > .04).every(f => f.id === '3'));
+    console.log('PASS confirmed taps, no press tint, first artwork after pin selection, no endpoint bounce, pointer cancellation and rapid release', JSON.stringify({
+      closeMs: Math.round(closeFirst.t - closeUp.t),
+      sampledFrames: trace.frames.length,
+      minimumCancelledHeight: Math.round(Math.min(...frames('Drag anulat').map(f => f.h))),
+    }));
+  }
 
   await click('map-zoom-out'); await delay(300);
   await click('map-zoom-in'); await delay(300);
@@ -132,7 +442,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   if(!next)await evaluate(`window.__retainedMap=document.querySelector('[data-testid="event-map"]');window.__retainedCanvas=document.querySelector('.maplibregl-canvas');window.__locationReads=window.__qa.positions;`);
   await evaluate(`document.querySelector('[data-testid="events-list-toggle"]').click()`);
   await until(next?`!document.querySelector('[data-testid="event-map"]')`:`document.querySelector('[data-testid="discovery-map-scene"]').getAttribute('aria-hidden')==='true'`);
-  await evaluate(`document.querySelector('[data-testid="events-map-toggle"]').click()`);
+  await until(`(() => {const button=${selector('events-map-toggle')};if(!button)return false;button.click();return true})()`);
   await until(next?`document.querySelector('[data-testid="map-events-carousel"]')`:`document.querySelector('[data-testid="discovery-map-scene"]').getAttribute('aria-hidden')!=='true'`);
   if(!next){
     assert.equal(await evaluate(`window.__retainedMap===document.querySelector('[data-testid="event-map"]')&&window.__retainedCanvas===document.querySelector('.maplibregl-canvas')`),true,'Switching List/Map preserves the same renderer and canvas');
@@ -140,7 +450,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
     assert.equal(await evaluate(`document.querySelector('[data-testid="map-pin-00000000-0000-4000-8000-000000000003"]').getAttribute('aria-pressed')`),'true','Returning preserves the selected event rather than resetting to the first');
   }
   await call('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:true});
-  const retainedCard=next?first:'map-event-card-00000000-0000-4000-8000-000000000003';
+  const retainedCard=next?first:third;
   await until(`(()=>{const r=document.querySelector('[data-testid="${retainedCard}"]')?.getBoundingClientRect();return r&&r.left>=0&&r.right<=320})()`);
   assert.equal(await evaluate(`document.documentElement.scrollWidth<=320`),true,'A 320px viewport has no horizontal page overflow');
   assert.equal(await evaluate(`document.querySelector('.maplibregl-ctrl-attrib').getBoundingClientRect().bottom<=document.querySelector('[data-testid="map-events-carousel"]').getBoundingClientRect().top-4`),true,'Attribution remains above cards at 320px');
@@ -154,4 +464,97 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   assert.deepEqual(await evaluate('window.__qa.windowErrors'),[],'No global browser errors, including ResizeObserver delivery loops');
   console.log('PASS map/list lifecycle and desktop responsive viewport');
   assert.deepEqual(errors, [], 'No unhandled browser exceptions');
+
+  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await call('Network.setUserAgentOverride',{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'});
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'},{name:'prefers-reduced-transparency',value:'reduce'}]});
+  const openWithResults = async count => {
+    await call('Page.navigate',{url:origin+'/events?'+(next?'view=map&':'')+'qaResults='+count});
+    if(!next){await until(selector('events-map-toggle'));await evaluate(`${selector('events-map-toggle')}.click()`);}
+  };
+  await openWithResults(1);
+  await waitOpen(first);
+  await until(`getComputedStyle(${selector(first)}.parentElement).clipPath.startsWith('path(')`);
+  assert.equal(await evaluate(`document.querySelectorAll('[data-testid^="map-event-card-"]').length`),1);
+  await pressToggle(); await waitClosed(first);
+  assert.match(await evaluate(`${toggle}.textContent`),/1 event/);
+  if (hasScaledContent) {
+    assert.equal(await evaluate(`getComputedStyle(${material}).backdropFilter`), 'none');
+    assert.equal(await evaluate(`getComputedStyle(${material}).backgroundColor`), 'rgb(28, 28, 30)');
+    assert.match(await evaluate(`getComputedStyle(${material}).clipPath`), /^path\(/);
+  }
+  await pressToggle(); await waitOpen(first);
+  await capture((next?'next-':'')+'map-iphone-web-mask');
+  await openWithResults(0);
+  await until(`${selector('event-map')} && !${toggle} && !${selector(first)} && /No events/i.test(document.body.innerText)`);
+  if (hasScaledContent) {
+    const pending = new Set();
+    const off = onCDPEvent(({ method, params }) => {
+      if (method === 'Fetch.requestPaused') pending.add(params.requestId);
+    });
+    try {
+      await call('Network.enable');
+      await call('Network.setCacheDisabled', { cacheDisabled: true });
+      await call('Fetch.enable', { patterns: [{ urlPattern: '*party-event.webp*' }] });
+      await openWithResults(1);
+      await waitOpen(first);
+      await pressToggle(); await waitClosed(first);
+      assert.ok(pending.size > 0, 'The fixture cover is still in flight when the card closes');
+      await pressToggle(); await waitOpen(first);
+      assert.equal((await sampleScale(first)).opacity, 1, 'Opening does not wait for the real cover');
+      await pressToggle(); await waitClosed(first);
+      await Promise.all([...pending].map(requestId => call('Fetch.continueRequest', { requestId })));
+      await call('Fetch.disable');
+      await until(`${content(first)}.querySelector('img')?.naturalWidth > 0`);
+      assert.equal((await sampleScale(first)).opacity, 0, 'A late cover cannot show through the closed pill');
+      await pressToggle(); await waitOpen(first);
+      assert.equal((await sampleScale(first)).opacity, 1);
+    } finally { off(); }
+  }
+  assert.deepEqual(errors, [], 'No browser exceptions after iPhone and empty root changes');
+  console.log('PASS iPhone web mask under emulated user agent, reduced-motion toggle, one result and empty results');
+  if (process.env.MAP_PIN_STRESS === '1') {
+    await call('Emulation.setEmulatedMedia', { features:[{name:'prefers-reduced-motion',value:'no-preference'}] });
+    await openWithResults(12);
+    await waitOpen(first);
+    await until(`${pin(12)} || document.querySelector('.spottr-map-cluster')`);
+    if (!await evaluate(`Boolean(${pin(12)})`)) {
+      await evaluate(`document.querySelector('.spottr-map-cluster')?.click()`);
+    }
+    await until(pin(12));
+    const far = 'map-event-card-00000000-0000-4000-8000-000000000012';
+    const samples = await evaluate(`new Promise(resolve => {
+      const start = performance.now(), values = [];
+      ${pin(12)}.click();
+      const read = t => {
+        const cards = [...document.querySelectorAll('[data-testid^="map-event-card-"]')];
+        const tray = ${selector('map-events-tray')}.getBoundingClientRect();
+        const centre = tray.x + tray.width / 2;
+        values.push({ count: cards.length, intermediate: cards.some(card => {
+          const r = card.getBoundingClientRect();
+          return Number(card.dataset.testid.slice(-2)) > 3 && Number(card.dataset.testid.slice(-2)) < 10 && r.left < centre && r.right > centre;
+        }) });
+        if (t-start < 450) requestAnimationFrame(read); else resolve(values);
+      };
+      requestAnimationFrame(read);
+    })`);
+    await waitOpen(far);
+    assert.ok(samples.every(f => f.count <= 10), 'A long slide does not mount the entire deck');
+    assert.ok(samples.some(f => f.intermediate), 'A long slide shows intermediate cards as it crosses the rail');
+    await evaluate(`(async () => {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      for (let cycle = 0; cycle < 24; cycle++) {
+        ${toggle}.click();
+        await wait(cycle % 3 === 0 ? 240 : 65);
+        document.querySelectorAll('.spottr-map-pin')[cycle % 12]?.click();
+        await wait(90);
+      }
+      ${pin(12)}.click();
+    })()`);
+    await waitOpen(far);
+    await until(`${pin(12)}?.getAttribute('aria-pressed')==='true'`);
+    assert.deepEqual(await evaluate('window.__qa.windowErrors'), [], 'No browser exceptions across 24 repeated transitions');
+    assert.deepEqual(errors, [], 'No uncaught errors across the long slide or repeated transitions');
+    console.log('PASS 12-card virtualized slide and 24 interrupted open/close cycles');
+  }
 }).catch(error => { console.error(error); process.exitCode = 1; });

@@ -44,6 +44,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await until(`${el('profile-details-toggle')} && document.body.innerText.includes('Franco')`);
   await evaluate(`${el('profile-account-settings')}.scrollIntoView({block:'start'})`);
   await capture('profile-settings-closed');
+  assert.equal(await evaluate(`getComputedStyle(${el('profile-logout')}).backgroundColor`), await evaluate(`getComputedStyle(${el('profile-account-settings')}).backgroundColor`), 'Logout uses the settings group surface');
   assert.equal(await evaluate(`!!document.querySelector('input[aria-label="Display name"]')`), false);
   const opening = await animate('profile-details-toggle', 'profile-details-content', 'profile-password-toggle');
   const finalHeight = opening.at(-1).height;
@@ -52,10 +53,12 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.ok(new Set(opening.map(frame => Math.round(frame.following))).size > 3, 'Following rows move continuously');
   assert.ok(opening.some(frame => frame.opacity > 0 && frame.opacity < 1), 'Content fades in during expansion');
   assert.equal(await evaluate(`${el('profile-details-toggle')}.getAttribute('aria-expanded')`), 'true');
+  assert.equal(await evaluate(`getComputedStyle(${el('profile-details-toggle')}).backgroundColor`), 'rgb(37, 37, 39)', 'An expanded row has a neutral graphite surface');
   await capture('profile-settings-details-open');
   const bounds = await evaluate(`{const r=${el('profile-details-toggle')}.getBoundingClientRect();({x:r.x,y:r.y,width:r.width,height:r.height})}`);
   await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, button: 'left', clickCount: 1 });
   await delay(120);
+  assert.equal(await evaluate(`getComputedStyle(${el('profile-details-toggle')}).backgroundColor`), 'rgb(48, 48, 50)', 'Press feedback stays neutral');
   assert.ok(await evaluate(`Math.abs(${el('profile-details-toggle')}.getBoundingClientRect().width - ${bounds.width}) < 0.5`), 'Pressing a settings row must not shrink its colored background away from the panel edges');
   await capture('profile-settings-details-pressed');
   await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, button: 'left', clickCount: 1 });
@@ -63,6 +66,9 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await click('profile-details-toggle'); await until(`${height('profile-details-content')}>200`); await delay(350);
   await evaluate(`document.querySelector('input[aria-label="Display name"]').setAttribute('data-testid','qa-name')`);
   await input('qa-name', 'Franco updated');
+  await evaluate(`document.querySelector('textarea[aria-label="Bio"]').setAttribute('data-testid','qa-bio')`);
+  const bioDraft = 'First line\nSecond line';
+  await input('qa-bio', bioDraft);
   await click('profile-details-toggle'); await delay(70); await click('profile-details-toggle');
   await until(`${height('profile-details-content')}>200`); await delay(400);
   assert.equal(await evaluate(`document.querySelector('input[aria-label="Display name"]').value`), 'Franco updated', 'Quick close/reopen retains the draft and content');
@@ -72,6 +78,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.equal(await evaluate(`document.querySelector('input[aria-label="Display name"]').value`), 'Franco updated');
   await evaluate('window.__qa.failUpdate=false'); await evaluate(`${el('profile-details-save')}.click()`);
   await until(`window.__qa.user.username==='Franco updated' && ${el('profile-details-save')}.getAttribute('aria-disabled')!=='true'`);
+  assert.equal(await evaluate('window.__qa.user.bio'), bioDraft, 'Both lines of the bio survive close/reopen and a failed save before retry');
   assert.equal(await evaluate(`!!${el('profile-details-feedback')}`), false, 'Saving details clears errors without adding an updated notice');
   await input('qa-name', 'Franco draft');
   assert.equal(await evaluate(`!!${el('profile-details-feedback')}`), false, 'Editing does not add a saved confirmation');

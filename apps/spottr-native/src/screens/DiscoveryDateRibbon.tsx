@@ -1,17 +1,22 @@
 import React, { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { VirtualizedList, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewProps, type ViewInstance, type VirtualizedListInstance } from 'react-native';
-import Animated, { ReduceMotion, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
+import { BackHandler, VirtualizedList, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewProps, type ViewInstance, type VirtualizedListInstance } from 'react-native';
+import Animated, { runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { CalendarDays, ChevronLeft, RotateCcw } from 'lucide-react-native';
 import type { EventFilters } from '@packages/app-core/events/types';
 import { productToday, shiftCalendarDay } from '@packages/app-core/events/discoveryFilters';
-import { DATE_RIBBON_CONTEXT_DAYS, DATE_RIBBON_DAY_WIDTH as STEP, dateRibbonCalendar, dateRibbonDayAt, dateRibbonDayIndex, dateRibbonEventRanges, dateRibbonIndex, dateRibbonSelection, withRibbonDay, withoutRibbonDay, type DateRibbonCalendar } from '@packages/app-core/events/dateRibbon';
+import {
+  DATE_RIBBON_CONTEXT_DAYS, DATE_RIBBON_DAY_WIDTH as STEP, DATE_RIBBON_OPEN_SPRING, DATE_RIBBON_CLOSE_SPRING,
+  dateRibbonCalendar, dateRibbonDayAt, dateRibbonDayIndex, dateRibbonEventRanges, dateRibbonIndex, dateRibbonPresentation,
+  dateRibbonSelection, withRibbonDay, withoutRibbonDay, type DateRibbonCalendar, type DateRibbonSource,
+} from '@packages/app-core/events/dateRibbon';
+import { getDiscoveryCalendarRange } from '@packages/app-core/events/dateFilters';
 import { useHomeEvents } from '../data/queries';
 import { usePreferences } from '../usePreferences';
 import { GlassSurface, supportsLiquidGlass } from '../ui/GlassSurface';
 import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
 import { DateRibbonMask } from './DateRibbonMask';
-import { iosSearchOpenSpring, iosSearchCloseSpring, searchMorphGeometry, smoothMorphPhase } from './searchMorph';
+import { useReducedMotionPreference } from '../ui/useReducedMotionPreference';
 import type { DiscoveryControlPose } from './discoveryControlsMotion';
 import { MorphVisibility } from './MorphVisibility';
 import { useDateRibbonSound } from './useDateRibbonSound';
@@ -40,7 +45,7 @@ const RibbonDay = React.memo(function RibbonDay({ label, selected, preview, toda
       </View>
     </View>}
     <Text style={[s.weekday, preview && s.centerText]}>{label.weekday}</Text>
-    <Text style={[s.number, hasEvents === false && s.emptyNumber, preview && s.centerText]}>{label.number}</Text>
+    <Text style={[s.number, hasEvents === false && s.emptyNumber, preview && s.centerText, selected && !preview && s.selectedNumber]}>{label.number}</Text>
     <Text style={[s.month, preview && s.centerText]}>{label.month}</Text>
   </Pressable>;
 });
@@ -48,16 +53,17 @@ const RibbonDay = React.memo(function RibbonDay({ label, selected, preview, toda
 export type DateRibbonSelectionHandle={finish:()=>string};
 export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress, source, expanded, calendarMotion, searching = false, center = null, minimumDay, maximumDay,onPreviewDay,selectionController }: {
   filters: EventFilters; onChange: (filters: EventFilters) => void;
-  onOpenChange: (open: boolean) => void; progress: SharedValue<number>; source: { x: number; y: number }; expanded: boolean;
+  onOpenChange: (open: boolean) => void; progress: SharedValue<number>; source: DateRibbonSource; expanded: boolean;
   calendarMotion: SharedValue<DiscoveryControlPose>; searching?: boolean; center?: readonly [number, number] | null;
   /** Planning may start before 06:00 on the previous nightlife date. Discover keeps its defaults. */
   minimumDay?: string; maximumDay?: string;
   /** Forms display the day under the marker and can finish a gesture before navigation. */
   onPreviewDay?:(day:string)=>void;selectionController?:React.Ref<DateRibbonSelectionHandle>;
 }) {
-  const { copy, language } = usePreferences('copy'), reduced = useReducedMotion(), id = useId();
+  const { copy, language } = usePreferences('copy'), reduced = useReducedMotionPreference(), id = useId();
   const locale = language === 'ro' ? 'ro-RO' : 'en-GB', today = minimumDay ?? productToday();
   const selection = dateRibbonSelection(filters, today);
+  const selectedRange = getDiscoveryCalendarRange(today, filters.date, filters);
   const playTick = useDateRibbonSound(expanded && !searching);
   const vibrate = useDateRibbonHaptics(expanded && !searching);
   const contextDays = useMemo(() => Array.from({ length: DATE_RIBBON_CONTEXT_DAYS }, (_, index) => shiftCalendarDay(today, index - DATE_RIBBON_CONTEXT_DAYS)), [today]);
@@ -82,8 +88,13 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
     };
   }, [eventRanges]);
   const [preview, setPreview] = useState(selection || today), [width, setWidth] = useState(useWindowDimensions().width - 40);
+  const [previewing, setPreviewing] = useState(false);
+  const [bodyVisible, setBodyVisible] = useState(expanded);
+  const bodyInteractive = expanded && bodyVisible && !searching;
   const list = useRef<VirtualizedListInstance>(null), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const track = useRef<ViewInstance>(null);
+  const trigger = useRef<ViewInstance>(null);
+  const restoreFocus = useRef(false);
   const previewRef = useRef(preview), committed = useRef(selection), dragging = useRef(false), momentum = useRef(false), interacted = useRef(false);
   const programmatic = useRef(false);
   const mounted = useRef(true);
@@ -123,6 +134,7 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
     if (!day) return;
     if(selectionController&&programmatic.current&&day!==committed.current)return;
     if (expanded && day !== previewRef.current && interacted.current && !programmatic.current) {
+      if (!selectedRange && !previewing) setPreviewing(true);
       if (!hasNativeDateRibbonHaptics) vibrate();
       playTick();
     }
@@ -143,6 +155,7 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
     const next = withRibbonDay(current.filters, day, current.today);
     committed.current = day;
     if (next !== current.filters) current.onChange(next);
+    setPreviewing(false);
   };
   useImperativeHandle(selectionController,()=>({finish:()=>{
     clearTimer();dragging.current=false;momentum.current=false;programmatic.current=true;
@@ -154,6 +167,7 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
   }}),[]);
   useLayoutEffect(() => {
     interacted.current = false;
+    setPreviewing(false);
     if (expanded && !wasExpanded.current) {
       const day = selection && selection >= today ? selection : today;
       setDayPreview(day);
@@ -161,49 +175,65 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
     wasExpanded.current = expanded;
     if (expanded) list.current?.scrollToOffset({ offset: Math.max(0, dateRibbonDayIndex(calendar, previewRef.current)) * STEP, animated: false });
   }, [calendar, width, expanded]);
-  useEffect(() => { fullWidth.value = width; }, [width, fullWidth]);
-  useEffect(() => { if (expanded && Platform.OS === 'web') { const frame = requestAnimationFrame(() => track.current?.focus()); return () => cancelAnimationFrame(frame); } }, [expanded]);
-  useEffect(() => { sourcePoint.value = source; }, [source, sourcePoint]);
+  useLayoutEffect(() => { fullWidth.value = width; sourcePoint.value = source; }, [width, source, fullWidth, sourcePoint]);
   useEffect(() => {
-    const spring = Platform.OS === 'ios' ? expanded ? iosSearchOpenSpring : iosSearchCloseSpring : { mass: 0.8, stiffness: 300, damping: 27 };
-    progress.value = withSpring(expanded ? 1 : 0, { ...spring, reduceMotion: ReduceMotion.System });
-  }, [expanded, progress, onOpenChange]);
+    if (Platform.OS !== 'web') return;
+    if (searching) { restoreFocus.current = false; return; }
+    if (expanded) restoreFocus.current = true;
+    if (expanded ? !bodyInteractive : !restoreFocus.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (!expanded) restoreFocus.current = false;
+      (expanded ? track.current : trigger.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expanded, bodyInteractive, searching]);
+  useLayoutEffect(() => {
+    const target = Number(expanded);
+    progress.value = reduced ? withTiming(target, { duration: 85 }) : withSpring(target, {
+      ...(expanded ? DATE_RIBBON_OPEN_SPRING : DATE_RIBBON_CLOSE_SPRING),
+      overshootClamping: !expanded,
+    });
+  }, [expanded, progress, reduced]);
   useEffect(() => {
     if (selection === committed.current) return;
     clearTimer(); committed.current = selection;
+    setPreviewing(false);
     const day = selection && selection >= today ? selection : today;
     setDayPreview(day);
     if (expanded) list.current?.scrollToOffset({ offset: Math.max(0, dateRibbonDayIndex(calendar, day)) * STEP, animated: false });
   }, [selection, today, calendar, expanded]);
   useEffect(() => { if (searching) { clearTimer(); setExpanded(false); } }, [searching]);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !expanded || searching || minimumDay) return;
+    const handler = BackHandler.addEventListener('hardwareBackPress', () => {
+      clearTimer();
+      setExpanded(false);
+      return true;
+    });
+    return () => handler.remove();
+  }, [expanded, searching, minimumDay, setExpanded]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(timer.current); }; }, []);
-  const geometry = useDerivedValue(() => {
-    if (Platform.OS === 'ios') {
-      const shape = searchMorphGeometry({
-        source: { ...sourcePoint.value, width: 44, height: 44 },
-        destination: { x: 0, y: 0, width: fullWidth.value, height: 54 },
-      }, progress.value, 144, { opening: expanded, interactive: false, reduced, ios: true });
-      return { width: shape.searchWidth, height: shape.searchHeight, radius: shape.radius,
-        x: shape.searchX, y: shape.searchY, scaleX: shape.sourceScale, scaleY: shape.sourceScale * shape.fieldScaleY };
-    }
-    const p = progress.value;
-    return { width: 44 + (fullWidth.value - 44) * p, height: 44 + 10 * p, radius: 22 + 5 * p,
-      x: sourcePoint.value.x * (1 - p), y: sourcePoint.value.y * (1 - p), scaleX: 1, scaleY: 1 };
+  const geometry = useDerivedValue(() => dateRibbonPresentation(progress.value, sourcePoint.value, fullWidth.value, reduced));
+  useAnimatedReaction(() => geometry.value.body >= .45, (visible, previous) => {
+    if (visible !== previous) runOnJS(setBodyVisible)(visible);
   });
   const sourceVisibility = useAnimatedStyle(() => ({ opacity: calendarMotion.value.opacity }));
   const surfaceMotion = useAnimatedStyle(() => {
     const sourceWeight = 1 - Math.max(0, Math.min(1, progress.value)), pose = calendarMotion.value;
     return { width: geometry.value.width, height: geometry.value.height,
       borderRadius: geometry.value.radius, transform: [{ translateX: geometry.value.x + pose.x * sourceWeight }, { translateY: geometry.value.y + pose.y * sourceWeight },
-        { scaleX: geometry.value.scaleX * (1 + (pose.scale - 1) * sourceWeight) }, { scaleY: geometry.value.scaleY * (1 + (pose.scale - 1) * sourceWeight) }] };
+        { scale: 1 + (pose.scale - 1) * sourceWeight }] };
   });
   const clipMotion = useAnimatedStyle(() => ({ width: geometry.value.width, height: geometry.value.height, borderRadius: geometry.value.radius }));
-  const expandedMotion = useAnimatedStyle(() => ({ opacity: smoothMorphPhase(progress.value, 0.12, 0.82) }));
-  const iconMotion = useAnimatedStyle(() => ({ top: 14 - 2.5 * Math.max(0, Math.min(1, progress.value)) }));
-  const calendarIconMotion = useAnimatedStyle(() => ({ opacity: 1 - smoothMorphPhase(progress.value, 0.12, 0.7) }));
-  const resetIconMotion = useAnimatedStyle(() => ({ opacity: smoothMorphPhase(progress.value, 0.12, 0.7) }));
+  const expandedMotion = useAnimatedStyle(() => ({ opacity: geometry.value.body, transform: [{ translateX: geometry.value.bodyX }] }));
+  const backMotion = useAnimatedStyle(() => ({ opacity: geometry.value.back }));
+  const yearMotion = useAnimatedStyle(() => ({ opacity: geometry.value.body }));
+  const iconMotion = useAnimatedStyle(() => ({ top: geometry.value.iconTop }));
+  const calendarIconMotion = useAnimatedStyle(() => ({ opacity: 1 - geometry.value.reset }));
+  const resetIconMotion = useAnimatedStyle(() => ({ opacity: geometry.value.reset }));
   const reset = () => {
     clearTimer(); interacted.current = false; programmatic.current = true;
+    setPreviewing(false);
     setDayPreview(today); list.current?.scrollToOffset({ offset: 0, animated: false });
     onChange(withoutRibbonDay(filters));
   };
@@ -233,21 +263,24 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
           <Animated.View testID="discovery-calendar-glyph" style={[StyleSheet.absoluteFill, calendarIconMotion]}><CalendarDays size={16} color={colors.text}/></Animated.View>
           <Animated.View style={[StyleSheet.absoluteFill, resetIconMotion]}><RotateCcw size={16} color={colors.text}/></Animated.View>
         </Animated.View>
-        <Pressable testID="discovery-calendar-toggle" accessibilityRole="button" accessibilityLabel={copy('filters.calendar')}
+        <Pressable ref={trigger} testID="discovery-calendar-toggle" accessibilityRole="button" accessibilityLabel={copy('filters.calendar')}
           accessibilityState={{ expanded }} aria-hidden={expanded} accessibilityElementsHidden={expanded}
           importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'} tabIndex={expanded || searching ? -1 : 0}
           pointerEvents={expanded ? 'none' : 'auto'} onPress={() => setExpanded(true)} style={s.toggle}/>
-        <Animated.View nativeID={id} testID={expanded ? 'discovery-date-ribbon' : undefined} style={[s.row, { width }, expandedMotion]} pointerEvents={expanded ? 'auto' : 'none'} aria-hidden={!expanded} accessibilityElementsHidden={!expanded} importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}>
-          <Pressable testID="discovery-calendar-close" accessibilityRole="button" accessibilityLabel={copy('common.close')} onPress={() => { clearTimer(); setExpanded(false); }} style={s.action}><ChevronLeft size={18} color={colors.text}/></Pressable>
-          <View ref={track} collapsable={false} testID="discovery-date-track" style={[s.track, { width: trackWidth }]} accessibilityLabel={copy('filters.chooseDay')}
-            {...(Platform.OS === 'web' ? { tabIndex: expanded ? 0 : -1, onKeyDown: (event: RibbonKeyEvent) => {
+        <View nativeID={id} testID={expanded ? 'discovery-date-ribbon' : undefined} style={StyleSheet.absoluteFill} pointerEvents={expanded ? 'box-none' : 'none'} aria-hidden={!expanded} accessibilityElementsHidden={!expanded} importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}>
+          <Animated.View style={[s.back, backMotion]}>
+            <Pressable testID="discovery-calendar-close" tabIndex={expanded && !searching ? 0 : -1} accessibilityRole="button" accessibilityLabel={copy('common.close')} onPress={() => { clearTimer(); setExpanded(false); }} style={s.action}><ChevronLeft size={18} color={colors.text}/></Pressable>
+          </Animated.View>
+          <View style={s.dayWindow} pointerEvents={bodyInteractive ? 'box-none' : 'none'} aria-hidden={!bodyInteractive} accessibilityElementsHidden={!bodyInteractive} importantForAccessibility={bodyInteractive ? 'auto' : 'no-hide-descendants'}>
+          <Animated.View ref={track} collapsable={false} testID="discovery-date-track" style={[s.track, { width: trackWidth }, expandedMotion]} accessibilityLabel={copy('filters.chooseDay')}
+            {...(Platform.OS === 'web' ? { tabIndex: bodyInteractive ? 0 : -1, onKeyDown: (event: RibbonKeyEvent) => {
               const key = (event as RibbonKeyEvent & { key?: string }).key ?? (event.nativeEvent as { key?: string }).key ?? '';
               const day = key === 'Home' ? today : ['ArrowLeft', 'ArrowRight'].includes(key) ? shiftCalendarDay(previewRef.current, key === 'ArrowRight' ? 1 : -1) : '';
               if (day) { event.preventDefault(); pick(day); }
               if (key === 'Escape') { event.preventDefault(); clearTimer(); setExpanded(false); }
             }, onWheel: () => { interacted.current = true; programmatic.current = false; } } : {})}>
             <DateRibbonHaptics enabled={expanded && !searching} stepWidth={STEP}/>
-            <View pointerEvents="none" style={[s.center, { left: trackCenter - 22 }]} />
+            <View pointerEvents="none" style={[s.center, { left: trackCenter - 22 }, !selectedRange && !previewing && s.centerNeutral]} />
             <DateRibbonMask>
             <VirtualizedList ref={list} horizontal data={calendar} getItem={dateRibbonDayAt} getItemCount={calendarItemCount}
               extraData={availability} keyExtractor={day => day} testID="discovery-date-scroll"
@@ -267,14 +300,17 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
                 updateScroll(event.nativeEvent.contentOffset.x);
                 if (!dragging.current && !momentum.current) { clearTimer(); timer.current = setTimeout(settle, 160); }
               }}
-              renderItem={({ item: day }) => <RibbonDay label={labels.day(day)} selected={selection === day} preview={preview === day}
+              renderItem={({ item: day }) => <RibbonDay label={labels.day(day)} selected={Boolean(selectedRange && day >= selectedRange.first && day <= selectedRange.last)} preview={preview === day}
                 today={today} onPick={pickDay} context={labels.context} contextWidth={paddingLeft} hasEvents={availability(day)}/>}/>
             </DateRibbonMask>
+          </Animated.View>
           </View>
-          <Pressable testID="discovery-calendar-reset" accessibilityRole="button" accessibilityLabel={copy('filters.clearDates')} onPress={reset} style={s.action}>
-            <View style={{width:16,height:17}}/><Text style={s.year}>{formatters.year.format(date(preview))}</Text>
-          </Pressable>
-        </Animated.View>
+          <Animated.View style={[s.reset, yearMotion]} pointerEvents={bodyInteractive ? 'auto' : 'none'} aria-hidden={!bodyInteractive} accessibilityElementsHidden={!bodyInteractive}>
+            <Pressable testID="discovery-calendar-reset" tabIndex={bodyInteractive ? 0 : -1} accessibilityRole="button" accessibilityLabel={copy('filters.clearDates')} onPress={reset} style={s.action}>
+              <View style={{width:16,height:17}}/><Text style={s.year}>{formatters.year.format(date(preview))}</Text>
+            </Pressable>
+          </Animated.View>
+        </View>
       </Animated.View>
     </AnimatedGlassSurface>
     </MorphVisibility>
@@ -287,10 +323,14 @@ const s = StyleSheet.create({
   clip: { overflow: 'hidden' },
   morphIcon: { position: 'absolute', right: 14, width: 16, height: 16, zIndex: 1 },
   toggle: { ...StyleSheet.absoluteFill, borderRadius: 22, zIndex: 2 },
-  row: { position: 'absolute', top: 0, left: 0, height: 54, flexDirection: 'row', alignItems: 'center' },
-  action: { width: 44, height: 54, alignItems: 'center', justifyContent: 'center' },
-  track: { height: 54, overflow: 'hidden' },
+  back: { position: 'absolute', top: 0, bottom: 0, left: 0 },
+  reset: { position: 'absolute', top: 0, bottom: 0, right: 0 },
+  dayWindow: { position: 'absolute', top: 0, bottom: 0, left: 44, right: 44, overflow: 'hidden' },
+  action: { width: 44, height: '100%', alignItems: 'center', justifyContent: 'center' },
+  track: { position: 'absolute', right: 0, top: 0, height: 54, overflow: 'hidden' },
   center: { position: 'absolute', top: 2, height: 48, width: 44, borderRadius: 13, borderCurve: 'continuous', backgroundColor: colors.accent },
+  centerNeutral: { backgroundColor: '#ffffff12' },
+  selectedNumber: { color: colors.accent, textDecorationLine: 'underline' },
   day: { width: STEP, height: 54, alignItems: 'center', justifyContent: 'center', gap: 1 },
   pastDay: { opacity: 0.35 },
   pastContext: { position: 'absolute', right: STEP, top: 0, height: 54, overflow: 'hidden' },

@@ -38,9 +38,10 @@ function DiscoveryToolbarActivity({ onFocusChange, onBack, active }: {
   return null;
 }
 
-export function DiscoveryToolbar({ filters, onChange, view, onViewChange, onFilters, onCity, onHeight, onSearchActivityChange, keyboardGestureEndRef, calendar, calendarMotion, onCalendarLayout }: {
+export function DiscoveryToolbar({ filters, onChange, view, onViewChange, onFilters, onCity, onHeight, filterCount = 0, onSearchActivityChange, keyboardGestureEndRef, calendar, calendarMotion, onCalendarLayout }: {
   filters: EventFilters; onChange: (value: EventFilters) => void; view: 'list' | 'map'; onViewChange: (view: 'list' | 'map') => void;
   onFilters: () => void; onCity: () => void; onHeight: (height: number) => void;
+  filterCount?: number;
   onSearchActivityChange?: (active: boolean) => void;
   keyboardGestureEndRef?: React.RefObject<(() => void) | null>;
   calendar?: React.ReactNode; onCalendarLayout?: (event: LayoutChangeEvent) => void;
@@ -175,7 +176,10 @@ export function DiscoveryToolbar({ filters, onChange, view, onViewChange, onFilt
     ? smoothMorphPhase(progress.value, 0, iosSearchSourceHandoff) * (1 - smoothMorphPhase(progress.value, .88, 1)) : 1 }));
   const filter = <GlassPressable testID="event-filters" style={s.circle} pointerEvents={compact ? 'none' : 'auto'}
     accessibilityLabel={copy('common.filters')} tabIndex={compact ? -1 : 0} onPress={compact ? undefined : onFilters}
-    aria-hidden={compact} accessibilityElementsHidden={compact}><SlidersHorizontal size={16} color="white"/></GlassPressable>;
+    aria-hidden={compact} accessibilityElementsHidden={compact}>
+      <SlidersHorizontal size={16} color="white"/>
+      {filterCount > 0 && <View pointerEvents="none" style={s.filterCount}><Text testID="applied-filter-count" style={s.filterCountText}>{filterCount}</Text></View>}
+    </GlassPressable>;
 
   const field = <Animated.View style={[s.content, contentSize]} pointerEvents={active ? 'auto' : 'none'}
           aria-hidden={!active} accessibilityElementsHidden={!active} importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}>
@@ -291,6 +295,8 @@ const s = StyleSheet.create({
   switchSlot: { width: 152, height: 44, minWidth: 112, flexShrink: 1 },
   backLayer: { position: 'absolute', left: 0, top: 0, width: 44, height: 44, zIndex: 2 },
   circle: { width: 44, height: 44, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff1a', backgroundColor: '#121418ed',alignItems:'center',justifyContent:'center' },
+  filterCount: { position: 'absolute', top: 0, right: 0, minWidth: 16, minHeight: 16, paddingHorizontal: 2, borderRadius: 99, backgroundColor: colors.action, alignItems: 'center', justifyContent: 'center' },
+  filterCountText: { color: colors.onAction, fontSize: 10, fontWeight: '700' },
   searchSurface: { left: 0, top: 0, height: 44, borderRadius: 22, flexShrink: 0, zIndex: 3 },
   morphMaterial: { ...StyleSheet.absoluteFill, borderRadius: 22, backgroundColor: '#121418ed' },
   searchMask: { ...StyleSheet.absoluteFill, overflow: 'hidden' },

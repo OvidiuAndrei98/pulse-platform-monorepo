@@ -2218,6 +2218,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me/home-genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["UserOperations_getHomeGenres"];
+        /** @description Replaces only the authenticated user's Home genres. Supply four distinct Discover music IDs in display order, or every available music ID when fewer than four exist. */
+        put: operations["UserOperations_saveHomeGenres"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/me/orders": {
         parameters: {
             query?: never;
@@ -2925,6 +2942,10 @@ export interface components {
         GroupOutingsPage: {
             items: components["schemas"]["OutingPlan"][];
             hasMore: boolean;
+        };
+        HomeGenrePreferences: {
+            /** @description Ordered music category IDs. An empty list means no account preference has been set. */
+            genres: string[];
         };
         InvitationTicketResponse: {
             id: string;
@@ -6061,6 +6082,8 @@ export interface operations {
                 q?: string;
                 category?: string;
                 city?: string;
+                /** @description Canonical Romanian venue city for local Home, applied before pagination. */
+                homeCity?: string;
                 vibe?: string;
                 startsAfter?: string;
                 /** @description Selected outing night in Europe/Bucharest, using [06:00, next local 06:00), applied before pagination. */
@@ -6083,6 +6106,7 @@ export interface operations {
             /** @description The request has succeeded. */
             200: {
                 headers: {
+                    "X-Spottr-Home-City"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7928,7 +7952,9 @@ export interface operations {
     };
     PromotionPublicOperations_listActive: {
         parameters: {
-            query?: never;
+            query?: {
+                homeCity?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7938,6 +7964,7 @@ export interface operations {
             /** @description The request has succeeded. */
             200: {
                 headers: {
+                    "X-Spottr-Home-City"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -8287,6 +8314,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    UserOperations_getHomeGenres: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeGenrePreferences"];
+                };
+            };
+        };
+    };
+    UserOperations_saveHomeGenres: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeGenrePreferences"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeGenrePreferences"];
+                };
             };
         };
     };

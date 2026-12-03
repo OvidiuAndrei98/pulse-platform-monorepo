@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { LOCAL_HOME_ENABLED } from '../config.shared';
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { getRandomBytes } from "expo-crypto";
 import {
@@ -294,8 +295,8 @@ export function Promotions({
                         <Text style={p.tiny}>
                           {copy(
                             value === "home_banner"
-                              ? "promotions.bannerDescription"
-                              : "promotions.feedDescription",
+                              ? LOCAL_HOME_ENABLED ? "localHome.bannerDescription" : "promotions.bannerDescription"
+                              : LOCAL_HOME_ENABLED ? "localHome.feedDescription" : "promotions.feedDescription",
                           )}
                         </Text>
                       </View>

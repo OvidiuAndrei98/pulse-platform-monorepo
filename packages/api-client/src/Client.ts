@@ -142,6 +142,7 @@ export class ApiClient {
       body?: any;
       cache?: RequestCache;
       signal?: AbortSignal;
+      validateResponseHeaders?: (headers: Headers) => void;
       idempotencyKey?: string;
     },
   ): Promise<any> {
@@ -213,6 +214,7 @@ export class ApiClient {
       );
     }
 
+    options?.validateResponseHeaders?.(response.headers);
     if (response.status === 204) return undefined;
 
     return response.json();
@@ -224,6 +226,7 @@ export class ApiClient {
       params?: OperationParameters<Path, "get">;
       cache?: RequestCache;
       signal?: AbortSignal;
+      validateResponseHeaders?: (headers: Headers) => void;
     },
   ) {
     return this.request("get", path, options);

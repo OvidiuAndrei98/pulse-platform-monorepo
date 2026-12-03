@@ -22,6 +22,10 @@ const pageKey = (value: string) => {
     const value = url.searchParams.get(key);
     if (value !== null) query.set(key, value);
   }
+  const section = url.searchParams.get("home");
+  if (url.pathname === "/events" && section && ["live", "tonight", "nearby", "upcoming", "genre"].includes(section)) {
+    query.set("home", section);
+  }
   return url.pathname + (query.size ? `?${query}` : "");
 };
 

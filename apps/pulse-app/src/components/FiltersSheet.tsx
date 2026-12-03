@@ -1,43 +1,79 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { SlidersHorizontal } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
-import { useDrawerViewport } from '@/components/ui/useDrawerViewport';
-import { useBackLayer } from '@/lib/navigation/useBackLayer';
-import { defaultEventFilters } from '@packages/app-core/events/constants';
-import type { EventFilters } from '@packages/app-core/events/types';
-import { EventFiltersPanel } from '@/features/events/filters/EventFiltersPanel';
 
-export function FiltersSheet({value,onChange,desktopCompact=false,distanceReady=true}:{value?:EventFilters;onChange?:(value:EventFilters)=>void;desktopCompact?:boolean;distanceReady?:boolean}={}) {
-  const {t}=useTranslation(),[open,setOpen]=useState(false),[mounted,setMounted]=useState(false),[wide,setWide]=useState(false);
-  const [filters,setFilters]=useState(value??defaultEventFilters),[error,setError]=useState('');
-  const trigger=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLDialogElement>(null),viewport=useDrawerViewport(open&&mounted);
-  const bindDialog=useCallback((node:HTMLDialogElement|null)=>{dialog.current=node;viewport(node);},[viewport]);
-  useBackLayer(open,()=>setOpen(false));
-  useEffect(()=>{setMounted(true);const media=matchMedia('(min-width:1024px)');const update=()=>setWide(media.matches);update();media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
-  useEffect(()=>{if(open&&value)setFilters(value);},[value,open]);
-  useEffect(()=>{
-    const node=dialog.current;if(open&&mounted&&!node?.open)node?.showModal();
-    else if(!open&&node?.open){node.close();trigger.current?.focus();}
-  },[open,mounted]);
-  const compact=desktopCompact&&wide;
-  const reset=()=>{setError('');setFilters(compact?{...filters,categories:[],vibes:[],distance:defaultEventFilters.distance}:defaultEventFilters);};
-  const apply=()=>{
-    if(!compact&&filters.date==='Custom'&&filters.dateFrom&&!filters.dateTo){setError(t('filters.chooseRangeEnd'));return;}
-    onChange?.(filters);setOpen(false);
+import { useCallback, useRef, useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Drawer, DrawerContent, DrawerTrigger } from "@/components/ui/drawer";
+import {
+  commitDiscoveryFilters, discoveryFilterCount, resetDiscoveryFilters, validDiscoveryDate,
+} from "@packages/app-core/events/discoveryFilters";
+import type { EventFilters } from "@packages/app-core/events/types";
+import { isIPhoneBrowser } from "@packages/app-core/events/map/carouselGestures";
+import { continuousCornerPath } from "@packages/app-core/navigation/continuousCornerPath";
+import { EventFiltersPanel } from "@/features/events/filters/EventFiltersPanel";
+import s from "@/features/events/filters/discoveryFilters.module.css";
+
+export function FiltersSheet({ value, onChange, distanceReady }: {
+  value: EventFilters;
+  onChange: (value: EventFilters) => void;
+  distanceReady: boolean;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [error, setError] = useState(false);
+  const [session, setSession] = useState(0);
+  const committing = useRef(false);
+  const shapeObserver = useRef<ResizeObserver | null>(null);
+  const measureSurface = useCallback((node: HTMLDivElement | null) => {
+    shapeObserver.current?.disconnect();
+    shapeObserver.current = null;
+    if (!node || !isIPhoneBrowser(navigator.userAgent)) return;
+    const updateShape = () => {
+      if (node.offsetWidth && node.offsetHeight) {
+        // Move the lower corners beyond the visible bottom edge of the sheet.
+        node.style.clipPath = `path("${continuousCornerPath(node.offsetWidth, node.offsetHeight + 48, 30)}")`;
+      }
+    };
+    const observer = new ResizeObserver(updateShape);
+    observer.observe(node);
+    updateShape();
+    shapeObserver.current = observer;
+  }, []);
+  const count = discoveryFilterCount(value, distanceReady && value.distance > 0);
+  const changeOpen = (next: boolean) => {
+    if (next) {
+      committing.current = false;
+      setDraft(value);
+      setError(false);
+      setSession(previous => previous + 1);
+    }
+    setOpen(next);
   };
-  return <>
-    <button ref={trigger} type="button" data-testid="event-filters" aria-haspopup="dialog" aria-expanded={open} aria-label={t('common.filters')} onClick={()=>{setError('');setOpen(true);}}
-      className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/10 bg-[#121418]/85 text-white/70 shadow-lg hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2">
-      <SlidersHorizontal aria-hidden className="h-4 w-4" strokeWidth={2.2}/>
-    </button>
-    {mounted&&createPortal(<dialog ref={bindDialog} onCancel={event=>{event.preventDefault();setOpen(false);}} aria-label={t('common.filters')}
-      onClick={event=>{const rect=event.currentTarget.getBoundingClientRect();if(event.target===event.currentTarget&&(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom))setOpen(false);}}
-      className="fixed inset-x-3 bottom-3 top-16 m-0 h-[calc(100dvh-5rem)] max-h-[calc(100dvh-5rem)] w-auto overflow-hidden rounded-lg border border-white/15 bg-[#141414] p-0 text-foreground shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm lg:inset-x-auto lg:bottom-auto lg:left-1/2 lg:top-1/2 lg:h-auto lg:max-h-[85dvh] lg:w-[min(32rem,calc(100vw-2rem))] lg:-translate-x-1/2 lg:-translate-y-1/2">
-      <div className="flex h-full max-h-[inherit] min-h-0 flex-col lg:h-auto">
-        {open&&<EventFiltersPanel filters={filters} onChange={value=>{setFilters(value);setError('');}} onClose={()=>setOpen(false)} onReset={reset} onApply={apply} compact={compact} distanceReady={!!filters.city||distanceReady} error={error}/>}
-      </div>
-    </dialog>,document.body)}
-  </>;
+  const apply = () => {
+    if (committing.current) return;
+    if (!validDiscoveryDate(draft)) {
+      setError(true);
+      return;
+    }
+    committing.current = true;
+    const committed = commitDiscoveryFilters(draft, value);
+    if (committed !== value) onChange(committed);
+    setOpen(false);
+  };
+  return <Drawer open={open} onOpenChange={changeOpen} historyBack scrollLockTimeout={150} autoFocus>
+    <DrawerTrigger asChild>
+      <button type="button" data-testid="event-filters" aria-label={t("common.filters")}
+        className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/10 bg-[#121418]/85 text-white/70 shadow-lg hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2">
+        <SlidersHorizontal aria-hidden className="h-4 w-4" strokeWidth={2.2} />
+        {count > 0 && <span className={s.count} data-testid="applied-filter-count">{count}</span>}
+      </button>
+    </DrawerTrigger>
+    <DrawerContent showHandle={false} aria-modal="true" aria-describedby={undefined} data-testid="discovery-filters-sheet" className={s.sheet}
+      ref={measureSurface} overlayProps={{ className: s.backdrop }}>
+      <EventFiltersPanel key={session} filters={draft} onChange={next => { setDraft(next); setError(false); }}
+        onClose={() => setOpen(false)} onReset={() => { setDraft(resetDiscoveryFilters(value)); setError(false); }}
+        onApply={apply} distanceReady={distanceReady} error={error} />
+    </DrawerContent>
+  </Drawer>;
 }

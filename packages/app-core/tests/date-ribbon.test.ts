@@ -1,9 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dateRibbonCalendar, dateRibbonDayAt, dateRibbonDayIndex, dateRibbonEventDays, dateRibbonIndex, dateRibbonSelection, dateRibbonWindow, withRibbonDay, withoutRibbonDay } from '../src/events/dateRibbon';
-import { shiftCalendarDay } from '../src/events/discoveryFilters';
+import { dateRibbonCalendar, dateRibbonControlsOpacity, dateRibbonDayAt, dateRibbonDayIndex, dateRibbonEventDays, dateRibbonIndex, dateRibbonPresentation, dateRibbonSelection, dateRibbonWindow, withRibbonDay, withoutRibbonDay } from '../src/events/dateRibbon';
+import { commitDiscoveryFilters, discoveryFilterCount, discoveryLocationQuery, eventWithinDistance, resetDiscoveryFilters, setDiscoverySetting, shiftCalendarDay, validDiscoveryDate } from '../src/events/discoveryFilters';
 import { getEventDateRange } from '../src/events/dateFilters';
 import { defaultEventFilters } from '../src/events/constants';
+
+test('calendar joins its measured source and limits the reveal to the free part of the track', () => {
+  const source = { x: 254, y: 3, width: 46, height: 44 };
+  const frame = (p: number, reduced = false) => dateRibbonPresentation(p, source, 350, reduced);
+  assert.deepEqual([frame(0).x, frame(0).y, frame(0).width, frame(0).height], [254, 3, 46, 44]);
+  assert.deepEqual([frame(1).x, frame(1).y, frame(1).width, frame(1).height], [0, 0, 350, 54]);
+  assert.equal(frame(.5).body, 0);
+  assert.equal(frame(0).bodyX, frame(0, true).bodyX, 'The hidden, server-rendered track starts at the same offset for both motion preferences');
+  assert.equal(frame(1).body, 1);
+  assert.equal(frame(.9, true).bodyX, 0);
+  assert.equal(frame(1.05, true).width, 350);
+  assert.ok(frame(1.05).width > 350 && frame(1.05).width < 354);
+  for (let step = 0; step <= 100; step++) {
+    const p = step / 100;
+    if (source.x - frame(p).x >= 8) assert.ok(dateRibbonControlsOpacity(p, source.x, false) < .07);
+  }
+});
 
 test('scroll positions remain absolute across fast multi-month travel, year boundaries and DST', () => {
   const calendar = dateRibbonCalendar('2026-11-05');
@@ -39,10 +56,44 @@ test('availability applies the same search, category, vibe, city and distance fi
   const result = (changes = {}, center: readonly [number, number] | null = [44.4268, 26.1025]) =>
     dateRibbonEventDays([event], [day], { ...filters, ...changes }, center, now).has(day);
   assert.equal(result(), true);
-  for (const changes of [{ city: 'Cluj-Napoca' }, { categories: ['TECHNO'] }, { vibes: ['Outdoor'] }, { q: 'missing' }]) assert.equal(result(changes), false);
+  for (const changes of [{ city: 'Cluj-Napoca', distance: 0 }, { categories: ['TECHNO'] }, { vibes: ['Outdoor'] }, { q: 'missing' }]) assert.equal(result(changes), false);
+  assert.equal(result({ city: 'Nearby municipality' }), true, 'An active radius includes nearby events across the city boundary');
   assert.equal(result({}, [46.7712, 23.6236]), false);
   assert.equal(dateRibbonEventDays([{ ...event, endTime: 'bad' }], [day], filters, null, now).size, 0);
   assert.equal(dateRibbonEventDays([], [day], filters, null, now).size, 0);
+});
+
+test('filter commits preserve text search and legacy settings until explicitly changed', () => {
+  const applied = { ...defaultEventFilters, q: 'House night', vibes: ['Indoor', 'Outdoor', 'Chill'], distance: 15 };
+  assert.equal(commitDiscoveryFilters({ ...applied, vibes: [...applied.vibes].reverse() }, applied), applied);
+  assert.equal(discoveryFilterCount(applied, true), 3);
+  assert.deepEqual(setDiscoverySetting(applied, 'Outdoor').vibes, ['Chill', 'Outdoor']);
+  assert.deepEqual(setDiscoverySetting(applied, '').vibes, ['Chill']);
+  const reset = commitDiscoveryFilters(resetDiscoveryFilters(applied), applied);
+  assert.equal(reset.q, 'House night');
+  assert.equal(reset.distance, 0);
+  assert.deepEqual(reset.vibes, []);
+});
+
+test('switching date modes clears range parameters and requires a complete valid custom date', () => {
+  const current = { ...defaultEventFilters, date: 'Custom', dateFrom: '2028-03-26', dateTo: '2028-03-26' };
+  assert.equal(validDiscoveryDate(current), true);
+  assert.equal(validDiscoveryDate({ ...current, dateTo: '' }), false);
+  assert.equal(validDiscoveryDate({ ...current, dateTo: '2028-03-25' }), false);
+  const tonight = commitDiscoveryFilters({ ...current, date: 'Tonight' }, current);
+  assert.equal(tonight.dateFrom, undefined);
+  assert.equal(tonight.dateTo, undefined);
+});
+
+test('public event bounds replace exact city and the client enforces the circle', () => {
+  const center = [44.4268, 26.1025] as const;
+  assert.deepEqual(discoveryLocationQuery('Bucuresti', center, 0), { city: 'Bucuresti' });
+  const bounds = discoveryLocationQuery('Bucuresti', center, 5);
+  assert.equal(bounds.city, undefined);
+  assert.ok(bounds.latMin! < center[0] && bounds.latMax! > center[0]);
+  assert.equal(eventWithinDistance({ latitude: bounds.latMax, longitude: bounds.lonMax }, center, 5), false);
+  assert.equal(eventWithinDistance({ latitude: center[0], longitude: center[1] }, center, 5), true);
+  assert.equal(eventWithinDistance({}, center, 0), true);
 });
 
 test('the endless ribbon keeps a bounded consecutive window across months, leap days and years', () => {

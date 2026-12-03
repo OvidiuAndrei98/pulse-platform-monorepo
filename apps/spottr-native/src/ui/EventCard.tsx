@@ -20,12 +20,14 @@ export function EventCard({
   wide = false,
   promoted = false,
   live: liveOverride,
+  soldOut = false,
 }: {
   event: Event;
   onOpen: () => void;
   wide?: boolean;
   promoted?: boolean;
   live?: boolean;
+  soldOut?: boolean;
 }) {
   const { language, copy } = usePreferences('copy');
   const motion = usePressMotion();
@@ -62,6 +64,7 @@ export function EventCard({
           />
           <View style={s.badges}>
             <View style={{ gap: 4 }}>
+            {soldOut && <GlassBadge style={s.date}>{copy('checkout.soldOut')}</GlassBadge>}
             {promoted && <GlassBadge testID="event-promoted-badge" style={[s.live, { color: colors.accent, borderColor: '#ff004466', backgroundColor: '#ff00441a' }]}>{copy('promotions.sponsored').toUpperCase()}</GlassBadge>}
             {live ? (
               <GlassBadge testID="event-live-badge" style={s.live}>
@@ -120,7 +123,7 @@ export function EventCard({
     </Animated.View>
   );
 }
-function EventBookmark({ event }: { event: Event }) {
+export function EventBookmark({ event }: { event: Event }) {
   const { copy, saved, toggleSaved, ready } = usePreferences();
   const bookmarked = saved.some(item => item.id === event.id);
   return <MotionPressable
@@ -136,13 +139,17 @@ function EventBookmark({ event }: { event: Event }) {
 }
 export function HeroCard({
   event,
+  context,
+  artworkGroup,
 }: {
   event: Event;
+  context?: string;
+  artworkGroup?: number;
 }) {
   const { language } = usePreferences('copy');
   return (
     <View pointerEvents="none" style={s.hero}>
-      <PromotionArtwork uri={event.bannerUrl} />
+      <PromotionArtwork key={artworkGroup} uri={event.bannerUrl} />
       <LinearGradient
         colors={["#00000033", "#00000026", "#000000ff"]}
         style={StyleSheet.absoluteFill}
@@ -151,7 +158,7 @@ export function HeroCard({
         {formatDate(event.startTime, language, true, { timeSeparator: ' · ' })}
       </GlassBadge>
       <View style={s.heroBody}>
-        <Text style={s.heroCategory}>{event.category}</Text>
+        <Text style={[s.heroCategory, context && s.heroContext]}>{context ?? event.category}</Text>
         <Text style={s.heroTitle} numberOfLines={2}>
           {event.title}
         </Text>
@@ -272,6 +279,8 @@ const s = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1.98,
   },
+  heroContext: { alignSelf: 'flex-start', color: '#fff', backgroundColor: '#17171bd9', paddingVertical: 4, paddingHorizontal: 9,
+    overflow: 'hidden', borderRadius: 9, letterSpacing: .3 },
   heroTitle: {
     color: colors.text,
     fontSize: 24,

@@ -32,26 +32,42 @@ export function mixFeedPromotions<E extends { id: string }>(
   matches: (event: E) => boolean = () => true,
   maxPromoted = 2,
 ) {
-  const promoted = promotions
+  return mixFeedPromotionItems(events, promotions, seed, matches, maxPromoted).map(item => item.event);
+}
+
+/** A standard badge can appear at the event's natural rank without consuming an insertion. */
+export function mixFeedPromotionItems<E extends { id: string }>(
+  events: readonly E[],
+  promotions: readonly Promotion<E>[],
+  seed: string,
+  matches: (event: E) => boolean,
+  maxPromoted: number,
+  previewSize = Infinity,
+): { event: E; campaignId?: string; paidInsertion?: true }[] {
+  const eligible = promotions
     .filter((campaign) => campaign.placement === "feed" && matches(campaign.event))
     .filter(
       (campaign, index, items) =>
         items.findIndex((item) => item.event.id === campaign.event.id) === index,
-    )
+    );
+  const campaignsByEvent = promotionCampaignsByEvent(eligible);
+  const promoted = eligible
     .sort(
       (first, second) =>
         hash(`${seed}:${first.event.id}`) - hash(`${seed}:${second.event.id}`),
     )
-    .slice(0, maxPromoted);
+    .slice(0, Math.min(maxPromoted, previewSize));
   const promotedIds = new Set(promoted.map((campaign) => campaign.event.id));
-  const mixed = events.filter((event) => !promotedIds.has(event.id));
+  const mixed: { event: E; campaignId?: string; paidInsertion?: true }[] = events
+    .filter((event) => !promotedIds.has(event.id))
+    .map(event => ({ event, campaignId: campaignsByEvent.get(event.id)?.campaignId }));
 
   for (const campaign of promoted) {
-    const availableEarlyPositions = Math.min(5, mixed.length);
+    const availableEarlyPositions = Math.min(5, mixed.length, previewSize - promoted.length);
     const position = availableEarlyPositions
       ? 1 + (hash(`${seed}:position:${campaign.event.id}`) % availableEarlyPositions)
       : 0;
-    mixed.splice(position, 0, campaign.event);
+    mixed.splice(position, 0, { event: campaign.event, campaignId: campaign.campaignId, paidInsertion: true });
   }
 
   return mixed;

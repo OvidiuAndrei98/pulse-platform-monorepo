@@ -106,7 +106,7 @@ func TestPaidPromotionKeepsPurchasedWindowAndStopsAfterCancellation(t *testing.T
 	}
 	assertDelivery := func(want bool) {
 		t.Helper()
-		rows, err := q.ListActivePromotionCampaignEvents(ctx, f.ownerID)
+		rows, err := q.ListActivePromotionCampaignEvents(ctx, db.ListActivePromotionCampaignEventsParams{UserID: f.ownerID})
 		if err != nil {
 			t.Fatal(err)
 		}

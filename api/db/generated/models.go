@@ -1193,6 +1193,11 @@ type UserHiddenEventCategories struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type UserHomeGenres struct {
+	UserID pgtype.UUID `json:"user_id"`
+	Genres []string    `json:"genres"`
+}
+
 type UserMediaDeletionJobs struct {
 	ObjectKey     string             `json:"object_key"`
 	Attempts      int32              `json:"attempts"`

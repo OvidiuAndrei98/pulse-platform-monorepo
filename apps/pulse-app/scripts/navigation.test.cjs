@@ -7,7 +7,7 @@ const ts = require("typescript");
 const root = path.join(__dirname, "../src");
 const requireWorkspace = name => require.resolve(name, {paths:[root]});
 
-function browser(initial = "/", moduleMocks = {}) {
+function browser(initial = "/", moduleMocks = {}, env = {}) {
   class Events {
     listeners = new Map();
     addEventListener(type, fn) { if (!this.listeners.has(type)) this.listeners.set(type, new Set()); this.listeners.get(type).add(fn); }
@@ -70,12 +70,13 @@ function browser(initial = "/", moduleMocks = {}) {
     "@capacitor/core": { Capacitor: { getPlatform: () => "web" } },
     ...moduleMocks,
   };
-  const context = vm.createContext({ window, document, history, sessionStorage, URL, URLSearchParams, Event, CustomEvent: Event, Element, HTMLElement: Element, MutationObserver, setTimeout, clearTimeout, requestAnimationFrame, cancelAnimationFrame, structuredClone, queueMicrotask, console });
+  const context = vm.createContext({ window, document, history, sessionStorage, URL, URLSearchParams, Event, CustomEvent: Event, Element, HTMLElement: Element, MutationObserver, setTimeout, clearTimeout, requestAnimationFrame, cancelAnimationFrame, structuredClone, queueMicrotask, console, process: { env } });
   Object.defineProperty(context, "location", { get: () => location });
   const modules = new Map();
   function load(file) {
     file = path.resolve(file);
     if (modules.has(file)) return modules.get(file);
+    if (file.endsWith(".json")) return { default: JSON.parse(fs.readFileSync(file, "utf8")) };
     const output = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
     const exports = {}; modules.set(file, exports);
     const require = (name) => {
@@ -379,6 +380,25 @@ test("editing discovery filters never writes them to storage or browser history"
   assert.equal(b.history.length, 1);
   b.mount(() => { controls = useDiscoveryState(); });
   assert.equal(controls.filters.city, "");
+});
+
+test("local Home links replace the previous date and city, while normal Discover keeps its manual context", () => {
+  const b = browser("/events", {}, { NEXT_PUBLIC_LOCAL_HOME: "true" });
+  const { useDiscoveryState } = b.load("features/events/useDiscoveryState.ts");
+  let state;
+  const visit = () => b.mount(() => { state = useDiscoveryState("viewer"); });
+  visit();
+  state.setFilters({ ...state.filters, date: "Tomorrow", city: "Cluj-Napoca" });
+  b.history.pushState({}, "", "/events?city=Bucuresti&home=genre&categories=TECHNO");
+  visit();
+  assert.equal(state.filters.date, "See all");
+  assert.equal(state.filters.city, "Bucuresti");
+  assert.equal(state.shortcut.kind, "genre");
+  assert.equal(state.filters.categories[0], "TECHNO");
+  b.history.pushState({}, "", "/events");
+  visit();
+  assert.equal(state.filters.date, "Tomorrow");
+  assert.equal(state.filters.city, "Cluj-Napoca");
 });
 
 test("Back restores window, horizontal carousel and late-loading list positions", () => {

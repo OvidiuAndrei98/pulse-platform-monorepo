@@ -7,6 +7,7 @@
   ],
   "exports": {
     "./maps/vectorMap": "./src/maps/vectorMap.ts",
+    "./maps/carouselPointer": "./src/maps/carouselPointer.ts",
     "./maps/style.css": "./src/maps/vectorMap.css",
     "./tickets/ticketPdf": "./src/tickets/ticketPdf.ts",
     "./auth/credentialFill": "./src/auth/credentialFill.ts",

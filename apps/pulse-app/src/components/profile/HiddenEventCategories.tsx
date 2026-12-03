@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { Check, SlidersHorizontal } from "lucide-react";
+import { ProfileSettingsRow } from "./ProfileSettingsRow";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { eventCategories } from "@packages/app-core/events/categories";
@@ -24,23 +25,14 @@ export function EventPreferencesRow({ hiddenCount, onOpen }: {
 }) {
   const { t } = useTranslation();
   return (
-    <button
-      type="button"
+    <ProfileSettingsRow
+      icon={SlidersHorizontal}
+      tint="#ff9f3c"
+      label={t("hiddenCategories.preferencesTitle")}
+      hint={hiddenCount ? t("hiddenCategories.count", { count: hiddenCount }) : t("hiddenCategories.preferencesHint")}
       aria-haspopup="dialog"
       onClick={(event) => onOpen(event.currentTarget)}
-      className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2"
-    >
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/[0.06] text-muted-foreground">
-        <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold">{t("hiddenCategories.preferencesTitle")}</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">
-          {hiddenCount ? t("hiddenCategories.count", { count: hiddenCount }) : t("hiddenCategories.preferencesHint")}
-        </span>
-      </span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    </button>
+    />
   );
 }
 

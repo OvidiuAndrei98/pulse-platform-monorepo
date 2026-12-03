@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
 import {Input as UIInput,TextArea as UITextArea,Field as UIField} from '@/components/ui/Field';
+import styles from "./ProfileSettings.module.css";
 
 export function PersonalDetailsForm({
   user,
@@ -58,26 +59,28 @@ export function PersonalDetailsForm({
 
   return (
     <form onSubmit={save} className="space-y-4">
-      <UIField label={t("profile.displayName")}>
-        <UIInput
-          value={username}
-          onChange={(event) => setUsername(event.target.value)}
-          minLength={3}
-          maxLength={50}
-          required
-          className="w-full transition placeholder:text-muted-foreground/50"
-        />
-      </UIField>
-      <UIField label={t("profile.bio")}>
-        <UITextArea
-          value={bio}
-          onChange={(event) => setBio(event.target.value)}
-          rows={3}
-          maxLength={500}
-          placeholder={t("profile.bioPlaceholder")}
-          className="w-full resize-none transition placeholder:text-muted-foreground/50"
-        />
-      </UIField>
+      <div className={styles.detailFields}>
+        <UIField label={t("profile.displayName")} className={styles.detailField}>
+          <UIInput
+            value={username}
+            onChange={(event) => setUsername(event.target.value)}
+            minLength={3}
+            maxLength={50}
+            required
+            className={styles.fieldValue}
+          />
+        </UIField>
+        <UIField label={t("profile.bio")} className={styles.detailField}>
+          <UITextArea
+            value={bio}
+            onChange={(event) => setBio(event.target.value)}
+            rows={3}
+            maxLength={500}
+            placeholder={t("profile.bioPlaceholder")}
+            className={styles.fieldValue}
+          />
+        </UIField>
+      </div>
       {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
       <UIActionButton
         type="submit"

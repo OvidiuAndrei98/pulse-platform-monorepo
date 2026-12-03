@@ -66,6 +66,17 @@ func (q *Queries) DeleteUserBillingDetails(ctx context.Context, userID pgtype.UU
 	return err
 }
 
+const getHomeGenres = `-- name: GetHomeGenres :one
+SELECT genres FROM user_home_genres WHERE user_id = $1
+`
+
+func (q *Queries) GetHomeGenres(ctx context.Context, userID pgtype.UUID) ([]string, error) {
+	row := q.db.QueryRow(ctx, getHomeGenres, userID)
+	var genres []string
+	err := row.Scan(&genres)
+	return genres, err
+}
+
 const getUserBillingDetails = `-- name: GetUserBillingDetails :one
 SELECT user_id, billing_type, name, tax_id, registration_number, address, city, county, sector, country, updated_at
 FROM user_billing_details
@@ -275,6 +286,24 @@ func (q *Queries) PromoteUserToOrganizer(ctx context.Context, id pgtype.UUID) (U
 		&i.ShowAttendancePublicly,
 	)
 	return i, err
+}
+
+const saveHomeGenres = `-- name: SaveHomeGenres :one
+INSERT INTO user_home_genres (user_id, genres) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET genres = EXCLUDED.genres
+RETURNING genres
+`
+
+type SaveHomeGenresParams struct {
+	UserID pgtype.UUID `json:"user_id"`
+	Genres []string    `json:"genres"`
+}
+
+func (q *Queries) SaveHomeGenres(ctx context.Context, arg SaveHomeGenresParams) ([]string, error) {
+	row := q.db.QueryRow(ctx, saveHomeGenres, arg.UserID, arg.Genres)
+	var genres []string
+	err := row.Scan(&genres)
+	return genres, err
 }
 
 const showEventCategory = `-- name: ShowEventCategory :exec

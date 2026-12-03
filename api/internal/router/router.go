@@ -61,6 +61,8 @@ type HandlersConfig struct {
 	MarkAllNotificationsRead http.HandlerFunc
 	MarkNotificationRead     http.HandlerFunc
 	ListHiddenCategories     http.HandlerFunc
+	GetHomeGenres            http.HandlerFunc
+	SaveHomeGenres           http.HandlerFunc
 	HideEventCategory        http.HandlerFunc
 	ShowEventCategory        http.HandlerFunc
 	GetBillingDetails        http.HandlerFunc
@@ -228,7 +230,7 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Authorization", "Content-Type", "Idempotency-Key", "Cache-Control"},
-		ExposedHeaders:   []string{"X-Request-ID"},
+		ExposedHeaders:   []string{"X-Request-ID", HomeCityHeader},
 		AllowCredentials: true,
 	}))
 
@@ -352,6 +354,8 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.Get("/me/orders", cfg.GetUserOrders)
 				r.Get("/me/saved-events", cfg.GetSavedEvents)
 				r.Get("/me/hidden-categories", cfg.ListHiddenCategories)
+				r.Get("/me/home-genres", cfg.GetHomeGenres)
+				r.Put("/me/home-genres", cfg.SaveHomeGenres)
 				r.Post("/me/hidden-categories", cfg.HideEventCategory)
 				r.Delete("/me/hidden-categories/{category}", cfg.ShowEventCategory)
 				r.Get("/me/billing-details", cfg.GetBillingDetails)

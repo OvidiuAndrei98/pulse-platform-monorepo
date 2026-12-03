@@ -229,9 +229,8 @@ func campaignInterval(planID, startDate string) (time.Time, time.Time, error) {
 	return start, start.AddDate(0, 0, days), nil
 }
 
-func (h *Handler) refreshStatuses(ctx context.Context) {
-	_ = h.queries.ActivateScheduledPromotionCampaigns(ctx)
-	_ = h.queries.CompleteExpiredPromotionCampaigns(ctx)
+func (h *Handler) refreshStatuses(ctx context.Context) error {
+	return errors.Join(h.queries.ActivateScheduledPromotionCampaigns(ctx), h.queries.CompleteExpiredPromotionCampaigns(ctx))
 }
 
 func (h *Handler) expireCheckoutReservations(ctx context.Context) {
@@ -829,16 +828,40 @@ func (h *Handler) HandleAdminInvoiceAttention(w http.ResponseWriter, r *http.Req
 
 func (h *Handler) HandleListActive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	h.refreshStatuses(r.Context())
-	userID, _ := authenticatedUserID(r.Context())
-	rows, err := h.queries.ListActivePromotionCampaignEvents(r.Context(), userID)
+	homeCity, ok := router.HomeCity(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	if err := h.refreshStatuses(ctx); err != nil && homeCity != "" {
+		router.RespondWithError(w, http.StatusInternalServerError, "Promovarile nu au putut fi incarcate")
+		return
+	}
+	queries := h.queries
+	if homeCity != "" {
+		// Selection and hydrated venues must describe the same city and visibility,
+		// even when an organizer edits an event while this response is built.
+		tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		if err != nil {
+			router.RespondWithError(w, http.StatusInternalServerError, "Promovarile nu au putut fi incarcate")
+			return
+		}
+		defer tx.Rollback(ctx)
+		queries = queries.WithTx(tx)
+	}
+	userID, _ := authenticatedUserID(ctx)
+	rows, err := queries.ListActivePromotionCampaignEvents(ctx, db.ListActivePromotionCampaignEventsParams{HomeCity: homeCity, UserID: userID})
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Promovarile nu au putut fi incarcate")
 		return
 	}
 	items := make([]PromotedEventResponse, 0, len(rows))
 	for _, promotion := range rows {
-		row, err := h.queries.GetEventByID(r.Context(), db.GetEventByIDParams{UserID: userID, ID: promotion.EventID})
+		row, err := queries.GetEventByID(ctx, db.GetEventByIDParams{UserID: userID, ID: promotion.EventID})
+		if err != nil && homeCity != "" && !errors.Is(err, pgx.ErrNoRows) {
+			router.RespondWithError(w, http.StatusInternalServerError, "Promovarile nu au putut fi incarcate")
+			return
+		}
 		now := time.Now()
 		if err == nil && row.Status == "published" && row.EndTime.Time.After(now) && promotion.EndsAt.Time.After(now) {
 			items = append(items, PromotedEventResponse{
@@ -848,6 +871,9 @@ func (h *Handler) HandleListActive(w http.ResponseWriter, r *http.Request) {
 				Event:      eventapi.MapFromDBGetEvent(row),
 			})
 		}
+	}
+	if homeCity != "" {
+		w.Header().Set(router.HomeCityHeader, homeCity)
 	}
 	router.RespondWithJSON(w, http.StatusOK, items)
 }

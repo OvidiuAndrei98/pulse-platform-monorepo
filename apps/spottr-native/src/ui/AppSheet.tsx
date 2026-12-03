@@ -1,6 +1,6 @@
 import type { ViewInstance } from 'react-native';
 import React, { createContext, useContext, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import BottomSheet, { ANIMATION_CONFIGS, ANIMATION_SOURCE, ANIMATION_STATUS, KEYBOARD_STATUS, BottomSheetBackdrop, BottomSheetFooter, useBottomSheetGestureHandlers, useBottomSheetInternal, type BottomSheetBackdropProps, type BottomSheetFooterProps } from '@gorhom/bottom-sheet';
 import { Gesture, GestureDetector, GestureHandlerRootView, State } from 'react-native-gesture-handler';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming, type WithSpringConfig, type WithTimingConfig } from 'react-native-reanimated';
@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { drawerDesign } from '@packages/app-core/presentation/drawerDesign';
 import { SheetScrollProvider, sheetGestureHandlersHook, useSheetScrollSurface } from './SheetScrollBridge';
 
-type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; onClose: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; label: string; testID?: string; footer?: React.ReactNode }>;
+type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: ViewStyle; maxSurfaceWidth?: number }>;
 const FooterContext = createContext<React.ReactNode>(null);
 // Stable component identity keeps the footer mounted when ticket/RSVP data changes.
 function SheetFooter(props: BottomSheetFooterProps) {
@@ -17,16 +17,16 @@ function SheetFooter(props: BottomSheetFooterProps) {
 }
 
 /** Same black surface, grabber, drag-to-dismiss and 90% event height as the web sheets. */
-export function AppSheet({ open, closing, onClose, height = 0.9, embedded = false, edgeToEdge = false, horizontalContent = false, contentSized = false, label, testID, footer, children }: Props) {
+export function AppSheet({ open, onRequestClose, embedded = false, ...props }: Props) {
   if (!open) return null;
-  const content = <SheetContent closing={closing} height={height} onClose={onClose} edgeToEdge={edgeToEdge} horizontalContent={horizontalContent} contentSized={contentSized} label={label} testID={testID} footer={footer}>{children}</SheetContent>;
+  const content = <SheetContent {...props} />;
   // A modal does not add a browser/navigation history entry. Native horizontal
   // Back stays a navigation gesture belonging to Search and Checkout.
-  return embedded ? content : <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
-    <GestureHandlerRootView style={s.root}>{content}</GestureHandlerRootView>
+  return embedded ? content : <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onRequestClose ?? props.onClose}>
+    <GestureHandlerRootView style={props.maxSurfaceWidth ? s.fullRoot : s.root}>{content}</GestureHandlerRootView>
   </Modal>;
 }
-function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, label, testID, footer, children }: Omit<Props, 'open'>) {
+function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, label, testID, footer, children, surfaceStyle, maxSurfaceWidth }: Omit<Props, 'open'>) {
   const ref = useRef<BottomSheet>(null), viewport = useWindowDimensions(), safe = useSafeAreaInsets();
   useEffect(() => { if (closing) ref.current?.forceClose(); }, [closing]);
   const points = useMemo(() => [Math.max(180, Math.min(viewport.height - safe.top - 8, viewport.height * height))], [height, viewport.height, safe.top]);
@@ -38,7 +38,7 @@ function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalCo
   // Gorhom handles mount and snap-point changes. A second imperative snap here
   // can restart the opening animation after the user has already grabbed it.
   const backdrop = useCallback((props: BottomSheetBackdropProps) => <BottomSheetBackdrop {...props} opacity={0.7} appearsOnIndex={0} disappearsOnIndex={-1} pressBehavior="close" />, []);
-  return <FooterContext.Provider value={footer}><SheetScrollProvider><View style={s.root} testID={testID}>
+  return <FooterContext.Provider value={footer}><SheetScrollProvider><View style={maxSurfaceWidth ? s.fullRoot : s.root} accessibilityViewIsModal={maxSurfaceWidth ? true : undefined} testID={testID}>
     {/* Measured short surfaces exclude Gorhom's over-drag padding, which can
         lift a shrinking reversed body above its footer on web. */}
     <BottomSheet ref={ref} index={0} snapPoints={points} animateOnMount animationConfigs={animationConfigs} enableDynamicSizing={false} enablePanDownToClose
@@ -48,12 +48,15 @@ function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalCo
       failOffsetX={horizontalContent ? [-18, 18] : undefined}
       footerComponent={footer && !contentSized ? SheetFooter : undefined}
       enableContentPanningGesture keyboardBehavior="interactive" keyboardBlurBehavior="restore" enableBlurKeyboardOnGesture
-      android_keyboardInputMode="adjustResize" onClose={onClose} backdropComponent={backdrop}
-      backgroundStyle={s.surface} handleComponent={null}>
+      android_keyboardInputMode="adjustResize" onClose={onClose}
+      onChange={index => { if (closing && index >= 0) ref.current?.forceClose(); }}
+      backdropComponent={backdrop}
+      style={maxSurfaceWidth ? { width: '100%', maxWidth: maxSurfaceWidth, alignSelf: 'center' } : undefined}
+      backgroundStyle={surfaceStyle ? [s.surface, surfaceStyle] : s.surface} handleComponent={null}>
       {/* The native viewport needs its own bound. Flex alone can inherit an
           oversized animated ancestor: UIKit then thinks long content fits and
           rubber-bands every drag back to zero. Exclude Gorhom's overdrag padding. */}
-      <SheetGestureBoundary viewportHeight={points[0]!}>
+      <SheetGestureBoundary viewportHeight={points[0]!} surfaceStyle={surfaceStyle}>
         <View style={[s.body, !edgeToEdge && { marginTop: drawerDesign.handleAreaHeight }]}>{children}</View>
         {/* Short task sheets move their footer with their bounded surface.
             Gorhom's sticky footer intentionally cancels the sheet's travel,
@@ -64,7 +67,7 @@ function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalCo
     </BottomSheet>
   </View></SheetScrollProvider></FooterContext.Provider>;
 }
-function SheetGestureBoundary({ children, viewportHeight }: React.PropsWithChildren<{ viewportHeight: number }>) {
+function SheetGestureBoundary({ children, viewportHeight, surfaceStyle }: React.PropsWithChildren<{ viewportHeight: number; surfaceStyle?: ViewStyle }>) {
   const { animatedAnimationState, animatedContentGestureState, animatedHandleGestureState, animatedLayoutState, animatedKeyboardState, stopAnimation, animateToPosition } = useBottomSheetInternal();
   const pausedTarget = useSharedValue<{ position: number; source: ANIMATION_SOURCE } | null>(null);
   const resumeFrame = useRef<number | null>(null);
@@ -172,10 +175,10 @@ function SheetGestureBoundary({ children, viewportHeight }: React.PropsWithChild
     };
   }, [touch, release]);
   useEffect(() => () => { if (resumeFrame.current !== null) cancelAnimationFrame(resumeFrame.current); }, []);
-  if (Platform.OS === 'web') return <View ref={surface} testID="sheet-content-viewport" collapsable={false} style={s.content}>
+  if (Platform.OS === 'web') return <View ref={surface} testID="sheet-content-viewport" collapsable={false} style={[s.content, surfaceStyle]}>
     {children}
   </View>;
-  return <Animated.View ref={surface} testID="sheet-content-viewport" collapsable={false} style={[s.content, nativeViewportStyle]}>
+  return <Animated.View ref={surface} testID="sheet-content-viewport" collapsable={false} style={[s.content, surfaceStyle, nativeViewportStyle]}>
     {children}
   </Animated.View>;
 }
@@ -199,6 +202,7 @@ function SheetHandleOverlay({ label, onClose }: { label: string; onClose: () => 
   </View>;
 }
 const s = StyleSheet.create({
+  fullRoot: { flex: 1, width: '100%' },
   root: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 600 : undefined, alignSelf: 'center' },
   surface: { backgroundColor: '#000', borderTopLeftRadius: 32, borderTopRightRadius: 32 },
   content: { flex: 1, minHeight: 0, borderTopLeftRadius: 32, borderTopRightRadius: 32, overflow: 'hidden' },

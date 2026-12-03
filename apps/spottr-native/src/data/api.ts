@@ -2,6 +2,7 @@ import { API_URL, PAGE_SIZE } from "../config";
 import {
   isEventId,
   normalizeEvent,
+  normalizeCatalogEvent,
   type EventFilters,
   type EventPage,
 } from "./events";
@@ -31,7 +32,7 @@ export function createEventsApi(
   fetcher: typeof fetch = fetch,
   timeoutMs = 15000,
 ) {
-  async function get(path: string, signal?: AbortSignal): Promise<unknown> {
+  async function get(path: string, signal?: AbortSignal, homeCity?: string): Promise<unknown> {
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -51,6 +52,8 @@ export function createEventsApi(
           response.status,
           response.status === 404 ? "NOT_FOUND" : "HTTP_ERROR",
         );
+      if (homeCity && response.headers.get('X-Spottr-Home-City') !== homeCity)
+        throw new ApiError(0, "UNSUPPORTED_HOME_CONTEXT");
       try {
         return await response.json();
       } catch {
@@ -66,13 +69,20 @@ export function createEventsApi(
     }
   }
   return {
-    async promotions(signal?: AbortSignal) {
-      const payload = await get("/promotions/active", signal);
-      if (payload === null) return [];
+    async promotions(signal?: AbortSignal, homeCity?: string) {
+      const payload = await get("/promotions/active" + (homeCity ? "?homeCity=" + encodeURIComponent(homeCity) : ""), signal, homeCity);
+      if (payload === null && !homeCity) return [];
       if (!Array.isArray(payload)) throw new ApiError(0, "INVALID_RESPONSE");
       return payload.flatMap((row) => {
-        if (!row || typeof row !== "object") return [];
-        const event = normalizeEvent(row.event);
+        if (!row || typeof row !== "object") {
+          if (homeCity) throw new ApiError(0, "INVALID_RESPONSE");
+          return [];
+        }
+        if (homeCity && !['feed', 'home_banner'].includes(row.placement)) throw new ApiError(0, "INVALID_RESPONSE");
+        const event = normalizeCatalogEvent(row.event, !!homeCity);
+        if (homeCity && (!event || typeof row.campaignId !== 'string' || !row.campaignId ||
+          (row.endsAt !== undefined && (typeof row.endsAt !== 'string' || !Number.isFinite(Date.parse(row.endsAt))))))
+          throw new ApiError(0, "INVALID_RESPONSE");
         return event && typeof row.campaignId === "string"
           ? [
               {
@@ -115,22 +125,23 @@ export function createEventsApi(
       filters: EventFilters = {},
       page = 1,
       signal?: AbortSignal,
+      includeHomeStats = false,
     ): Promise<EventPage> {
       if (!Number.isSafeInteger(page) || page < 1 || page > 100000)
         throw new ApiError(0, "INVALID_PAGE");
       const query = new URLSearchParams({ page: String(page) });
       for (const [key, raw] of Object.entries(filters)) {
-        const value = raw?.trim();
+        const value = typeof raw === "number" ? (Number.isFinite(raw) ? String(raw) : "") : raw?.trim();
         if (value) query.set(key, value);
       }
       if (Array.from(query.get("q") || "").length > 120)
         throw new ApiError(0, "INVALID_QUERY");
-      const payload = await get(`/events?${query}`, signal);
-      if (payload !== null && !Array.isArray(payload))
+      const payload = await get(`/events?${query}`, signal, filters.homeCity);
+      if ((filters.homeCity || payload !== null) && !Array.isArray(payload))
         throw new ApiError(0, "INVALID_RESPONSE");
       const rows: unknown[] = payload ?? [];
-      const items = rows.map(normalizeEvent).filter((event) => event !== null);
-      if (rows.length && !items.length)
+      const items = rows.map(row => normalizeCatalogEvent(row, includeHomeStats)).filter((event) => event !== null);
+      if ((rows.length && !items.length) || (filters.homeCity && rows.length !== items.length))
         throw new ApiError(0, "INVALID_RESPONSE");
       return { items, rawCount: rows.length, page };
     },

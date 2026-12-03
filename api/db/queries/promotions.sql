@@ -568,6 +568,7 @@ WITH ranked_campaigns AS (
       AND campaign.ends_at > CURRENT_TIMESTAMP
       AND event.status = 'published'
       AND event.end_time > CURRENT_TIMESTAMP
+      AND (sqlc.arg(home_city)::text = '' OR home_venue_city_key(event.city) = lower(sqlc.arg(home_city)::text))
       AND NOT EXISTS (
           SELECT 1
           FROM user_hidden_event_categories hidden

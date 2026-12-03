@@ -28,6 +28,26 @@ test('untrusted image/link schemes and embedded credentials are rejected', () =>
   for (const value of [null, 'javascript:alert(1)', 'data:text/html,hi', 'file:///secret', 'https://user:pass@example.com', '//example.com']) assert.equal(httpUrl(value), undefined);
   assert.equal(httpUrl('https://example.com/banner.webp'), 'https://example.com/banner.webp');
 });
+test('local catalog and campaigns require the negotiated city and reject partial malformed deliveries', async () => {
+  const city = 'Bucuresti';
+  const scoped = (rows: unknown, header = city) => apiWith(async url => {
+    assert.equal(new URL(String(url)).searchParams.get('homeCity'), city);
+    return new Response(JSON.stringify(rows), { headers: { 'X-Spottr-Home-City': header } });
+  });
+  for (const header of ['', 'Cluj-Napoca']) {
+    await assert.rejects(scoped([], header).page({ homeCity: city }), isCode('UNSUPPORTED_HOME_CONTEXT'));
+    await assert.rejects(scoped([], header).promotions(undefined, city), isCode('UNSUPPORTED_HOME_CONTEXT'));
+  }
+  await assert.rejects(scoped([fixture(), {}]).page({ homeCity: city }), isCode('INVALID_RESPONSE'));
+  await assert.rejects(scoped([null]).promotions(undefined, city), isCode('INVALID_RESPONSE'));
+  await assert.rejects(scoped(null).promotions(undefined, city), isCode('INVALID_RESPONSE'));
+  await assert.rejects(scoped(null).page({ homeCity: city }), isCode('INVALID_RESPONSE'));
+  assert.deepEqual(await scoped([]).promotions(undefined, city), []);
+  const stats = { isFavorited: true, goingCount: 6 };
+  const row = { ...fixture(), stats };
+  assert.deepEqual((await scoped([row]).page({ homeCity: city }, 1, undefined, true)).items[0]?.stats, stats);
+  assert.equal(normalizeEvent(row)?.stats, undefined);
+});
 test('ticket selection respects stock, zero price, sale boundaries, invalid dates and event expiry', () => {
   const value = event(); assert.equal(availableTickets(value, now)[0]?.priceRon, 50);
   value.ticketTypes.push({ ...value.ticketTypes[0]!, id: 'free', priceRon: 0 });

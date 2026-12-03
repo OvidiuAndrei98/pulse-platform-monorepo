@@ -764,6 +764,10 @@ func validateGooglePlaceID(ctx context.Context, placeID, apiKey string) error {
 
 // HandleListEvents preia evenimentele publice (suportă filtrare categorie, live sau geolocație pentru hartă)
 func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
+	homeCity, ok := router.HomeCity(w, r)
+	if !ok {
+		return
+	}
 	category := r.URL.Query().Get("category")
 	city := r.URL.Query().Get("city")
 	vibe := r.URL.Query().Get("vibe")
@@ -822,6 +826,7 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 	params := db.ListEventsParams{
 		Category:              category,
 		City:                  city,
+		HomeCity:              homeCity,
 		Vibe:                  vibe,
 		SearchPattern:         searchPattern,
 		StartsAfter:           startsAfter,
@@ -872,6 +877,10 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 		row.IsLive = pgtype.Bool{Bool: time.Now().After(row.StartTime.Time) && time.Now().Before(row.EndTime.Time), Valid: true}
 		result = append(result, MapFromDBListEvents(row))
 
+	}
+	if homeCity != "" {
+		w.Header().Set(router.HomeCityHeader, homeCity)
+		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	router.RespondWithJSON(w, http.StatusOK, result)
 }

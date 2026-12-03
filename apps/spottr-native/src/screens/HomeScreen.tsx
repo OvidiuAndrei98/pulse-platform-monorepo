@@ -37,6 +37,8 @@ import type { RootParamList } from "../navigation/types";
 import { mixFeedPromotions, nextPromotionExpiry, promotionIsCurrent } from '@packages/app-core/events/promotions';
 import { VisiblePromotion, trackPromotion } from '../ui/VisiblePromotion';
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
+import { LOCAL_HOME_ENABLED } from '../config.shared';
+import { LocalHomeScreen } from './LocalHomeScreen';
 
 const guests = [
   "Party Crasher",
@@ -55,7 +57,7 @@ function distance(lat: number, lon: number, event: Event) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 /** Focus gates network work without rebuilding the whole Home on each tab tap. */
-function HomeActivity() {
+function HomeActivity({ local = false }: { local?: boolean }) {
   const focused = useIsFocused();
   const { user, ready } = useAuth('account');
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
@@ -78,12 +80,16 @@ function HomeActivity() {
     });
     return () => cancelIdleCallback(idle);
   }, [focused, navigation, ready, user?.id]);
-  useHomeEvents(focused);
-  usePromotions(focused && ready);
+  useHomeEvents(!local && focused);
+  usePromotions(!local && focused && ready);
   return null;
 }
 
 export function HomeScreen() {
+  return LOCAL_HOME_ENABLED ? <LocalHomeScreen header={<HomeHeader />} activity={<HomeActivity local />} /> : <LegacyHomeScreen />;
+}
+
+function LegacyHomeScreen() {
   const navbarScroll = useNavbarScroll();
   const reduced = useReducedMotion();
   const { copy } = usePreferences('copy'),
@@ -199,22 +205,7 @@ export function HomeScreen() {
       showsVerticalScrollIndicator={false}
     >
       <View style={{ paddingHorizontal: 20 }}>
-        <View style={s.header}>
-          <Logo size={32} />
-          <GlassButtonGroup testID="home-header-actions">
-          <HomeNotifications />
-          <GlassPressable fallback={Pressable}
-            testID="home-search"
-            accessibilityLabel={copy("search.open")}
-            accessibilityRole="button"
-            onPress={() => navigation.navigate("Search")}
-            style={s.search}
-          >
-            <ActionIcon name="search" size={16} color={colors.accent} />
-          </GlassPressable>
-          </GlassButtonGroup>
-        </View>
-        <HomeGreeting day={today.getDate()} />
+        <HomeHeader day={today.getDate()} />
         {!(events.isError && !events.data) && <Text style={s.tonight}>
           {events.isPending
             ? copy("common.loading")
@@ -256,6 +247,22 @@ export function HomeScreen() {
     </RefreshScrollView>
     </View>
   );
+}
+function HomeHeader({ day = new Date().getDate() }: { day?: number }) {
+  const { copy } = usePreferences('copy');
+  const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
+  return <>
+    <View style={s.header}>
+      <Logo size={32} />
+      <GlassButtonGroup testID="home-header-actions"><HomeNotifications />
+        <GlassPressable fallback={Pressable} testID="home-search" accessibilityLabel={copy('search.open')}
+          accessibilityRole="button" onPress={() => navigation.navigate('Search')} style={s.search}>
+          <ActionIcon name="search" size={16} color={colors.accent} />
+        </GlassPressable>
+      </GlassButtonGroup>
+    </View>
+    <HomeGreeting day={day} />
+  </>;
 }
 function HomeGreeting({day}:{day:number}) {
   const {user,ready}=useAuth('account'),{copy}=usePreferences('copy');

@@ -2396,6 +2396,16 @@
             "explode": false
           },
           {
+            "name": "homeCity",
+            "in": "query",
+            "required": false,
+            "description": "Canonical Romanian venue city for local Home, applied before pagination.",
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
             "name": "vibe",
             "in": "query",
             "required": false,
@@ -2506,6 +2516,14 @@
         "responses": {
           "200": {
             "description": "The request has succeeded.",
+            "headers": {
+              "X-Spottr-Home-City": {
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -5097,10 +5115,28 @@
     "/promotions/active": {
       "get": {
         "operationId": "PromotionPublicOperations_listActive",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "homeCity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
+            "headers": {
+              "X-Spottr-Home-City": {
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -5503,6 +5539,61 @@
             "description": "There is no content to send for this request, but the headers may be useful. "
           }
         }
+      }
+    },
+    "/users/me/home-genres": {
+      "get": {
+        "operationId": "UserOperations_getHomeGenres",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeGenrePreferences"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "UserOperations_saveHomeGenres",
+        "description": "Replaces only the authenticated user's Home genres. Supply four distinct Discover music IDs in display order, or every available music ID when fewer than four exist.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeGenrePreferences"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeGenrePreferences"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/users/me/orders": {
@@ -8362,6 +8453,22 @@
           },
           "hasMore": {
             "type": "boolean"
+          }
+        }
+      },
+      "HomeGenrePreferences": {
+        "type": "object",
+        "required": [
+          "genres"
+        ],
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "description": "Ordered music category IDs. An empty list means no account preference has been set."
           }
         }
       },
@@ -12658,6 +12765,12 @@
             "format": "int32"
           }
         }
+      }
+    },
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "Bearer"
       }
     }
   },

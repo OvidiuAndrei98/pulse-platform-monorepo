@@ -315,6 +315,8 @@ func (app *Application) BuildRouter() http.Handler {
 		MarkAllNotificationsRead:    notificationsHandler.HandleMarkAllRead,
 		MarkNotificationRead:        notificationsHandler.HandleMarkRead,
 		ListHiddenCategories:        usersHandler.HandleListHiddenCategories,
+		GetHomeGenres:               usersHandler.HandleGetHomeGenres,
+		SaveHomeGenres:              usersHandler.HandleSaveHomeGenres,
 		HideEventCategory:           usersHandler.HandleHideCategory,
 		ShowEventCategory:           usersHandler.HandleShowCategory,
 		GetBillingDetails:           usersHandler.HandleGetBillingDetails,

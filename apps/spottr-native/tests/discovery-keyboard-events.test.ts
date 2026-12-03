@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
-import { initialSearchBounds, searchMorphGeometry } from '../src/screens/searchMorph';
+import type { TabsParamList } from '../src/navigation/types';
 const { find, hooks, modules } = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 
 test('native keyboard subscriptions use latest callbacks and release every listener', () => {
@@ -44,8 +44,15 @@ test('gesture area links the native Search input without visible accessory heigh
 });
 
 test('Search captures keyboard drags without scrolling or remounting native results', () => {
-  const h = hooks(), navigation = { navigate() {} }, empty = () => {};
-  let inWorklet = false;
+  const h = hooks(), empty = () => {};
+  const route: { params?: TabsParamList['Explore'] } = {};
+  let tabPress = empty;
+  const navigation = { navigate() {}, isFocused: () => false, addListener(name: string, handler: () => void) {
+    assert.equal(name, 'tabPress');
+    tabPress = handler;
+    return () => { tabPress = empty; };
+  } };
+  const localEvent = { id: 'local', title: 'Local Techno', city: 'Bucuresti', category: 'TECHNO', startTime: '2099-01-01', endTime: '2099-01-02' };
   let paginationCalls = 0, scrollTarget: any;
   const { DiscoveryScreen } = modules({
     react: h.react,
@@ -53,14 +60,17 @@ test('Search captures keyboard drags without scrolling or remounting native resu
       Modal: 'Modal', Pressable: 'Pressable', Keyboard: { dismiss: empty }, StyleSheet: { create: (x: unknown) => x, absoluteFill: {} },
       useWindowDimensions: () => ({ width: 390, height: 844 }) },
     'react-native-reanimated': { default: { View: 'AnimatedView' }, useSharedValue: (value: unknown) => h.react.useRef({ value }).current,
-      useAnimatedStyle: (factory: () => unknown) => { inWorklet = true; try { return factory(); } finally { inWorklet = false; } } },
+      useDerivedValue: (read: () => unknown) => ({ get value() { return read(); } }), useAnimatedReaction: empty,
+      useAnimatedStyle: (factory: () => unknown) => factory() },
     'lucide-react-native': { SlidersHorizontal: 'SlidersHorizontal' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 60, bottom: 34 }) },
-    '@react-navigation/native': { useNavigation: () => navigation, useRoute: () => ({}), useScrollToTop: (target: any) => { scrollTarget = target; } },
+    '@react-navigation/native': { useNavigation: () => navigation, useRoute: () => route, useScrollToTop: (target: any) => { scrollTarget = target; } },
     '../usePreferences': { usePreferences: () => ({ copy: (s: string) => s }) },
     '../auth/AuthProvider': { useAuth: (scope: string) => { assert.equal(scope, 'account'); return {}; } },
     '../data/events': { categories: [] },
-    '../data/queries': { useEvents: () => ({ query: {}, items: [], loadMore: () => { paginationCalls++; } }), usePromotions: () => ({ data: [] }), seedEvent: empty },
+    '../config.shared': { LOCAL_HOME_ENABLED: true },
+    '../data/queries': { useEvents: () => ({ query: {}, items: [], loadMore: () => { paginationCalls++; } }), usePromotions: () => ({ data: [] }),
+      useLocalCatalog: (city: string | null) => ({ data: city ? [localEvent] : undefined }), useLocalPromotions: () => ({ data: [] }), seedEvent: empty },
     '../data/useEventClock': { useEventClock: () => Date.now() },
     '../ui/AccentPressable': { AccentPressable: 'AccentPressable' }, '../ui/GlassPressable': { GlassPressable: 'GlassPressable' },
     '../ui/ActionButton': { ActionButton: 'ActionButton' },
@@ -70,18 +80,13 @@ test('Search captures keyboard drags without scrolling or remounting native resu
     '../map/EventsMapPanel': { EventsMapPanel: 'EventsMapPanel' },
     '../navigation/useNavbarScroll': { useNavbarScroll: () => ({}) },
     '@tanstack/react-query': { useQuery: () => ({ data: [] }) }, '../data/api': { eventsApi: {} },
-    '@packages/app-core/events/promotions': { mixFeedPromotions: () => [], nextPromotionExpiry: empty, promotionIsCurrent: () => true },
     '@packages/app-core/events/dateFilters': { getEventDateRange: () => ({}) },
     './useDebouncedDiscoverySearch': { useDebouncedDiscoverySearch: (q: string) => q },
-    '@packages/app-core/events/discoveryFilters': { activeDiscoveryStart: () => '2026-10-30', eventWithinDistance: () => true },
-    './DiscoveryToolbar': { DiscoveryToolbar: 'DiscoveryToolbar' }, './DiscoveryCalendar': { DiscoveryCalendar: 'DiscoveryCalendar' },
+    '../ui/useReducedMotionPreference': { useReducedMotionPreference: () => false },
+    './DiscoveryToolbar': { DiscoveryToolbar: 'DiscoveryToolbar' }, './DiscoveryFiltersSheet': { DiscoveryFiltersSheet: 'DiscoveryFiltersSheet' },
     './DiscoveryScenes': { DiscoveryScenes: h.react.forwardRef((props: any) => ({ type: 'View', props: { children: [props.list, props.view === 'map' ? props.map : null] } })) },
     './DiscoveryDateRibbon': { DiscoveryDateRibbon: 'DiscoveryDateRibbon' },
     './MorphVisibility': { MorphVisibility: 'MorphVisibility' },
-    './searchMorph': { searchMorphGeometry, initialSearchBounds: (width: number) => {
-      assert.equal(inWorklet, false, 'Bootstrap geometry must run on JS, never synchronously from a native worklet');
-      return initialSearchBounds(width);
-    } },
     './DiscoveryKeyboardArea': { DiscoveryKeyboardArea: 'DiscoveryKeyboardArea' },
     './DiscoverySearchInteraction': { DiscoverySearchInteraction: 'DiscoverySearchInteraction' },
   }).load(path.resolve(__dirname, '../src/screens/DiscoveryScreen.tsx'));
@@ -128,5 +133,16 @@ test('Search captures keyboard drags without scrolling or remounting native resu
   toolbar(root).props.onViewChange('list'); root=render();
   list.props.onEndReached();
   assert.equal(paginationCalls, 1, 'The same stable pagination callback resumes for the visible list');
+  toolbar(root).props.onChange({ ...toolbar(root).props.filters, city: 'Cluj-Napoca', date: 'Tonight' }); render();
+  route.params = { home: { city: 'Bucuresti', kind: 'genre', genre: 'TECHNO', visit: 1 } };
+  render(); root = render();
+  assert.equal(toolbar(root).props.filters.city, 'Bucuresti');
+  assert.equal(toolbar(root).props.filters.date, 'See all');
+  assert.equal(byID(root, 'events-list').props.data[0]?.id, localEvent.id);
+  assert.equal(byID(root, 'events-list').props.ref, ref, 'Shortcut results reuse the same native list');
+  tabPress(); root = render();
+  assert.equal(toolbar(root).props.filters.city, 'Cluj-Napoca');
+  assert.equal(toolbar(root).props.filters.date, 'Tonight');
   ih.unmount(); assert.equal(interaction.props.activityRef.current,null);
+  h.unmount();
 });

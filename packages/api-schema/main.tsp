@@ -644,6 +644,11 @@ model PromotedEventResponse {
   event: EventResponse;
 }
 
+model HomeGenrePreferences {
+  /** Ordered music category IDs. An empty list means no account preference has been set. */
+  @maxItems(4) genres: string[];
+}
+
 model PromotionAvailabilityResponse {
   capacity: int32;
   availableSlots: int32;
@@ -1145,6 +1150,17 @@ interface UserOperations {
   @route("/me/hidden-categories")
   listHiddenCategories(): string[];
 
+  @useAuth(BearerAuth)
+  @get
+  @route("/me/home-genres")
+  getHomeGenres(): HomeGenrePreferences;
+
+  /** Replaces only the authenticated user's Home genres. Supply four distinct Discover music IDs in display order, or every available music ID when fewer than four exist. */
+  @useAuth(BearerAuth)
+  @put
+  @route("/me/home-genres")
+  saveHomeGenres(@body payload: HomeGenrePreferences): HomeGenrePreferences;
+
   @post
   @route("/me/hidden-categories")
   hideEventCategory(@body payload: { category: string }): {
@@ -1230,6 +1246,8 @@ interface EventOperations {
     @maxLength(120) @query q?: string,
     @query category?: string,
     @query city?: string,
+    /** Canonical Romanian venue city for local Home, applied before pagination. */
+    @query homeCity?: string,
     @query vibe?: string,
     @query startsAfter?: utcDateTime,
     @doc("Selected outing night in Europe/Bucharest, using [06:00, next local 06:00), applied before pagination.")
@@ -1242,7 +1260,10 @@ interface EventOperations {
     @query lonMax?: decimal,
     @query organizerId?: string,
     @query page?: int32,
-  ): EventResponse[];
+  ): {
+    @header("X-Spottr-Home-City") homeCity?: string;
+    @body events: EventResponse[];
+  };
 
   @summary("Salvează un eveniment în favorite")
   @post
@@ -1502,7 +1523,10 @@ interface FeedOperations {
 interface PromotionPublicOperations {
   @get
   @route("/active")
-  listActive(): PromotedEventResponse[];
+  listActive(@query homeCity?: string): {
+    @header("X-Spottr-Home-City") homeCity?: string;
+    @body promotions: PromotedEventResponse[];
+  };
 
   @post
   @route("/{id}/track")

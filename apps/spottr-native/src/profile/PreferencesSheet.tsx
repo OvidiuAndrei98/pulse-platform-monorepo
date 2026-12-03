@@ -90,6 +90,8 @@ export function PreferencesSheet({ onClose }: { onClose: () => void }) {
         }
         if (controller.getToken() === token) {
           void queryClient.invalidateQueries({ queryKey: ["home-events"] });
+          void queryClient.invalidateQueries({ queryKey: ["local-home-events"] });
+          void queryClient.invalidateQueries({ queryKey: ["local-home-promotions"] });
           void queryClient.invalidateQueries({ queryKey: ["events"] });
         }
       } catch {

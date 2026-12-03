@@ -1,6 +1,9 @@
 "use client";
 
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canonicalHomeCity, homeSectionEvents } from "@packages/app-core/events/localHome";
+import { filterOptionLabel } from "@packages/app-core/events/discoveryFilters";
+import { sectionLabels } from "@/features/events/home/shortcuts";
 import { useEventPages } from "@/features/events/useEventPages";
 import { InfiniteScrollTrigger } from "@/components/ui/InfiniteScrollTrigger";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
@@ -12,11 +15,10 @@ import { useTranslation } from "react-i18next";
 import { DiscoveryToolbar } from '@/features/events/filters/DiscoveryToolbar';
 import { useDebouncedDiscoverySearch } from '@/features/events/useDebouncedDiscoverySearch';
 import { useActivePromotions } from "@/features/promotions/useActivePromotions";
-import { activeDiscoveryStart, productToday, eventMatchesSearch, eventWithinDistance } from '@packages/app-core/events/discoveryFilters';
+import { activeDiscoveryStart, discoveryLocationQuery, productToday, eventMatchesSearch, eventWithinDistance, resetDiscoveryFilters } from '@packages/app-core/events/discoveryFilters';
 import { Event, PromotedEvent, PublicEventsService } from "@/core/DataProvider";
 import {
   cityCenters,
-  defaultEventFilters,
 } from "@packages/app-core/events/constants";
 import { EventBrowseCard } from "@/features/events/components/EventBrowseCard";
 import { getEventDateRange } from "@packages/app-core/events/dateFilters";
@@ -75,17 +77,21 @@ export default function EventsPage() {
 
 function EventsPageContent() {
   const { t } = useTranslation();
-  const { filters, setFilters, view, setView, ready } = useDiscoveryState();
-  const search=useDebouncedDiscoverySearch(filters.q);
   const { user, loading: authLoading } = useDataProvider();
+  const { filters, setFilters, view, setView, ready, shortcut, clearShortcut } = useDiscoveryState(user?.properties.id);
+  const search=useDebouncedDiscoverySearch(filters.q);
   const listRef = useRef<HTMLDivElement>(null);
   const [promotionSeed] = useState(
     () => `${Date.now()}-${Math.random().toString(36).slice(2)}`,
   );
   const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
+  const updateLocation = useCallback((next: Coordinates) => {
+    setUserLocation(current => current?.[0] === next[0] && current[1] === next[1] ? current : next);
+  }, []);
   const selectedCityCenter = filters.city
     ? (cityCenters[filters.city] ?? null)
     : null;
+  const radiusCenter = filters.distance > 0 ? (shortcut?.kind === "nearby" ? shortcut.coords : filters.city ? selectedCityCenter : userLocation) : null;
 
   const eventQuery = useMemo(() => {
     const dateRange = getEventDateRange(filters.date,filters);
@@ -93,32 +99,49 @@ function EventsPageContent() {
     return {
       category: filters.categories.join(",") || undefined,
       q: search || undefined,
-      city: filters.city || undefined,
+      ...discoveryLocationQuery(filters.city, radiusCenter, filters.distance),
       vibe: filters.vibes.join(",") || undefined,
       ...dateRange,
       // Discovery should never surface events that have already ended.
       startsAfter: activeDiscoveryStart(dateRange.startsAfter),
     };
-  }, [filters.categories, filters.city, filters.date, filters.dateFrom, filters.dateTo, filters.vibes,search]);
+  }, [filters.categories, filters.city, filters.date, filters.dateFrom, filters.dateTo, filters.distance, filters.vibes, radiusCenter, search]);
 
   // Use the filter values, not the generated current-time ISO string, as the key.
-  // Filters still reset on tab re-entry; only matching results are reused.
   const discoveryKey = JSON.stringify(["discovery", user?.properties.id ?? "guest", filters.date,
-    filters.city, filters.dateFrom, filters.dateTo, search, [...filters.categories].sort(), [...filters.vibes].sort(), productToday()]);
+    discoveryLocationQuery(filters.city, radiusCenter, filters.distance), filters.dateFrom, filters.dateTo, search,
+    [...filters.categories].sort(), [...filters.vibes].sort(), productToday()]);
   const mapDiscovery = useCachedClientQuery(
-    view === "map" && ready && !authLoading ? discoveryKey : null,
+    !shortcut && view === "map" && ready && !authLoading ? discoveryKey : null,
     () => PublicEventsService.getPublicEvents(eventQuery), [] as Event[],
+    { staleTimeMs: 30_000 },
   );
   const listDiscovery = useEventPages<Event>(
-    view === "list" && ready && !authLoading ? discoveryKey : null,
+    !shortcut && view === "list" && ready && !authLoading ? discoveryKey : null,
     page => PublicEventsService.getPublicEventsPage(eventQuery, page),
   );
-  const promotions = useActivePromotions(user?.properties.id, !authLoading);
-  const events = view === "list" ? listDiscovery.items : mapDiscovery.data;
-  const eventsLoading = !ready || authLoading || (view === "list" ? listDiscovery.pending : mapDiscovery.pending);
-  const requestError = view === "list" ? listDiscovery.error : mapDiscovery.error || mapDiscovery.refreshError;
+  const scope = shortcut && !authLoading ? (user?.properties.id || "guest") + ":" + shortcut.city : null;
+  const localCatalog = useCachedClientQuery(scope ? "events:home:" + scope : null, () => PublicEventsService.getHomeEvents(shortcut!.city), [] as Event[]);
+  const localCampaigns = useCachedClientQuery(scope ? "home-promotions:" + scope : null, () => PublicEventsService.getPromotedEvents(shortcut!.city), [] as PromotedEvent[]);
+  const globalPromotions = useActivePromotions(user?.properties.id, !authLoading && !shortcut);
+  const promotions = shortcut ? localCampaigns.data : globalPromotions;
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (!shortcut) return;
+    const refresh = () => { if (!document.hidden) setClock(Date.now()); };
+    const dates = [...localCatalog.data.flatMap(event => [Date.parse(event.startTime), Date.parse(event.endTime)]),
+      ...localCampaigns.data.map(campaign => Date.parse(campaign.endsAt || ""))];
+    const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
+    const next = dates.reduce((soonest, time) => time > Date.now() ? Math.min(time, soonest) : soonest, midnight.getTime());
+    const timer = window.setTimeout(refresh, Math.max(1, next - Date.now() + 1));
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [shortcut, localCatalog.data, localCampaigns.data, clock]);
+  const events = shortcut ? localCatalog.data : view === "list" ? listDiscovery.items : mapDiscovery.data;
+  const eventsLoading = !ready || authLoading || (shortcut ? localCatalog.pending : view === "list" ? listDiscovery.pending : mapDiscovery.pending);
+  const requestError = shortcut ? localCatalog.error || localCatalog.refreshError : view === "list" ? listDiscovery.error : mapDiscovery.error || mapDiscovery.refreshError;
   const eventsError = Boolean(requestError) && events.length === 0;
-  const retry = view === "list" ? listDiscovery.retry : mapDiscovery.retry;
+  const retry = shortcut ? localCatalog.retry : view === "list" ? listDiscovery.retry : mapDiscovery.retry;
 
   const feedPromotions = useMemo(
     () => promotions.filter((campaign) => campaign.placement === "feed"),
@@ -133,7 +156,24 @@ function EventsPageContent() {
     [feedCampaignsByEvent],
   );
   const displayedEvents = useMemo(
-    () =>
+    () => {
+      if (shortcut) {
+        const now = Math.max(clock, Date.now());
+        const candidates = events.filter(event => canonicalHomeCity(event.city) === shortcut.city && Date.parse(event.endTime) > now &&
+          eventMatchesSearch(event, search) && (!filters.categories.length || filters.categories.includes(event.category)) &&
+          (!filters.vibes.length || filters.vibes.includes(event.vibe)));
+        const sorted = shortcut.kind === "genre" ? candidates.sort((a,b) => Date.parse(a.startTime) - Date.parse(b.startTime) || a.id.localeCompare(b.id)) :
+          homeSectionEvents(candidates, shortcut.kind, shortcut.coords, now, !!user);
+        const byId = new Map(sorted.map(event => [event.id, event]));
+        const campaigns = feedPromotions.flatMap(campaign => {
+          const event = byId.get(campaign.event.id);
+          return event && (!campaign.endsAt || Date.parse(campaign.endsAt) > now) ? [{ ...campaign, event }] : [];
+        });
+        const mixed = mixFeedPromotions(sorted, campaigns, promotionSeed + ":events", () => true, 3);
+        return shortcut.kind === "nearby" || shortcut.kind === "upcoming"
+          ? homeSectionEvents(mixed, shortcut.kind, shortcut.coords, now, !!user) : mixed;
+      }
+      return (
       mixFeedPromotions(
         events,
         feedPromotions,
@@ -150,8 +190,9 @@ function EventsPageContent() {
           return true;
         },
         3,
-      ).filter(event=>eventWithinDistance(event,selectedCityCenter??userLocation,filters.distance)),
-    [eventQuery, events, feedPromotions, promotionSeed, search, selectedCityCenter, userLocation,filters.distance],
+      ).filter(event=>eventWithinDistance(event,radiusCenter,filters.distance)));
+    },
+    [shortcut, clock, user, eventQuery, events, feedPromotions, promotionSeed, search, radiusCenter, filters],
   );
 
   return (
@@ -160,7 +201,10 @@ function EventsPageContent() {
         {/* Keep the toolbar in the same page flow, including native safe-area spacing. */}
         <div className="app-page-gutter pointer-events-none relative z-30 mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-start justify-between gap-3 pt-[max(1.5rem,var(--native-safe-top))] sm:items-center md:pt-8">
           <div className="pointer-events-auto w-full min-w-0">
-            <DiscoveryToolbar filters={filters} onChange={setFilters} view={view} onViewChange={setView} distanceReady={!!userLocation} center={selectedCityCenter??userLocation}/>
+            <DiscoveryToolbar filters={filters} onChange={setFilters} view={view} onViewChange={setView} distanceReady={!!userLocation} center={radiusCenter}/>
+            {shortcut && <button type="button" className="mt-2 rounded-full bg-[#242126] px-4 py-2 text-sm" onClick={clearShortcut}
+              aria-label={t("events.resetFilters")}>{shortcut.city} · {shortcut.kind === "genre" ? filters.categories.map(genre => t(filterOptionLabel(genre))).join(", ") : t(sectionLabels[shortcut.kind])}
+              {shortcut.kind === "nearby" && " · 25 km"} <span aria-hidden>×</span></button>}
           </div>
         </div>
 
@@ -189,18 +233,18 @@ function EventsPageContent() {
                 {!eventsLoading && Boolean(requestError) && !eventsError && <RequestError onRetry={retry} className="mt-5" />}
                 {!eventsLoading && listDiscovery.refreshing && <RequestProgress label={t("feedback.updatingEvents")} className="py-5" />}
                 <InfiniteScrollTrigger root={listRef}
-                  enabled={!eventsLoading && !requestError && !listDiscovery.refreshing && listDiscovery.hasMore}
+                  enabled={!shortcut && !eventsLoading && !requestError && !listDiscovery.refreshing && listDiscovery.hasMore}
                   onVisible={listDiscovery.loadMore} />
-                {!eventsLoading && !eventsError && !displayedEvents.length && (
+                {!eventsLoading && !eventsError && !displayedEvents.length && (shortcut || !listDiscovery.hasMore || Boolean(requestError)) && (
                   <div className="mx-auto mt-12 max-w-md border border-dashed border-white/15 px-5 py-10 text-center">
-                    <p className="text-sm font-medium">{t("events.noMatch")}</p>
+                    <p className="text-sm font-medium">{t(shortcut?.kind === "nearby" && !shortcut.coords ? "localHome.unavailable" : "events.noMatch")}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       {t("events.tryAnother")}
                     </p>
                     <button
                       type="button"
                       onClick={() =>
-                        setFilters({ ...defaultEventFilters, distance: 50 })
+                        setFilters(resetDiscoveryFilters(filters))
                       }
                       className="mt-3 text-sm font-medium text-primary"
                     >
@@ -219,11 +263,12 @@ function EventsPageContent() {
               </div>
             )}
             <EventsMapLayout
-              events={displayedEvents}
-              distanceKm={filters.distance}
-              cityCenter={selectedCityCenter}
+              events={eventsLoading ? [] : displayedEvents}
+              loading={eventsLoading}
+              distanceKm={filters.distance || 15}
+              cityCenter={shortcut?.kind === "nearby" ? shortcut.coords : selectedCityCenter}
               userLocation={userLocation}
-              onUserLocationChange={setUserLocation}
+              onUserLocationChange={updateLocation}
             />
           </div>
         )}

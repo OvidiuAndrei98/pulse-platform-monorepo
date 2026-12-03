@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import * as Location from 'expo-location';
 import { Clock, LocateFixed, Minus, Plus, X } from 'lucide-react-native';
 import { EventMap } from './EventMap';
@@ -11,7 +11,9 @@ import { EventImage, Feedback } from '../ui/common';
 import { usePreferences } from '../usePreferences';
 import { formatEventTime } from '@packages/app-core/events/dateFormat';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapEventsCarousel } from './MapEventsCarousel';
+import { MapEventsCarousel, mapCarouselHeight } from './MapEventsCarousel';
+import { carouselIndex } from '@packages/app-core/events/map/carouselGestures';
+import { iosTabBarBottom, tabBarBottom, tabBarHeight } from '../navigation/tabCapsuleGeometry';
 import { GlassButtonGroup } from '../ui/GlassButtonGroup';
 import { GlassPressable } from '../ui/GlassPressable';
 import { GlassSurface } from '../ui/GlassSurface';
@@ -24,20 +26,28 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
   const [mapFailed, setMapFailed] = useState(false), [mapAttempt, setMapAttempt] = useState(0);
   const viewport = useRef(camera), generation = useRef(0), pending = useRef(false);
   const dimensions = useWindowDimensions(), [width, setWidth] = useState(dimensions.width);
-  const [railHeight,setRailHeight]=useState(148),[collapsed,setCollapsed]=useState(false);
+  const [collapsed,setCollapsed]=useState(false);
+  const [pinRevision, setPinRevision] = useState(0);
   const [focus,setFocus]=useState<{id:string;revision:number}|null>(null);
   const mapEvents = useMemo(() => events.filter(event => validCoordinate(event as Coordinate)), [events]);
   const carousel = Platform.OS !== 'web' || dimensions.width < 768;
-  const activeId = mapEvents.some(event => event.id === selected) ? selected : mapEvents[0]?.id ?? null;
+  const previousIndex = useRef(0);
+  const activeIndex = carouselIndex(mapEvents, selected, previousIndex.current);
+  const activeId = mapEvents[activeIndex]?.id ?? null;
   const inset = useSafeAreaInsets(), controlTop = Math.max(24, inset.top)+toolbarHeight+12;
-  const bottom = (Platform.OS === 'ios' ? 108 : 104) + inset.bottom;
+  const bottom = (Platform.OS === 'ios' ? iosTabBarBottom(inset.bottom) : tabBarBottom) + tabBarHeight + 12;
+  const railHeight = mapCarouselHeight(dimensions.fontScale);
   const choose = (id: string, focusMap = false) => {
+    if (activeId === id) return;
     setSelected(id);
     if(focusMap)setFocus(current=>({id,revision:(current?.revision??0)+1}));
   };
-  useEffect(() => {
-    if (selected && !mapEvents.some(event => event.id === selected)) setSelected(null);
-  }, [mapEvents, selected]);
+  useLayoutEffect(() => {
+    if (carousel && activeId) {
+      previousIndex.current = activeIndex;
+      if (activeId !== selected) setSelected(activeId);
+    } else if (!carousel && selected && !mapEvents.some(event => event.id === selected)) setSelected(null);
+  }, [activeId, activeIndex, carousel, mapEvents, selected]);
   useEffect(() => () => { generation.current++; pending.current = false; }, []);
   useEffect(() => { setCamera({ center: cityCenter ?? location ?? DEFAULT_CENTER, zoom: zoomForDistance(distance) }); }, [cityCenter?.latitude, cityCenter?.longitude, distance]);
   const locate = async () => {
@@ -68,7 +78,13 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
   const event = events.find(row => row.id === selected), previewWidth = Math.min(width - 32, width >= 768 ? 320 : 304);
   return <View testID="events-map-panel" onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ flex: 1, overflow: 'hidden', backgroundColor: '#030604' }}>
     <EventMap key={mapAttempt} onErrorChange={setMapFailed} events={mapEvents} center={camera.center} zoom={camera.zoom} location={location} selected={carousel ? activeId : selected}
-      onSelect={id => { setSelected(id); setPoint(null);setCollapsed(false); }}
+      onSelect={id => {
+        if (carousel && !id) return;
+        if (id && !mapEvents.some(event => event.id === id)) return;
+        setSelected(id);
+        setPoint(null);
+        if (id && carousel) setPinRevision(revision => revision + 1);
+      }}
       onViewport={(center, zoom) => { viewport.current = { center, zoom }; }}
       onSelectedPoint={carousel ? () => {} : setPoint}
       attributionBottom={carousel?bottom+(mapEvents.length?railHeight:0)+8:0} focus={focus} />
@@ -107,19 +123,18 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
       <Pressable accessibilityRole="button" testID="map-open-event" onPress={() => onOpen(event)} style={s.open}><Text style={{ color: 'white', fontSize: 12, fontWeight: '600' }}>{copy('events.viewEvent')}</Text></Pressable>
       <View pointerEvents="none" style={s.tip}/>
     </View>}
-    {carousel && mapEvents.length > 0 && <MapEventsCarousel events={mapEvents} activeId={activeId} width={width} bottom={bottom} insetLeft={inset.left} insetRight={inset.right} collapsed={collapsed} onCollapsed={setCollapsed} onSelect={choose} onOpen={onOpen} onHeight={setRailHeight}/>}
-    {Platform.OS !== 'web' && <View style={{position:'absolute',right:4,left:36,bottom:carousel&&mapEvents.length?bottom+railHeight+8:bottom+8,flexDirection:'row',justifyContent:'flex-end',flexWrap:'wrap',backgroundColor:'#101012ed'}}>
-      {[
-        ['OpenFreeMap','https://openfreemap.org/'],
-        ['© OpenMapTiles','https://openmaptiles.org/'],
-        ['© OpenStreetMap','https://www.openstreetmap.org/copyright'],
-        ['Style','https://github.com/hyperknot/openfreemap-styles/blob/main/styles/dark/LICENSE.md'],
-      ].map(([label,url])=><Pressable key={url} accessibilityRole="link" onPress={()=>{void Linking.openURL(url!).catch(()=>{});}} style={{paddingHorizontal:3}}><Text style={{fontSize:9,color:'#ccc'}}>{label}</Text></Pressable>)}
+    {carousel && mapEvents.length > 0 && <MapEventsCarousel events={mapEvents} activeIndex={activeIndex} width={width} bottom={bottom}
+      insetLeft={inset.left} insetRight={inset.right} height={railHeight} initiallyCollapsed={collapsed} pinRevision={pinRevision}
+      onCollapsed={setCollapsed} onSelect={choose} onOpen={onOpen} />}
+    {!mapEvents.length && !loading && !error && !mapFailed && <View pointerEvents="none" style={[s.empty, { bottom }]}>
+      <Text style={s.emptyLabel}>{copy('common.noEvents')}</Text>
     </View>}
   </View>;
 }
 const s = StyleSheet.create({
   notice: { position: 'absolute', left: 16, right: 76, maxWidth: 420 },
+  empty: { position: 'absolute', left: 20, right: 20, alignItems: 'center' },
+  emptyLabel: { color: '#e4e4e7', backgroundColor: '#17171a', paddingVertical: 10, paddingHorizontal: 15, borderRadius: 16, fontSize: 13, textAlign: 'center' },
   control: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#121418ed', borderWidth: 1, borderColor: '#ffffff26', alignItems: 'center', justifyContent: 'center' },
   zoomCapsule: { width: 44, height: 88, borderRadius: 22, backgroundColor: '#121418ed', borderWidth: 1, borderColor: '#ffffff26', alignItems: 'center', justifyContent: 'center' },
   zoomControl: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

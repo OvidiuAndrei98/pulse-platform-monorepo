@@ -290,6 +290,46 @@ test('account proxy forwards JSON, bearer auth and raw image bytes only to allow
   } finally { await close(server); await close(upstream); }
 });
 
+test('local Home preserves the API city receipt and supports reading and saving account genres', async () => {
+  const preferences = { genres: ['HOUSE', 'POP', 'TECHNO', 'ROCK'] };
+  const upstream = http.createServer((req, res) => {
+    const url = new URL(req.url!, 'http://localhost');
+    if (url.pathname === '/api/v1/users/me/home-genres') {
+      assert.equal(req.headers.authorization, 'Bearer home-test');
+      let payload = '';
+      req.on('data', chunk => { payload += chunk; });
+      req.on('end', () => {
+        if (req.method === 'PUT') assert.deepEqual(JSON.parse(payload), preferences);
+        res.end(JSON.stringify(preferences));
+      });
+      return;
+    }
+    const city = url.searchParams.get('homeCity');
+    if (city) res.setHeader('X-Spottr-Home-City', city);
+    res.end('[]');
+  });
+  const api = await listen(upstream);
+  const proxy = createApiProxy(api + '/api/v1');
+  const server = http.createServer((req, res) => proxy(req, res, () => res.end()));
+  const base = await listen(server);
+  try {
+    for (const route of ['/events', '/promotions/active']) {
+      const response = await request(base, '/api/v1' + route + '?homeCity=Iasi');
+      assert.equal(response.status, 200);
+      assert.equal(response.headers['x-spottr-home-city'], 'Iasi');
+      assert.equal((await request(base, '/api/v1' + route)).headers['x-spottr-home-city'], undefined);
+    }
+    const path = '/api/v1/users/me/home-genres';
+    const headers = { origin: base, authorization: 'Bearer home-test', 'content-type': 'application/json' };
+    for (const method of ['GET', 'PUT']) {
+      const result = await request(base, path, headers, method, method === 'PUT' ? JSON.stringify(preferences) : undefined);
+      assert.equal(result.status, 200);
+      assert.deepEqual(JSON.parse(result.body), preferences);
+    }
+    assert.equal((await request(base, path, headers, 'DELETE')).status, 405);
+  } finally { await close(server); await close(upstream); }
+});
+
 test('checkout proxy forwards idempotency and permits only the intended payment and billing operations', async () => {
   const received: http.IncomingHttpHeaders[] = [];
   const upstream = http.createServer((req, res) => { received.push(req.headers); req.resume(); res.writeHead(204); res.end(); });

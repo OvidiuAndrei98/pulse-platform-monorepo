@@ -4,18 +4,22 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { defaultEventFilters, eventDateFilters } from "@packages/app-core/events/constants";
 import type { EventFilters } from "@packages/app-core/events/types";
-import { normalizeDiscoverySearch, validCalendarDay } from '@packages/app-core/events/discoveryFilters';
+import { maximumDistance, normalizeDiscoverySearch, validCalendarDay } from '@packages/app-core/events/discoveryFilters';
+import { localHomeEnabled } from "./home/config";
+import { readHomeShortcut } from "./home/shortcuts";
 
-type DiscoveryState = { filters: EventFilters; view: "list" | "map" };
-const filterKeys = ["date", "dateFrom", "dateTo", "q", "city", "categories", "vibes", "distance", "view"];
+type DiscoveryState = { filters: EventFilters; view: "list" | "map"; shortcut?: ReturnType<typeof readHomeShortcut> };
+const filterKeys = ["date", "dateFrom", "dateTo", "q", "city", "categories", "vibes", "distance", "view", "home"];
+const manualSearch = new Map<string, DiscoveryState>();
 
 export function parseDiscoveryState(query: string): DiscoveryState {
   const params = new URLSearchParams(query);
   const distance = Number(params.get("distance"));
   const date = params.get("date");
   const from=params.get('dateFrom'),to=params.get('dateTo');
-  const custom=validCalendarDay(from)&&validCalendarDay(to)&&from<=to;
+  const custom = (!date || date === 'Custom') && validCalendarDay(from) && validCalendarDay(to) && from <= to;
   return {
+    shortcut: readHomeShortcut(params),
     view: params.get("view") === "map" ? "map" : "list",
     filters: {
       ...defaultEventFilters,
@@ -25,31 +29,45 @@ export function parseDiscoveryState(query: string): DiscoveryState {
       city: params.get("city") ?? "",
       categories: (params.get("categories") ?? "").split(",").filter(Boolean),
       vibes: (params.get("vibes") ?? "").split(",").filter(Boolean),
-      distance: Number.isFinite(distance) && distance > 0 ? Math.max(1,Math.min(50,distance)) : defaultEventFilters.distance,
+      distance: Number.isFinite(distance) && distance > 0 ? Math.max(1,Math.min(maximumDistance,distance)) : defaultEventFilters.distance,
     },
   };
 }
 
-export function useDiscoveryState() {
+export function useDiscoveryState(viewer = "guest") {
   const params = useSearchParams();
   // Opening an event changes eventId, but must not reset the active filters.
   // Only explicit discovery links initialize them; local edits stay local.
-  const search = JSON.stringify(filterKeys.map((key) => [key, params.get(key)]));
-  const [state, setState] = useState<DiscoveryState>(() => parseDiscoveryState(params.toString()));
+  const search = new URLSearchParams();
+  for (const key of filterKeys) {
+    const value = params.get(key);
+    if (value !== null) search.set(key, value);
+  }
+  const query = search.toString();
+  const identity = JSON.stringify([viewer, query]);
+  const initial = () => !query && localHomeEnabled && manualSearch.has(viewer) ? manualSearch.get(viewer)! : parseDiscoveryState(query);
+  const [current, setCurrent] = useState(() => ({ identity, state: initial() }));
+  const state = current.identity === identity ? current.state : initial();
   const ready = true;
   useEffect(() => {
-    const query = new URLSearchParams();
-    for (const [key, value] of JSON.parse(search) as [string, string | null][]) {
-      if (value !== null) query.set(key, value);
-    }
-    setState(parseDiscoveryState(query.toString()));
-  }, [search]);
+    if (current.identity !== identity) setCurrent({identity, state: initial()});
+  }, [identity, current.identity]);
   const update = (next: DiscoveryState) => {
     if (JSON.stringify(next.filters) !== JSON.stringify(state.filters)) {
       window.dispatchEvent(new Event("spottr:cancel-scroll-restore"));
       document.querySelector<HTMLElement>('[data-nav-scroll="events-list"]')?.scrollTo({ top: 0 });
     }
-    setState(next);
+    if (localHomeEnabled && !search.has("home")) manualSearch.set(viewer, next);
+    setCurrent({ identity, state: next });
   };
-  return { ...state, ready, setFilters: (filters: EventFilters) => update({ ...state, filters }), setView: (view: "list" | "map") => update({ ...state, view }) };
+  return { ...state, ready,
+    setFilters: (filters: EventFilters) => {
+      const keep = state.shortcut && filters.city === state.filters.city && filters.date === state.filters.date &&
+        filters.dateFrom === state.filters.dateFrom && filters.dateTo === state.filters.dateTo &&
+        filters.distance === state.filters.distance &&
+        (state.shortcut.kind !== "genre" || filters.categories.join(",") === state.filters.categories.join(","));
+      update({ ...state, filters, shortcut: keep ? state.shortcut : null });
+    },
+    clearShortcut: () => update({ ...state, shortcut: null, filters: { ...defaultEventFilters, q: state.filters.q } }),
+    setView: (view: "list" | "map") => update({ ...state, view }) };
 }

@@ -9,6 +9,7 @@ import { isLive } from '../data/events';
 import { validCoordinate, type Coordinate } from '@packages/app-core/maps/geometry';
 import { isMapCredit, isMapDocument, parseMapMessage, type WebMapState } from './webview/bridge';
 import type { EventMapProps } from './types';
+import { writeMapTrace } from './mapTransitionTrace';
 
 let documentPromise: Promise<string> | undefined;
 function loadDocument() {
@@ -77,7 +78,9 @@ export function EventMapExpoGo(props: EventMapProps) {
           case 'point': current.onSelectedPoint(incoming.point); break;
         }
       }}
-      onError={() => setFailed(true)} onContentProcessDidTerminate={retry} onRenderProcessGone={retry}/>}
+      onError={() => setFailed(true)}
+      onContentProcessDidTerminate={() => { writeMapTrace(0, 'webview-content-terminated'); retry(); }}
+      onRenderProcessGone={() => { writeMapTrace(0, 'webview-renderer-gone'); retry(); }}/>}
     {failed && !props.onErrorChange && <View style={s.failure}><Feedback compact title={copy('eventMap.loadFailed')} retry={retry}/></View>}
   </>;
 }

@@ -84,6 +84,7 @@ function createApiProxy(apiUrl, { timeoutMs = 15000 } = {}) {
     [/^\/checkout\/reconcile$/, ['POST']],
     [/^\/users\/me\/avatar$/, ['POST']],
     [/^\/users\/me\/hidden-categories$/, ['GET', 'POST']],
+    [/^\/users\/me\/home-genres$/, ['GET', 'PUT']],
     [/^\/users\/me\/hidden-categories\/[^/]+$/, ['DELETE']],
     [/^\/events\/[0-9a-f-]{36}\/favorite$/i, ['POST', 'DELETE']],
     [/^\/friends(?:\/requests)?$/, ['GET']],
@@ -134,7 +135,7 @@ function createApiProxy(apiUrl, { timeoutMs = 15000 } = {}) {
         response.resume(); fail(502, 'Unexpected API redirect.'); return;
       }
       const headers = { 'Cache-Control': 'no-store' };
-      for (const key of ['content-type', 'content-encoding', 'content-length', 'retry-after']) {
+      for (const key of ['content-type', 'content-encoding', 'content-length', 'retry-after', 'x-spottr-home-city']) {
         if (response.headers[key] !== undefined) headers[key] = response.headers[key];
       }
       const requestId = response.headers['x-request-id'];

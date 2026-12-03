@@ -5,6 +5,8 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   const id = n => '12345678-abcd-abcd-abcd-' + String(n).padStart(12, '0');
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = fetch.bind(window), id = n => '12345678-abcd-abcd-abcd-' + String(n).padStart(12, '0');
+    localStorage.setItem('spottr.home.city.v1', 'Bucuresti');
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'denied' }) } });
     const user = { id: id(999), username: 'Buyer QA', email: 'buyer@example.test', role: 'user', hasPassword: true, preferredLanguage: 'en', showAttendancePublicly: false, createdAt: '2026-10-01T12:00:00Z' };
     const qa = window.__qa = { purchase: [], bookings: [], rsvp: [], reconciliations: [], confirmation: 'pending', paymentCode: 200, paymentError: 'test_error', legacyResponse: true, tierPrice: 50, promoDelay: 0, promoRequests: [], status: null, saved: null, billingWrites: [] };
     const event = () => ({ id: id(1), organizerId: id(2), title: 'Checkout QA', category: 'TECHNO', locationName: 'Test venue', city: 'Bucuresti', startTime: '2099-10-08T18:00:00Z', endTime: '2099-10-09T02:00:00Z', description: 'Event content preserved behind checkout. '.repeat(40), ticketTypes: [{ id: id(3), name: 'General access', description: 'Admission', priceRon: qa.tierPrice, capacity: 100, ticketsSold: 0, startSales: '2020-01-01T00:00:00Z', endSales: '2099-10-09T02:00:00Z' }], lineup: [] });
@@ -14,7 +16,9 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       const parsed = new URL(typeof url === 'string' ? url : url.url, location.href);
       if (!parsed.pathname.includes('/api/v1/')) { if (parsed.origin === location.origin) return original(url, options); throw Error('Unexpected external request ' + url); }
       const route = parsed.pathname.split('/api/v1')[1], method = options.method || 'GET', body = options.body ? JSON.parse(options.body) : {};
-      const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+      const headers = { 'content-type': 'application/json' };
+      if (parsed.searchParams.get('homeCity') === 'Bucuresti') headers['X-Spottr-Home-City'] = 'Bucuresti';
+      const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers });
       await new Promise(resolve => setTimeout(resolve, 30));
       if (route.endsWith('/tickets/purchase')) { qa.purchase.push({ body, key: new Headers(options.headers).get('Idempotency-Key') }); await new Promise(resolve => setTimeout(resolve, 200)); return response(qa.paymentCode === 200 ? { orderId: id(8), sessionId: qa.invalidResponse ? null : qa.legacyResponse ? undefined : 'cs_test_qa', checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_qa' } : { error: qa.paymentError }, qa.paymentCode); }
       if (route.endsWith('/tickets/book')) { qa.bookings.push(body); return response({ orderId: id(9), alreadyBooked: false }); }

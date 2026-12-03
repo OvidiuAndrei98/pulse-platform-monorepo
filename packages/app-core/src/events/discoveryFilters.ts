@@ -1,4 +1,79 @@
+import { eventCategories } from './categories';
+import { defaultEventFilters } from './constants';
+import type { EventFilters } from './types';
+
 export const DISCOVERY_TIME_ZONE = 'Europe/Bucharest';
+export const primaryMusic = ['TECHNO', 'HOUSE', 'HIP-HOP', 'DRUM & BASS', 'POP'];
+export const eventTypes = ['PARTY', 'FESTIVAL', 'CONCERT', 'EXPO', 'OTHER'];
+export const otherMusic = eventCategories.filter(value => !primaryMusic.includes(value) && !eventTypes.includes(value));
+export const atmospheres = ['Chill', 'Energetic', 'Underground', 'Mainstream'];
+export const settings = ['Indoor', 'Outdoor'];
+export const maximumDistance = 50;
+
+export const dateFilterLabels = {
+  'See all': 'filters.anyDate',
+  Tonight: 'filters.tonight',
+  Tomorrow: 'filters.tomorrow',
+  'This weekend': 'filters.weekend',
+  'Next week': 'filters.nextWeek',
+} as const;
+
+export function filterOptionLabel(value: string) {
+  const keys: Record<string, string> = {
+    'HIP-HOP': 'hipHop', 'DRUM & BASS': 'drumAndBass',
+  };
+  return `filters.options.${keys[value] ?? value.toLowerCase()}`;
+}
+
+export function resetDiscoveryFilters(filters: EventFilters): EventFilters {
+  return { ...defaultEventFilters, q: filters.q };
+}
+
+export function toggleDiscoveryOption(values: string[], value: string) {
+  return values.includes(value) ? values.filter(item => item !== value) : [...values, value];
+}
+
+export function setDiscoverySetting(filters: EventFilters, value: string): EventFilters {
+  return { ...filters, vibes: [...filters.vibes.filter(vibe => !settings.includes(vibe)), ...(value ? [value] : [])] };
+}
+
+export function validDiscoveryDate(filters: EventFilters) {
+  return filters.date !== 'Custom' || (validCalendarDay(filters.dateFrom) && validCalendarDay(filters.dateTo) && filters.dateFrom <= filters.dateTo);
+}
+
+export function commitDiscoveryFilters(draft: EventFilters, current: EventFilters): EventFilters {
+  const same = (left: string[], right: string[]) => left.length === right.length && left.every(value => right.includes(value));
+  const dateFrom = draft.date === 'Custom' ? draft.dateFrom : undefined;
+  const dateTo = draft.date === 'Custom' ? draft.dateTo : undefined;
+  if (draft.date === current.date && dateFrom === (current.dateFrom || undefined) && dateTo === (current.dateTo || undefined)
+    && draft.city === current.city && draft.distance === current.distance
+    && same(draft.categories, current.categories) && same(draft.vibes, current.vibes)) return current;
+  return { ...draft, dateFrom, dateTo, q: current.q };
+}
+
+export function discoveryFilterCount(filters: EventFilters, hasRadius: boolean) {
+  return Number(filters.date !== 'See all') + Number(Boolean(filters.city) || hasRadius)
+    + Number(filters.categories.some(value => !eventTypes.includes(value)))
+    + Number(filters.categories.some(value => eventTypes.includes(value)))
+    + Number(filters.vibes.some(value => !settings.includes(value)))
+    + Number(filters.vibes.some(value => settings.includes(value)));
+}
+
+/** The events API accepts a rectangle. Both clients then check the exact circle. */
+export function discoveryLocationQuery(city: string, center: readonly [number, number] | null, distance: number) {
+  if (!center || distance <= 0) return { city: city || undefined };
+  const [latitude, longitude] = center;
+  const angle = distance / 6371;
+  const latDelta = angle * 180 / Math.PI;
+  const lonDelta = Math.asin(Math.min(1, Math.sin(angle) / Math.cos(latitude * Math.PI / 180))) * 180 / Math.PI;
+  const allLongitudes = Math.abs(latitude) + latDelta >= 90 || longitude - lonDelta < -180 || longitude + lonDelta > 180;
+  return {
+    latMin: Math.max(-90, latitude - latDelta),
+    latMax: Math.min(90, latitude + latDelta),
+    lonMin: allLongitudes ? -180 : longitude - lonDelta,
+    lonMax: allLongitudes ? 180 : longitude + lonDelta,
+  };
+}
 export function activeDiscoveryStart(start:string|undefined,now=new Date().toISOString()) {return start&&start>now?start:now;}
 export function normalizeDiscoverySearch(value: string) { return Array.from(value.replace(/\s+/g,' ').trim()).slice(0,120).join(''); }
 export function validCalendarDay(value: unknown): value is string {
@@ -35,10 +110,13 @@ export function eventMatchesSearch(event:{id:string;title:string;locationName?:s
   return !query||[event.title,event.locationName,event.city,event.category,event.id].join(' ').toLowerCase().includes(query.toLowerCase());
 }
 export function eventWithinDistance(event:{latitude?:number|null;longitude?:number|null},center:readonly[number,number]|null,km:number) {
-  if(!center)return true;
+  if(!center || km<=0)return true;
+  return eventDistanceKm(event, center) <= km;
+}
+export function eventDistanceKm(event:{latitude?:number|null;longitude?:number|null},center:readonly[number,number]) {
   const lat=event.latitude,lon=event.longitude;
-  if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return false;
+  if(typeof lat!=='number'||typeof lon!=='number'||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return Infinity;
   const rad=(value:number)=>value*Math.PI/180;
   const a=Math.sin(rad(lat-center[0])/2)**2+Math.cos(rad(center[0]))*Math.cos(rad(lat))*Math.sin(rad(lon-center[1])/2)**2;
-  return 6371*2*Math.atan2(Math.sqrt(Math.min(1,a)),Math.sqrt(Math.max(0,1-a)))<=km;
+  return 6371*2*Math.atan2(Math.sqrt(Math.min(1,a)),Math.sqrt(Math.max(0,1-a)));
 }

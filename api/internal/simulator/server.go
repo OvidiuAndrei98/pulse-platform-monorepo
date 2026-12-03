@@ -156,6 +156,7 @@ func NewServer(ctx context.Context, dsn, migrations, apiAddress, controlAddress,
 		CreateTicketType: th.HandleCreateTicketType, CreateScannerAccess: th.HandleCreateScannerAccess, ListScannerAccess: th.HandleListScannerAccess, RevokeScannerAccess: th.HandleRevokeScannerAccess, CreateScannerSession: th.HandleCreateScannerSession, QuickValidateTicket: th.HandleQuickValidateTicket,
 		CreateInvitation: th.HandleCreateInvitation, ListInvitations: th.HandleListInvitations, RevokeInvitation: th.HandleRevokeInvitation, DeleteInvitation: th.HandleDeleteInvitation,
 		ListHiddenCategories: u.HandleListHiddenCategories, HideEventCategory: u.HandleHideCategory, ShowEventCategory: u.HandleShowCategory,
+		GetHomeGenres: u.HandleGetHomeGenres, SaveHomeGenres: u.HandleSaveHomeGenres,
 	}
 	// Unwired product areas report BLOCKED/501, never fake success. Keeping the
 	// production router preserves its actual identity/IP/concurrency limits.

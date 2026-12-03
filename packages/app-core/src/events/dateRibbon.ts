@@ -1,5 +1,6 @@
 import { DISCOVERY_TIME_ZONE, eventMatchesSearch, eventWithinDistance, normalizeDiscoverySearch, shiftCalendarDay, validCalendarDay } from './discoveryFilters';
 import type { EventFilters } from './types';
+import { getDiscoveryCalendarRange } from './dateFilters';
 
 export const DATE_RIBBON_DAY_WIDTH = 44;
 export const DATE_RIBBON_RADIUS = 45;
@@ -46,7 +47,7 @@ export function dateRibbonEventRanges(events: readonly RibbonEvent[], filters: E
   return events.flatMap(event => {
     const start = Date.parse(event.startTime), end = Date.parse(event.endTime);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end <= now.getTime()
-      || filters.city && event.city !== filters.city
+      || filters.city && (!center || filters.distance <= 0) && event.city !== filters.city
       || filters.categories.length && !filters.categories.includes(event.category ?? '')
       || filters.vibes.length && !filters.vibes.includes(event.vibe ?? '')
       || !eventMatchesSearch(event, query) || !eventWithinDistance(event, center, filters.distance)) return [];
@@ -77,10 +78,8 @@ export function dateRibbonIndex(offset: number, count: number) {
 }
 
 export function dateRibbonSelection(filters: EventFilters, today: string) {
-  if (filters.date === 'Custom' && validCalendarDay(filters.dateFrom)) return filters.dateFrom;
-  if (filters.date === 'Tonight') return today;
-  if (filters.date === 'Tomorrow') return shiftCalendarDay(today, 1);
-  return '';
+  const range = getDiscoveryCalendarRange(today, filters.date, filters);
+  return range ? (range.first < today ? today : range.first) : '';
 }
 
 export function withRibbonDay(filters: EventFilters, day: string, today: string): EventFilters {
@@ -91,4 +90,45 @@ export function withRibbonDay(filters: EventFilters, day: string, today: string)
 
 export function withoutRibbonDay(filters: EventFilters): EventFilters {
   return { ...filters, date: 'See all', dateFrom: '', dateTo: '' };
+}
+export type DateRibbonSource = { x: number; y: number; width?: number; height?: number };
+
+export const DATE_RIBBON_OPEN_SPRING = { mass: 1, stiffness: 330, damping: 30 };
+export const DATE_RIBBON_CLOSE_SPRING = { mass: 1, stiffness: 400, damping: 40 };
+
+function ribbonPhase(value: number, start: number, end: number) {
+  'worklet';
+  const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
+  return t * t * (3 - 2 * t);
+}
+
+function ribbonShapeProgress(value: number, reduced: boolean) {
+  'worklet';
+  const p = Math.max(0, Math.min(1, value));
+  if (reduced) return p;
+  // Give the source controls room to withdraw before the left edge reaches them.
+  return p * p * (2 - p) + .012 * Math.tanh(Math.max(0, value - 1) / .012);
+}
+
+export function dateRibbonControlsOpacity(progress: number, sourceX: number, reduced: boolean) {
+  'worklet';
+  const swept = Math.max(0, sourceX) * ribbonShapeProgress(progress, reduced);
+  return 1 - ribbonPhase(swept, 0, 9.5);
+}
+
+export function dateRibbonPresentation(progress: number, source: DateRibbonSource, destinationWidth: number, reduced: boolean) {
+  'worklet';
+  const q = ribbonShapeProgress(progress, reduced);
+  const sourceWidth = source.width ?? 44, sourceHeight = source.height ?? 44;
+  const width = sourceWidth + (destinationWidth - sourceWidth) * q;
+  const height = sourceHeight + (54 - sourceHeight) * q;
+  const body = ribbonPhase(q, .60, .92);
+  return {
+    x: source.x * (1 - q), y: source.y * (1 - q),
+    width, height, radius: Math.min(width, height) / 2,
+    body, bodyX: reduced ? 0 : 8 * ribbonPhase(q, .48, .60) * (1 - body),
+    back: ribbonPhase(q, .11, .33),
+    reset: ribbonPhase(q, .57, .85),
+    iconTop: 14 - 2.5 * Math.min(q, 1),
+  };
 }

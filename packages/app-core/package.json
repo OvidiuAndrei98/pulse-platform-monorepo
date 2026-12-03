@@ -46,6 +46,7 @@
     "./checkout/requestKey": "./src/checkout/requestKey.ts",
     "./checkout/validateEmail": "./src/checkout/validateEmail.ts",
     "./events/discoveryFilters": "./src/events/discoveryFilters.ts",
+    "./events/localHome": "./src/events/localHome.ts",
     "./events/promotions": "./src/events/promotions.ts",
     "./events/dateFilters": "./src/events/dateFilters.ts",
     "./events/dateRibbon": "./src/events/dateRibbon.ts",

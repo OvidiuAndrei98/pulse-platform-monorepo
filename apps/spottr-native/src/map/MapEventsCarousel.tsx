@@ -1,76 +1,516 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, PanResponder, Platform, Pressable, StyleSheet, View, type ViewInstance, type ViewStyle } from 'react-native';
-import { ChevronUp, Layers } from 'lucide-react-native';
-import { carouselCardAction, dismissCarouselDrag, verticalCarouselDrag } from '@packages/app-core/events/map/carouselGestures';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewInstance, type ViewStyle } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ChevronDown, ChevronUp, Layers } from 'lucide-react-native';
+import { carouselAxis, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, mapCardToggleBounds, MAP_CARD_GAP, MAP_CARD_HEIGHT, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
+import { continuousCornerPath } from '@packages/app-core/navigation/continuousCornerPath';
+import { attachMapCarouselPointer, type MapCarouselPointerCallbacks } from '@packages/browser-core/maps/carouselPointer';
 import { formatDate, type Event } from '../data/events';
 import { usePreferences } from '../usePreferences';
 import { Text } from '../ui/Text';
 import { EventImage } from '../ui/common';
-import { colors } from '../ui/theme';
+import { GlassSurface, supportsLiquidGlass } from '../ui/GlassSurface';
+import { TabBarSurfaceFallback } from '../navigation/TabBarSurfaceFallback';
 import { useReducedMotionPreference } from '../ui/useReducedMotionPreference';
+import { mapTraceEnvironment, nextMapTraceInstance, traceFlatMapSurface, traceMapTransitions, writeMapTrace } from './mapTransitionTrace';
 
-export function MapEventsCarousel({events,activeId,width,bottom,insetLeft,insetRight,collapsed,onCollapsed,onSelect,onOpen,onHeight}:{
-  events:Event[];activeId:string|null;width:number;bottom:number;insetLeft:number;insetRight:number;collapsed:boolean;
-  onCollapsed:(value:boolean)=>void;onSelect:(id:string,focus:boolean)=>void;onOpen:(event:Event)=>void;onHeight:(height:number)=>void;
-}) {
-  const {copy,language}=usePreferences(),reduced=useReducedMotionPreference();
-  const rail=useRef<FlatList<Event>>(null),toggle=useRef<ViewInstance>(null),scrollTimer=useRef<ReturnType<typeof setTimeout>|null>(null),dragging=useRef(false),clearDrag=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const [focused,setFocused]=useState<string|null>(null),cardWidth=Math.min(336,Math.max(240,width-72));
-  const current=useRef({events,activeId,onSelect});current.current={events,activeId,onSelect};
-  const order=events.map(event=>event.id).join(',');
-  const collapse=()=>{onCollapsed(true);requestAnimationFrame(()=>toggle.current?.focus());};
-  const gestures=useMemo(()=>PanResponder.create({
-    onStartShouldSetPanResponderCapture:()=>{dragging.current=false;return false;},
-    onMoveShouldSetPanResponderCapture:(_,gesture)=>verticalCarouselDrag(gesture.dx,gesture.dy),
-    onPanResponderGrant:()=>{dragging.current=true;},
-    onPanResponderRelease:(_,gesture)=>{if(dismissCarouselDrag(gesture.dx,gesture.dy))collapse();if(clearDrag.current)clearTimeout(clearDrag.current);clearDrag.current=setTimeout(()=>{dragging.current=false;},250);},
-    onPanResponderTerminate:()=>{dragging.current=false;},
-  }),[onCollapsed]);
-  useEffect(()=>{
-    if(collapsed)return;
-    const index=events.findIndex(event=>event.id===activeId);
-    if(index>=0)rail.current?.scrollToIndex({index,animated:!reduced});
-  },[activeId,cardWidth,collapsed,reduced,order]);
-  useEffect(()=>()=>{if(scrollTimer.current)clearTimeout(scrollTimer.current);if(clearDrag.current)clearTimeout(clearDrag.current);},[]);
-  useEffect(()=>{if(scrollTimer.current)clearTimeout(scrollTimer.current);},[collapsed,cardWidth]);
-  const settle=(offset:number)=>{
-    const value=current.current,index=Math.max(0,Math.min(value.events.length-1,Math.round(offset/(cardWidth+12)))),event=value.events[index];
-    if(event&&event.id!==value.activeId)value.onSelect(event.id,true);
+type Props = {
+  events: Event[];
+  activeIndex: number;
+  width: number;
+  bottom: number;
+  insetLeft: number;
+  insetRight: number;
+  height: number;
+  initiallyCollapsed: boolean;
+  pinRevision: number;
+  onCollapsed: (value: boolean) => void;
+  onSelect: (id: string, focus: boolean) => void;
+  onOpen: (event: Event) => void;
+};
+
+const isWeb = Platform.OS === 'web';
+const AnimatedGlassSurface = Animated.createAnimatedComponent(GlassSurface);
+const continuous = Platform.OS === 'ios' && !Platform.isPad && !Platform.isTV;
+const webIPhone = isWeb && typeof navigator !== 'undefined' && isIPhoneBrowser(navigator.userAgent);
+const corner = continuous ? { borderCurve: 'continuous' as const } : undefined;
+const pointerStyle = isWeb ? { touchAction: 'none' } as ViewStyle : undefined;
+const webGlass = {
+  backgroundImage: 'linear-gradient(180deg, rgba(31,31,31,.48), rgba(26,26,26,.58), rgba(18,18,18,.7))',
+  backdropFilter: 'blur(16px)',
+  WebkitBackdropFilter: 'blur(16px)',
+  boxShadow: 'inset 0 1px 1px #ffffff1a, inset 0 -8px 16px #0006',
+} as ViewStyle;
+type DragOrigin = { progress: number; position: number; target: number };
+type Axis = ReturnType<typeof carouselAxis>;
+
+export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision, onCollapsed, onSelect, onOpen }: Props) {
+  const { copy, language } = usePreferences('copy');
+  const reduced = useReducedMotionPreference();
+  const [solid, setSolid] = useState(false);
+  // Only for accessibility and remembering the state if the tray unmounts.
+  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  useEffect(() => {
+    if (isWeb && typeof window.matchMedia === 'function') {
+      const preference = window.matchMedia('(prefers-reduced-transparency: reduce)');
+      const update = () => setSolid(preference.matches);
+      update();
+      preference.addEventListener('change', update);
+      return () => preference.removeEventListener('change', update);
+    }
+    if (Platform.OS !== 'ios') return;
+    let active = true;
+    void AccessibilityInfo.isReduceTransparencyEnabled().then(value => {
+      if (active) setSolid(value);
+    }).catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceTransparencyChanged', setSolid);
+    return () => { active = false; subscription.remove(); };
+  }, []);
+  const { fontScale } = useWindowDimensions();
+  const availableWidth = width - insetLeft - insetRight;
+  const viewport = Number.isFinite(availableWidth) ? clampCarousel(availableWidth, 1, MAP_CARD_MAX_VIEWPORT) : 1;
+  const cardWidth = Math.max(1, viewport - 2 * MAP_CARD_PADDING);
+  const stride = cardWidth + MAP_CARD_GAP;
+  const label = copy('eventMap.resultCount', { count: events.length });
+  const [labelWidth, setLabelWidth] = useState(148);
+  const pillWidth = Math.min(cardWidth, labelWidth);
+  const pillHeight = Math.max(MAP_PILL_HEIGHT, 22 + 20 * fontScale);
+  const travel = Math.max(72, height - pillHeight);
+  const progress = useSharedValue(Number(!initiallyCollapsed));
+  const presentation = useDerivedValue(() => mapCardPresentation(progress.value, cardWidth, height, pillWidth, pillHeight, reduced));
+  const target = useSharedValue(Number(!initiallyCollapsed));
+  const targetRevision = useSharedValue(0);
+  const position = useSharedValue(activeIndex);
+  const focal = useSharedValue(activeIndex);
+  const railTarget = useSharedValue(activeIndex);
+  const railManual = useSharedValue(false);
+  const live = useSharedValue(true);
+  const mounted = useRef(true);
+  const revision = useSharedValue(0);
+  const axis = useSharedValue<'vertical' | 'horizontal' | 'ignored' | null>(null);
+  const start = useSharedValue({ position: activeIndex, progress: Number(!initiallyCollapsed), target: Number(!initiallyCollapsed) });
+  const ignorePress = useSharedValue(false);
+  const toggle = useRef<ViewInstance>(null);
+  const root = useRef<ViewInstance>(null);
+  const pointerCallbacks = useRef<MapCarouselPointerCallbacks>(null!);
+  const cardHasKeyboardFocus = useRef(false);
+  const order = useMemo(() => events.map(event => event.id), [events]);
+  const orderKey = order.join(',');
+  const last = order.length - 1;
+  const synced = useSharedValue({ activeIndex, order, orderKey, pinRevision });
+  const [windowIndex, setWindowIndex] = useState(activeIndex);
+  const windowAnchor = useRef(activeIndex);
+  const [traceInstance] = useState(nextMapTraceInstance);
+  const trace = useCallback((phase: string, values: object) => writeMapTrace(traceInstance, phase, values), [traceInstance]);
+  const followRail = useCallback((index: number) => {
+    if (mounted.current && Math.abs(index - windowAnchor.current) > 1) {
+      windowAnchor.current = index;
+      setWindowIndex(index);
+    }
+  }, []);
+  useAnimatedReaction(() => Math.round(position.value), (index, previous) => {
+    if (live.value && index !== previous) runOnJS(followRail)(index);
+  });
+  useLayoutEffect(() => {
+    mounted.current = true;
+    live.value = true;
+    if (traceMapTransitions) trace('mount', mapTraceEnvironment());
+    return () => {
+      mounted.current = false;
+      live.value = false;
+      cancelAnimation(progress);
+      cancelAnimation(position);
+      if (traceMapTransitions) trace('dispose', {});
+    };
+  }, [live, progress, position, trace]);
+  const latest = useRef({ orderKey, order, onSelect, onCollapsed });
+  latest.current = { orderKey, order, onSelect, onCollapsed };
+  const commit = useCallback((index: number, version: string, token: number) => {
+    const current = latest.current;
+    const id = current.order[index];
+    if (mounted.current && token === revision.value && version === current.orderKey && id) current.onSelect(id, true);
+  }, [revision]);
+  const publishTarget = useCallback((next: number, token: number) => {
+    if (!mounted.current || token !== targetRevision.value) return;
+    setCollapsed(next === 0);
+    latest.current.onCollapsed(next === 0);
+  }, [targetRevision]);
+  useLayoutEffect(() => {
+    if (collapsed && cardHasKeyboardFocus.current) toggle.current?.focus();
+  }, [collapsed]);
+  const move = useCallback((next: number, source: string, velocity?: number) => {
+    'worklet';
+    if (!live.value) return;
+    if (target.value !== next) {
+      target.value = next;
+      runOnJS(publishTarget)(next, ++targetRevision.value);
+    } else if (velocity === undefined) {
+      return;
+    }
+    // At an endpoint, a release velocity alone must not start another bounce.
+    if (!carouselNeedsSettle(progress.value, next)) {
+      cancelAnimation(progress);
+      progress.value = next;
+      return;
+    }
+    const transition = targetRevision.value;
+    const eventId = synced.value.order[synced.value.activeIndex];
+    if (traceMapTransitions) runOnJS(trace)('morph-start', { transition, source, eventId, next, progress: progress.value, velocity });
+    const finish = (finished?: boolean) => {
+      'worklet';
+      if (traceMapTransitions) runOnJS(trace)(finished ? 'morph-complete' : 'morph-cancel', { transition, eventId, next, progress: progress.value });
+    };
+    progress.value = reduced ? withTiming(next, { duration: 85 }, finish) : withSpring(next, {
+      ...carouselPresentationSpring(next, velocity), overshootClamping: next === 0,
+    }, finish);
+  }, [target, targetRevision, progress, reduced, publishTarget, live, synced, trace]);
+  const settle = useCallback((index: number, velocity = 0, notify = true) => {
+    'worklet';
+    if (!live.value || !Number.isInteger(index) || index < 0 || index > last) return;
+    const token = ++revision.value;
+    railTarget.value = index;
+    railManual.value = notify;
+    if (traceMapTransitions) runOnJS(trace)('rail-start', { token, eventId: order[index], position: position.value, velocity, notify });
+    const complete = () => {
+      'worklet';
+      focal.value = index;
+      if (notify) runOnJS(commit)(index, orderKey, token);
+      if (traceMapTransitions) runOnJS(trace)('rail-complete', { token, eventId: order[index] });
+    };
+    if (reduced || !carouselNeedsSettle(position.value, index)) {
+      position.value = index;
+      complete();
+      return;
+    }
+    position.value = withSpring(index, { ...MAP_RAIL_SPRING, velocity }, finished => {
+      if (finished && live.value && token === revision.value) complete();
+      else if (traceMapTransitions) runOnJS(trace)('rail-cancel', { token, eventId: order[index] });
+    });
+  }, [position, focal, revision, railTarget, railManual, reduced, commit, orderKey, order, last, live, trace]);
+  const openRequested = useCallback((source: string, velocity?: number) => {
+    'worklet';
+    const index = synced.value.activeIndex;
+    if (progress.value <= .04) {
+      revision.value++;
+      position.value = focal.value = railTarget.value = index;
+      railManual.value = false;
+    } else if (railTarget.value !== index) {
+      settle(index, 0, false);
+    }
+    move(1, source, velocity);
+  }, [synced, progress, revision, position, focal, railTarget, railManual, settle, move]);
+  useLayoutEffect(() => {
+    runOnUI((index: number, nextOrder: string[], nextKey: string, selection: number) => {
+      if (!live.value || !nextOrder[index]) return;
+      const previous = synced.value;
+      const pin = selection !== previous.pinRevision;
+      const changed = nextKey !== previous.orderKey;
+      if (!pin && index === previous.activeIndex && !changed) return;
+      synced.value = { activeIndex: index, order: nextOrder, orderKey: nextKey, pinRevision: selection };
+      const vertical = axis.value === 'vertical';
+      if (axis.value && (pin || !vertical)) axis.value = 'ignored';
+      if (changed) {
+        position.value = carouselRebase(position.value, previous.order, nextOrder, index);
+        focal.value = Math.round(position.value);
+        railTarget.value = -1;
+        revision.value++;
+      }
+      if (pin) {
+        if (traceMapTransitions) runOnJS(trace)('pin', { id: nextOrder[index], selection, target: target.value, progress: progress.value, position: position.value });
+        openRequested('pin', vertical ? 0 : undefined);
+      } else if (!vertical && railTarget.value !== index) {
+        if (progress.value > .04) settle(index, 0, false);
+        else position.value = focal.value = railTarget.value = index;
+      }
+    })(activeIndex, order, orderKey, pinRevision);
+  }, [activeIndex, order, orderKey, pinRevision, position, focal, revision, railTarget, axis, synced, target, progress, openRequested, settle, live, trace]);
+
+  const takeOver = useCallback((direction: Axis) => {
+    'worklet';
+    if (direction === 'vertical') {
+      cancelAnimation(progress);
+      focal.value = clampCarousel(Math.round(position.value), 0, last);
+      settle(focal.value, 0, railManual.value);
+    } else if (direction === 'horizontal') {
+      revision.value++;
+      cancelAnimation(position);
+      railTarget.value = -1;
+      railManual.value = false;
+    }
+  }, [progress, revision, focal, position, last, settle, railTarget, railManual]);
+  const drag = useCallback((direction: Axis, origin: DragOrigin, dx: number, dy: number) => {
+    'worklet';
+    if (direction === 'vertical') progress.value = clampCarousel(origin.progress - dy / travel, 0, 1);
+    if (direction === 'horizontal') {
+      const page = clampCarousel(Math.round(origin.position), 0, last);
+      position.value = clampCarousel(origin.position - dx / stride, Math.max(0, page - 1), Math.min(last, page + 1));
+    }
+  }, [progress, position, travel, stride, last]);
+  const release = useCallback((direction: Axis, origin: DragOrigin, vx: number, vy: number, cancelled: boolean) => {
+    'worklet';
+    if (direction === 'horizontal') {
+      const velocity = clampCarousel(-vx / stride, -5, 5);
+      const destination = Math.round(cancelled ? origin.position : position.value + velocity * .12);
+      const page = clampCarousel(Math.round(origin.position), 0, last);
+      settle(clampCarousel(destination, Math.max(0, page - 1), Math.min(last, page + 1)), velocity);
+    } else if (direction === 'vertical') {
+      const velocity = -vy / travel;
+      const next = cancelled ? origin.target : carouselReleaseTarget(origin, progress.value, velocity, travel);
+      const source = cancelled ? 'drag-cancel' : 'drag-release';
+      if (next === 1 && !railManual.value) openRequested(source, velocity);
+      else move(next, source, velocity);
+    }
+  }, [stride, position, settle, last, travel, progress, openRequested, move, railManual]);
+  const pan = useMemo(() =>
+    Gesture.Pan().maxPointers(1).minDistance(8).shouldCancelWhenOutside(false)
+      .onBegin(() => { axis.value = null; ignorePress.value = false; })
+      .onUpdate(event => {
+        if (axis.value === null) {
+          ignorePress.value = true;
+          axis.value = carouselAxis(event.translationX, event.translationY, target.value === 1 && progress.value >= .985 && last > 0);
+          start.value = { position: position.value, progress: progress.value, target: target.value };
+          takeOver(axis.value);
+        }
+        drag(axis.value, start.value, event.translationX, event.translationY);
+      })
+      .onEnd((event, success) => {
+        if (axis.value) release(axis.value, start.value, success ? event.velocityX : 0, success ? event.velocityY : 0, !success);
+        axis.value = null;
+      })
+      .onFinalize(() => {
+        if (axis.value) release(axis.value, start.value, 0, 0, true);
+        axis.value = null;
+      }), [last, axis, ignorePress, start, target, progress, position, takeOver, drag, release]);
+  pointerCallbacks.current = {
+    read: () => ({
+      position: position.value, progress: progress.value, target: target.value,
+      command: pinRevision,
+      horizontal: target.value === 1 && progress.value >= .985 && last > 0,
+    }),
+    start: origin => { axis.value = origin.axis; takeOver(origin.axis); },
+    move: (origin, dx, dy) => drag(origin.axis, origin, dx, dy),
+    finish: (origin, vx, vy, cancelled) => { release(origin.axis, origin, vx, vy, cancelled); axis.value = null; },
   };
-  return <View testID="map-events-tray" {...gestures.panHandlers} onLayout={event=>onHeight(event.nativeEvent.layout.height)} style={{position:'absolute',left:0,right:0,bottom,...(Platform.OS==='web'?{touchAction:'pan-x' as const}:{})}}>
-    <Pressable ref={toggle} testID="map-carousel-toggle" accessibilityRole="button" accessibilityLabel={copy(collapsed?'eventMap.showEvents':'eventMap.hideEvents')} accessibilityState={{expanded:!collapsed}} aria-expanded={!collapsed}
-      onPress={()=>collapsed?onCollapsed(false):collapse()} onFocus={()=>setFocused('$toggle')} onBlur={()=>setFocused(null)} style={[s.handle,collapsed&&s.closedHandle,Platform.OS==='web'&&({touchAction:'none'} as ViewStyle),Platform.OS==='web'&&focused==='$toggle'&&s.focus]}>
-      {collapsed?<><Layers color={colors.text} size={16}/><Text style={{color:colors.text,fontSize:14}}>{copy('eventMap.showEvents')}</Text><Text style={{color:colors.muted,fontSize:14,fontVariant:['tabular-nums']}}>{events.length}</Text><ChevronUp color={colors.text} size={16}/></>:<View accessible={false} style={s.grip}/>}
-    </Pressable>
-    {!collapsed&&<View testID="map-events-carousel"><FlatList ref={rail} horizontal data={events} keyExtractor={event=>event.id}
-      showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingLeft:Math.max(16,insetLeft),paddingRight:Math.max(16,insetRight),gap:12,paddingVertical:4}}
-      snapToInterval={cardWidth+12} decelerationRate="fast" keyboardShouldPersistTaps="handled"
-      getItemLayout={(_,index)=>({length:cardWidth+12,offset:(cardWidth+12)*index,index})}
-      onScrollToIndexFailed={info=>rail.current?.scrollToOffset({offset:info.index*(cardWidth+12),animated:false})}
-      scrollEventThrottle={32}
-      onScroll={event=>{const offset=event.nativeEvent.contentOffset.x;if(scrollTimer.current)clearTimeout(scrollTimer.current);scrollTimer.current=setTimeout(()=>{scrollTimer.current=null;settle(offset);},140);}}
-      onMomentumScrollEnd={event=>{if(scrollTimer.current)clearTimeout(scrollTimer.current);scrollTimer.current=null;settle(event.nativeEvent.contentOffset.x);}}
-      renderItem={({item})=><Pressable testID={'map-event-card-'+item.id} accessibilityRole="button"
-        accessibilityLabel={`${copy(item.id===activeId?'events.viewEvent':'eventMap.selectEvent')}: ${item.title}. ${formatDate(item.startTime,language,true)}. ${item.locationName||item.city||''}`}
-        accessibilityState={{selected:item.id===activeId}}
-        onPress={()=>{if(dragging.current)return;if(carouselCardAction(item.id,activeId)==='open')onOpen(item);else onSelect(item.id,true);}}
-        onFocus={Platform.OS==='web'?()=>setFocused(item.id):undefined} onBlur={()=>setFocused(null)}
-        style={[s.card,{width:cardWidth,borderColor:item.id===activeId?colors.accent:colors.line},Platform.OS==='web'&&focused===item.id&&s.focus]}>
-        <EventImage uri={item.bannerUrl} style={{width:72,height:88,borderRadius:8,borderWidth:1,borderColor:'#ffffff1a'}}/>
-        <View style={{flex:1,minWidth:0,gap:4}}>
-          <Text numberOfLines={2} style={{color:colors.text,fontSize:16,lineHeight:22,fontWeight:'700'}}>{item.title}</Text>
-          <Text numberOfLines={1} style={s.meta}>{formatDate(item.startTime,language,true)}</Text>
-          <Text numberOfLines={1} style={[s.meta,{color:colors.muted}]}>{item.locationName||item.city}</Text>
-          <Text style={[s.meta,{fontWeight:'600'}]}>{copy(item.id===activeId?'events.viewEvent':'eventMap.selectEvent')} →</Text>
-        </View>
-      </Pressable>}/></View>}
+  useLayoutEffect(() => {
+    if (isWeb && root.current) return attachMapCarouselPointer(root.current as unknown as HTMLElement, () => pointerCallbacks.current);
+  }, []);
+  const tapToggle = () => {
+    runOnUI(() => {
+      if (!live.value || ignorePress.value) return;
+      const next = 1 - target.value;
+      if (next === 0) {
+        focal.value = Math.round(position.value);
+        settle(focal.value, 0, railManual.value);
+        move(0, 'tap');
+      } else {
+        openRequested('tap');
+      }
+    })();
+  };
+  const changeCard = (delta: number) => {
+    if (isWeb) toggle.current?.focus();
+    runOnUI(() => {
+      if (target.value === 1) settle(clampCarousel(activeIndex + delta, 0, order.length - 1));
+    })();
+  };
+  const toggleMotion = useAnimatedStyle(() => {
+    return {
+      ...mapCardToggleBounds(progress.value, presentation.value, viewport, cardWidth, height),
+      transform: [{ translateX: progress.value >= .55 ? 0 : (focal.value - position.value) * stride }],
+    };
+  });
+  const pillCopy = useAnimatedStyle(() => ({ opacity: presentation.value.pillOpacity }));
+  const chevron = useAnimatedStyle(() => ({
+    opacity: clampCarousel((progress.value - .60) / .32, 0, 1),
+    transform: [{ scale: presentation.value.scale }],
+  }));
+  const materialFrame = useAnimatedStyle(() => {
+    const { width, height, radius } = presentation.value;
+    return {
+      left: (viewport - width) / 2,
+      width, height, borderRadius: radius,
+      transform: [{ translateX: (focal.value - position.value) * stride }],
+    };
+  });
+  const materialCorners = useAnimatedStyle(() => ({ borderRadius: presentation.value.radius }));
+  const fallbackMaterial = useAnimatedStyle(() => {
+    const { width, height, radius, artworkOpacity } = presentation.value;
+    return {
+      borderRadius: radius,
+      borderColor: `rgba(255,255,255,${.14 * (1 - artworkOpacity)})`,
+      ...(webIPhone && { clipPath: `path("${continuousCornerPath(width, height, radius)}")` }),
+    };
+  });
+  const nativeGlass = supportsLiquidGlass && !solid && !traceFlatMapSurface;
+  const measureLabel = <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden
+    onLayout={event => setLabelWidth(Math.ceil(event.nativeEvent.layout.width))} style={styles.measure}>
+    <PillLabel label={label} />
+  </View>;
+  const cards = carouselRailWindow(events.length, clampCarousel(windowIndex, 0, last), activeIndex);
+
+  const module = <View ref={root} collapsable={false} pointerEvents="box-none" testID="map-events-tray"
+      style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom, height }]}>
+      <Animated.View pointerEvents="none" aria-hidden style={[styles.materialFrame, corner, materialFrame]}>
+        {nativeGlass ? <AnimatedGlassSurface testID="map-carousel-material" interactive={false} style={[StyleSheet.absoluteFill, materialCorners, corner]} />
+          : <Animated.View testID="map-carousel-material" style={[styles.material, corner, solid || traceFlatMapSurface ? styles.solidMaterial : isWeb && webGlass, fallbackMaterial]}>
+            {!solid && !traceFlatMapSurface && !isWeb && <TabBarSurfaceFallback style={StyleSheet.absoluteFill} />}
+          </Animated.View>}
+      </Animated.View>
+      <View pointerEvents="box-none" testID="map-events-carousel" style={StyleSheet.absoluteFill}
+        importantForAccessibility={collapsed ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={collapsed} aria-hidden={collapsed}>
+        {cards.map(index => events[index] && <MapCard key={events[index]!.id} event={events[index]!} index={index} selected={index === activeIndex}
+          {...{ progress, presentation, position, focal, height, cardWidth, stride, collapsed, language }}
+          label={copy('events.viewEvent')} previousLabel={copy('discovery.previous')} nextLabel={copy('discovery.next')}
+          hasPrevious={activeIndex > 0} hasNext={activeIndex < events.length - 1}
+          onOpen={() => {
+            if (target.value === 1 && progress.value >= .9 && !ignorePress.value) onOpen(events[index]!);
+          }}
+          onStep={changeCard} onKeyboardFocus={focused => { cardHasKeyboardFocus.current = focused; }} />)}
+      </View>
+      <Animated.View pointerEvents="box-none" style={[styles.toggle, toggleMotion]}>
+        <Pressable ref={toggle} testID="map-carousel-toggle" accessibilityRole="button"
+          accessibilityLabel={collapsed ? `${copy('eventMap.showEvents')}. ${label}` : copy('eventMap.hideEvents')}
+          accessibilityState={{ expanded: !collapsed }} aria-expanded={!collapsed}
+          onPress={tapToggle} style={({ pressed }) => [styles.togglePress, pointerStyle, pressed && styles.togglePressed]}>
+          <Animated.View pointerEvents="none" aria-hidden style={[styles.pillCopy, { width: pillWidth, height: pillHeight }, pillCopy]}>
+            <PillLabel label={label} />
+          </Animated.View>
+          <Animated.View pointerEvents="none" aria-hidden style={chevron}>
+            {solid || traceFlatMapSurface ? <View style={[styles.chevronSurface, styles.solidChevron, corner]}><ChevronDown size={16} color="white" /></View>
+              : <GlassSurface interactive={false} style={[styles.chevronSurface, corner]}><ChevronDown size={16} color="white" /></GlassSurface>}
+          </Animated.View>
+        </Pressable>
+      </Animated.View>
+      {measureLabel}
+    </View>;
+  return isWeb ? module : <GestureDetector gesture={pan}>{module}</GestureDetector>;
+}
+
+function PillLabel({ label }: { label: string }) {
+  return <View style={styles.label}>
+    <Layers size={16} color="#e2e2e7" />
+    <Text numberOfLines={1} style={styles.labelText}>{label}</Text>
+    <ChevronUp size={15} color="#e2e2e7" />
   </View>;
 }
-const s=StyleSheet.create({
-  handle:{alignSelf:'center',flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,height:44,width:52,padding:0,marginBottom:6,borderRadius:16,backgroundColor:'transparent'},
-  closedHandle:{height:undefined,minHeight:44,width:undefined,paddingHorizontal:12,paddingVertical:4,marginBottom:0,borderWidth:1,borderColor:colors.line,borderRadius:24,backgroundColor:'#171717'},
-  grip:{width:28,height:3,borderRadius:2,backgroundColor:colors.muted},
-  card:{minHeight:112,padding:11,borderRadius:20,borderWidth:1,backgroundColor:'#171717',flexDirection:'row',alignItems:'center',gap:12},
-  focus:{outlineColor:colors.focus,outlineWidth:2,outlineOffset:-4,outlineStyle:'solid'},
-  meta:{color:colors.text,fontSize:12,lineHeight:18},
+
+function MapCard({ event, index, selected, progress, presentation, position, focal, height, cardWidth, stride, collapsed, language, label, previousLabel, nextLabel, hasPrevious, hasNext, onOpen, onStep, onKeyboardFocus }: {
+  event: Event; index: number; selected: boolean;
+  progress: SharedValue<number>; position: SharedValue<number>; focal: SharedValue<number>;
+  presentation: SharedValue<ReturnType<typeof mapCardPresentation>>;
+  height: number; cardWidth: number; stride: number;
+  collapsed: boolean; language: 'ro' | 'en'; label: string; previousLabel: string; nextLabel: string;
+  hasPrevious: boolean; hasNext: boolean;
+  onOpen: () => void; onStep: (delta: number) => void; onKeyboardFocus: (focused: boolean) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const date = formatDate(event.startTime, language, true, { timeSeparator: ' · ' });
+  const location = event.locationName || event.city;
+  const frame = useAnimatedStyle(() => {
+    const p = progress.value;
+    const side = Math.sign(index - focal.value);
+    const reveal = carouselNeighborReveal(p);
+    return {
+      opacity: side === 0 ? 1 : reveal,
+      transform: [{ translateX: (index - position.value) * stride + side * (1 - reveal) * (MAP_CARD_PEEK + 6) }],
+    };
+  });
+  const bounds = useDerivedValue(() => {
+    const p = presentation.value;
+    return index === focal.value
+      ? { width: p.width, height: p.height, borderRadius: p.radius }
+      : { width: cardWidth * p.scale, height: height * p.scale, borderRadius: 21 * p.scale };
+  });
+  const mask = useAnimatedStyle(() => bounds.value);
+  const clip = useAnimatedStyle(() => {
+    const { width, height, borderRadius } = bounds.value;
+    if (!webIPhone) return { borderRadius };
+    return { borderRadius, clipPath: `path("${continuousCornerPath(width, height, borderRadius)}")` };
+  });
+  const content = useAnimatedStyle(() => ({
+    opacity: presentation.value.artworkOpacity,
+    transform: [{ scale: presentation.value.scale }],
+  }));
+  const details = useAnimatedStyle(() => ({ opacity: presentation.value.detailsWithinArtwork }));
+  const rimOpacity = useAnimatedStyle(() => ({
+    opacity: presentation.value.artworkOpacity,
+    borderRadius: bounds.value.borderRadius,
+  }));
+  const neighborShadow = useAnimatedStyle(() => ({
+    opacity: index === focal.value ? 0 : 1,
+    borderRadius: bounds.value.borderRadius,
+  }));
+  const a11y = selected && !collapsed;
+  return <Animated.View pointerEvents="box-none" style={[styles.slot, { width: cardWidth, height, left: MAP_CARD_PADDING }, frame]}>
+    <Animated.View pointerEvents="box-none" style={[styles.shell, corner, mask]}>
+      <Animated.View pointerEvents="none" style={[styles.shadow, corner, neighborShadow]} />
+      <Animated.View style={[styles.mask, corner, clip]} pointerEvents="box-none">
+        <Animated.View pointerEvents="none" aria-hidden testID={`map-card-content-${event.id}`}
+          style={[styles.content, { width: cardWidth, height }, content]}>
+          <EventImage uri={event.bannerUrl} fallback="neutral" style={StyleSheet.absoluteFill} />
+          <LinearGradient colors={['#10101400', '#10101408', '#101014b8', '#101014']} locations={[0, .25, .66, 1]} style={StyleSheet.absoluteFill} />
+          <Animated.View testID={`map-card-copy-${event.id}`} style={[styles.copy, details]}>
+            <Text numberOfLines={2} style={styles.title}>{event.title}</Text>
+            <Text numberOfLines={1} style={styles.date}>{date}</Text>
+            {!!location && <Text numberOfLines={1} style={styles.location}>{location}</Text>}
+          </Animated.View>
+        </Animated.View>
+        <Pressable testID={'map-event-card-' + event.id} focusable={a11y} tabIndex={a11y ? 0 : -1}
+          aria-hidden={!a11y} importantForAccessibility={a11y ? 'yes' : 'no'}
+          accessibilityRole="button" accessibilityLabel={`${label}: ${event.title}. ${date}. ${location || ''}`}
+          accessibilityActions={[
+            ...(hasPrevious ? [{ name: 'previousEvent', label: previousLabel }] : []),
+            ...(hasNext ? [{ name: 'nextEvent', label: nextLabel }] : []),
+          ]}
+          onAccessibilityAction={e => {
+            if (e.nativeEvent.actionName === 'nextEvent') onStep(1);
+            if (e.nativeEvent.actionName === 'previousEvent') onStep(-1);
+          }}
+          {...(isWeb ? { onKeyDown: (e: { nativeEvent: { key: string }; preventDefault: () => void }) => {
+            if (e.nativeEvent.key === 'ArrowRight' || e.nativeEvent.key === 'ArrowLeft') {
+              e.preventDefault();
+              onStep(e.nativeEvent.key === 'ArrowRight' ? 1 : -1);
+            }
+          }} : {})}
+          onFocus={() => { setFocused(true); onKeyboardFocus(true); }} onBlur={() => { setFocused(false); onKeyboardFocus(false); }} onPress={onOpen}
+          style={[styles.cardAction, pointerStyle, isWeb && focused && styles.focus]}>
+        </Pressable>
+        <Animated.View pointerEvents="none" style={[styles.rim, corner, clip, rimOpacity]} />
+      </Animated.View>
+    </Animated.View>
+  </Animated.View>;
+}
+
+export function mapCarouselHeight(fontScale: number) {
+  return MAP_CARD_HEIGHT + Math.ceil(Math.max(0, fontScale - 1) * 112);
+}
+
+const styles = StyleSheet.create({
+  tray: { position: 'absolute', overflow: 'hidden' },
+  slot: { position: 'absolute', bottom: 0, alignItems: 'center', justifyContent: 'flex-end' },
+  shell: { position: 'absolute', bottom: 0 },
+  shadow: { ...StyleSheet.absoluteFill, boxShadow: '0 4px 14px #0008' },
+  mask: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
+  materialFrame: { position: 'absolute', bottom: 0, boxShadow: '0 4px 14px #0008' },
+  material: { ...StyleSheet.absoluteFill, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  solidMaterial: { backgroundColor: '#1c1c1e' },
+  content: { position: 'absolute', alignSelf: 'center', bottom: 0, transformOrigin: 'center bottom', backgroundColor: '#242429' },
+  copy: { position: 'absolute', bottom: 13, left: 15, right: 15, gap: 2 },
+  title: { fontSize: 20, fontWeight: '700', color: '#fff' },
+  date: { fontSize: 14, fontWeight: '500', color: '#f0f0f3' },
+  location: { fontSize: 13, color: '#d3d3d9' },
+  rim: { ...StyleSheet.absoluteFill, borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff35' },
+  cardAction: { ...StyleSheet.absoluteFill },
+  toggle: { position: 'absolute', zIndex: 2 },
+  togglePress: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
+  togglePressed: { opacity: .8 },
+  pillCopy: { position: 'absolute', bottom: 0, justifyContent: 'center' },
+  chevronSurface: { width: 30, height: 30, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff35', backgroundColor: '#15151bdc', alignItems: 'center', justifyContent: 'center' },
+  solidChevron: { backgroundColor: '#242429' },
+  measure: { position: 'absolute', opacity: 0, alignSelf: 'center' },
+  label: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 11 },
+  labelText: { color: '#f8f8fa', fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  focus: { outlineColor: '#fff', outlineOffset: -3, outlineWidth: 2, outlineStyle: 'solid' } as ViewStyle,
 });

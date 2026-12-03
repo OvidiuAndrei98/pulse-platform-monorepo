@@ -3,13 +3,17 @@
 .morphIcon { position:absolute; right:14px; width:16px; height:16px; pointer-events:none; color:var(--foreground); z-index:1; }
 .iconLayer { position:absolute; inset:0; }
 .toggle { position:absolute; inset:0; border-radius:22px; z-index:2; }
-.headerAction { width:44px; height:54px; flex:0 0 44px; display:grid; place-items:center; color:var(--muted-foreground); font-size:12px; font-weight:600; }
-.calendarAction { display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.headerAction { position:absolute; top:0; bottom:0; width:44px; display:grid; place-items:center; color:var(--muted-foreground); font-size:12px; font-weight:600; }
+.back { left:0; }
+.calendarAction { right:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
 .year { font-size:9px; line-height:12px; font-weight:600; font-variant-numeric:tabular-nums; }
-.row { position:absolute; top:0; left:0; height:54px; display:flex; align-items:center; }
+.row { position:absolute; inset:0; }
 .month { white-space:nowrap; font-size:8px; line-height:10px; font-weight:500; color:var(--muted-foreground); }
-.track { position:relative; height:54px; overflow:hidden; }
-.center { pointer-events:none; position:absolute; top:2px; left:calc(50% - 22px); width:44px; height:48px; border-radius:13px; background:var(--primary); }
+.dayWindow { position:absolute; inset:0 44px; overflow:hidden; }
+.track { position:absolute; right:0; top:0; height:54px; overflow:hidden; }
+.center { pointer-events:none; position:absolute; top:2px; left:calc(50% - 22px); width:44px; height:48px; border-radius:13px; background:var(--primary); transition-property:none; }
+.center[data-highlighted="false"] { background:rgb(255 255 255 / 7%); }
+.day[aria-pressed="true"][data-centered="false"] .number { color:var(--primary); text-decoration:underline; }
 .scroll { display:flex; height:54px; overflow-x:auto; overflow-y:hidden; padding-inline:calc((100% - 44px) / 2); scrollbar-width:none; scroll-snap-type:x mandatory; overscroll-behavior-x:contain; touch-action:pan-x; mask-image:linear-gradient(to right,transparent,#000 8%,#000 92%,transparent); }
 .scroll::-webkit-scrollbar { display:none; }
 .day { position:relative; flex:0 0 44px; height:54px; display:flex; flex-direction:column; gap:1px; justify-content:center; align-items:center; color:var(--foreground); scroll-snap-align:center; }

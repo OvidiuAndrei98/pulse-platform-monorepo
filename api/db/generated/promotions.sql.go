@@ -710,10 +710,11 @@ WITH ranked_campaigns AS (
       AND campaign.ends_at > CURRENT_TIMESTAMP
       AND event.status = 'published'
       AND event.end_time > CURRENT_TIMESTAMP
+      AND ($1::text = '' OR home_venue_city_key(event.city) = lower($1::text))
       AND NOT EXISTS (
           SELECT 1
           FROM user_hidden_event_categories hidden
-          WHERE hidden.user_id = $1
+          WHERE hidden.user_id = $2
             AND hidden.category = UPPER(event.category)
       )
 )
@@ -723,6 +724,11 @@ WHERE placement = 'home_banner' OR placement_rank <= 10
 ORDER BY RANDOM()
 `
 
+type ListActivePromotionCampaignEventsParams struct {
+	HomeCity string      `json:"home_city"`
+	UserID   pgtype.UUID `json:"user_id"`
+}
+
 type ListActivePromotionCampaignEventsRow struct {
 	CampaignID pgtype.UUID        `json:"campaign_id"`
 	EventID    pgtype.UUID        `json:"event_id"`
@@ -730,8 +736,8 @@ type ListActivePromotionCampaignEventsRow struct {
 	EndsAt     pgtype.Timestamptz `json:"ends_at"`
 }
 
-func (q *Queries) ListActivePromotionCampaignEvents(ctx context.Context, userID pgtype.UUID) ([]ListActivePromotionCampaignEventsRow, error) {
-	rows, err := q.db.Query(ctx, listActivePromotionCampaignEvents, userID)
+func (q *Queries) ListActivePromotionCampaignEvents(ctx context.Context, arg ListActivePromotionCampaignEventsParams) ([]ListActivePromotionCampaignEventsRow, error) {
+	rows, err := q.db.Query(ctx, listActivePromotionCampaignEvents, arg.HomeCity, arg.UserID)
 	if err != nil {
 		return nil, err
 	}

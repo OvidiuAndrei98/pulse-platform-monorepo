@@ -550,6 +550,23 @@ export class User {
     return ApiClient.instance.get("/users/me/saved-events");
   }
 
+  async getHomeGenres(): Promise<string[]> {
+    const data = await ApiClient.instance.get("/users/me/home-genres");
+    const genres: unknown = data?.genres;
+    if (!Array.isArray(genres) || !genres.every(genre => typeof genre === "string")) {
+      throw new Error("INVALID_HOME_GENRES");
+    }
+    return genres;
+  }
+
+  async saveHomeGenres(genres: string[]): Promise<string[]> {
+    const data = await ApiClient.instance.put("/users/me/home-genres", { body: { genres } });
+    const stored: unknown = data?.genres;
+    if (!Array.isArray(stored) || stored.length !== genres.length ||
+      stored.some((genre, index) => genre !== genres[index])) throw new Error("HOME_GENRES_UNCONFIRMED");
+    return genres;
+  }
+
   async setEventFavorite(eventId: string, favorite: boolean): Promise<void> {
     if (favorite) {
       await ApiClient.instance.post("/events/{id}/favorite", {
@@ -565,8 +582,11 @@ export class User {
   }
 
   private updateCachedEventFavorite(eventId: string, favorite: boolean) {
+    const viewer = this.properties.id;
+    const discovery = '["discovery",' + JSON.stringify(viewer) + ",";
+    const search = '["search",' + JSON.stringify(viewer) + ",";
     updateClientQueries<EventPageSet<Event>>(
-      (key) => key.startsWith("event-pages:"),
+      (key) => key.startsWith("event-pages:" + discovery) || key.startsWith("event-pages:" + search),
       (data) => ({
         ...data,
         items: data.items.map((event) =>
@@ -578,9 +598,10 @@ export class User {
     );
     updateClientQueries<Event[]>(
       (key) =>
-        key.startsWith("events:") ||
-        key.startsWith("saved-events:") ||
-        key.startsWith('["discovery",'),
+        key === queryKey.events(viewer) ||
+        key.startsWith("events:home:" + viewer + ":") ||
+        key === "saved-events:" + viewer ||
+        key.startsWith(discovery),
       (events, key) => {
         if (!favorite && key.startsWith("saved-events:")) {
           return events.filter((event) => event.id !== eventId);
@@ -1080,7 +1101,21 @@ export class User {
   }
 }
 
+function confirmHomeCity(city: string) {
+  return (headers: Headers) => {
+    if (headers.get("X-Spottr-Home-City") !== city) throw new Error("HOME_CITY_UNCONFIRMED");
+  };
+}
+
 export class PublicEventsService {
+  static async getHomeEvents(homeCity: string): Promise<Event[]> {
+    const startsAfter = new Date().toISOString();
+    return loadEventPages(page => ApiClient.instance.get("/events", {
+      params: { query: { homeCity, startsAfter, page } },
+      cache: "no-store",
+      validateResponseHeaders: confirmHomeCity(homeCity),
+    }), 20);
+  }
   static async getPublicEventsPage(
     filters: {
       q?: string;
@@ -1090,6 +1125,10 @@ export class PublicEventsService {
       organizerId?: string;
       startsAfter?: string;
       startsBefore?: string;
+      latMin?: number;
+      latMax?: number;
+      lonMin?: number;
+      lonMax?: number;
     } = {},
     page = 1,
   ): Promise<Event[]> {
@@ -1099,9 +1138,13 @@ export class PublicEventsService {
       })) ?? []
     );
   }
-  static async getPromotedEvents(): Promise<PromotedEvent[]> {
+  static async getPromotedEvents(homeCity?: string): Promise<PromotedEvent[]> {
     const promotions: PromotedEvent[] =
-      await ApiClient.instance.get("/promotions/active");
+      await ApiClient.instance.get("/promotions/active", homeCity ? {
+        params: { query: { homeCity } },
+        cache: "no-store",
+        validateResponseHeaders: confirmHomeCity(homeCity),
+      } : undefined);
     return promotions.map((promotion) => ({
       ...promotion,
       placement: promotion.placement || "home_banner",
@@ -1141,6 +1184,10 @@ export class PublicEventsService {
     organizerId?: string;
     startsAfter?: string;
     startsBefore?: string;
+    latMin?: number;
+    latMax?: number;
+    lonMin?: number;
+    lonMax?: number;
   }): Promise<Event[]> {
     let requestedPage = 1;
     try {
