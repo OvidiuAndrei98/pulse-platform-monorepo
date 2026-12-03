@@ -1,12 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { ChevronDown, ChevronUp, Layers } from "lucide-react";
+import { ChevronUp, Layers } from "lucide-react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform, type MotionValue } from "framer-motion";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, mapCardToggleBounds,
+  carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation,
   MAP_CARD_GAP, MAP_CARD_HEIGHT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_PILL_HEIGHT, MAP_RAIL_SPRING,
 } from "@packages/app-core/events/map/carouselGestures";
 import { continuousCornerPath } from "@packages/app-core/navigation/continuousCornerPath";
@@ -31,6 +31,7 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
   const reduced = useReducedMotion();
   const tray = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const label = useRef<HTMLSpanElement>(null);
   const pointerCallbacks = useRef<MapCarouselPointerCallbacks>(null!);
   const target = useRef(Number(!initiallyCollapsed));
@@ -85,7 +86,7 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
     if (target.current !== next) {
       target.current = next;
       const focused = document.activeElement;
-      if (next === 0 && focused instanceof HTMLElement && tray.current?.contains(focused)) toggle.current?.focus({ preventScroll: true });
+      restoreFocus.current = focused instanceof HTMLElement && tray.current?.contains(focused) === true && (next === 0 || focused.matches(":focus-visible"));
       setCollapsed(next === 0);
       onCollapsed(next === 0);
     } else if (velocity === undefined) {
@@ -100,6 +101,12 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
       restDelta: .002, restSpeed: .04,
     });
   }, [onCollapsed, progress, reduced]);
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    const control = collapsed ? toggle.current : tray.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]');
+    control?.focus({ preventScroll: true });
+  }, [activeIndex, collapsed]);
 
   const settle = useCallback((index: number, velocity = 0, notify = true) => {
     const id = ids[index];
@@ -206,21 +213,26 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
   }, []);
 
   function onKeys(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
+    if (!collapsed && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      focal.set(Math.round(position.get()));
+      settle(focal.get(), 0, railManual.current);
+      setPresentation(0);
+      return;
+    }
     if (collapsed || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
     event.preventDefault();
     const next = clampCarousel(activeIndex + (event.key === "ArrowRight" ? 1 : -1), 0, last);
-    // Keep focus on the control so keyboard traversal never lands on a clipped neighbor.
-    toggle.current?.focus({ preventScroll: true });
-    if (next !== activeIndex) settle(next);
+    if (next !== activeIndex) {
+      restoreFocus.current = true;
+      settle(next);
+    }
   }
 
   const presentation = useTransform(() => mapCardPresentation(progress.get(), cardWidth, dimensions.height, pillWidth, dimensions.pillHeight, !!reduced));
   const focalOffset = useTransform(() => (focal.get() - position.get()) * stride);
-  const toggleBounds = useTransform(() => mapCardToggleBounds(progress.get(), presentation.get(), dimensions.width, cardWidth, dimensions.height));
-  const toggleX = useTransform(() => toggleBounds.get().left + (progress.get() >= .55 ? 0 : focalOffset.get()));
-  const toggleBottom = useTransform(() => toggleBounds.get().bottom);
-  const toggleWidth = useTransform(() => toggleBounds.get().width);
-  const toggleHeight = useTransform(() => toggleBounds.get().height);
   const pillOpacity = useTransform(() => presentation.get().pillOpacity);
   const materialX = useTransform(() => (dimensions.width - presentation.get().width) / 2 + focalOffset.get());
   const materialWidth = useTransform(() => presentation.get().width);
@@ -229,8 +241,6 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
   const materialBorder = useTransform(() => `rgba(255,255,255,${.14 * (1 - presentation.get().artworkOpacity)})`);
   const materialClip = useTransform(() => iPhone
     ? `path("${continuousCornerPath(materialWidth.get(), materialHeight.get(), materialRadius.get())}")` : "none");
-  const chevronOpacity = useTransform(progress, value => clampCarousel((value - .60) / .32, 0, 1));
-  const chevronScale = useTransform(() => presentation.get().scale);
   const indexes = carouselRailWindow(events.length, clampCarousel(windowIndex, 0, last), activeIndex);
 
   return <div ref={tray} data-testid="map-events-tray" className={styles.tray} onKeyDown={onKeys}>
@@ -248,18 +258,11 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
         iPhone={iPhone} collapsed={collapsed} label={t("events.viewEvent")} />)}
     </div>
     {dimensions.width > 0 && <motion.button ref={toggle} type="button" className={styles.handle} data-testid="map-carousel-toggle"
-      aria-controls="map-carousel-content" aria-expanded={!collapsed} aria-label={collapsed ? `${t("eventMap.showEvents")}. ${count}` : t("eventMap.hideEvents")}
-      style={{ x: toggleX, bottom: toggleBottom, width: toggleWidth, height: toggleHeight }}
-      onClick={() => {
-        const next = 1 - target.current;
-        if (next === 0) {
-          focal.set(Math.round(position.get()));
-          settle(focal.get(), 0, railManual.current);
-          setPresentation(0);
-        } else openRequested();
-      }}>
+      aria-controls="map-carousel-content" aria-expanded={!collapsed} aria-label={`${t("eventMap.showEvents")}. ${count}`}
+      aria-hidden={!collapsed || undefined} disabled={!collapsed}
+      style={{ x: materialX, width: materialWidth, height: materialHeight }}
+      onClick={() => { if (target.current === 0) openRequested(); }}>
       <motion.span className={styles.pillCopy} style={{ opacity: pillOpacity, width: pillWidth, height: dimensions.pillHeight }} aria-hidden="true"><PillLabel count={count} /></motion.span>
-      <motion.span className={styles.chevron} style={{ opacity: chevronOpacity, scale: chevronScale }} aria-hidden="true"><ChevronDown size={16} /></motion.span>
     </motion.button>}
     {!collapsed && <div className="sr-only">
       {activeIndex > 0 && <button type="button" tabIndex={-1} onClick={() => settle(activeIndex - 1)}>{t("discovery.previous")}</button>}

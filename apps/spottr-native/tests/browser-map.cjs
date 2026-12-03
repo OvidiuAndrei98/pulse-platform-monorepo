@@ -90,7 +90,11 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   const waitOpen = async id => { await until(`${toggle}?.getAttribute('aria-expanded')==='true' && Math.abs(${height(id)} - 160) < .15 && ${centred(id)}`); };
   const material = selector('map-carousel-material');
   const waitClosed = async id => { await until(`${toggle}?.getAttribute('aria-expanded')==='false' && ${height(id)} <= (${material} ? 44.75 : 49)`); };
-  const pressToggle = async () => click('map-carousel-toggle');
+  const collapseFromKeyboard = `document.querySelector('[data-testid^="map-event-card-"][tabindex="0"]')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`;
+  const pressToggle = async () => {
+    if (await evaluate(`${toggle}.getAttribute('aria-expanded') === 'true'`)) await evaluate(collapseFromKeyboard);
+    else await click('map-carousel-toggle');
+  };
   const stateGeometry = async id => {
     const g = await evaluate(`(() => {
       const c=${selector(id)}.getBoundingClientRect(), tray=${selector('map-events-tray')}.getBoundingClientRect();
@@ -106,7 +110,12 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   const original = await stateGeometry(first);
   await capture((next?'next-':'')+'map-mobile-carousel');
   assert.equal(await evaluate(`getComputedStyle(${selector(first)}.parentElement).clipPath`),'none','Standard browser uses rounded corners');
-  await pressToggle(); await waitClosed(first);
+  assert.equal(await evaluate(`${toggle}.getAttribute('aria-hidden')`), 'true');
+  assert.equal(await evaluate(`(() => {
+    const r = ${selector(first)}.getBoundingClientRect();
+    return document.elementFromPoint(r.right - 27, r.top + 26)?.closest('[data-testid]')?.dataset.testid;
+  })()`), first, 'The previous close-button area belongs to the event card');
+  await drag(first,0,68); await waitClosed(first);
   assert.match(await evaluate(`${toggle}.textContent`),/3 events/);
   assert.equal(await evaluate(`${selector(first)}.tabIndex`),-1);
   assert.ok(await evaluate(`(() => {const r=${selector('map-events-tray')}.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+20)?.classList.contains('maplibregl-canvas')})()`),'Collapsed cards leave the map interactive');
@@ -197,7 +206,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   assert.ok(restored.some(f=>f.h>48&&f.h<159&&f.peek>0), 'Neighbor is visible before the selected card is fully open');
   assert.ok(restored.every(f=>f.a<0&&Math.abs(f.cx-original.viewport/2)<1&&f.credit<=-4), 'No first-card flash or attribution overlap');
   const interrupted = await evaluate(`new Promise(resolve=>{
-    const button=${toggle},samples=[];button.click();
+    const button=${toggle},samples=[];${collapseFromKeyboard};
     const start=performance.now();let reversed=false;
     const read=()=>{const h=${height(third)};samples.push(h);
       if(!reversed&&h<148&&h>55){reversed=true;button.click();}
@@ -211,7 +220,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     const button=${toggle},samples=[];button.click();
     const start=performance.now();let reversed=false;
     const read=()=>{const h=${height(third)};samples.push(h);
-      if(!reversed&&h>58&&h<148){reversed=true;button.click();}
+      if(!reversed&&h>58&&h<148){reversed=true;${collapseFromKeyboard};}
       if(performance.now()-start<550)requestAnimationFrame(read);else resolve(samples);};
     requestAnimationFrame(read);
   })`);
@@ -331,12 +340,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     const setStep = name => evaluate(`window.__mapTrigger.step(${JSON.stringify(name)})`);
     await capture(prefix + 'map-trigger-start');
     await setStep('Închidere');
-    const closePoint = await evaluate(`(() => { const r=${toggle}.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
-    await call('Input.dispatchMouseEvent', {type:'mousePressed', ...closePoint, button:'left',clickCount:1});
-    await delay(110);
-    assert.ok(Math.abs((await evaluate(height(third))) - 160) < 1, 'Touch-down does not compress the card');
-    assert.equal(await evaluate(`getComputedStyle(${toggle}).backgroundColor`), 'rgba(0, 0, 0, 0)', 'The close control has no grey press tint');
-    await call('Input.dispatchMouseEvent', {type:'mouseReleased', ...closePoint,button:'left',clickCount:1});
+    await drag(third,0,68);
     await waitClosed(third);
     await setStep('Deschidere din pastilă');
     await pressToggle();
@@ -378,7 +382,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     await delay(250);
     await setStep('Un pin preia controlul de la drag');
     await evaluate(`${pin(3)}.click()`);
-    await drag('map-carousel-toggle',-76,0,{steps:4,interval:21,mid:async()=>{ await evaluate(`${pin(3)}.click()`); }});
+    await drag(third,-76,0,{steps:4,interval:21,mid:async()=>{ await evaluate(`${pin(3)}.click()`); }});
     await waitOpen(third);
     await evaluate(`${pin(1)}.click()`);
     await waitOpen(first);
@@ -386,7 +390,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     await setStep('Închidere în timpul slide-ului');
     await evaluate(`new Promise(resolve => {
       ${pin(3)}.click();
-      setTimeout(() => { ${toggle}.click(); resolve(); }, 90);
+      setTimeout(() => { ${collapseFromKeyboard}; resolve(); }, 90);
     })`);
     await until(`${toggle}?.getAttribute('aria-expanded')==='false' && ${height('map-carousel-material')}<44.75`);
     await delay(140);
@@ -400,9 +404,8 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     await capture(prefix + 'map-trigger-end');
     const frames = name => trace.frames.filter(f => f.step === name);
     const marks = (name, type) => trace.marks.filter(m => m.step === name && m.type === type);
-    const closeUp = marks('Închidere', 'pointerup')[0];
     const closeFirst = frames('Închidere').find(f => f.h < 158);
-    assert.ok(closeUp && closeFirst && closeFirst.t >= closeUp.t, 'Close starts after the accepted tap');
+    assert.ok(closeFirst, 'The downward gesture starts compressing the card');
     const open = frames('Deschidere din pastilă');
     assert.ok(open.some(f => f.p > 0 && f.p < .29 && f.art > 0 && f.copy === 0), 'Photo begins before the type comes in');
     const firstNearOpen = open.findIndex(f => f.h >= 158);
@@ -426,7 +429,6 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     assert.equal(frames('Inversare către pinul inițial').at(-1).id, '1', 'Returning to the initial pin interrupts an in-flight slide');
     assert.ok(frames('Aceeași selecție, redeschisă').filter(f => f.art > .04).every(f => f.id === '3'));
     console.log('PASS confirmed taps, no press tint, first artwork after pin selection, no endpoint bounce, pointer cancellation and rapid release', JSON.stringify({
-      closeMs: Math.round(closeFirst.t - closeUp.t),
       sampledFrames: trace.frames.length,
       minimumCancelledHeight: Math.round(Math.min(...frames('Drag anulat').map(f => f.h))),
     }));
@@ -544,7 +546,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     await evaluate(`(async () => {
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       for (let cycle = 0; cycle < 24; cycle++) {
-        ${toggle}.click();
+        ${collapseFromKeyboard};
         await wait(cycle % 3 === 0 ? 240 : 65);
         document.querySelectorAll('.spottr-map-pin')[cycle % 12]?.click();
         await wait(90);

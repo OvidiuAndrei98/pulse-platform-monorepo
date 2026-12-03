@@ -3,8 +3,8 @@ import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, useWindowDime
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ChevronDown, ChevronUp, Layers } from 'lucide-react-native';
-import { carouselAxis, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, mapCardToggleBounds, MAP_CARD_GAP, MAP_CARD_HEIGHT, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
+import { ChevronUp, Layers } from 'lucide-react-native';
+import { carouselAxis, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_HEIGHT, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
 import { continuousCornerPath } from '@packages/app-core/navigation/continuousCornerPath';
 import { attachMapCarouselPointer, type MapCarouselPointerCallbacks } from '@packages/browser-core/maps/carouselPointer';
 import { formatDate, type Event } from '../data/events';
@@ -96,6 +96,8 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   const root = useRef<ViewInstance>(null);
   const pointerCallbacks = useRef<MapCarouselPointerCallbacks>(null!);
   const cardHasKeyboardFocus = useRef(false);
+  const restoreCardFocus = useRef(false);
+  const restoreAccessibilityFocus = useRef(false);
   const order = useMemo(() => events.map(event => event.id), [events]);
   const orderKey = order.join(',');
   const last = order.length - 1;
@@ -134,12 +136,20 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   }, [revision]);
   const publishTarget = useCallback((next: number, token: number) => {
     if (!mounted.current || token !== targetRevision.value) return;
+    if (isWeb && next === 1 && (toggle.current as unknown as HTMLElement | null)?.matches(':focus-visible')) restoreCardFocus.current = true;
     setCollapsed(next === 0);
     latest.current.onCollapsed(next === 0);
   }, [targetRevision]);
   useLayoutEffect(() => {
-    if (collapsed && cardHasKeyboardFocus.current) toggle.current?.focus();
-  }, [collapsed]);
+    if (collapsed) {
+      if (isWeb && cardHasKeyboardFocus.current) toggle.current?.focus();
+      if (restoreAccessibilityFocus.current && toggle.current) AccessibilityInfo.sendAccessibilityEvent(toggle.current, 'focus');
+      restoreAccessibilityFocus.current = false;
+    } else if (isWeb && restoreCardFocus.current) {
+      restoreCardFocus.current = false;
+      (root.current as unknown as HTMLElement | null)?.querySelector<HTMLElement>('[data-testid^="map-event-card-"][tabindex="0"]')?.focus({ preventScroll: true });
+    }
+  }, [activeIndex, collapsed]);
   const move = useCallback((next: number, source: string, velocity?: number) => {
     'worklet';
     if (!live.value) return;
@@ -296,36 +306,29 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   useLayoutEffect(() => {
     if (isWeb && root.current) return attachMapCarouselPointer(root.current as unknown as HTMLElement, () => pointerCallbacks.current);
   }, []);
-  const tapToggle = () => {
+  const showEvents = () => {
     runOnUI(() => {
-      if (!live.value || ignorePress.value) return;
-      const next = 1 - target.value;
-      if (next === 0) {
-        focal.value = Math.round(position.value);
-        settle(focal.value, 0, railManual.value);
-        move(0, 'tap');
-      } else {
-        openRequested('tap');
-      }
+      if (live.value && !ignorePress.value && target.value === 0) openRequested('tap');
+    })();
+  };
+  const hideEvents = () => {
+    restoreAccessibilityFocus.current = !isWeb;
+    runOnUI(() => {
+      if (target.value !== 1) return;
+      focal.value = Math.round(position.value);
+      settle(focal.value, 0, railManual.value);
+      move(0, 'accessibility');
     })();
   };
   const changeCard = (delta: number) => {
-    if (isWeb) toggle.current?.focus();
+    const next = clampCarousel(activeIndex + delta, 0, last);
+    if (next === activeIndex) return;
+    if (isWeb && cardHasKeyboardFocus.current) restoreCardFocus.current = true;
     runOnUI(() => {
-      if (target.value === 1) settle(clampCarousel(activeIndex + delta, 0, order.length - 1));
+      if (target.value === 1) settle(next);
     })();
   };
-  const toggleMotion = useAnimatedStyle(() => {
-    return {
-      ...mapCardToggleBounds(progress.value, presentation.value, viewport, cardWidth, height),
-      transform: [{ translateX: progress.value >= .55 ? 0 : (focal.value - position.value) * stride }],
-    };
-  });
   const pillCopy = useAnimatedStyle(() => ({ opacity: presentation.value.pillOpacity }));
-  const chevron = useAnimatedStyle(() => ({
-    opacity: clampCarousel((progress.value - .60) / .32, 0, 1),
-    transform: [{ scale: presentation.value.scale }],
-  }));
   const materialFrame = useAnimatedStyle(() => {
     const { width, height, radius } = presentation.value;
     return {
@@ -363,23 +366,22 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
         {cards.map(index => events[index] && <MapCard key={events[index]!.id} event={events[index]!} index={index} selected={index === activeIndex}
           {...{ progress, presentation, position, focal, height, cardWidth, stride, collapsed, language }}
           label={copy('events.viewEvent')} previousLabel={copy('discovery.previous')} nextLabel={copy('discovery.next')}
+          hideLabel={copy('eventMap.hideEvents')} onHide={hideEvents}
           hasPrevious={activeIndex > 0} hasNext={activeIndex < events.length - 1}
           onOpen={() => {
             if (target.value === 1 && progress.value >= .9 && !ignorePress.value) onOpen(events[index]!);
           }}
           onStep={changeCard} onKeyboardFocus={focused => { cardHasKeyboardFocus.current = focused; }} />)}
       </View>
-      <Animated.View pointerEvents="box-none" style={[styles.toggle, toggleMotion]}>
+      <Animated.View pointerEvents={collapsed ? "box-none" : "none"} style={[styles.toggle, materialFrame]}>
         <Pressable ref={toggle} testID="map-carousel-toggle" accessibilityRole="button"
-          accessibilityLabel={collapsed ? `${copy('eventMap.showEvents')}. ${label}` : copy('eventMap.hideEvents')}
+          accessibilityLabel={`${copy('eventMap.showEvents')}. ${label}`}
+          disabled={!collapsed} focusable={collapsed} tabIndex={collapsed ? 0 : -1}
+          aria-hidden={!collapsed} importantForAccessibility={collapsed ? 'yes' : 'no'}
           accessibilityState={{ expanded: !collapsed }} aria-expanded={!collapsed}
-          onPress={tapToggle} style={({ pressed }) => [styles.togglePress, pointerStyle, pressed && styles.togglePressed]}>
+          onPress={showEvents} style={({ pressed }) => [styles.togglePress, pointerStyle, pressed && styles.togglePressed]}>
           <Animated.View pointerEvents="none" aria-hidden style={[styles.pillCopy, { width: pillWidth, height: pillHeight }, pillCopy]}>
             <PillLabel label={label} />
-          </Animated.View>
-          <Animated.View pointerEvents="none" aria-hidden style={chevron}>
-            {solid || traceFlatMapSurface ? <View style={[styles.chevronSurface, styles.solidChevron, corner]}><ChevronDown size={16} color="white" /></View>
-              : <GlassSurface interactive={false} style={[styles.chevronSurface, corner]}><ChevronDown size={16} color="white" /></GlassSurface>}
           </Animated.View>
         </Pressable>
       </Animated.View>
@@ -396,14 +398,14 @@ function PillLabel({ label }: { label: string }) {
   </View>;
 }
 
-function MapCard({ event, index, selected, progress, presentation, position, focal, height, cardWidth, stride, collapsed, language, label, previousLabel, nextLabel, hasPrevious, hasNext, onOpen, onStep, onKeyboardFocus }: {
+function MapCard({ event, index, selected, progress, presentation, position, focal, height, cardWidth, stride, collapsed, language, label, previousLabel, nextLabel, hideLabel, hasPrevious, hasNext, onOpen, onHide, onStep, onKeyboardFocus }: {
   event: Event; index: number; selected: boolean;
   progress: SharedValue<number>; position: SharedValue<number>; focal: SharedValue<number>;
   presentation: SharedValue<ReturnType<typeof mapCardPresentation>>;
   height: number; cardWidth: number; stride: number;
-  collapsed: boolean; language: 'ro' | 'en'; label: string; previousLabel: string; nextLabel: string;
+  collapsed: boolean; language: 'ro' | 'en'; label: string; previousLabel: string; nextLabel: string; hideLabel: string;
   hasPrevious: boolean; hasNext: boolean;
-  onOpen: () => void; onStep: (delta: number) => void; onKeyboardFocus: (focused: boolean) => void;
+  onOpen: () => void; onHide: () => void; onStep: (delta: number) => void; onKeyboardFocus: (focused: boolean) => void;
 }) {
   const [focused, setFocused] = useState(false);
   const date = formatDate(event.startTime, language, true, { timeSeparator: ' · ' });
@@ -463,13 +465,19 @@ function MapCard({ event, index, selected, progress, presentation, position, foc
           accessibilityActions={[
             ...(hasPrevious ? [{ name: 'previousEvent', label: previousLabel }] : []),
             ...(hasNext ? [{ name: 'nextEvent', label: nextLabel }] : []),
+            { name: 'hideEvents', label: hideLabel },
           ]}
           onAccessibilityAction={e => {
             if (e.nativeEvent.actionName === 'nextEvent') onStep(1);
             if (e.nativeEvent.actionName === 'previousEvent') onStep(-1);
+            if (e.nativeEvent.actionName === 'hideEvents') onHide();
           }}
-          {...(isWeb ? { onKeyDown: (e: { nativeEvent: { key: string }; preventDefault: () => void }) => {
-            if (e.nativeEvent.key === 'ArrowRight' || e.nativeEvent.key === 'ArrowLeft') {
+          {...(isWeb ? { onKeyDown: (e: { nativeEvent: { key: string }; preventDefault: () => void; stopPropagation: () => void }) => {
+            if (e.nativeEvent.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              onHide();
+            } else if (e.nativeEvent.key === 'ArrowRight' || e.nativeEvent.key === 'ArrowLeft') {
               e.preventDefault();
               onStep(e.nativeEvent.key === 'ArrowRight' ? 1 : -1);
             }
@@ -503,12 +511,10 @@ const styles = StyleSheet.create({
   location: { fontSize: 13, color: '#d3d3d9' },
   rim: { ...StyleSheet.absoluteFill, borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff35' },
   cardAction: { ...StyleSheet.absoluteFill },
-  toggle: { position: 'absolute', zIndex: 2 },
+  toggle: { position: 'absolute', bottom: 0, zIndex: 2 },
   togglePress: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
   togglePressed: { opacity: .8 },
   pillCopy: { position: 'absolute', bottom: 0, justifyContent: 'center' },
-  chevronSurface: { width: 30, height: 30, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff35', backgroundColor: '#15151bdc', alignItems: 'center', justifyContent: 'center' },
-  solidChevron: { backgroundColor: '#242429' },
   measure: { position: 'absolute', opacity: 0, alignSelf: 'center' },
   label: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 11 },
   labelText: { color: '#f8f8fa', fontSize: 15, fontWeight: '600', flexShrink: 1 },

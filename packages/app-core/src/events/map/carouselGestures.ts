@@ -103,20 +103,6 @@ export function mapCardPresentation(progress: number, cardWidth: number, cardHei
   };
 }
 
-export function mapCardToggleBounds(progress: number, presentation: ReturnType<typeof mapCardPresentation>, viewport: number, cardWidth: number, cardHeight: number) {
-  'worklet';
-  if (progress < .55) {
-    return { left: (viewport - presentation.width) / 2, bottom: 0, width: presentation.width, height: presentation.height };
-  }
-  // Follow the centre of the visual chevron while keeping its touch target 44pt.
-  return {
-    left: viewport / 2 + (cardWidth / 2 - 27) * presentation.scale - 22,
-    bottom: (cardHeight - 26) * presentation.scale - 22,
-    width: 44,
-    height: 44,
-  };
-}
-
 export function isIPhoneBrowser(userAgent: string) {
   return /\biPhone\b/i.test(userAgent);
 }

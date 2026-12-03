@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { carouselAxis, carouselIndex, carouselNeedsSettle, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, isIPhoneBrowser, mapCardPresentation, mapCardToggleBounds } from '@packages/app-core/events/map/carouselGestures';
+import { carouselAxis, carouselIndex, carouselNeedsSettle, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, isIPhoneBrowser, mapCardPresentation } from '@packages/app-core/events/map/carouselGestures';
 import { selectCalendarDay } from '@packages/app-core/events/discoveryFilters';
 
 test('calendar uses two taps for both a range and a single day',()=>{
@@ -77,10 +77,6 @@ test('the card changes aspect continuously and scales artwork around its bottom 
     assert.ok(frame.artworkOpacity < .9 || frame.pillOpacity < .1);
     assert.ok(frame.artworkOpacity + frame.pillOpacity > .2, 'the surface is never visually empty');
   }
-  const mid = mapCardPresentation(.75, ...dimensions, false);
-  const toggle = mapCardToggleBounds(.75, mid, 390, 330, 160);
-  assert.equal(toggle.height, 44);
-  assert.equal(toggle.left + toggle.width / 2, 195 + (330 / 2 - 27) * mid.scale);
   assert.equal(mapCardPresentation(.5, ...dimensions, true).scale, 1);
 });
 
