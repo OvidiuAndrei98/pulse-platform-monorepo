@@ -238,6 +238,7 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
   const materialWidth = useTransform(() => presentation.get().width);
   const materialHeight = useTransform(() => presentation.get().height);
   const materialRadius = useTransform(() => presentation.get().radius);
+  const materialScale = useTransform(() => presentation.get().settleScale);
   const materialBorder = useTransform(() => `rgba(255,255,255,${.14 * (1 - presentation.get().artworkOpacity)})`);
   const materialClip = useTransform(() => iPhone
     ? `path("${continuousCornerPath(materialWidth.get(), materialHeight.get(), materialRadius.get())}")` : "none");
@@ -246,7 +247,7 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
   return <div ref={tray} data-testid="map-events-tray" className={styles.tray} onKeyDown={onKeys}>
     <span ref={label} aria-hidden="true" className={styles.measure}><PillLabel count={count} /></span>
     <motion.div aria-hidden="true" className={styles.materialFrame}
-      style={{ x: materialX, width: materialWidth, height: materialHeight, borderRadius: materialRadius }}>
+      style={{ x: materialX, width: materialWidth, height: materialHeight, borderRadius: materialRadius, scale: materialScale, originY: 1 }}>
       <motion.div className={styles.material} data-testid="map-carousel-material"
         style={{ borderRadius: materialRadius, clipPath: materialClip, borderColor: materialBorder }} />
     </motion.div>
@@ -293,11 +294,12 @@ function MapEventCard({ event, index, selected, onOpen, progress, presentation, 
   const artworkOpacity = useTransform(() => presentation.get().artworkOpacity);
   const detailsOpacity = useTransform(() => presentation.get().detailsWithinArtwork);
   const neighborShadow = useTransform(() => index === focal.get() ? 0 : 1);
-  const scale = useTransform(() => presentation.get().scale);
+  const scale = useTransform(() => index === focal.get() ? presentation.get().coverScale : presentation.get().scale);
+  const settleScale = useTransform(() => index === focal.get() ? presentation.get().settleScale : 1);
   const date = `${formatEventDateShort(event.startTime)} · ${formatEventTime(event.startTime)}`;
   const location = event.locationName || event.city;
   return <motion.div className={styles.slot} style={{ x, opacity, width: cardWidth, height: cardHeight }}>
-    <motion.div className={styles.shell} style={{ width, height, borderRadius }}>
+    <motion.div className={styles.shell} style={{ width, height, borderRadius, scale: settleScale, originY: 1 }}>
       <motion.div className={styles.shadow} style={{ opacity: neighborShadow }} />
       <motion.div className={styles.mask} style={{ borderRadius, clipPath }}>
         <motion.span className={styles.content} data-testid={`map-card-content-${event.id}`} aria-hidden="true"

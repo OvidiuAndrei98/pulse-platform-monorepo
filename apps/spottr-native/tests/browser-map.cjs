@@ -4,9 +4,22 @@ const { withBrowser } = require('./browser-harness.cjs');
 withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors, onCDPEvent }) => {
   const next=!!process.env.MAP_TEST_URL,origin=process.env.MAP_TEST_URL||base;
   const hasScaledContent = process.env.MAP_BASELINE !== '1';
+  const coverQA = process.env.MAP_COVER_QA === '1';
   assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
+  if (coverQA) {
+    await call('Emulation.setDeviceMetricsOverride', { width: 740, height: 900, deviceScaleFactor: 1, mobile: true });
+    onCDPEvent(({ method, params }) => {
+      if (method !== 'Fetch.requestPaused') return;
+      const wide = params.request.url.endsWith('/qa-map-cover-wide.svg');
+      const width = wide ? 640 : 240, height = wide ? 240 : 640;
+      const body = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${wide ? '#008895' : '#9a416a'}"/><circle cx="50%" cy="50%" r="85" fill="#d7e3db"/></svg>`;
+      void call('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200,
+        responseHeaders: [{name:'Content-Type', value:'image/svg+xml'}], body: Buffer.from(body).toString('base64') });
+    });
+    await call('Fetch.enable', {patterns:[{urlPattern:'*/qa-map-cover-*.svg'}]});
+  }
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-reduced-transparency',value:'no-preference'}]});
-  await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock(isNext) {
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock(isNext, coverQA) {
     const original = window.fetch.bind(window), qa = window.__qa = { requests: [], positions: 0, denyLocation: false };
     qa.windowErrors = [];
     // ResizeObserver's ErrorEvent has no exception object, so CDP's usual
@@ -18,8 +31,8 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     const position = { coords: { latitude: 44.4323, longitude: 26.1063, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() };
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition(success, failure) { qa.positions++; qa.denyLocation ? failure({ code: 1, message: 'Denied' }) : success(position); }, watchPosition(success) { success(position); return 1; }, clearWatch() {} } });
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: qa.denyLocation ? 'denied' : 'granted', addEventListener() {}, removeEventListener() {} }) } });
-    const cover = (isNext ? '' : location.origin) + '/party-event.webp';
-    const event = n => ({ id: id(n), organizerId:id(3), title: 'Map event ' + n, category: 'TECHNO', locationName: 'QA Club', city: 'Bucuresti', description: 'Map event test description', latitude: n===3?44.4723:44.4323, longitude: n===3?26.1663:26.1063, startTime: '2020-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', bannerUrl: n !== 2 ? cover : undefined, ticketTypes: [], lineup: [] });
+    const cover = n => (isNext ? '' : location.origin) + (coverQA ? (n === 1 ? '/qa-map-cover-wide.svg' : '/qa-map-cover-tall.svg') : '/party-event.webp');
+    const event = n => ({ id: id(n), organizerId:id(3), title: 'Map event ' + n, category: 'TECHNO', locationName: 'QA Club', city: 'Bucuresti', description: 'Map event test description', latitude: n===3?44.4723:44.4323, longitude: n===3?26.1663:26.1063, startTime: '2020-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', bannerUrl: n !== 2 || coverQA ? cover(n) : undefined, ticketTypes: [], lineup: [] });
     window.fetch = async (url, options = {}) => {
       const parsed = new URL(String(url), location.origin);
       if (!parsed.pathname.includes('/api/v1/')) { if (parsed.origin === location.origin || parsed.hostname === 'tiles.openfreemap.org') return original(url, options); throw new Error('Unexpected external fetch'); }
@@ -38,7 +51,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
       if (route.startsWith('/events/')) return reply(event(Number(route.slice(-1))));
       return reply([]);
     };
-  }.toString()})(${next});` });
+  }.toString()})(${next},${coverQA});` });
   await call('Page.navigate', { url: origin + '/events' + (next?'?view=map':'') });
   if(!next){await until(`document.querySelector('[data-testid="events-map-toggle"]')`);await evaluate(`document.querySelector('[data-testid="events-map-toggle"]').click()`);}
   await until(`document.querySelector('[data-testid="event-map"] .spottr-map-cluster')`);
@@ -107,6 +120,11 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     return g;
   };
   await waitOpen(first);
+  if (coverQA) {
+    await require('./map-cover-frames.cjs')({ next, call, evaluate, until, capture, delay,
+      first, second, selector, height, toggle, drag, collapseFromKeyboard, pressToggle, waitOpen, waitClosed });
+    return;
+  }
   const original = await stateGeometry(first);
   await capture((next?'next-':'')+'map-mobile-carousel');
   assert.equal(await evaluate(`getComputedStyle(${selector(first)}.parentElement).clipPath`),'none','Standard browser uses rounded corners');

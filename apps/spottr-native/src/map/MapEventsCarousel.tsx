@@ -2,34 +2,17 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewInstance, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
-import { LinearGradient } from 'expo-linear-gradient';
-import { ChevronUp, Layers } from 'lucide-react-native';
-import { carouselAxis, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_HEIGHT, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
+import { carouselAxis, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_CARD_SETTLE_LIMIT, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
 import { continuousCornerPath } from '@packages/app-core/navigation/continuousCornerPath';
 import { attachMapCarouselPointer, type MapCarouselPointerCallbacks } from '@packages/browser-core/maps/carouselPointer';
 import { formatDate, type Event } from '../data/events';
 import { usePreferences } from '../usePreferences';
-import { Text } from '../ui/Text';
-import { EventImage } from '../ui/common';
 import { GlassSurface, supportsLiquidGlass } from '../ui/GlassSurface';
 import { TabBarSurfaceFallback } from '../navigation/TabBarSurfaceFallback';
 import { useReducedMotionPreference } from '../ui/useReducedMotionPreference';
 import { mapTraceEnvironment, nextMapTraceInstance, traceFlatMapSurface, traceMapTransitions, writeMapTrace } from './mapTransitionTrace';
 
-type Props = {
-  events: Event[];
-  activeIndex: number;
-  width: number;
-  bottom: number;
-  insetLeft: number;
-  insetRight: number;
-  height: number;
-  initiallyCollapsed: boolean;
-  pinRevision: number;
-  onCollapsed: (value: boolean) => void;
-  onSelect: (id: string, focus: boolean) => void;
-  onOpen: (event: Event) => void;
-};
+import { MapCarouselDetails, MapCarouselPhoto, MapCarouselPillLabel as PillLabel, styles, type MapCarouselProps } from './mapCarouselVisuals';
 
 const isWeb = Platform.OS === 'web';
 const AnimatedGlassSurface = Animated.createAnimatedComponent(GlassSurface);
@@ -46,7 +29,7 @@ const webGlass = {
 type DragOrigin = { progress: number; position: number; target: number };
 type Axis = ReturnType<typeof carouselAxis>;
 
-export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision, onCollapsed, onSelect, onOpen }: Props) {
+export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision, onCollapsed, onSelect, onOpen }: MapCarouselProps) {
   const { copy, language } = usePreferences('copy');
   const reduced = useReducedMotionPreference();
   const [solid, setSolid] = useState(false);
@@ -330,11 +313,11 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   };
   const pillCopy = useAnimatedStyle(() => ({ opacity: presentation.value.pillOpacity }));
   const materialFrame = useAnimatedStyle(() => {
-    const { width, height, radius } = presentation.value;
+    const { width, height, radius, settleScale } = presentation.value;
     return {
       left: (viewport - width) / 2,
       width, height, borderRadius: radius,
-      transform: [{ translateX: (focal.value - position.value) * stride }],
+      transform: [{ translateX: (focal.value - position.value) * stride }, { scale: settleScale }],
     };
   });
   const materialCorners = useAnimatedStyle(() => ({ borderRadius: presentation.value.radius }));
@@ -354,7 +337,7 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   const cards = carouselRailWindow(events.length, clampCarousel(windowIndex, 0, last), activeIndex);
 
   const module = <View ref={root} collapsable={false} pointerEvents="box-none" testID="map-events-tray"
-      style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom, height }]}>
+      style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom, height: height + Math.ceil(height * MAP_CARD_SETTLE_LIMIT) }]}>
       <Animated.View pointerEvents="none" aria-hidden style={[styles.materialFrame, corner, materialFrame]}>
         {nativeGlass ? <AnimatedGlassSurface testID="map-carousel-material" interactive={false} style={[StyleSheet.absoluteFill, materialCorners, corner]} />
           : <Animated.View testID="map-carousel-material" style={[styles.material, corner, solid || traceFlatMapSurface ? styles.solidMaterial : isWeb && webGlass, fallbackMaterial]}>
@@ -390,14 +373,6 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   return isWeb ? module : <GestureDetector gesture={pan}>{module}</GestureDetector>;
 }
 
-function PillLabel({ label }: { label: string }) {
-  return <View style={styles.label}>
-    <Layers size={16} color="#e2e2e7" />
-    <Text numberOfLines={1} style={styles.labelText}>{label}</Text>
-    <ChevronUp size={15} color="#e2e2e7" />
-  </View>;
-}
-
 function MapCard({ event, index, selected, progress, presentation, position, focal, height, cardWidth, stride, collapsed, language, label, previousLabel, nextLabel, hideLabel, hasPrevious, hasNext, onOpen, onHide, onStep, onKeyboardFocus }: {
   event: Event; index: number; selected: boolean;
   progress: SharedValue<number>; position: SharedValue<number>; focal: SharedValue<number>;
@@ -425,7 +400,10 @@ function MapCard({ event, index, selected, progress, presentation, position, foc
       ? { width: p.width, height: p.height, borderRadius: p.radius }
       : { width: cardWidth * p.scale, height: height * p.scale, borderRadius: 21 * p.scale };
   });
-  const mask = useAnimatedStyle(() => bounds.value);
+  const shell = useAnimatedStyle(() => ({
+    ...bounds.value,
+    transform: [{ scale: index === focal.value ? presentation.value.settleScale : 1 }],
+  }));
   const clip = useAnimatedStyle(() => {
     const { width, height, borderRadius } = bounds.value;
     if (!webIPhone) return { borderRadius };
@@ -433,7 +411,7 @@ function MapCard({ event, index, selected, progress, presentation, position, foc
   });
   const content = useAnimatedStyle(() => ({
     opacity: presentation.value.artworkOpacity,
-    transform: [{ scale: presentation.value.scale }],
+    transform: [{ scale: index === focal.value ? presentation.value.coverScale : presentation.value.scale }],
   }));
   const details = useAnimatedStyle(() => ({ opacity: presentation.value.detailsWithinArtwork }));
   const rimOpacity = useAnimatedStyle(() => ({
@@ -446,17 +424,14 @@ function MapCard({ event, index, selected, progress, presentation, position, foc
   }));
   const a11y = selected && !collapsed;
   return <Animated.View pointerEvents="box-none" style={[styles.slot, { width: cardWidth, height, left: MAP_CARD_PADDING }, frame]}>
-    <Animated.View pointerEvents="box-none" style={[styles.shell, corner, mask]}>
+    <Animated.View pointerEvents="box-none" style={[styles.shell, corner, shell]}>
       <Animated.View pointerEvents="none" style={[styles.shadow, corner, neighborShadow]} />
       <Animated.View style={[styles.mask, corner, clip]} pointerEvents="box-none">
         <Animated.View pointerEvents="none" aria-hidden testID={`map-card-content-${event.id}`}
           style={[styles.content, { width: cardWidth, height }, content]}>
-          <EventImage uri={event.bannerUrl} fallback="neutral" style={StyleSheet.absoluteFill} />
-          <LinearGradient colors={['#10101400', '#10101408', '#101014b8', '#101014']} locations={[0, .25, .66, 1]} style={StyleSheet.absoluteFill} />
+          <MapCarouselPhoto uri={event.bannerUrl} />
           <Animated.View testID={`map-card-copy-${event.id}`} style={[styles.copy, details]}>
-            <Text numberOfLines={2} style={styles.title}>{event.title}</Text>
-            <Text numberOfLines={1} style={styles.date}>{date}</Text>
-            {!!location && <Text numberOfLines={1} style={styles.location}>{location}</Text>}
+            <MapCarouselDetails title={event.title} date={date} location={location} />
           </Animated.View>
         </Animated.View>
         <Pressable testID={'map-event-card-' + event.id} focusable={a11y} tabIndex={a11y ? 0 : -1}
@@ -490,33 +465,3 @@ function MapCard({ event, index, selected, progress, presentation, position, foc
     </Animated.View>
   </Animated.View>;
 }
-
-export function mapCarouselHeight(fontScale: number) {
-  return MAP_CARD_HEIGHT + Math.ceil(Math.max(0, fontScale - 1) * 112);
-}
-
-const styles = StyleSheet.create({
-  tray: { position: 'absolute', overflow: 'hidden' },
-  slot: { position: 'absolute', bottom: 0, alignItems: 'center', justifyContent: 'flex-end' },
-  shell: { position: 'absolute', bottom: 0 },
-  shadow: { ...StyleSheet.absoluteFill, boxShadow: '0 4px 14px #0008' },
-  mask: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
-  materialFrame: { position: 'absolute', bottom: 0, boxShadow: '0 4px 14px #0008' },
-  material: { ...StyleSheet.absoluteFill, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
-  solidMaterial: { backgroundColor: '#1c1c1e' },
-  content: { position: 'absolute', alignSelf: 'center', bottom: 0, transformOrigin: 'center bottom', backgroundColor: '#242429' },
-  copy: { position: 'absolute', bottom: 13, left: 15, right: 15, gap: 2 },
-  title: { fontSize: 20, fontWeight: '700', color: '#fff' },
-  date: { fontSize: 14, fontWeight: '500', color: '#f0f0f3' },
-  location: { fontSize: 13, color: '#d3d3d9' },
-  rim: { ...StyleSheet.absoluteFill, borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff35' },
-  cardAction: { ...StyleSheet.absoluteFill },
-  toggle: { position: 'absolute', bottom: 0, zIndex: 2 },
-  togglePress: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },
-  togglePressed: { opacity: .8 },
-  pillCopy: { position: 'absolute', bottom: 0, justifyContent: 'center' },
-  measure: { position: 'absolute', opacity: 0, alignSelf: 'center' },
-  label: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 11 },
-  labelText: { color: '#f8f8fa', fontSize: 15, fontWeight: '600', flexShrink: 1 },
-  focus: { outlineColor: '#fff', outlineOffset: -3, outlineWidth: 2, outlineStyle: 'solid' } as ViewStyle,
-});

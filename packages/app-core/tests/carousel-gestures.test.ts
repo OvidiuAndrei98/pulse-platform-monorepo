@@ -94,3 +94,33 @@ test('the cover fades in early and the pill label yields before the event detail
     }
   }
 });
+
+test('the uniformly scaled artwork covers both axes of the changing contour', () => {
+  for (const [width, height, pillWidth, pillHeight] of [[500, 160, 120, 44], [330, 160, 118, 44], [485, 215, 108, 58]]) {
+    for (const reduced of [false, true]) {
+      for (const progress of [0, .1, .25, .5, .75, .9, 1, 1.012, 1.08]) {
+        const frame = mapCardPresentation(progress, width, height, pillWidth, pillHeight, reduced);
+        const scale = frame.coverScale;
+        const gap = Math.max(frame.width - width * scale, frame.height - height * scale);
+        assert.ok(gap < 1e-8, `${width}×${height} at ${progress}: ${gap.toFixed(2)} px of uncovered contour`);
+        assert.ok(Math.abs(scale - (reduced ? 1 : Math.max(frame.width / width, frame.height / height))) < 1e-8);
+      }
+    }
+  }
+});
+
+test('the card and artwork keep the same crop and proportions during the opening rebound', () => {
+  for (const [width, height, pillWidth, pillHeight] of [[500, 160, 120, 44], [330, 160, 140, 44], [485, 215, 108, 58]]) {
+    for (const progress of [1.016, 1.008, 1, .997, .99, 1]) {
+      const { width: maskWidth, height: maskHeight, radius, coverScale, settleScale } = mapCardPresentation(progress, width, height, pillWidth, pillHeight, false);
+      const drift = Math.max(Math.abs(maskWidth - width * coverScale), Math.abs(maskHeight - height * coverScale));
+      assert.ok(drift < 1e-8, `${width}×${height} at ${progress}: ${drift.toFixed(3)} px of crop drift`);
+      assert.ok(Math.abs(radius - 21 * coverScale) < 1e-8, 'The corners retain their proportions as well');
+      if (progress > 1) {
+        assert.ok(settleScale > 1, 'The bounce remains visible');
+        assert.equal(coverScale, 1, 'The photo has no independent scale during the bounce');
+        assert.equal(maskHeight, height, 'The shell rebounds without resizing its layout');
+      }
+    }
+  }
+});

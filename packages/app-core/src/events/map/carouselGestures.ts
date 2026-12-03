@@ -4,6 +4,7 @@ export const MAP_CARD_PADDING = MAP_CARD_GAP + MAP_CARD_PEEK;
 export const MAP_CARD_MAX_VIEWPORT = 560;
 export const MAP_CARD_HEIGHT = 160;
 export const MAP_PILL_HEIGHT = 44;
+export const MAP_CARD_SETTLE_LIMIT = .016;
 export const MAP_RAIL_SPRING = { mass: 1, stiffness: 340, damping: 35, overshootClamping: true };
 
 export function clampCarousel(value: number, min: number, max: number) {
@@ -85,16 +86,32 @@ export function mapCardPresentation(progress: number, cardWidth: number, cardHei
   pillWidth = Number.isFinite(pillWidth) ? clampCarousel(pillWidth, 1, cardWidth) : cardWidth;
   pillHeight = Number.isFinite(pillHeight) ? clampCarousel(pillHeight, 1, cardHeight) : Math.min(MAP_PILL_HEIGHT, cardHeight);
   const p = clampCarousel(progress, 0, 1);
-  const settle = reducedMotion ? 0 : .016 * Math.tanh(Math.max(0, progress - 1) / .016);
-  const width = pillWidth + (cardWidth - pillWidth) * (p + settle);
-  const height = pillHeight + (cardHeight - pillHeight) * (p + settle);
+  const settle = reducedMotion ? 0 : MAP_CARD_SETTLE_LIMIT * Math.tanh(Math.max(0, progress - 1) / MAP_CARD_SETTLE_LIMIT);
+  const height = pillHeight + (cardHeight - pillHeight) * p;
+  const morphWidth = pillWidth + (cardWidth - pillWidth) * p;
+  const morphRadius = Math.min(morphWidth / 2, height / 2, pillHeight / 2 + (21 - pillHeight / 2) * p);
+  // Reach the card's final proportions before the spring settles, so a small
+  // return below progress 1 cannot reintroduce a different crop.
+  const aspectBlend = reducedMotion ? 0 : smoothstep(.90, .98, p);
+  const heightRatio = height / cardHeight;
+  const width = morphWidth + (cardWidth * heightRatio - morphWidth) * aspectBlend;
+  const radius = Math.min(width / 2, height / 2, morphRadius + (21 * heightRatio - morphRadius) * aspectBlend);
+  const scale = reducedMotion ? 1 : (morphWidth + (cardWidth - pillWidth) * settle) / cardWidth;
+  // The focal mask changes aspect ratio. Scale the bottom-centred artwork
+  // uniformly to cover both axes, then let that mask crop the excess.
+  const coverScale = reducedMotion ? 1 : Math.max(width / cardWidth, heightRatio);
+  // Bounce the surface itself. The artwork, mask and text inherit the same
+  // transform instead of having their layout and crop changed during recoil.
+  const settleScale = 1 + (1 - pillHeight / cardHeight) * settle;
   const artworkOpacity = reducedMotion ? smoothstep(.08, .62, p) : smoothstep(.035, .55, p);
   const detailsOpacity = reducedMotion ? smoothstep(.38, .77, p) : smoothstep(.29, .66, p);
   return {
     width,
     height,
-    radius: Math.min(width / 2, height / 2, pillHeight / 2 + (21 - pillHeight / 2) * p),
-    scale: reducedMotion ? 1 : width / cardWidth,
+    radius,
+    scale,
+    coverScale,
+    settleScale,
     artworkOpacity,
     detailsOpacity,
     // Text shares the artwork transform and multiplies its parent's opacity.
