@@ -369,7 +369,7 @@ test("discovery defaults ignore old saved filters and explicit links still work"
   assert.equal(parseDiscoveryState("date=invalid&distance=-4").filters.date, "See all");
 });
 
-test("editing discovery filters never writes them to storage or browser history", () => {
+test("manual discovery filters persist in memory without writing to storage or browser history", () => {
   const b = browser("/events");
   const { useDiscoveryState } = b.load("features/events/useDiscoveryState.ts");
   let controls;
@@ -379,11 +379,11 @@ test("editing discovery filters never writes them to storage or browser history"
   assert.equal(b.location.search, "");
   assert.equal(b.history.length, 1);
   b.mount(() => { controls = useDiscoveryState(); });
-  assert.equal(controls.filters.city, "");
+  assert.equal(controls.filters.city, "Iasi");
 });
 
 test("local Home links replace the previous date and city, while normal Discover keeps its manual context", () => {
-  const b = browser("/events", {}, { NEXT_PUBLIC_LOCAL_HOME: "true" });
+  const b = browser("/events");
   const { useDiscoveryState } = b.load("features/events/useDiscoveryState.ts");
   let state;
   const visit = () => b.mount(() => { state = useDiscoveryState("viewer"); });

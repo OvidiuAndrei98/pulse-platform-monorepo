@@ -18,7 +18,7 @@ import {
 } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import { type Event, type EventFilters } from "../data/events";
+import { isLive, type Event, type EventFilters } from "../data/events";
 import { useEvents, usePromotions, useLocalCatalog, useLocalPromotions, seedEvent } from "../data/queries";
 import { useEventClock } from "../data/useEventClock";
 import { useAuth } from "../auth/AuthProvider";
@@ -36,7 +36,6 @@ import { mixFeedPromotions, nextPromotionExpiry, promotionIsCurrent } from '@pac
 import { VisiblePromotion, trackPromotion } from '../ui/VisiblePromotion';
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
 import type { HomeShortcut, RootParamList, TabsParamList } from "../navigation/types";
-import { LOCAL_HOME_ENABLED } from '../config.shared';
 import { canonicalHomeCity, homeSectionEvents } from '@packages/app-core/events/localHome';
 import { getEventDateRange } from "@packages/app-core/events/dateFilters";
 import { useDebouncedDiscoverySearch } from './useDebouncedDiscoverySearch';
@@ -98,13 +97,13 @@ export function DiscoveryScreen() {
   }, [shortcut]);
   const [panel, setPanel] = useState<'all' | 'city' | null>(null);
   const [view, setView] = useState<'list' | 'map'>('list');
-  if (LOCAL_HOME_ENABLED && route.params?.home && route.params.home.visit !== visited) {
+  if (route.params?.home && route.params.home.visit !== visited) {
     setVisited(route.params.home.visit);
     setShortcut(route.params.home);
     setShortcutFilters(undefined);
     setView('list');
   }
-  if (LOCAL_HOME_ENABLED && route.params?.manualVisit && route.params.manualVisit !== manualVisit) {
+  if (route.params?.manualVisit && route.params.manualVisit !== manualVisit) {
     setManualVisit(route.params.manualVisit);
     setShortcut(undefined);
   }
@@ -190,10 +189,13 @@ export function DiscoveryScreen() {
   const displayed = useMemo(() => {
     if (shortcut) {
       const ids = new Set(mapEvents.map(event => event.id));
-      return mixFeedPromotions(mapEvents, feedPromotions, promotionSeed, event => ids.has(event.id), 3);
+      const mixed = mixFeedPromotions(mapEvents, feedPromotions, promotionSeed, event => ids.has(event.id), 3);
+      return shortcut.kind === 'homeTonight'
+        ? [...mixed.filter(event => isLive(event, now)), ...mixed.filter(event => !isLive(event, now))]
+        : mixed;
     }
     return mixFeedPromotions(eventItems, feedPromotions, promotionSeed, event => eventMatchesSearch(event,search) && (!filters.categories.length || filters.categories.includes(event.category)) && (!filters.vibes.length || filters.vibes.includes(event.vibe)) && (!query.city || query.city === event.city) && (!query.startsAfter || Date.parse(event.endTime) > Date.parse(query.startsAfter)) && (!query.startsBefore || Date.parse(event.startTime) < Date.parse(query.startsBefore)), 3).filter(event=>eventWithinDistance(event,center,filters.distance));
-  }, [shortcut, mapEvents, eventItems, feedPromotions, promotionSeed, search, filters.categories, filters.vibes, query.city, query.startsAfter, query.startsBefore, center, filters.distance]);
+  }, [shortcut, mapEvents, eventItems, feedPromotions, promotionSeed, search, filters.categories, filters.vibes, query.city, query.startsAfter, query.startsBefore, center, filters.distance, now]);
   const renderEvent = useCallback(({ item }: { item: Event }) => <VisiblePromotion campaignId={campaigns.get(item.id)} style={{ flex: 1, maxWidth: '48.5%' }}><EventBrowseCard fill promoted={campaigns.has(item.id)}
     event={item} onOpen={() => { seedEvent(item); trackPromotion(campaigns.get(item.id), 'click'); navigation.navigate('Event', { id: item.id }); }}
   /></VisiblePromotion>, [campaigns, navigation]);
@@ -234,7 +236,7 @@ export function DiscoveryScreen() {
         {shortcut && <Pressable testID="discover-home-filters" accessibilityRole="button" onPress={() => openPanel('all')}
           style={{ marginTop: 4, paddingVertical: 6, alignSelf: 'flex-start', borderRadius: 16, paddingHorizontal: 10, backgroundColor: colors.bg }}>
           <Text style={{ color: colors.text, fontSize: 13 }}>{[shortcut.city, shortcut.genre ?? copy({
-            live: 'common.liveNow', tonight: 'home.tonight', nearby: 'home.nearYou', upcoming: 'home.upcoming', genre: 'filters.music',
+            live: 'common.liveNow', tonight: 'home.tonight', homeTonight: 'home.tonight', nearby: 'home.nearYou', upcoming: 'home.upcoming', genre: 'filters.music',
           }[shortcut.kind]), shortcut.kind === 'nearby' ? '25 km' : ''].filter(Boolean).join(' · ')}</Text>
         </Pressable>}
       </View>

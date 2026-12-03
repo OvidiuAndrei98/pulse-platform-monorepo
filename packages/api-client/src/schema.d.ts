@@ -2226,7 +2226,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["UserOperations_getHomeGenres"];
-        /** @description Replaces only the authenticated user's Home genres. Supply four distinct Discover music IDs in display order, or every available music ID when fewer than four exist. */
+        /** @description Replaces only the authenticated user's Home genre preferences. */
         put: operations["UserOperations_saveHomeGenres"];
         post?: never;
         delete?: never;
@@ -2946,6 +2946,21 @@ export interface components {
         HomeGenrePreferences: {
             /** @description Ordered music category IDs. An empty list means no account preference has been set. */
             genres: string[];
+            /** @description Remembered featured genre. Older or unset preferences may have no choice. */
+            largeGenreId?: string | null;
+            /** @description True after a confirmed personalization with the current editor. */
+            customized?: boolean;
+        };
+        HomeGenreUpdate: {
+            /** @description Distinct Discover music IDs in display order. */
+            genres: string[];
+            /** @description Pass null to clear a remembered choice. With three genres the second is the fallback. */
+            largeGenreId?: string | null;
+            /**
+             * @description Current editors send true. Legacy writers copy only the ordered list.
+             * @enum {boolean}
+             */
+            customized?: true;
         };
         InvitationTicketResponse: {
             id: string;
@@ -8346,7 +8361,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["HomeGenrePreferences"];
+                "application/json": components["schemas"]["HomeGenreUpdate"];
             };
         };
         responses: {

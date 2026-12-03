@@ -1194,8 +1194,10 @@ type UserHiddenEventCategories struct {
 }
 
 type UserHomeGenres struct {
-	UserID pgtype.UUID `json:"user_id"`
-	Genres []string    `json:"genres"`
+	UserID       pgtype.UUID `json:"user_id"`
+	Genres       []string    `json:"genres"`
+	LargeGenreID pgtype.Text `json:"large_genre_id"`
+	Customized   bool        `json:"customized"`
 }
 
 type UserMediaDeletionJobs struct {

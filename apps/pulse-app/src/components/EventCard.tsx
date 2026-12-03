@@ -16,8 +16,11 @@ interface EventCardProps {
   eagerImage?: boolean;
   className?: string;
   onBookmark?: (eventId: string) => void;
+  bookmarked?: boolean;
+  bookmarkDisabled?: boolean;
   live?: boolean;
   promoted?: boolean;
+  soldOut?: boolean;
   onOpen?: () => void;
   onVisible?: () => void;
 }
@@ -27,8 +30,11 @@ export function EventCard({
   eagerImage = false,
   className = "",
   onBookmark,
+  bookmarked,
+  bookmarkDisabled,
   live,
   promoted = false,
+  soldOut = false,
   onOpen,
   onVisible,
 }: EventCardProps) {
@@ -36,6 +42,7 @@ export function EventCard({
   const { user } = useDataProvider();
   const { open } = useEventDetails();
   const [favorited, setFavorited] = useState(Boolean(event.stats?.isFavorited));
+  const saved = bookmarked ?? favorited;
   const cardRef = useRef<HTMLDivElement>(null);
 
   const formattedDate = formatEventDateShort(event.startTime);
@@ -90,7 +97,7 @@ export function EventCard({
       tabIndex={0}
       onClick={openEvent}
       onKeyDown={(keyboardEvent) => {
-        if (keyboardEvent.key === "Enter" || keyboardEvent.key === " ") {
+        if (keyboardEvent.target === keyboardEvent.currentTarget && (keyboardEvent.key === "Enter" || keyboardEvent.key === " ")) {
           keyboardEvent.preventDefault();
           openEvent();
         }
@@ -143,6 +150,11 @@ export function EventCard({
               <CheckCircle2 className="h-3 w-3" /> {t("events.finalPrice")}
             </span>
           )}
+          {live && promoted && (
+            <span className="absolute left-2.5 top-10 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-black/65 px-2 py-1 text-[10px] font-bold uppercase text-primary backdrop-blur-md">
+              <Megaphone className="h-3 w-3" />{t("promotions.sponsored")}
+            </span>
+          )}
         </div>
 
         {/* 2. CORPUL CARDULUI */}
@@ -154,22 +166,24 @@ export function EventCard({
             </h3>
             <button
               type="button"
+              disabled={bookmarkDisabled}
+              aria-pressed={saved}
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 toggleFavorite();
               }}
               aria-label={
-                favorited
+                saved
                   ? t("eventSheet.removeFavorite")
                   : t("eventSheet.addFavorite")
               }
               className={`py-1 pl-1 transition-transform active:scale-90 ${
-                favorited ? "text-primary" : "text-zinc-400 hover:text-white"
+                saved ? "text-primary" : "text-zinc-400 hover:text-white"
               }`}
             >
               <Bookmark
-                className={`h-5 w-5 ${favorited ? "fill-current" : ""}`}
+                className={`h-5 w-5 ${saved ? "fill-current" : ""}`}
               />
             </button>
           </div>
@@ -192,6 +206,7 @@ export function EventCard({
               {event.locationName || t("events.locationUnknown")}
             </span>
           </div>
+          {soldOut && <p className="text-xs font-medium text-zinc-300">{t("checkout.soldOut")}</p>}
         </div>
       </div>
     </div>

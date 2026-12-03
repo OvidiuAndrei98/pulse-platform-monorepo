@@ -1,7 +1,7 @@
 import { getTicketAvailability } from '../checkout/ticketAvailability';
 import { eventDistanceKm, otherMusic, primaryMusic } from './discoveryFilters';
 import { canonicalHomeCity } from './homeCity';
-import { mixFeedPromotionItems } from './promotions';
+import { promotionOrder } from './promotions';
 
 export { canonicalHomeCity, resolveHomePosition } from './homeCity';
 
@@ -12,7 +12,7 @@ export function defaultHomeGenres(available: readonly string[] = homeGenres) {
 }
 
 export function validHomeGenres(draft: readonly string[], available: readonly string[] = homeGenres) {
-  return draft.length === defaultHomeGenres(available).length && new Set(draft).size === draft.length &&
+  return draft.length >= 2 && draft.length <= 4 && new Set(draft).size === draft.length &&
     draft.every(genre => homeGenres.includes(genre) && available.includes(genre));
 }
 
@@ -64,8 +64,13 @@ function compareId(a: HomeEvent, b: HomeEvent) {
 }
 
 export function homeSectionEvents<E extends HomeEvent>(
-  events: readonly E[], kind: HomeSection, coords: Coordinates | null, now: number, signedIn: boolean,
-) {
+  events: readonly E[], kind: HomeSection | 'homeTonight', coords: Coordinates | null, now: number, signedIn: boolean,
+): E[] {
+  if (kind === 'homeTonight') {
+    return [...homeSectionEvents(events, 'live', coords, now, signedIn), ...homeSectionEvents(events, 'tonight', coords, now, signedIn)];
+  }
+  if (kind === 'nearby' && (!coords || !Number.isFinite(coords[0]) || !Number.isFinite(coords[1]) ||
+    Math.abs(coords[0]) > 90 || Math.abs(coords[1]) > 180)) return [];
   const midnight = nextLocalMidnight(now);
   const rows = events.filter(event => visible(event, now)).map(event => ({
     event, start: Date.parse(event.startTime),
@@ -123,14 +128,61 @@ function organicSlides<E extends HomeEvent>(events: readonly E[], now: number, m
   return candidates.slice(0, 5).map(({ event, label, soldOut }) => ({ event, key: 'organic:' + event.id, label, soldOut }));
 }
 
-const sections: { kind: HomeSection; limit: number; paid: number }[] = [
-  { kind: 'live', limit: 3, paid: 1 }, { kind: 'tonight', limit: 8, paid: 2 },
-  { kind: 'nearby', limit: 4, paid: 1 }, { kind: 'upcoming', limit: 4, paid: 1 },
-];
+type HomePlacement = 'tonight' | 'upcoming' | 'nearby';
+type HomeEntry<E> = {
+  event: E; placement: HomePlacement; source: 'organic' | 'standard';
+  campaignId?: string; paidInsertion?: true; distanceKm?: number;
+};
+type HomeRail<E> = { kind: HomeSection; total: number; carousel: boolean; items: HomeEntry<E>[] };
 
-export function buildLocalHome<E extends HomeEvent>({ events, campaigns, city, coords, genres, signedIn, now, seed }: {
+// Keep the number of live cards invariant: each paid candidate can move only inside its own group.
+function preview<E extends HomeEvent>(
+  ranked: readonly E[], campaigns: ReadonlyMap<string, Campaign<E>>, placement: HomePlacement,
+  seed: string, liveCount = 0,
+): HomeEntry<E>[] {
+  const length = Math.min(ranked.length, placement === 'nearby' ? 4 : 8);
+  const candidates = ranked.flatMap((event, index) => {
+    const campaign = campaigns.get(event.id);
+    if (!campaign) return [];
+    const first = index < liveCount ? 0 : liveCount;
+    const last = index < liveCount ? Math.min(liveCount, length) - 1 : length - 1;
+    if (first > last) return [];
+    return [{ campaign, first, last, rank: promotionOrder(seed + ':' + placement, event.id) }];
+  });
+  candidates.sort((a, b) => a.first - b.first || a.rank - b.rank || compareId(a.campaign.event, b.campaign.event));
+  const slots = new Map<number, Campaign<E>>();
+  const selectedIds = new Set<string>();
+  const maxInsertions = placement === 'nearby' ? 1 : 2;
+  let lastPaidPosition = -1;
+  for (const { campaign, first, last } of candidates) {
+    const position = lastPaidPosition < 0
+      ? Math.max(first, Math.min(1, last))
+      : Math.max(first, 5, lastPaidPosition + 4);
+    if (position > last) continue;
+    slots.set(position, campaign);
+    lastPaidPosition = position;
+    selectedIds.add(campaign.event.id);
+    if (slots.size === maxInsertions) break;
+  }
+  const items: HomeEntry<E>[] = [];
+  let next = 0;
+  for (let position = 0; position < length; position++) {
+    const paid = slots.get(position);
+    if (paid) {
+      items.push({ event: paid.event, placement, source: 'standard', campaignId: paid.campaignId, paidInsertion: true });
+    } else {
+      while (next < ranked.length && selectedIds.has(ranked[next]!.id)) next++;
+      items.push({ event: ranked[next++]!, placement, source: 'organic' });
+    }
+  }
+  return items;
+}
+
+export function buildLocalHome<E extends HomeEvent>({ events, campaigns, campaignsFailed = false, campaignsPending = false, city, coords, genres, signedIn, now, seed }: {
   events: readonly E[] | undefined;
   campaigns: readonly Campaign<E>[] | undefined;
+  campaignsFailed?: boolean;
+  campaignsPending?: boolean;
   city: string;
   coords: Coordinates | null;
   genres: readonly string[];
@@ -153,13 +205,35 @@ export function buildLocalHome<E extends HomeEvent>({ events, campaigns, city, c
       eligible.push({ ...campaign, event });
     }
   }
-  const rails = sections.flatMap(({ kind, limit, paid }) => {
-    const organic = homeSectionEvents(local, kind, coords, now, signedIn);
-    if (!organic.length) return [];
-    const ids = new Set(organic.map(event => event.id));
-    const items = mixFeedPromotionItems(organic, eligible, seed + ':' + kind, event => ids.has(event.id), paid, limit);
-    return [{ kind, total: organic.length, items: items.slice(0, limit) }];
-  });
+  const ready = !!venueCity && events !== undefined && campaigns !== undefined;
+  const railsReady = ready || (!!venueCity && events !== undefined && campaignsFailed);
+  const rails: HomeRail<E>[] = [];
+  if (railsReady) {
+    const standard = new Map<string, Campaign<E>>();
+    for (const campaign of eligible) {
+      if (campaign.placement === 'feed' && !standard.has(campaign.event.id)) standard.set(campaign.event.id, campaign);
+    }
+    const live = homeSectionEvents(local, 'live', coords, now, signedIn);
+    const tonight = [...live, ...homeSectionEvents(local, 'tonight', coords, now, signedIn)];
+    const first = preview(tonight, standard, 'tonight', seed, live.length);
+    if (first.length) {
+      const onlyLive = first.length <= live.length;
+      rails.push({ kind: onlyLive ? 'live' : 'tonight', total: onlyLive ? live.length : tonight.length, carousel: true, items: first });
+    }
+    const displayed = new Set(first.map(item => item.event.id));
+    const future = homeSectionEvents(local, 'upcoming', coords, now, signedIn);
+    const next = preview(future.filter(event => !displayed.has(event.id)), standard, 'upcoming', seed);
+    if (next.length) rails.push({ kind: 'upcoming', total: future.length, carousel: true, items: next });
+    next.forEach(item => displayed.add(item.event.id));
+    if (coords) {
+      const nearby = homeSectionEvents(local, 'nearby', coords, now, signedIn);
+      const near = preview(nearby, standard, 'nearby', seed);
+      if (near.some(item => item.paidInsertion || !displayed.has(item.event.id))) {
+        rails.push({ kind: 'nearby', total: nearby.length, carousel: false,
+          items: near.map(item => ({ ...item, distanceKm: eventDistanceKm(item.event, coords) })) });
+      }
+    }
+  }
   const premiumIds = new Set<string>();
   const premium: HomeSlide<E>[] = [];
   for (const campaign of eligible) {
@@ -168,9 +242,12 @@ export function buildLocalHome<E extends HomeEvent>({ events, campaigns, city, c
     premium.push({ key: 'premium:' + campaign.campaignId, event: campaign.event, campaignId: campaign.campaignId,
       endsAt: campaign.endsAt, label: 'promoted', soldOut: homeEventSoldOut(campaign.event, now) });
   }
-  const ready = !!venueCity && events !== undefined && campaigns !== undefined;
-  const hero = ready ? (premium.length ? premium : organicSlides(local, now, midnight, genres)) : [];
-  const heroState = !ready ? 'pending' : hero.length ? 'ready' : 'empty';
+  // When the cached premium expires mid-refresh, wait for the replacement inventory.
+  const premiumUnconfirmed = (campaignsPending || campaignsFailed) && premium.length === 0 &&
+    campaigns?.some(campaign => campaign.placement === 'home_banner');
+  const heroReady = ready && !premiumUnconfirmed;
+  const hero = heroReady ? (premium.length ? premium : organicSlides(local, now, midnight, genres)) : [];
+  const heroState = !heroReady ? 'pending' : hero.length ? 'ready' : 'empty';
   let nextChangeAt = midnight;
   const consider = (timestamp: string) => {
     const time = Date.parse(timestamp);
@@ -186,5 +263,6 @@ export function buildLocalHome<E extends HomeEvent>({ events, campaigns, city, c
   }
   for (const campaign of eligible) if (campaign.endsAt) consider(campaign.endsAt);
   return { tonightCount: local.filter(event => Date.parse(event.startTime) < midnight).length,
-    hero, heroState, rails, nextChangeAt } as const;
+    hero, heroState, nextChangeAt, railsReady, rails,
+  } as const;
 }

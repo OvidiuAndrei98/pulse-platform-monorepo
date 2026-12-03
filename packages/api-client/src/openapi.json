@@ -5565,7 +5565,7 @@
       },
       "put": {
         "operationId": "UserOperations_saveHomeGenres",
-        "description": "Replaces only the authenticated user's Home genres. Supply four distinct Discover music IDs in display order, or every available music ID when fewer than four exist.",
+        "description": "Replaces only the authenticated user's Home genre preferences.",
         "parameters": [],
         "responses": {
           "200": {
@@ -5584,7 +5584,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/HomeGenrePreferences"
+                "$ref": "#/components/schemas/HomeGenreUpdate"
               }
             }
           }
@@ -8469,6 +8469,44 @@
             },
             "maxItems": 4,
             "description": "Ordered music category IDs. An empty list means no account preference has been set."
+          },
+          "largeGenreId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Remembered featured genre. Older or unset preferences may have no choice."
+          },
+          "customized": {
+            "type": "boolean",
+            "description": "True after a confirmed personalization with the current editor."
+          }
+        }
+      },
+      "HomeGenreUpdate": {
+        "type": "object",
+        "required": [
+          "genres"
+        ],
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 4,
+            "description": "Distinct Discover music IDs in display order."
+          },
+          "largeGenreId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass null to clear a remembered choice. With three genres the second is the fallback."
+          },
+          "customized": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Current editors send true. Legacy writers copy only the ordered list."
           }
         }
       },

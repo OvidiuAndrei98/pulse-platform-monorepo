@@ -139,7 +139,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await navigate(''); await until(`${title}==='AFTER DARK'`); await delay(550);
   await swipe(-120); await until(`${title}==='ROOFTOP SESSIONS'`); await delay(100);
   assert.equal(await evaluate(`${hero}.querySelectorAll('[data-testid="promotion-hero-artwork"]').length`), 1, 'Reduced motion skips the dissolve');
-  assert.equal(await evaluate(`getComputedStyle(${hero}.querySelector('[data-testid="promotion-hero-artwork"]')).transform`), 'matrix(1, 0, 0, 1, 0, 0)');
+  assert.equal(await evaluate(`${hero}.querySelector('[data-testid="promotion-hero-artwork"]').getBoundingClientRect().width`), await evaluate(`${hero}.getBoundingClientRect().width`), 'Reduced motion artwork fits the banner');
   await navigate('?delivery=1');
   await until(`document.body?.innerText.includes('Live now') && document.body.innerText.includes('After Dark') && document.querySelector('[data-testid="event-promoted-badge"]')`);
   assert.equal(await evaluate(`!!${hero}`), false, 'Expired campaign cannot render in the hero');

@@ -647,6 +647,19 @@ model PromotedEventResponse {
 model HomeGenrePreferences {
   /** Ordered music category IDs. An empty list means no account preference has been set. */
   @maxItems(4) genres: string[];
+  /** Remembered featured genre. Older or unset preferences may have no choice. */
+  largeGenreId?: string | null;
+  /** True after a confirmed personalization with the current editor. */
+  customized?: boolean;
+}
+
+model HomeGenreUpdate {
+  /** Distinct Discover music IDs in display order. */
+  @minItems(2) @maxItems(4) genres: string[];
+  /** Pass null to clear a remembered choice. With three genres the second is the fallback. */
+  largeGenreId?: string | null;
+  /** Current editors send true. Legacy writers copy only the ordered list. */
+  customized?: true;
 }
 
 model PromotionAvailabilityResponse {
@@ -1155,11 +1168,11 @@ interface UserOperations {
   @route("/me/home-genres")
   getHomeGenres(): HomeGenrePreferences;
 
-  /** Replaces only the authenticated user's Home genres. Supply four distinct Discover music IDs in display order, or every available music ID when fewer than four exist. */
+  /** Replaces only the authenticated user's Home genre preferences. */
   @useAuth(BearerAuth)
   @put
   @route("/me/home-genres")
-  saveHomeGenres(@body payload: HomeGenrePreferences): HomeGenrePreferences;
+  saveHomeGenres(@body payload: HomeGenreUpdate): HomeGenrePreferences;
 
   @post
   @route("/me/hidden-categories")

@@ -578,7 +578,9 @@ WITH ranked_campaigns AS (
 )
 SELECT campaign_id, event_id, placement, ends_at
 FROM ranked_campaigns
-WHERE placement = 'home_banner' OR placement_rank <= 10
+-- Home composes its short lists after checking live/future, exclusions and
+-- distance. Only Discover uses a random feed sample at this stage.
+WHERE sqlc.arg(home_city)::text <> '' OR placement = 'home_banner' OR placement_rank <= 10
 ORDER BY RANDOM();
 
 -- name: RecordPromotionImpression :exec

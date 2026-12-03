@@ -856,19 +856,37 @@ func (h *Handler) HandleListActive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]PromotedEventResponse, 0, len(rows))
-	for _, promotion := range rows {
-		row, err := queries.GetEventByID(ctx, db.GetEventByIDParams{UserID: userID, ID: promotion.EventID})
-		if err != nil && homeCity != "" && !errors.Is(err, pgx.ErrNoRows) {
+	if len(rows) > 0 {
+		// Home needs the whole local pool for its time and distance filters.
+		// Hydrate it in one round trip, including each viewer's saved state.
+		eventIDs := make([]pgtype.UUID, 0, len(rows))
+		for _, campaign := range rows {
+			eventIDs = append(eventIDs, campaign.EventID)
+		}
+		eventRows, err := queries.ListEvents(ctx, db.ListEventsParams{
+			UserID: userID, HomeCity: homeCity, EventIds: eventIDs, ReqLimit: int32(len(eventIDs)),
+		})
+		if err != nil {
 			router.RespondWithError(w, http.StatusInternalServerError, "Promovarile nu au putut fi incarcate")
 			return
 		}
 		now := time.Now()
-		if err == nil && row.Status == "published" && row.EndTime.Time.After(now) && promotion.EndsAt.Time.After(now) {
+		byID := make(map[pgtype.UUID]eventapi.EventResponse, len(eventRows))
+		for _, row := range eventRows {
+			if row.EndTime.Time.After(now) {
+				byID[row.ID] = eventapi.MapFromDBListEvents(row)
+			}
+		}
+		for _, promotion := range rows {
+			event, exists := byID[promotion.EventID]
+			if !exists || !promotion.EndsAt.Time.After(now) {
+				continue
+			}
 			items = append(items, PromotedEventResponse{
 				CampaignID: common.UUIDToString(promotion.CampaignID),
 				Placement:  string(promotion.Placement),
 				EndsAt:     promotion.EndsAt.Time,
-				Event:      eventapi.MapFromDBGetEvent(row),
+				Event:      event,
 			})
 		}
 	}

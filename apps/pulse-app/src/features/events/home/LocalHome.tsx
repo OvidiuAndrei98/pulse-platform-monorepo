@@ -17,11 +17,17 @@ import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { HomeHeader } from "./HomeHeader";
 import { HomeMusic, useHomeMusic } from "./HomeMusic";
-import { HomePreview, type HomeEntry } from "./HomePreview";
+import { HomePreview } from "./HomePreview";
 import { HeroCarouselContent } from "./PromotedEventsHeroCarousel";
 import { chooseHomeCity, useHomeLocation } from "./useHomeLocation";
 
 const impressed = new Set<string>();
+type HomeSnapshot = {
+  scope: string | null;
+  events: Event[] | undefined;
+  campaigns: PromotedEvent[] | undefined;
+  campaignsFailed: boolean;
+};
 export function LocalHome() {
   const { user, loading } = useDataProvider();
   const location = useHomeLocation();
@@ -33,7 +39,14 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
   const { city, coords } = location;
   const viewer = user?.properties.id || "guest";
   const scope = !loading && city ? viewer + ":" + city : null;
-  const catalog = useCachedClientQuery<Event[] | undefined>(scope ? "events:home:" + scope : null, () => PublicEventsService.getHomeEvents(city!), undefined);
+  // A bookmark updates the cached row immediately. Only catalog responses should
+  // reorder the rails while someone is reading or dragging them.
+  const catalogResponses = useMemo(() => new WeakSet<Event[]>(), [scope]);
+  const catalog = useCachedClientQuery<Event[] | undefined>(scope ? "events:home:" + scope : null, async () => {
+    const rows = await PublicEventsService.getHomeEvents(city!);
+    catalogResponses.add(rows);
+    return rows;
+  }, undefined);
   const campaigns = useCachedClientQuery<PromotedEvent[] | undefined>(scope ? "home-promotions:" + scope : null, () => PublicEventsService.getPromotedEvents(city!), undefined);
   const music = useHomeMusic(user, loading);
   const [editor, setEditor] = useState(false);
@@ -86,17 +99,27 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
     read();
     return () => observer.disconnect();
   }, []);
+  const settled = !catalog.pending && !campaigns.pending && !catalog.refreshing && !campaigns.refreshing;
+  const previous = useRef<HomeSnapshot | null>(null);
+  const last = previous.current?.scope === scope ? previous.current : null;
+  const events = last?.events && catalog.data && !catalogResponses.has(catalog.data) ? last.events : catalog.data;
+  const candidate = useMemo(() => ({
+    scope, events, campaigns: campaigns.data, campaignsFailed: !!(campaigns.error || campaigns.refreshError),
+  }), [scope, events, campaigns.data, campaigns.error, campaigns.refreshError]);
+  const snapshot = settled ? candidate : last;
+  useEffect(() => { if (settled) previous.current = candidate; }, [settled, candidate]);
+  const favorites = useMemo(() => new Set(catalog.data?.filter(event => event.stats?.isFavorited).map(event => event.id)), [catalog.data]);
   const model = useMemo(() => buildLocalHome({
-    events: catalog.data, campaigns: campaigns.data, city: city || "", coords, genres: music.genres,
+    events: snapshot?.events, campaigns: snapshot?.campaigns, campaignsFailed: snapshot?.campaignsFailed, campaignsPending: !settled, city: city || "", coords, genres: music.genres,
     signedIn: !!user, now, seed,
-  }), [catalog.data, campaigns.data, city, coords, music.genres, user, now, seed]);
+  }), [snapshot, settled, city, coords, music.genres, user, now, seed]);
   useEffect(() => {
     if (!model.nextChangeAt) return;
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, Math.min(2_147_483_647, model.nextChangeAt - Date.now() + 1)));
     return () => clearTimeout(timer);
   }, [model.nextChangeAt]);
   const active = foreground && !checking && !overlay && !editor && !selectedEvent;
-  const metric = useCallback((entry: HomeEntry, type: "click" | "impression") => {
+  const metric = useCallback((entry: { event: Event; campaignId?: string }, type: "click" | "impression") => {
     if (!entry.campaignId || !active || refreshing.current || document.hidden) return;
     const campaign = campaigns.data?.find(row => row.campaignId === entry.campaignId);
     if (!campaign || Date.parse(campaign.event.endTime) <= Date.now() || campaign.endsAt && Date.parse(campaign.endsAt) <= Date.now()) return;
@@ -114,35 +137,40 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
     void PublicEventsService.trackPromotion(entry.campaignId, type, key).catch(() => { if (type === "impression") impressed.delete(impression); });
   }, [active, campaigns.data]);
   const error = catalog.error || campaigns.error || campaigns.refreshError || catalog.refreshError;
-  const waiting = checking || loading || catalog.pending || campaigns.pending || model.heroState === "pending";
-  const context = <>
-    {city && <p className="flex flex-wrap items-center gap-x-2 gap-y-1">{location.status === "confirmed"
-      ? <span className="inline-flex items-center gap-1 font-semibold"><MapPin size={14}/>{city}</span>
-      : <button type="button" className="inline-flex min-h-9 items-center gap-1 font-semibold" aria-expanded={changeSavedCity} data-testid="home-saved-city"
-          title={t("localHome.chooseCity")} onClick={() => setChangeSavedCity(value => !value)}><MapPin size={14}/>{t("localHome.savedCity", {city})}</button>}
-      {catalog.data && !catalog.error && !catalog.refreshError && <span className="text-muted-foreground">{t("home.exploreTonight", {count: model.tonightCount})}</span>}</p>}
-  </>;
+  const waiting = loading || !snapshot || model.heroState === "pending";
+  const renderRails = (carousel: boolean) => city && model.railsReady &&
+    model.rails.filter(rail => rail.carousel === carousel).map(rail =>
+      <HomePreview key={rail.items[0].placement} rail={rail} city={city} coords={coords} user={user} active={active} now={now} favorites={favorites} onMetric={metric}/>);
+  const canChooseCity = location.status !== "confirmed" && location.status !== "locating";
+  const cityPicker = canChooseCity && (!city || changeSavedCity) && <div className="max-w-sm space-y-2"><p className="text-sm text-muted-foreground">{t("localHome." + location.status)}</p>
+    <ThemedSelect value={city ?? ""} testId="home-city" icon={MapPin} placeholder={t("localHome.chooseCity")} options={eventCities.map(city => ({value: city, label: city}))} onChange={city => { chooseHomeCity(city); setChangeSavedCity(false); }}/>
+    <button type="button" className="min-h-11 text-sm text-primary" onClick={location.retry}>{t("common.retry")}</button>
+  </div>;
   return <div className="min-h-screen text-foreground pb-[calc(var(--spottr-bottom-nav-height)+env(safe-area-inset-bottom)+3rem)]">
-    <HomeHeader user={user} loading={loading} events={catalog.data} context={context}/>
+    <HomeHeader user={user} loading={loading} events={catalog.data}
+      tonightCount={city && snapshot?.events && !catalog.error && !catalog.refreshError ? model.tonightCount : undefined}/>
     <div className="app-page-gutter mx-auto max-w-7xl"><WardrobeCard /></div>
-    {(!city || changeSavedCity) && location.status !== "confirmed" && location.status !== "locating" && <div className="app-page-gutter mx-auto mt-5 max-w-7xl">
-      <div className="max-w-sm space-y-2"><p className="text-sm text-muted-foreground">{t("localHome." + location.status)}</p>
-        <ThemedSelect value="" testId="home-city" icon={MapPin} placeholder={t("localHome.chooseCity")} options={eventCities.map(city => ({value: city, label: city}))} onChange={city => { chooseHomeCity(city); setChangeSavedCity(false); }}/>
-        <button type="button" className="min-h-11 text-sm text-primary" onClick={location.retry}>{t("common.retry")}</button>
-      </div></div>}
+    {!city && canChooseCity && <div className="app-page-gutter mx-auto mt-5 max-w-7xl">{cityPicker}</div>}
     {!city && location.status === "locating" && <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestProgress label={t("common.loading")} /></div>}
     {city && <>
-      {error ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestError onRetry={() => void revalidate(true)}/></div> :
-        model.heroState === "empty" && !waiting ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><div className="rounded-3xl bg-white/[.045] p-6"><p>{t("localHome.empty", { city })}</p>
+      {error ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestError onRetry={() => void revalidate(true)}/></div> : null}
+      {model.heroState === "empty" && !waiting ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><div className="rounded-3xl bg-white/[.045] p-6"><p>{t("localHome.empty", { city })}</p>
           <Link className="mt-2 inline-flex min-h-11 items-center text-primary" href="/events">{t("localHome.explore")}</Link></div></div> :
-          <div className="relative">{waiting && (!model.hero.length || model.hero[0]?.campaignId) && <div role="status" className="absolute inset-0 z-10 grid place-items-center bg-background text-sm text-muted-foreground">{t("common.loading")}</div>}
+          <div className="relative">{waiting && !error && <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestProgress label={t("common.loading")} /></div>}
             <HeroCarouselContent key={scope} items={model.hero} interval={5000} context={scope || undefined} suspended={!active}
               canOpen={() => !refreshing.current} returnToken={returnToken} onMetric={metric}/>
           </div>}
     </>}
+    {renderRails(true)}
     <HomeMusic music={music} city={city} open={editor} onOpenChange={setEditor}/>
-    {city && !error && !catalog.pending && !campaigns.pending && model.rails.map(rail => rail.items.length > 0 &&
-      <HomePreview key={rail.kind} rail={rail} city={city} coords={coords} user={user} active={active} onMetric={metric}/>)}
+    {renderRails(false)}
+    {city && canChooseCity && <div className="app-page-gutter mx-auto mt-5 max-w-7xl">
+      <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground" aria-expanded={changeSavedCity}
+        data-testid="home-saved-city" title={t("localHome.chooseCity")} onClick={() => setChangeSavedCity(value => !value)}>
+        <MapPin size={14} aria-hidden/>{t("localHome.savedCity", {city})}
+      </button>
+      {changeSavedCity && cityPicker}
+    </div>}
   </div>;
 }
 

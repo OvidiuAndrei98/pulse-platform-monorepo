@@ -249,6 +249,7 @@ export class ApiClient {
     options?: {
       params?: OperationParameters<Path, "put">;
       body?: OperationRequestBody<Path, "put">;
+      signal?: AbortSignal;
     },
   ) {
     return this.request("put", path, options);

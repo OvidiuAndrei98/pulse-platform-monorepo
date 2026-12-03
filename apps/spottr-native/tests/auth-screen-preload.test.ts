@@ -6,7 +6,7 @@ import test from 'node:test';
 import ts from 'typescript';
 const { hooks } = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 
-for (const local of [false, true]) test(`${local ? 'Local' : 'Legacy'} Home prepares guest Sign in while idle without demoting mounted screens`, () => {
+test('Home prepares guest Sign in while idle without demoting mounted screens', () => {
   const source = ts.createSourceFile('HomeScreen.tsx', readFileSync(resolve(__dirname, '../src/screens/HomeScreen.tsx'), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const activity = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'HomeActivity')!;
   const h = hooks(), queued = new Map<number, () => void>(), calls: string[] = [];
@@ -19,10 +19,10 @@ for (const local of [false, true]) test(`${local ? 'Local' : 'Legacy'} Home prep
   runInNewContext(ts.transpileModule(activity.getText(source) + '\nexport { HomeActivity };', {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText, { exports: ui, useEffect: h.react.useEffect, useIsFocused: () => focused, useAuth: () => auth,
-    useNavigation: () => navigation, Platform: { OS: 'ios' }, useHomeEvents() {}, usePromotions() {}, useQuery() {}, manualRefreshOptions: {}, eventsApi: {},
+    useNavigation: () => navigation, Platform: { OS: 'ios' },
     requestIdleCallback: (callback: () => void) => { const id = ++sequence; queued.set(id, callback); return id; },
     cancelIdleCallback: (id: number) => queued.delete(id) });
-  const render = () => h.render(() => ui.HomeActivity({ local }));
+  const render = () => h.render(() => ui.HomeActivity());
   const idle = () => { const callbacks = [...queued.values()]; queued.clear(); callbacks.forEach(callback => callback()); };
   render(); assert.deepEqual(calls, [], 'No native mount during the current interaction');
   idle(); assert.deepEqual(calls, ['Search'], 'An authenticated account does not mount an unused Sign in screen');

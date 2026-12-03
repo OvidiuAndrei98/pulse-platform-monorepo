@@ -2,7 +2,7 @@
 
 import { readHomeValue, rememberHomeValue } from "./deviceStorage";
 import { motion, useReducedMotion } from "framer-motion";
-import { ChevronLeft, ChevronRight, MapPin, Pause, Play } from "lucide-react";
+import { MapPin } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,7 +38,6 @@ export function HeroCarouselContent({ items, interval, suspended = false, return
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [choice, setChoice] = useState("");
   const [loaded, setLoaded] = useState<Set<string>>(() => new Set());
   const last = useRef<HomeSlide | undefined>(undefined);
@@ -58,9 +57,7 @@ export function HeroCarouselContent({ items, interval, suspended = false, return
     if (context) {
       const cursor = readHomeValue("spottr:hero:" + context);
       const old = items.findIndex(item => item.key === cursor);
-      const manualPause = readHomeValue("spottr:hero-paused") === "1";
-      if (old >= 0) setChoice(items[(old + (manualPause || reduced ? 0 : 1)) % items.length]!.key);
-      setPaused(manualPause);
+      if (old >= 0) setChoice(items[(old + (reduced ? 0 : 1)) % items.length]!.key);
     }
   }, [context, items]);
   useEffect(() => {
@@ -91,17 +88,16 @@ export function HeroCarouselContent({ items, interval, suspended = false, return
     if (handledReturn.current === returnToken || suspended || touching || !items.length) return;
     handledReturn.current = returnToken;
     // A swipe, timer or second foreground signal in the same fade already advanced the banner.
-    if (!paused && !focus && !reduced && performance.now() - lastStepAt.current >= 450) step(1);
-  }, [returnToken, suspended, paused, focus, reduced, touching, items.length, step]);
+    if (!focus && !reduced && performance.now() - lastStepAt.current >= 450) step(1);
+  }, [returnToken, suspended, focus, reduced, touching, items.length, step]);
   useEffect(() => {
-    if (suspended || !visible || document.hidden || hover || focus || paused || touching || reduced || items.length < 2) return;
+    if (suspended || !visible || document.hidden || hover || focus || touching || reduced || items.length < 2) return;
     const timer = window.setTimeout(() => { if (!document.hidden) step(1); }, interval);
     return () => window.clearTimeout(timer);
-  }, [choice, suspended, visible, hover, focus, paused, touching, reduced, items.length, interval, step, returnToken]);
+  }, [choice, suspended, visible, hover, focus, touching, reduced, items.length, interval, step, returnToken]);
   useEffect(() => {
     if (active && visible && !suspended && isEligible(active)) onMetric?.(active, "impression");
   }, [active, visible, suspended, onMetric]);
-  const control = "grid size-11 place-items-center rounded-full border border-white/15 bg-black/60 text-white focus-visible:outline-2";
   return <section aria-label={t("promotions.recommended")} aria-roledescription={t("common.carousel")} className="app-page-gutter mx-auto mt-6 max-w-7xl">
     <div ref={hero} className="relative overflow-hidden rounded-[26px] bg-[#19181c] shadow-2xl shadow-black/30 md:rounded-[32px]"
       onPointerEnter={e => { if (e.pointerType === "mouse") setHover(true); }} onPointerLeave={() => setHover(false)}
@@ -109,6 +105,12 @@ export function HeroCarouselContent({ items, interval, suspended = false, return
       onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false); }}>
       <button type="button" className="relative block min-h-56 w-full touch-pan-y overflow-hidden text-left focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-primary aspect-[4/3] sm:aspect-[16/8] lg:aspect-[21/8]"
         disabled={!active || suspended} data-home-hero={active?.key}
+        aria-keyshortcuts={items.length > 1 ? "ArrowLeft ArrowRight" : undefined}
+        onKeyDown={e => {
+          if (items.length < 2 || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+          e.preventDefault();
+          step(e.key === "ArrowRight" ? 1 : -1);
+        }}
         onPointerDown={e => { pointer.current = { x: e.clientX, y: e.clientY }; suppressClick.current = false; setTouching(true); e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerCancel={() => { pointer.current = null; setTouching(false); }}
         onLostPointerCapture={() => { pointer.current = null; setTouching(false); }}
@@ -130,7 +132,7 @@ export function HeroCarouselContent({ items, interval, suspended = false, return
           onMetric?.(active, "click"); open(active.event);
         }}>
         {items.map(item => <motion.div key={imageId(item)} aria-hidden="true" className="pointer-events-none absolute inset-0"
-          initial={false} animate={{ opacity: item.key === active?.key ? 1 : 0, scale: reduced || item.key === active?.key ? 1 : 1.025 }}
+          initial={false} animate={{ opacity: item.key === active?.key ? 1 : 0 }}
           transition={{ duration: reduced ? 0 : .38, ease: "easeOut" }}>
           <Image src={item.event.bannerUrl || "/party-event.webp"} alt="" fill loading="eager" sizes="(max-width: 768px) 100vw, 1280px" className="object-cover"
             onLoad={() => setLoaded(current => current.has(imageId(item)) ? current : new Set(current).add(imageId(item)))}
@@ -144,12 +146,6 @@ export function HeroCarouselContent({ items, interval, suspended = false, return
           </div>
         </div>}
       </button>
-      {context && items.length > 1 && <div className="absolute right-3 top-3 z-20 flex gap-1">
-        <button type="button" aria-label={t("common.back")} className={control} onClick={() => step(-1)}><ChevronLeft size={17}/></button>
-        {!reduced && <button type="button" aria-label={t(paused ? "localHome.resume" : "localHome.pause")} className={control}
-          onClick={() => { rememberHomeValue("spottr:hero-paused", paused ? "0" : "1"); setPaused(!paused); }}>{paused ? <Play size={16}/> : <Pause size={16}/>}</button>}
-        <button type="button" aria-label={t("common.next")} className={control} onClick={() => step(1)}><ChevronRight size={17}/></button>
-      </div>}
     </div>
   </section>;
 }

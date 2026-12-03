@@ -1,13 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQuery } from '@tanstack/react-query';
+import { confirmHomeGenreSave, readHomeGenres, type HomeGenreUpdate } from '@packages/app-core/events/homeGenrePreferences';
 import { accountApi, useAuth } from '../auth/AuthProvider';
 import { queryClient } from './queries';
 
 const guestKey = 'spottr.home.guest-genres.v1';
-function parse(value: unknown): string[] {
-  if (!Array.isArray(value) || !value.every(id => typeof id === 'string')) throw new Error('INVALID_HOME_GENRES');
-  return value;
-}
+const path = '/users/me/home-genres';
 
 export function useHomeGenres(enabled: boolean) {
   const { user, controller, ready } = useAuth('account');
@@ -17,30 +15,32 @@ export function useHomeGenres(enabled: boolean) {
     enabled: ready && enabled,
     staleTime: 0,
     queryFn: async ({ signal }) => {
-      if (user) return parse((await accountApi<{ genres: unknown }>('/users/me/home-genres', { signal })).genres);
+      if (user) return readHomeGenres(await accountApi(path, { signal }));
       const raw = await AsyncStorage.getItem(guestKey);
-      return raw ? parse(JSON.parse(raw)) : [];
+      return readHomeGenres(JSON.parse(raw ?? '[]'));
     },
   });
-  const save = async (genres: string[]) => {
-    if (!ready || query.data === undefined || controller.getSnapshot().user?.id !== user?.id) throw new Error('HOME_ACCOUNT_CHANGED');
-    let confirmed: string[];
+  const save = async (preferences: HomeGenreUpdate) => {
+    const token = controller.getToken();
+    const assertSession = () => {
+      if (controller.getSnapshot().user?.id !== user?.id || controller.getToken() !== token) throw new Error('HOME_ACCOUNT_CHANGED');
+    };
+    if (!ready || !query.data || (user && !token)) throw new Error('HOME_ACCOUNT_CHANGED');
+    assertSession();
+    let confirmed;
     if (user) {
-      const token = controller.getToken();
-      if (!token) throw new Error('HOME_ACCOUNT_CHANGED');
-      const result = await accountApi<{ genres: unknown }>('/users/me/home-genres', {
-        method: 'PUT', token, body: { genres },
-      });
-      confirmed = parse(result.genres);
-      if (confirmed.length !== genres.length || confirmed.some((value, index) => value !== genres[index]))
-        throw new Error('UNCONFIRMED_HOME_GENRES');
+      confirmed = await confirmHomeGenreSave(preferences,
+        async () => readHomeGenres(await accountApi(path, { method: 'PUT', token, body: preferences })),
+        async () => { assertSession(); return readHomeGenres(await accountApi(path, { token })); });
     } else {
-      await AsyncStorage.setItem(guestKey, JSON.stringify(genres));
-      confirmed = genres;
+      await AsyncStorage.setItem(guestKey, JSON.stringify(preferences));
+      confirmed = preferences;
     }
-    if (controller.getSnapshot().user?.id !== user?.id) return;
+    assertSession();
     await queryClient.cancelQueries({ queryKey: key });
-    if (controller.getSnapshot().user?.id === user?.id) queryClient.setQueryData(key, confirmed);
+    assertSession();
+    queryClient.setQueryData(key, confirmed);
+    return confirmed;
   };
   return { query, save };
 }

@@ -9,6 +9,7 @@ import (
 	"pulse-api/internal/router"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // The music subset of event categories used by Discover. General event types
@@ -19,11 +20,13 @@ var homeMusicGenres = []string{
 }
 
 type homeGenrePreferences struct {
-	Genres []string `json:"genres"`
+	Genres       []string `json:"genres"`
+	LargeGenreID *string  `json:"largeGenreId"`
+	Customized   bool     `json:"customized"`
 }
 
 func validHomeGenres(genres, available []string) bool {
-	if genres == nil || len(genres) != min(4, len(available)) {
+	if len(genres) < 2 || len(genres) > 4 {
 		return false
 	}
 	for i, genre := range genres {
@@ -41,14 +44,14 @@ func (h *Handler) HandleGetHomeGenres(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusUnauthorized, "Utilizator neautentificat")
 		return
 	}
-	genres, err := h.Queries.GetHomeGenres(r.Context(), id)
+	preferences, err := h.Queries.GetHomeGenres(r.Context(), id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		genres = []string{}
+		preferences.Genres = []string{}
 	} else if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Preferintele nu au putut fi incarcate")
 		return
 	}
-	router.RespondWithJSON(w, http.StatusOK, homeGenrePreferences{Genres: genres})
+	respondHomeGenres(w, preferences.Genres, preferences.LargeGenreID, preferences.Customized)
 }
 
 func (h *Handler) HandleSaveHomeGenres(w http.ResponseWriter, r *http.Request) {
@@ -58,18 +61,36 @@ func (h *Handler) HandleSaveHomeGenres(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusUnauthorized, "Utilizator neautentificat")
 		return
 	}
-	var body homeGenrePreferences
+	var body struct {
+		Genres       []string `json:"genres"`
+		LargeGenreID *string  `json:"largeGenreId"`
+		Customized   *bool    `json:"customized"`
+	}
 	if !router.DecodeJSON(w, r, &body, 1024) {
 		return
 	}
-	if !validHomeGenres(body.Genres, homeMusicGenres) {
+	if !validHomeGenres(body.Genres, homeMusicGenres) ||
+		(body.LargeGenreID != nil && !slices.Contains(body.Genres, *body.LargeGenreID)) ||
+		(body.Customized != nil && !*body.Customized) {
 		router.RespondWithError(w, http.StatusBadRequest, "INVALID_HOME_GENRES")
 		return
 	}
-	genres, err := h.Queries.SaveHomeGenres(r.Context(), db.SaveHomeGenresParams{UserID: id, Genres: body.Genres})
+	params := db.SaveHomeGenresParams{UserID: id, Genres: body.Genres, Customized: body.Customized != nil}
+	if body.LargeGenreID != nil {
+		params.LargeGenreID = pgtype.Text{String: *body.LargeGenreID, Valid: true}
+	}
+	stored, err := h.Queries.SaveHomeGenres(r.Context(), params)
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Preferintele nu au putut fi salvate")
 		return
 	}
-	router.RespondWithJSON(w, http.StatusOK, homeGenrePreferences{Genres: genres})
+	respondHomeGenres(w, stored.Genres, stored.LargeGenreID, stored.Customized)
+}
+
+func respondHomeGenres(w http.ResponseWriter, genres []string, largeGenreID pgtype.Text, customized bool) {
+	preferences := homeGenrePreferences{Genres: genres, Customized: customized}
+	if largeGenreID.Valid && slices.Contains(homeMusicGenres, largeGenreID.String) && slices.Contains(genres, largeGenreID.String) {
+		preferences.LargeGenreID = &largeGenreID.String
+	}
+	router.RespondWithJSON(w, http.StatusOK, preferences)
 }

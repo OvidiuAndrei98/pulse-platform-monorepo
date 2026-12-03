@@ -1,13 +1,12 @@
 import { readHomeValue, rememberHomeValue } from "./deviceStorage";
 import { canonicalHomeCity, homeGenres } from "@packages/app-core/events/localHome";
 import type { Coordinates } from "@packages/app-core/events/types";
-import { localHomeEnabled } from "./config";
 
 export type HomeSection = "live" | "tonight" | "nearby" | "upcoming";
-export const sectionLabels: Record<HomeSection, string> = {
-  live: "common.liveNow", tonight: "home.tonight", nearby: "home.nearYou", upcoming: "home.upcoming",
+export const sectionLabels: Record<HomeSection | "homeTonight", string> = {
+  live: "common.liveNow", tonight: "home.tonight", homeTonight: "home.tonight", nearby: "home.nearYou", upcoming: "home.upcoming",
 };
-type Shortcut = { kind: HomeSection | "genre"; city: string; coords: Coordinates | null };
+type Shortcut = { kind: keyof typeof sectionLabels | "genre"; city: string; coords: Coordinates | null };
 export function homeShortcut(city: string, kind: Shortcut["kind"], genre?: string) {
   const params = new URLSearchParams({ city, home: kind });
   if (genre) params.set("categories", genre);
@@ -18,7 +17,6 @@ export function rememberNearby(city: string, coords: Coordinates | null) {
   if (coords) rememberHomeValue("spottr:nearby:" + city, JSON.stringify(coords));
 }
 export function readHomeShortcut(params: URLSearchParams): Shortcut | null {
-  if (!localHomeEnabled) return null;
   const kind = params.get("home");
   const city = canonicalHomeCity(params.get("city") || "");
   if (!city || (!Object.hasOwn(sectionLabels, kind || "") && kind !== "genre")) return null;

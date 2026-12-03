@@ -25,6 +25,10 @@ function hash(value: string) {
   return result >>> 0;
 }
 
+export function promotionOrder(seed: string, eventId: string) {
+  return hash(`${seed}:${eventId}`);
+}
+
 export function mixFeedPromotions<E extends { id: string }>(
   events: readonly E[],
   promotions: readonly Promotion<E>[],
@@ -53,8 +57,7 @@ export function mixFeedPromotionItems<E extends { id: string }>(
   const campaignsByEvent = promotionCampaignsByEvent(eligible);
   const promoted = eligible
     .sort(
-      (first, second) =>
-        hash(`${seed}:${first.event.id}`) - hash(`${seed}:${second.event.id}`),
+      (first, second) => promotionOrder(seed, first.event.id) - promotionOrder(seed, second.event.id),
     )
     .slice(0, Math.min(maxPromoted, previewSize));
   const promotedIds = new Set(promoted.map((campaign) => campaign.event.id));

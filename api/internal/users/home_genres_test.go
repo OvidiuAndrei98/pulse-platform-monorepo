@@ -8,9 +8,12 @@ func TestHomeGenresValidateAgainstAvailableTaxonomy(t *testing.T) {
 		available []string
 		valid     bool
 	}{
-		{[]string{}, []string{}, true},
+		{[]string{}, []string{}, false},
 		{nil, []string{}, false},
 		{[]string{"JAZZ", "TECHNO"}, []string{"TECHNO", "JAZZ"}, true},
+		{[]string{"JAZZ", "TECHNO", "HOUSE"}, homeMusicGenres, true},
+		{[]string{"JAZZ", "TECHNO", "HOUSE", "POP"}, homeMusicGenres, true},
+		{[]string{"JAZZ", "TECHNO", "HOUSE", "POP", "ROCK"}, homeMusicGenres, false},
 		{[]string{"JAZZ"}, []string{"TECHNO", "JAZZ"}, false},
 		{[]string{"ROCK", "TECHNO"}, []string{"TECHNO", "JAZZ"}, false},
 		{[]string{"JAZZ", "JAZZ"}, []string{"TECHNO", "JAZZ"}, false},

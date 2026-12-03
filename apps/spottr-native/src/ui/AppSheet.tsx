@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { drawerDesign } from '@packages/app-core/presentation/drawerDesign';
 import { SheetScrollProvider, sheetGestureHandlersHook, useSheetScrollSurface } from './SheetScrollBridge';
 
-type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: ViewStyle; maxSurfaceWidth?: number }>;
+type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: ViewStyle; maxSurfaceWidth?: number }>;
 const FooterContext = createContext<React.ReactNode>(null);
 // Stable component identity keeps the footer mounted when ticket/RSVP data changes.
 function SheetFooter(props: BottomSheetFooterProps) {
@@ -22,11 +22,13 @@ export function AppSheet({ open, onRequestClose, embedded = false, ...props }: P
   const content = <SheetContent {...props} />;
   // A modal does not add a browser/navigation history entry. Native horizontal
   // Back stays a navigation gesture belonging to Search and Checkout.
-  return embedded ? content : <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onRequestClose ?? props.onClose}>
+  return embedded ? content : <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => {
+    if (props.dismissible !== false) (onRequestClose ?? props.onClose)();
+  }}>
     <GestureHandlerRootView style={props.maxSurfaceWidth ? s.fullRoot : s.root}>{content}</GestureHandlerRootView>
   </Modal>;
 }
-function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, label, testID, footer, children, surfaceStyle, maxSurfaceWidth }: Omit<Props, 'open'>) {
+function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, label, testID, footer, children, surfaceStyle, maxSurfaceWidth }: Omit<Props, 'open'>) {
   const ref = useRef<BottomSheet>(null), viewport = useWindowDimensions(), safe = useSafeAreaInsets();
   useEffect(() => { if (closing) ref.current?.forceClose(); }, [closing]);
   const points = useMemo(() => [Math.max(180, Math.min(viewport.height - safe.top - 8, viewport.height * height))], [height, viewport.height, safe.top]);
@@ -37,11 +39,11 @@ function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalCo
   const animationConfigs = useMemo(() => Platform.OS === 'android' ? ANIMATION_CONFIGS : { ...ANIMATION_CONFIGS, energyThreshold: 1e-5 }, []);
   // Gorhom handles mount and snap-point changes. A second imperative snap here
   // can restart the opening animation after the user has already grabbed it.
-  const backdrop = useCallback((props: BottomSheetBackdropProps) => <BottomSheetBackdrop {...props} opacity={0.7} appearsOnIndex={0} disappearsOnIndex={-1} pressBehavior="close" />, []);
+  const backdrop = useCallback((props: BottomSheetBackdropProps) => <BottomSheetBackdrop {...props} opacity={0.7} appearsOnIndex={0} disappearsOnIndex={-1} pressBehavior={dismissible ? "close" : "none"} />, [dismissible]);
   return <FooterContext.Provider value={footer}><SheetScrollProvider><View style={maxSurfaceWidth ? s.fullRoot : s.root} accessibilityViewIsModal={maxSurfaceWidth ? true : undefined} testID={testID}>
     {/* Measured short surfaces exclude Gorhom's over-drag padding, which can
         lift a shrinking reversed body above its footer on web. */}
-    <BottomSheet ref={ref} index={0} snapPoints={points} animateOnMount animationConfigs={animationConfigs} enableDynamicSizing={false} enablePanDownToClose
+    <BottomSheet ref={ref} index={0} snapPoints={points} animateOnMount animationConfigs={animationConfigs} enableDynamicSizing={false} enablePanDownToClose={dismissible}
       detached={contentSized} enableOverDrag={!contentSized}
       gestureEventsHandlersHook={sheetGestureHandlersHook}
       activeOffsetY={horizontalContent ? [-12, 12] : undefined}
@@ -62,7 +64,7 @@ function SheetContent({ closing, height = 0.9, onClose, edgeToEdge, horizontalCo
             Gorhom's sticky footer intentionally cancels the sheet's travel,
             which leaves checkout actions behind during a downward dismiss. */}
         {contentSized&&footer?<View testID="sheet-attached-footer" style={{flexShrink:0}}>{footer}</View>:null}
-        <SheetHandleOverlay label={label} onClose={() => ref.current?.close()} />
+        <SheetHandleOverlay label={label} dismissible={dismissible} onClose={() => ref.current?.close()} />
       </SheetGestureBoundary>
     </BottomSheet>
   </View></SheetScrollProvider></FooterContext.Provider>;
@@ -182,7 +184,7 @@ function SheetGestureBoundary({ children, viewportHeight, surfaceStyle }: React.
     {children}
   </Animated.View>;
 }
-function SheetHandleOverlay({ label, onClose }: { label: string; onClose: () => void }) {
+function SheetHandleOverlay({ label, onClose, dismissible }: { label: string; onClose: () => void; dismissible: boolean }) {
   // Use the library's handle recognizer so the grabber remains draggable even
   // when the content below it has scrolled, without reserving a black header.
   const { handlePanGestureHandler: handler } = useBottomSheetGestureHandlers();
@@ -193,7 +195,7 @@ function SheetHandleOverlay({ label, onClose }: { label: string; onClose: () => 
     <LinearGradient pointerEvents="none" colors={drawerDesign.shadeColors} locations={drawerDesign.shadeLocations} style={s.shade} />
     <GestureDetector gesture={pan}>
       <Animated.View style={s.handle}>
-        <Pressable testID="sheet-handle" accessibilityRole="button" accessibilityLabel={label}
+        <Pressable testID="sheet-handle" accessibilityRole="button" accessibilityLabel={label} disabled={!dismissible}
           onPress={onClose} style={s.grabArea}>
           <View testID="sheet-pill" style={s.capsule} />
         </Pressable>

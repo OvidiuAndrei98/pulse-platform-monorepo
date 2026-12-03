@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Platform, Pressable, StyleSheet } from 'react-native';
-import { Pause, Play } from 'lucide-react-native';
+import { AccessibilityInfo, AppState, Platform, Pressable } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { Event } from '../data/events';
@@ -31,7 +30,7 @@ export function PromotionHero({ items, onOpen, refreshKey = 0, refreshing = fals
   const focused = useIsFocused();
   const { copy } = usePreferences('copy');
   const reduced = useReducedMotionPreference();
-  const [paused, setPaused] = useState(false), [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [screenReader, setScreenReader] = useState(false);
   const visiting = focused && (!local || foreground);
   const previousVisit = useRef({ visiting, refreshKey });
@@ -84,15 +83,15 @@ export function PromotionHero({ items, onOpen, refreshKey = 0, refreshing = fals
     if (visiting) visited.current = true;
     if (visiting && advancePending.current && items.length && !refreshing && !covered) {
       advancePending.current = false;
-      if (!paused && !screenReader && !keyboardFocused && !(local && (reduced || removed))) go(1);
+      if (!screenReader && !keyboardFocused && !(local && (reduced || removed))) go(1);
     }
-  }, [visiting, refreshKey, refreshing, covered, items.length, paused, screenReader, keyboardFocused, local, reduced, removed, go]);
+  }, [visiting, refreshKey, refreshing, covered, items.length, screenReader, keyboardFocused, local, reduced, removed, go]);
   useEffect(() => {
     if (items.length < 2 || refreshing || interacting || hovered || keyboardFocused || !focused || !foreground ||
-      (local && (!visible || paused || reduced || screenReader || covered))) return;
+      (local && (!visible || reduced || screenReader || covered))) return;
     const timer = setTimeout(() => go(1), local ? 5000 : 4500);
     return () => clearTimeout(timer);
-  }, [activeKey, items.length, refreshing, interacting, hovered, keyboardFocused, focused, foreground, local, visible, paused, reduced, screenReader, covered, go]);
+  }, [activeKey, items.length, refreshing, interacting, hovered, keyboardFocused, focused, foreground, local, visible, reduced, screenReader, covered, go]);
 
   // Recognize a horizontal swipe, without translating the card. Vertical
   // gestures remain with Home's ScrollView and its pull-to-refresh control.
@@ -118,6 +117,14 @@ export function PromotionHero({ items, onOpen, refreshKey = 0, refreshing = fals
           testID="promotion-hero"
           accessibilityRole="button"
           accessibilityLabel={active.event.title}
+          accessibilityActions={Platform.OS !== 'web' && local && items.length > 1 && !covered ? [
+            { name: 'previousEvent', label: copy('common.back') }, { name: 'nextEvent', label: copy('common.next') },
+          ] : undefined}
+          onAccessibilityAction={event => {
+            if (covered) return;
+            if (event.nativeEvent.actionName === 'nextEvent') go(1);
+            if (event.nativeEvent.actionName === 'previousEvent') go(-1);
+          }}
           onPressIn={() => { swiped.current = false; setInteracting(true); }}
           onPressOut={() => setInteracting(false)}
           onHoverIn={() => setHovered(true)}
@@ -136,17 +143,6 @@ export function PromotionHero({ items, onOpen, refreshKey = 0, refreshing = fals
             context={active.label ? [copy(labels[active.label]), ...(active.soldOut ? [copy('checkout.soldOut')] : [])].join(' · ') : undefined} />
         </Pressable>
       </GestureDetector>
-      {local && Platform.OS === 'web' && items.length > 1 && !reduced && <Pressable testID="home-hero-pause" accessibilityRole="button"
-        accessibilityLabel={copy(paused ? 'localHome.resume' : 'localHome.pause')} onFocus={event =>
-          setKeyboardFocused(!!(event.currentTarget as unknown as HTMLElement).matches?.(':focus-visible'))}
-        onBlur={() => setKeyboardFocused(false)} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
-        onPress={() => setPaused(v => !v)} style={styles.pause}>
-        {paused ? <Play size={16} color="white" /> : <Pause size={16} color="white" />}
-      </Pressable>}
     </VisiblePromotion>
   );
 }
-const styles = StyleSheet.create({
-  pause: { position: 'absolute', top: 12, left: 12, width: 40, height: 40, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#17171bc9', borderWidth: 1, borderColor: '#ffffff35', borderRadius: 20 },
-});

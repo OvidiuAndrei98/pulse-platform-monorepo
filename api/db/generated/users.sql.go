@@ -67,14 +67,20 @@ func (q *Queries) DeleteUserBillingDetails(ctx context.Context, userID pgtype.UU
 }
 
 const getHomeGenres = `-- name: GetHomeGenres :one
-SELECT genres FROM user_home_genres WHERE user_id = $1
+SELECT genres, large_genre_id, customized FROM user_home_genres WHERE user_id = $1
 `
 
-func (q *Queries) GetHomeGenres(ctx context.Context, userID pgtype.UUID) ([]string, error) {
+type GetHomeGenresRow struct {
+	Genres       []string    `json:"genres"`
+	LargeGenreID pgtype.Text `json:"large_genre_id"`
+	Customized   bool        `json:"customized"`
+}
+
+func (q *Queries) GetHomeGenres(ctx context.Context, userID pgtype.UUID) (GetHomeGenresRow, error) {
 	row := q.db.QueryRow(ctx, getHomeGenres, userID)
-	var genres []string
-	err := row.Scan(&genres)
-	return genres, err
+	var i GetHomeGenresRow
+	err := row.Scan(&i.Genres, &i.LargeGenreID, &i.Customized)
+	return i, err
 }
 
 const getUserBillingDetails = `-- name: GetUserBillingDetails :one
@@ -289,21 +295,43 @@ func (q *Queries) PromoteUserToOrganizer(ctx context.Context, id pgtype.UUID) (U
 }
 
 const saveHomeGenres = `-- name: SaveHomeGenres :one
-INSERT INTO user_home_genres (user_id, genres) VALUES ($1, $2)
-ON CONFLICT (user_id) DO UPDATE SET genres = EXCLUDED.genres
-RETURNING genres
+INSERT INTO user_home_genres (user_id, genres, large_genre_id, customized)
+VALUES ($1, $2,
+        COALESCE($3::text,
+                 CASE WHEN cardinality($2::text[]) = 3 THEN ($2::text[])[2] END),
+        $4)
+ON CONFLICT (user_id) DO UPDATE SET
+    genres = EXCLUDED.genres,
+    large_genre_id = CASE
+        WHEN NOT EXCLUDED.customized AND user_home_genres.large_genre_id = ANY(EXCLUDED.genres)
+        THEN user_home_genres.large_genre_id ELSE EXCLUDED.large_genre_id END,
+    customized = user_home_genres.customized OR EXCLUDED.customized
+RETURNING genres, large_genre_id, customized
 `
 
 type SaveHomeGenresParams struct {
-	UserID pgtype.UUID `json:"user_id"`
-	Genres []string    `json:"genres"`
+	UserID       pgtype.UUID `json:"user_id"`
+	Genres       []string    `json:"genres"`
+	LargeGenreID pgtype.Text `json:"large_genre_id"`
+	Customized   bool        `json:"customized"`
 }
 
-func (q *Queries) SaveHomeGenres(ctx context.Context, arg SaveHomeGenresParams) ([]string, error) {
-	row := q.db.QueryRow(ctx, saveHomeGenres, arg.UserID, arg.Genres)
-	var genres []string
-	err := row.Scan(&genres)
-	return genres, err
+type SaveHomeGenresRow struct {
+	Genres       []string    `json:"genres"`
+	LargeGenreID pgtype.Text `json:"large_genre_id"`
+	Customized   bool        `json:"customized"`
+}
+
+func (q *Queries) SaveHomeGenres(ctx context.Context, arg SaveHomeGenresParams) (SaveHomeGenresRow, error) {
+	row := q.db.QueryRow(ctx, saveHomeGenres,
+		arg.UserID,
+		arg.Genres,
+		arg.LargeGenreID,
+		arg.Customized,
+	)
+	var i SaveHomeGenresRow
+	err := row.Scan(&i.Genres, &i.LargeGenreID, &i.Customized)
+	return i, err
 }
 
 const showEventCategory = `-- name: ShowEventCategory :exec

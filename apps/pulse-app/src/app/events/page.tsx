@@ -20,7 +20,7 @@ import { Event, PromotedEvent, PublicEventsService } from "@/core/DataProvider";
 import {
   cityCenters,
 } from "@packages/app-core/events/constants";
-import { EventBrowseCard } from "@/features/events/components/EventBrowseCard";
+import { EventBrowseCard, eventBrowseGrid } from "@/features/events/components/EventBrowseCard";
 import { getEventDateRange } from "@packages/app-core/events/dateFilters";
 import { Coordinates } from "@packages/app-core/events/types";
 import { EventCardSkeleton, PageLoadingState } from "@/components/ui/loading";
@@ -144,8 +144,9 @@ function EventsPageContent() {
   const retry = shortcut ? localCatalog.retry : view === "list" ? listDiscovery.retry : mapDiscovery.retry;
 
   const feedPromotions = useMemo(
-    () => promotions.filter((campaign) => campaign.placement === "feed"),
-    [promotions],
+    () => promotions.filter(campaign => campaign.placement === "feed" &&
+      (!shortcut || !campaign.endsAt || Date.parse(campaign.endsAt) > clock)),
+    [promotions, shortcut, clock],
   );
   const feedCampaignsByEvent = useMemo(
     () => promotionCampaignsByEvent(feedPromotions),
@@ -170,6 +171,9 @@ function EventsPageContent() {
           return event && (!campaign.endsAt || Date.parse(campaign.endsAt) > now) ? [{ ...campaign, event }] : [];
         });
         const mixed = mixFeedPromotions(sorted, campaigns, promotionSeed + ":events", () => true, 3);
+        if (shortcut.kind === "homeTonight") {
+          return [...mixed.filter(event => Date.parse(event.startTime) <= now), ...mixed.filter(event => Date.parse(event.startTime) > now)];
+        }
         return shortcut.kind === "nearby" || shortcut.kind === "upcoming"
           ? homeSectionEvents(mixed, shortcut.kind, shortcut.coords, now, !!user) : mixed;
       }
@@ -213,7 +217,7 @@ function EventsPageContent() {
             <div ref={listRef} data-nav-scroll="events-list" className="mt-3.5 min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
               <div className="app-page-gutter mx-auto w-full max-w-7xl pb-28">
                 {eventsError && <RequestError onRetry={retry} className="mb-5" />}
-                <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-4 lg:grid-cols-3">
+                <div className={eventBrowseGrid}>
                   {eventsLoading
                     ? Array.from({ length: 6 }, (_, index) => (
                         <EventCardSkeleton key={index} />

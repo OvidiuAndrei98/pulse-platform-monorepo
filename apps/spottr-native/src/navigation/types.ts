@@ -9,7 +9,7 @@ export type ProfileParamList = {
 };
 export type FriendsParamList = { FriendsHome: undefined; FriendsManage: undefined };
 export type HomeShortcut = {
-  city: string; kind: 'live' | 'tonight' | 'upcoming' | 'nearby' | 'genre';
+  city: string; kind: 'live' | 'tonight' | 'homeTonight' | 'upcoming' | 'nearby' | 'genre';
   genre?: string; coords?: readonly [number, number]; visit: number;
 };
 export type TabsParamList = {

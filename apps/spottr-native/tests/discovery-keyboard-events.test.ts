@@ -68,7 +68,6 @@ test('Search captures keyboard drags without scrolling or remounting native resu
     '../usePreferences': { usePreferences: () => ({ copy: (s: string) => s }) },
     '../auth/AuthProvider': { useAuth: (scope: string) => { assert.equal(scope, 'account'); return {}; } },
     '../data/events': { categories: [] },
-    '../config.shared': { LOCAL_HOME_ENABLED: true },
     '../data/queries': { useEvents: () => ({ query: {}, items: [], loadMore: () => { paginationCalls++; } }), usePromotions: () => ({ data: [] }),
       useLocalCatalog: (city: string | null) => ({ data: city ? [localEvent] : undefined }), useLocalPromotions: () => ({ data: [] }), seedEvent: empty },
     '../data/useEventClock': { useEventClock: () => Date.now() },

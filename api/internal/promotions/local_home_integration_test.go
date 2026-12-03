@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/auth"
@@ -44,7 +45,9 @@ func TestLocalHomeFiltersBeforePaginationAndCampaignSampling(t *testing.T) {
 	           WHEN n % 3=0 THEN 'Municipiul București'
 	           WHEN n % 3=1 THEN 'Sectorul 2, București'
 	           ELSE 'Bucharest' END,
-	      'social',44,26,now()+n*interval '1 hour',now()+(n+1)*interval '1 hour','published'
+	      'social',CASE WHEN n=23 THEN 44.4268 ELSE 46 END,26.1025,
+	      CASE WHEN n<=19 THEN now()-interval '1 hour' ELSE now()+n*interval '1 hour' END,
+	      now()+(n+1)*interval '1 hour','published'
 	    FROM generate_series(1,75) n RETURNING id,organizer_id
 	) INSERT INTO promotion_campaigns(event_id,organizer_id,plan,placement,status,starts_at,ends_at,amount_bani)
 	SELECT id,organizer_id,'one_day','feed','active',now()-interval '1 hour',now()+interval '1 hour',5000 FROM seeded`, f.ownerID, prefix)
@@ -79,13 +82,26 @@ func TestLocalHomeFiltersBeforePaginationAndCampaignSampling(t *testing.T) {
 	}
 	var local, global []PromotedEventResponse
 	get(promotions.HandleListActive, "/promotions/active?homeCity="+url.QueryEscape("București"), "Bucuresti", &local)
-	if len(local) != 10 {
-		t.Fatalf("local sample has %d campaigns, want 10", len(local))
+	if len(local) != len(seen) {
+		t.Fatalf("local pool has %d campaigns, want all %d eligible event IDs", len(local), len(seen))
 	}
+	now := time.Now()
+	live, future, nearby := 0, 0, 0
 	for _, campaign := range local {
 		if campaign.Placement != "feed" || !seen[campaign.Event.ID] {
 			t.Fatalf("unexpected campaign on local Home: %s %s", campaign.Placement, campaign.Event.City)
 		}
+		if campaign.Event.StartTime.After(now) {
+			future++
+		} else {
+			live++
+		}
+		if campaign.Event.Latitude == 44.4268 {
+			nearby++
+		}
+	}
+	if live != 19 || future != 4 || nearby != 1 {
+		t.Fatalf("local inventory after eligibility: live=%d future=%d at viewer coordinates=%d", live, future, nearby)
 	}
 	var empty []PromotedEventResponse
 	get(promotions.HandleListActive, "/promotions/active?homeCity=Sibiu", "Sibiu", &empty)
@@ -93,6 +109,15 @@ func TestLocalHomeFiltersBeforePaginationAndCampaignSampling(t *testing.T) {
 		t.Fatal("city without campaigns did not return a confirmed empty array")
 	}
 	get(promotions.HandleListActive, "/promotions/active", "", &global)
+	globalStandard := 0
+	for _, campaign := range global {
+		if campaign.Placement == "feed" {
+			globalStandard++
+		}
+	}
+	if globalStandard != 10 {
+		t.Fatalf("Discover sample has %d standard campaigns, want 10", globalStandard)
+	}
 	if !slices.ContainsFunc(global, func(c PromotedEventResponse) bool { return c.CampaignID == f.campaignID.String() }) {
 		t.Fatal("legacy global request lost paid premium campaign")
 	}

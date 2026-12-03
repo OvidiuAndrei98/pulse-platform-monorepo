@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import { defaultEventFilters, eventDateFilters } from "@packages/app-core/events/constants";
 import type { EventFilters } from "@packages/app-core/events/types";
 import { maximumDistance, normalizeDiscoverySearch, validCalendarDay } from '@packages/app-core/events/discoveryFilters';
-import { localHomeEnabled } from "./home/config";
 import { readHomeShortcut } from "./home/shortcuts";
 
 type DiscoveryState = { filters: EventFilters; view: "list" | "map"; shortcut?: ReturnType<typeof readHomeShortcut> };
@@ -45,7 +44,7 @@ export function useDiscoveryState(viewer = "guest") {
   }
   const query = search.toString();
   const identity = JSON.stringify([viewer, query]);
-  const initial = () => !query && localHomeEnabled && manualSearch.has(viewer) ? manualSearch.get(viewer)! : parseDiscoveryState(query);
+  const initial = () => !query && manualSearch.has(viewer) ? manualSearch.get(viewer)! : parseDiscoveryState(query);
   const [current, setCurrent] = useState(() => ({ identity, state: initial() }));
   const state = current.identity === identity ? current.state : initial();
   const ready = true;
@@ -57,7 +56,7 @@ export function useDiscoveryState(viewer = "guest") {
       window.dispatchEvent(new Event("spottr:cancel-scroll-restore"));
       document.querySelector<HTMLElement>('[data-nav-scroll="events-list"]')?.scrollTo({ top: 0 });
     }
-    if (localHomeEnabled && !search.has("home")) manualSearch.set(viewer, next);
+    if (!search.has("home")) manualSearch.set(viewer, next);
     setCurrent({ identity, state: next });
   };
   return { ...state, ready,

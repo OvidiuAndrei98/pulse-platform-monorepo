@@ -40,5 +40,30 @@ async function localHomePosters(photoUrl = "/party-event.webp") {
     return canvas.toDataURL("image/jpeg",.74);
   });
 }
-module.exports = { localHomeFixture, localHomePosters };
+// Runs in the browser so that we measure both the card and its painted artwork
+// during the fade. A scaled image can move inside a perfectly stationary card.
+async function measureHomeRotation(heroSelector, layerSelector) {
+  const hero = document.querySelector(heroSelector);
+  const initial = hero.getBoundingClientRect();
+  let maxCardDelta = 0, maxArtworkDelta = 0, fadeFrames = 0;
+  const deadline = performance.now() + 8000;
+  while (performance.now() < deadline) {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const box = hero.getBoundingClientRect();
+    maxCardDelta = Math.max(maxCardDelta, Math.abs(box.width - initial.width), Math.abs(box.height - initial.height));
+    const layers = Array.from(hero.querySelectorAll(layerSelector));
+    const fading = layers.filter(layer => {
+      const opacity = Number(getComputedStyle(layer).opacity);
+      return opacity > 0 && opacity < 1;
+    });
+    for (const layer of fading) {
+      const art = layer.getBoundingClientRect();
+      maxArtworkDelta = Math.max(maxArtworkDelta, Math.abs(art.width - box.width), Math.abs(art.height - box.height));
+    }
+    if (fading.length) fadeFrames++;
+    else if (fadeFrames) break;
+  }
+  return { maxCardDelta, maxArtworkDelta, fadeFrames };
+}
+module.exports = { localHomeFixture, localHomePosters, measureHomeRotation };
 

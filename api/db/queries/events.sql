@@ -82,6 +82,7 @@ WHERE (sqlc.arg(category)::VARCHAR = '' OR sqlc.arg(category) IS NULL OR e.categ
   AND (sqlc.arg(city)::VARCHAR = '' OR sqlc.arg(city) IS NULL OR
        translate(lower(btrim(normalize(e.city,NFC))), 'ăâîșşțţ', 'aaisstt') = translate(lower(btrim(normalize(sqlc.arg(city)::text,NFC))), 'ăâîșşțţ', 'aaisstt'))
   AND (sqlc.arg(home_city)::text = '' OR home_venue_city_key(e.city) = lower(sqlc.arg(home_city)::text))
+  AND (sqlc.narg(event_ids)::uuid[] IS NULL OR e.id = ANY(sqlc.narg(event_ids)::uuid[]))
   AND (sqlc.arg(vibe)::VARCHAR = '' OR sqlc.arg(vibe) IS NULL OR e.vibe = ANY(string_to_array(sqlc.arg(vibe)::VARCHAR, ',')))
   AND (sqlc.narg(starts_after)::TIMESTAMPTZ IS NULL OR e.end_time > sqlc.narg(starts_after))
   AND (sqlc.narg(starts_before)::TIMESTAMPTZ IS NULL OR e.start_time < sqlc.narg(starts_before))

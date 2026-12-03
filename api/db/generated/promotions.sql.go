@@ -720,7 +720,7 @@ WITH ranked_campaigns AS (
 )
 SELECT campaign_id, event_id, placement, ends_at
 FROM ranked_campaigns
-WHERE placement = 'home_banner' OR placement_rank <= 10
+WHERE $1::text <> '' OR placement = 'home_banner' OR placement_rank <= 10
 ORDER BY RANDOM()
 `
 
@@ -736,6 +736,8 @@ type ListActivePromotionCampaignEventsRow struct {
 	EndsAt     pgtype.Timestamptz `json:"ends_at"`
 }
 
+// Home composes its short lists after checking live/future, exclusions and
+// distance. Only Discover uses a random feed sample at this stage.
 func (q *Queries) ListActivePromotionCampaignEvents(ctx context.Context, arg ListActivePromotionCampaignEventsParams) ([]ListActivePromotionCampaignEventsRow, error) {
 	rows, err := q.db.Query(ctx, listActivePromotionCampaignEvents, arg.HomeCity, arg.UserID)
 	if err != nil {

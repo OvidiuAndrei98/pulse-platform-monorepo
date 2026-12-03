@@ -14,11 +14,15 @@ import {
 } from "@/features/events/dateFormat";
 import { EventFriendsPreview } from "@/components/social/EventFriendsPreview";
 
+export const eventBrowseGrid = "grid grid-cols-2 gap-x-3 gap-y-5 sm:gap-4 lg:grid-cols-3";
+
 export function EventBrowseCard({
   event,
   eagerImage = false,
   userLocation,
   promoted = false,
+  distanceLabel,
+  soldOut = false,
   onOpen,
   onVisible,
 }: {
@@ -26,6 +30,8 @@ export function EventBrowseCard({
   eagerImage?: boolean;
   userLocation: Coordinates | null;
   promoted?: boolean;
+  distanceLabel?: string;
+  soldOut?: boolean;
   onOpen?: () => void;
   onVisible?: () => void;
 }) {
@@ -91,6 +97,7 @@ export function EventBrowseCard({
             )}
           </div>
 
+          {promoted && distanceLabel && <span className="absolute left-2.5 top-10 rounded-full border border-white/15 bg-black/60 px-2 py-1 text-[9px] font-bold uppercase text-white backdrop-blur-md">{t("promotions.sponsored")}</span>}
           <span className="absolute bottom-2.5 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-[10px] font-semibold text-white/90 backdrop-blur-md">
             {formatEventDateShort(event.startTime)} ·{" "}
             {formatEventTime(event.startTime)}
@@ -101,12 +108,13 @@ export function EventBrowseCard({
           <h3 className="truncate text-sm font-bold leading-tight text-white">
             {event.title}
           </h3>
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-zinc-400">
+          <p className={"mt-1 flex items-center gap-1.5 text-xs text-zinc-400" + (distanceLabel ? " pr-10" : "")}>
             <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
             <span className="truncate">
               {event.locationName || t("events.locationUnknown")}
             </span>
           </p>
+          {distanceLabel && <p className="mt-1 pr-10 text-xs text-zinc-400">{distanceLabel}{soldOut && " · " + t("checkout.soldOut")}</p>}
         </div>
       </div>
 
@@ -138,12 +146,12 @@ export function EventBrowseCard({
               </span>
             )}
           </div>
-          <span
+          {distanceLabel ? <span className="w-8 shrink-0" aria-hidden="true" /> : <span
             aria-label={t("events.viewEvent")}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/50 text-white backdrop-blur-md transition-transform group-hover:scale-110 group-hover:bg-primary group-hover:text-primary-foreground"
           >
             <ArrowUpRight className="h-4 w-4" strokeWidth={2.5} />
-          </span>
+          </span>}
         </div>
 
         <div className="absolute inset-x-0 bottom-0 p-5">
@@ -160,17 +168,18 @@ export function EventBrowseCard({
                 {eventDate}
               </span>
             )}
-            {event.locationName && (
+            {(event.locationName || distanceLabel) && (
               <span className="flex min-w-0 items-center gap-1.5 truncate">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span className="truncate">{event.locationName}</span>
-                {userLocation && (
+                <span className="truncate">{event.locationName || t("events.locationUnknown")}</span>
+                {(distanceLabel || userLocation) && (
                   <span className="shrink-0 opacity-70">
-                    ({formatDistance(getDistanceKm(userLocation, event))})
+                    ({distanceLabel ?? (userLocation && formatDistance(getDistanceKm(userLocation, event)))})
                   </span>
                 )}
               </span>
             )}
+            {soldOut && <span>{t("checkout.soldOut")}</span>}
           </div>
           <EventFriendsPreview
             eventId={event.id}

@@ -15,6 +15,7 @@ import {
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { reconcileFriendRequestNotices } from "@packages/app-core/notifications/content";
 import { loadEventPages } from "@/features/events/loadEventPages";
+import { readHomeGenres, type HomeGenreUpdate } from "@packages/app-core/events/homeGenrePreferences";
 import { apiRoot } from "./apiRoot";
 import type { EventPageSet } from "@/features/events/eventPages";
 
@@ -550,21 +551,16 @@ export class User {
     return ApiClient.instance.get("/users/me/saved-events");
   }
 
-  async getHomeGenres(): Promise<string[]> {
-    const data = await ApiClient.instance.get("/users/me/home-genres");
-    const genres: unknown = data?.genres;
-    if (!Array.isArray(genres) || !genres.every(genre => typeof genre === "string")) {
-      throw new Error("INVALID_HOME_GENRES");
-    }
-    return genres;
+  async getHomeGenres() {
+    return readHomeGenres(await ApiClient.instance.get("/users/me/home-genres", {
+      cache: "no-store", signal: AbortSignal.timeout(15_000),
+    }));
   }
 
-  async saveHomeGenres(genres: string[]): Promise<string[]> {
-    const data = await ApiClient.instance.put("/users/me/home-genres", { body: { genres } });
-    const stored: unknown = data?.genres;
-    if (!Array.isArray(stored) || stored.length !== genres.length ||
-      stored.some((genre, index) => genre !== genres[index])) throw new Error("HOME_GENRES_UNCONFIRMED");
-    return genres;
+  async saveHomeGenres(preferences: HomeGenreUpdate) {
+    return readHomeGenres(await ApiClient.instance.put("/users/me/home-genres", {
+      body: preferences, signal: AbortSignal.timeout(15_000),
+    }));
   }
 
   async setEventFavorite(eventId: string, favorite: boolean): Promise<void> {

@@ -126,7 +126,7 @@ type Querier interface {
 	GetFriends(ctx context.Context, userID pgtype.UUID) ([]GetFriendsRow, error)
 	GetFriendsGoingToEvent(ctx context.Context, arg GetFriendsGoingToEventParams) ([]GetFriendsGoingToEventRow, error)
 	GetFriendshipRelationship(ctx context.Context, arg GetFriendshipRelationshipParams) (string, error)
-	GetHomeGenres(ctx context.Context, userID pgtype.UUID) ([]string, error)
+	GetHomeGenres(ctx context.Context, userID pgtype.UUID) (GetHomeGenresRow, error)
 	GetInvitationForValidation(ctx context.Context, arg GetInvitationForValidationParams) (GetInvitationForValidationRow, error)
 	GetInvitationTicketType(ctx context.Context, arg GetInvitationTicketTypeParams) (string, error)
 	GetLiveEventsInArea(ctx context.Context, arg GetLiveEventsInAreaParams) ([]GetLiveEventsInAreaRow, error)
@@ -176,6 +176,8 @@ type Querier interface {
 	LinkGoogleIdentity(ctx context.Context, arg LinkGoogleIdentityParams) (Users, error)
 	ListActiveEventUpdates(ctx context.Context, eventID pgtype.UUID) ([]ListActiveEventUpdatesRow, error)
 	ListActiveOrganizerUpdates(ctx context.Context, organizerID pgtype.UUID) ([]ListActiveOrganizerUpdatesRow, error)
+	// Home composes its short lists after checking live/future, exclusions and
+	// distance. Only Discover uses a random feed sample at this stage.
 	ListActivePromotionCampaignEvents(ctx context.Context, arg ListActivePromotionCampaignEventsParams) ([]ListActivePromotionCampaignEventsRow, error)
 	ListAdminEventCancellationRequests(ctx context.Context) ([]ListAdminEventCancellationRequestsRow, error)
 	ListAdminPromotionInvoiceAttention(ctx context.Context) ([]ListAdminPromotionInvoiceAttentionRow, error)
@@ -276,7 +278,7 @@ type Querier interface {
 	RevokeInvitationTicket(ctx context.Context, arg RevokeInvitationTicketParams) (int64, error)
 	RevokeScannerAccess(ctx context.Context, arg RevokeScannerAccessParams) error
 	SaveEvent(ctx context.Context, arg SaveEventParams) error
-	SaveHomeGenres(ctx context.Context, arg SaveHomeGenresParams) ([]string, error)
+	SaveHomeGenres(ctx context.Context, arg SaveHomeGenresParams) (SaveHomeGenresRow, error)
 	SavePromotionCheckoutSession(ctx context.Context, arg SavePromotionCheckoutSessionParams) (int64, error)
 	SaveStripeEventVATRate(ctx context.Context, arg SaveStripeEventVATRateParams) error
 	ScheduleAllUnreferencedEventBannerAssets(ctx context.Context) (int64, error)

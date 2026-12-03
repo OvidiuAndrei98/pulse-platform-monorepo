@@ -2,7 +2,6 @@ import { SearchPopover } from "@/components/SearchPopover";
 import { NotificationsPopover } from "@/components/NotificationsPopover";
 import Image from "next/image";
 import type { Event, User } from "@/core/DataProvider";
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 const guestNames = [
@@ -12,7 +11,7 @@ const guestNames = [
   "Creature of the Night",
 ];
 
-export function HomeHeader({ user, loading, events, context }: { user?: User; loading: boolean; events?: Event[]; context: ReactNode }) {
+export function HomeHeader({ user, loading, events, tonightCount }: { user?: User; loading: boolean; events?: Event[]; tonightCount?: number }) {
   const { t } = useTranslation();
   const guestName = guestNames[new Date().getDate() % guestNames.length];
   return (
@@ -40,7 +39,7 @@ export function HomeHeader({ user, loading, events, context }: { user?: User; lo
         </div>
       </div>
 
-      <div className="relative z-30 flex items-end justify-between gap-4">
+      <div data-testid="home-heading" className="relative z-30 flex items-end justify-between gap-4">
         <div>
           <p className="min-h-7 text-xl font-semibold leading-7 md:text-2xl md:leading-8">
             {loading ? (
@@ -57,9 +56,9 @@ export function HomeHeader({ user, loading, events, context }: { user?: User; lo
               })
             )}
           </p>
-          <div className="mt-1 text-sm text-primary md:text-base">
-            {context}
-          </div>
+          {tonightCount !== undefined && <p className="mt-1 text-sm text-primary md:text-base">
+            {t("home.exploreTonight", { count: tonightCount })}
+          </p>}
         </div>
       </div>
     </div>

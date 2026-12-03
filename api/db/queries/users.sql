@@ -65,12 +65,21 @@ INSERT INTO user_hidden_event_categories (user_id, category) VALUES ($1, UPPER($
 DELETE FROM user_hidden_event_categories WHERE user_id = $1 AND category = UPPER($2);
 
 -- name: GetHomeGenres :one
-SELECT genres FROM user_home_genres WHERE user_id = $1;
+SELECT genres, large_genre_id, customized FROM user_home_genres WHERE user_id = $1;
 
 -- name: SaveHomeGenres :one
-INSERT INTO user_home_genres (user_id, genres) VALUES ($1, $2)
-ON CONFLICT (user_id) DO UPDATE SET genres = EXCLUDED.genres
-RETURNING genres;
+INSERT INTO user_home_genres (user_id, genres, large_genre_id, customized)
+VALUES (sqlc.arg(user_id), sqlc.arg(genres),
+        COALESCE(sqlc.narg(large_genre_id)::text,
+                 CASE WHEN cardinality(sqlc.arg(genres)::text[]) = 3 THEN (sqlc.arg(genres)::text[])[2] END),
+        sqlc.arg(customized))
+ON CONFLICT (user_id) DO UPDATE SET
+    genres = EXCLUDED.genres,
+    large_genre_id = CASE
+        WHEN NOT EXCLUDED.customized AND user_home_genres.large_genre_id = ANY(EXCLUDED.genres)
+        THEN user_home_genres.large_genre_id ELSE EXCLUDED.large_genre_id END,
+    customized = user_home_genres.customized OR EXCLUDED.customized
+RETURNING genres, large_genre_id, customized;
 
 -- name: GetUserBillingDetails :one
 SELECT user_id, billing_type, name, tax_id, registration_number, address, city, county, sector, country, updated_at

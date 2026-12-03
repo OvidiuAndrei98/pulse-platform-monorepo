@@ -21,6 +21,8 @@ export function EventCard({
   promoted = false,
   live: liveOverride,
   soldOut = false,
+  landscape = false,
+  distance,
 }: {
   event: Event;
   onOpen: () => void;
@@ -28,6 +30,8 @@ export function EventCard({
   promoted?: boolean;
   live?: boolean;
   soldOut?: boolean;
+  landscape?: boolean;
+  distance?: string;
 }) {
   const { language, copy } = usePreferences('copy');
   const motion = usePressMotion();
@@ -40,6 +44,30 @@ export function EventCard({
         hour12: false,
       }).format(new Date(event.startTime))
     : formatDate(event.startTime, language);
+  if (landscape) return (
+    <Animated.View testID={'event-card-' + event.id} style={[s.card, s.landscape, motion.style]}>
+      <LinearGradient pointerEvents="none" colors={["#141414", "#090909", "#0c0c0c"]} style={[StyleSheet.absoluteFill, s.landscapeCorners]} />
+      <Pressable accessibilityRole="button" accessibilityLabel={event.title} onPress={onOpen}
+        onPressIn={motion.pressIn} onPressOut={motion.pressOut} style={s.landscapeRow}>
+        <View style={s.landscapeImage}><EventImage uri={event.bannerUrl} style={StyleSheet.absoluteFill} /></View>
+        <View style={s.landscapeDetails}>
+          <Text style={s.landscapeTitle}>{event.title}</Text>
+          <Text style={s.landscapeMeta}>{formatDate(event.startTime, language, true, { timeSeparator: ' · ' })}</Text>
+          <View style={s.location}>
+            <MapPin size={14} color={colors.muted} />
+            <Text style={s.locationText}>{[event.locationName || copy("events.locationUnknown"), distance].filter(Boolean).join(' · ')}</Text>
+          </View>
+          {(live || promoted || soldOut || event.organizerAbsorbsServiceFee) && <View style={s.landscapeBadges}>
+            {live && <GlassBadge testID="event-live-badge" style={[s.date, s.liveText]}>● {copy('common.liveNow').toUpperCase()}</GlassBadge>}
+            {promoted && <GlassBadge testID="event-promoted-badge" style={[s.date, s.promoText]}>{copy('promotions.sponsored').toUpperCase()}</GlassBadge>}
+            {soldOut && <GlassBadge style={s.date}>{copy('checkout.soldOut')}</GlassBadge>}
+            {event.organizerAbsorbsServiceFee && <GlassBadge style={s.date}>{copy('events.finalPrice')}</GlassBadge>}
+          </View>}
+        </View>
+      </Pressable>
+      <View style={s.landscapeBookmark}><EventBookmark event={event} largeTarget /></View>
+    </Animated.View>
+  );
   return (
     <Animated.View
       testID={'event-card-' + event.id}
@@ -123,7 +151,7 @@ export function EventCard({
     </Animated.View>
   );
 }
-export function EventBookmark({ event }: { event: Event }) {
+export function EventBookmark({ event, largeTarget = false }: { event: Event; largeTarget?: boolean }) {
   const { copy, saved, toggleSaved, ready } = usePreferences();
   const bookmarked = saved.some(item => item.id === event.id);
   return <MotionPressable
@@ -133,8 +161,8 @@ export function EventBookmark({ event }: { event: Event }) {
     accessibilityState={{ selected: bookmarked, disabled: !ready }}
     disabled={!ready}
     onPress={() => toggleSaved(event)}
-    hitSlop={10}
-    style={s.save}
+    hitSlop={largeTarget ? 0 : 10}
+    style={[s.save, largeTarget && s.largeTarget]}
   ><AnimatedBookmark selected={bookmarked} /></MotionPressable>;
 }
 export function HeroCard({
@@ -174,6 +202,17 @@ export function HeroCard({
 }
 const s = StyleSheet.create({
   card: { width: 220, borderRadius: 26, padding: 8 },
+  landscape: { width: '100%', minHeight: 144, borderCurve: 'continuous' },
+  landscapeCorners: { borderRadius: 26, borderCurve: 'continuous' },
+  landscapeRow: { flexDirection: 'row', flexGrow: 1, alignItems: 'stretch', gap: 12 },
+  landscapeImage: { width: '33%', maxWidth: 160, overflow: 'hidden', borderRadius: 18, borderCurve: 'continuous', backgroundColor: '#0a0a0a' },
+  landscapeDetails: { flex: 1, minWidth: 0, justifyContent: 'center', paddingVertical: 6, paddingRight: 4, gap: 5 },
+  landscapeTitle: { color: colors.text, fontSize: 17, fontWeight: '700', letterSpacing: -.4, paddingRight: 38 },
+  landscapeMeta: { color: colors.muted, fontSize: 13 },
+  landscapeBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  landscapeBookmark: { position: 'absolute', top: 8, right: 6 },
+  largeTarget: { width: 44, height: 44 },
+  liveText: { color: '#f87171' }, promoText: { color: colors.accent },
   imageWrap: {
     aspectRatio: 4 / 3,
     borderRadius: 18,

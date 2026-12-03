@@ -895,19 +895,20 @@ WHERE ($2::VARCHAR = '' OR $2 IS NULL OR e.category = ANY(string_to_array($2::VA
   AND ($3::VARCHAR = '' OR $3 IS NULL OR
        translate(lower(btrim(normalize(e.city,NFC))), 'ăâîșşțţ', 'aaisstt') = translate(lower(btrim(normalize($3::text,NFC))), 'ăâîșşțţ', 'aaisstt'))
   AND ($4::text = '' OR home_venue_city_key(e.city) = lower($4::text))
-  AND ($5::VARCHAR = '' OR $5 IS NULL OR e.vibe = ANY(string_to_array($5::VARCHAR, ',')))
-  AND ($6::TIMESTAMPTZ IS NULL OR e.end_time > $6)
-  AND ($7::TIMESTAMPTZ IS NULL OR e.start_time < $7)
+  AND ($5::uuid[] IS NULL OR e.id = ANY($5::uuid[]))
+  AND ($6::VARCHAR = '' OR $6 IS NULL OR e.vibe = ANY(string_to_array($6::VARCHAR, ',')))
+  AND ($7::TIMESTAMPTZ IS NULL OR e.end_time > $7)
+  AND ($8::TIMESTAMPTZ IS NULL OR e.start_time < $8)
   -- An outing night is occurrence-start eligibility, unlike the generic
   -- Discover overlap interval. Filter before LIMIT/OFFSET, not after a page.
-  AND ($8::TIMESTAMPTZ IS NULL OR e.start_time >= $8)
+  AND ($9::TIMESTAMPTZ IS NULL OR e.start_time >= $9)
   -- Filtre geolocație cu nume clare
-  AND ($9::FLOAT IS NULL OR e.latitude BETWEEN $9 AND $10)
-  AND ($11::FLOAT IS NULL OR e.longitude BETWEEN $11 AND $12)
+  AND ($10::FLOAT IS NULL OR e.latitude BETWEEN $10 AND $11)
+  AND ($12::FLOAT IS NULL OR e.longitude BETWEEN $12 AND $13)
   -- Filtru ID specific
-  AND ($13::UUID IS NULL OR e.id = $13)
+  AND ($14::UUID IS NULL OR e.id = $14)
   -- Filtru organizator pentru profilul public
-  AND ($14::UUID IS NULL OR e.organizer_id = $14)
+  AND ($15::UUID IS NULL OR e.organizer_id = $15)
   AND NOT EXISTS (
       SELECT 1 FROM user_hidden_event_categories hidden
       WHERE hidden.user_id = $1 AND hidden.category = UPPER(e.category)
@@ -915,15 +916,15 @@ WHERE ($2::VARCHAR = '' OR $2 IS NULL OR e.category = ANY(string_to_array($2::VA
   AND (
       e.status = 'published'
       OR (
-          $14::UUID IS NOT NULL
+          $15::UUID IS NOT NULL
           AND e.status = 'completed'
           AND e.was_published = TRUE
       )
   )
-  AND ($15::TEXT = '' OR
-      lower(e.title || ' ' || e.location_name || ' ' || e.city || ' ' || e.category || ' ' || e.id::text) LIKE $15)
+  AND ($16::TEXT = '' OR
+      lower(e.title || ' ' || e.location_name || ' ' || e.city || ' ' || e.category || ' ' || e.id::text) LIKE $16)
 ORDER BY e.start_time DESC, e.id ASC
-LIMIT $17 OFFSET $16
+LIMIT $18 OFFSET $17
 `
 
 type ListEventsParams struct {
@@ -931,6 +932,7 @@ type ListEventsParams struct {
 	Category              string             `json:"category"`
 	City                  string             `json:"city"`
 	HomeCity              string             `json:"home_city"`
+	EventIds              []pgtype.UUID      `json:"event_ids"`
 	Vibe                  string             `json:"vibe"`
 	StartsAfter           pgtype.Timestamptz `json:"starts_after"`
 	StartsBefore          pgtype.Timestamptz `json:"starts_before"`
@@ -982,6 +984,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 		arg.Category,
 		arg.City,
 		arg.HomeCity,
+		arg.EventIds,
 		arg.Vibe,
 		arg.StartsAfter,
 		arg.StartsBefore,
