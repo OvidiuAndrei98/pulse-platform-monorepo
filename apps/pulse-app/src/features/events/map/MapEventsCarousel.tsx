@@ -6,7 +6,7 @@ import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion,
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation,
+  carouselCardTap, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation,
   MAP_CARD_GAP, MAP_CARD_HEIGHT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_PILL_HEIGHT, MAP_RAIL_SPRING,
 } from "@packages/app-core/events/map/carouselGestures";
 import { continuousCornerPath } from "@packages/app-core/navigation/continuousCornerPath";
@@ -254,7 +254,12 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
     <div id="map-carousel-content" data-testid="map-events-carousel" className={styles.rail} aria-hidden={collapsed || undefined}>
       {dimensions.width > 0 && indexes.map(index => events[index] && <MapEventCard key={events[index]!.id}
         event={events[index]!} index={index} selected={index === activeIndex}
-        onOpen={() => { if (target.current === 1 && progress.get() >= .9) onOpen(events[index]!); }}
+        onOpen={() => {
+          if (target.current !== 1 || progress.get() < .9) return;
+          const action = carouselCardTap(index, position.get(), railTarget.current);
+          if (action === "select") settle(index);
+          if (action === "open") onOpen(events[index]!);
+        }}
         progress={progress} presentation={presentation} position={position} focal={focal} cardWidth={cardWidth} stride={stride} cardHeight={dimensions.height}
         iPhone={iPhone} collapsed={collapsed} label={t("events.viewEvent")} />)}
     </div>

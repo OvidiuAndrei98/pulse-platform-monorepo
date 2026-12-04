@@ -9,6 +9,9 @@ const requiredSources = [
   'modules/spottr-date-haptics/expo-module.config.json',
   'modules/spottr-date-haptics/ios/SpottrDateHaptics.podspec',
   'modules/spottr-date-haptics/ios/SpottrDateHapticsModule.swift',
+  'modules/spottr-native-crashes/expo-module.config.json',
+  'modules/spottr-native-crashes/ios/SpottrNativeCrashes.podspec',
+  'modules/spottr-native-crashes/ios/SpottrNativeCrashesModule.swift',
 ];
 
 function verifyIosNativeSources(root = path.resolve(__dirname, '..')) {

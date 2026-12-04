@@ -59,8 +59,10 @@ export type HandledFailure = {
   failure: (typeof failureKinds)[number];
   httpStatus?: number;
 };
+export type NativeCrash = { signal: number; exceptionType: number; frames: { imageUuid: string; offset: number }[] };
 export type ErrorReport = {
   simulation?: { runId: string; scenario: string; step: string };
+  nativeCrash?: NativeCrash;
   id: string;
   occurredAt: string;
   platform: "ios" | "android" | "web";
@@ -80,6 +82,7 @@ export type ErrorEntry = ErrorReport & {
 };
 export type ErrorPage = { items: ErrorEntry[]; nextCursor: string };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const integerIn = (value: number, end: number) => Number.isInteger(value) && value >= 0 && value <= end;
 const version = /^(unknown|[0-9][0-9A-Za-z.+_-]{0,39})$/;
 const symbol = /^[A-Za-z_$][A-Za-z0-9_.$<> -]{0,79}$/;
 const file = /^[A-Za-z0-9_.-]{1,80}\.(js|jsx|ts|tsx|bundle|jsbundle|hbc)$/;
@@ -205,6 +208,14 @@ export function parseReport(value: unknown): ErrorReport {
     || r.httpStatus !== undefined && (!Number.isInteger(r.httpStatus) || r.httpStatus < 500 || r.httpStatus > 599)))
     throw Error('INVALID_DIAGNOSTIC');
   const diagnostic = parseDiagnosticContext(r);
+  if (r.nativeCrash !== undefined) {
+    const c = r.nativeCrash;
+    if (!c || r.platform !== 'ios' || !r.fatal || r.errorType !== 'Unknown' || r.category !== 'unknown' ||
+        r.screen !== 'Unknown' || r.frames.length || r.breadcrumbs.length || handled || Object.keys(diagnostic).length ||
+        !integerIn(c.signal, 127) || !integerIn(c.exceptionType, 255) || !Array.isArray(c.frames) || c.frames.length > 12 ||
+        c.frames.some(f => !f || typeof f.imageUuid !== 'string' || !uuid.test(f.imageUuid) || !integerIn(f.offset, 2147483647)))
+      throw Error('INVALID_DIAGNOSTIC');
+  }
   if(r.simulation && (!uuid.test(r.simulation.runId) || ![r.simulation.scenario,r.simulation.step].every(value=>typeof value==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(value)))) throw Error('INVALID_DIAGNOSTIC');
   for (const frame of r.frames)
     if (
@@ -241,6 +252,8 @@ export function parseReport(value: unknown): ErrorReport {
       column: f.column,
     })),
     ...diagnostic,
+    ...(r.nativeCrash ? { nativeCrash: { signal: r.nativeCrash.signal, exceptionType: r.nativeCrash.exceptionType,
+      frames: r.nativeCrash.frames.map(({ imageUuid, offset }) => ({ imageUuid: imageUuid.toLowerCase(), offset })) } } : {}),
     ...(r.simulation ? {simulation:{runId:r.simulation.runId,scenario:r.simulation.scenario,step:r.simulation.step}} : {}),
   };
 }

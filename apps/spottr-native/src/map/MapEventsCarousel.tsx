@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewInstance, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
-import { carouselAxis, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_CARD_SETTLE_LIMIT, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
+import { carouselAxis, carouselCardTap, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_CARD_SETTLE_LIMIT, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
 import { continuousCornerPath } from '@packages/app-core/navigation/continuousCornerPath';
 import { attachMapCarouselPointer, type MapCarouselPointerCallbacks } from '@packages/browser-core/maps/carouselPointer';
 import { formatDate, type Event } from '../data/events';
@@ -110,8 +110,13 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
       if (traceMapTransitions) trace('dispose', {});
     };
   }, [live, progress, position, trace]);
-  const latest = useRef({ orderKey, order, onSelect, onCollapsed });
-  latest.current = { orderKey, order, onSelect, onCollapsed };
+  const latest = useRef({ orderKey, order, onSelect, onCollapsed, onOpen, events });
+  latest.current = { orderKey, order, onSelect, onCollapsed, onOpen, events };
+  const openEvent = useCallback((index: number, id: string) => {
+    const current = latest.current;
+    const event = current.events[index];
+    if (mounted.current && event?.id === id) current.onOpen(event);
+  }, []);
   const commit = useCallback((index: number, version: string, token: number) => {
     const current = latest.current;
     const id = current.order[index];
@@ -311,6 +316,15 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
       if (target.value === 1) settle(next);
     })();
   };
+  const tapCard = (index: number, id: string) => {
+    runOnUI((index: number, id: string) => {
+      if (!live.value || target.value !== 1 || progress.value < .9 || axis.value || ignorePress.value ||
+        synced.value.order[index] !== id) return;
+      const action = carouselCardTap(index, position.value, railTarget.value);
+      if (action === 'select') settle(index);
+      if (action === 'open') runOnJS(openEvent)(index, id);
+    })(index, id);
+  };
   const pillCopy = useAnimatedStyle(() => ({ opacity: presentation.value.pillOpacity }));
   const materialFrame = useAnimatedStyle(() => {
     const { width, height, radius, settleScale } = presentation.value;
@@ -351,9 +365,7 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
           label={copy('events.viewEvent')} previousLabel={copy('discovery.previous')} nextLabel={copy('discovery.next')}
           hideLabel={copy('eventMap.hideEvents')} onHide={hideEvents}
           hasPrevious={activeIndex > 0} hasNext={activeIndex < events.length - 1}
-          onOpen={() => {
-            if (target.value === 1 && progress.value >= .9 && !ignorePress.value) onOpen(events[index]!);
-          }}
+          onOpen={() => tapCard(index, events[index]!.id)}
           onStep={changeCard} onKeyboardFocus={focused => { cardHasKeyboardFocus.current = focused; }} />)}
       </View>
       <Animated.View pointerEvents={collapsed ? "box-none" : "none"} style={[styles.toggle, materialFrame]}>

@@ -3,12 +3,16 @@ const assert = require('node:assert/strict');
 const { withBrowser } = require('./browser-harness.cjs');
 
 withBrowser(async ({ base, call, evaluate, until, errors, capture }) => {
+  const nextOrigin = process.env.DIAGNOSTICS_NEXT_URL;
+  if (nextOrigin) assert.ok(['localhost', '127.0.0.1'].includes(new URL(nextOrigin).hostname));
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = window.fetch.bind(window);
     const params = new URL(location.href).searchParams, role = params.get('role') || 'admin';
     const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
     const user = { id: id(1), role, username: 'QA', email: 'qa@example.test', preferredLanguage: 'en', hasPassword: true, createdAt: '2026-10-12T00:00:00Z' };
     localStorage.setItem('spottr-native.session.v1', JSON.stringify({ token: 'diagnostics-qa-only', user }));
+    localStorage.setItem('pulse_token', 'diagnostics-qa-only');
+    localStorage.setItem('i18nextLng', 'en');
     const qa = window.__qa = { requests: [], reports: [], offline: params.has('offline'), failList: false, empty: false, export: null, unexpected: [] };
     const row = (n, platform = 'ios') => ({ id: id(n), occurredAt: new Date().toISOString(), receivedAt: new Date().toISOString(), platform, appVersion: '1.0.0', buildVersion: '12', osVersion: '26.0', errorType: 'TypeError', category: 'property_access', screen: 'Checkout', fatal: true, breadcrumbs: ['Home', 'Checkout'], frames: [{ file: 'index.bundle', function: 'showTicket', line: 1, column: 1234 }], fingerprint: 'a'.repeat(64) });
     const objectURL = URL.createObjectURL.bind(URL);
@@ -33,17 +37,31 @@ withBrowser(async ({ base, call, evaluate, until, errors, capture }) => {
         if (qa.empty) return reply({ items: [], nextCursor: '' });
         const platform = url.searchParams.get('platform') || 'ios';
         const report = row(url.searchParams.get('cursor') ? 11 : 10, platform);
+        if (params.has('nativeCrash')) Object.assign(report, { errorType: 'Unknown', category: 'unknown', screen: 'Unknown', breadcrumbs: [], frames: [],
+          nativeCrash: { signal: 6, exceptionType: 10, frames: [{ imageUuid: '70b89f27-1634-3580-a695-57cdb41d7743', offset: 1888 }] } });
         if (params.has('handled')) Object.assign(report, { operation: 'scanner_sync', failure: 'server_error', httpStatus: 503,
           errorCode: 'HTTP_SERVICE_UNAVAILABLE', safeMessage: 'The service is temporarily unavailable.', errorSource: 'api', endpoint: 'scanner', httpMethod: 'POST', requestId: '583f24c4-53cd-482e-a324-487a9b7c2846' });
         return reply({ items: [report], nextCursor: url.searchParams.get('cursor') ? '' : 'page2' });
       }
-      if (route === '/users/me') return reply(user);
+      if (route === '/auth/me' || route === '/users/me') return reply(user);
       if (route === '/users/me/tickets' && params.has('ticketFailure')) return reply({ error: 'private@example.test secret-payment-details' }, 503);
       if (route === '/notifications') return reply({ items: [], unreadCount: 0 });
       if (route.startsWith('/admin/') || ['/events', '/users/me/hidden-categories', '/users/me/saved-events', '/users/me/tickets', '/users/me/orders', '/friends', '/feed', '/promotions/active'].includes(route)) return reply([]);
       qa.unexpected.push(route); return reply({}, 404);
     };
   }.toString()})();` });
+  if (nextOrigin) {
+    await call('Page.navigate', { url: nextOrigin + '/admin/errors?nativeCrash=1' });
+    const report = `Array.from(document.querySelectorAll('summary')).find(e => e.textContent.includes('Native crash'))`;
+    await until(report);
+    await evaluate(`${report}.click()`);
+    await until(`document.body.innerText.includes('MetricKit · Signal SIGABRT · Exception 10') && document.body.innerText.includes('70b89f27-1634-3580-a695-57cdb41d7743 + 0x760')`);
+    await capture('next-diagnostics-native-crash');
+    assert.ok(await evaluate(`window.__qa.requests.some(r => r.route === '/admin/client-errors' && r.auth === 'Bearer diagnostics-qa-only')`));
+    assert.deepEqual(errors, []);
+    console.log('PASS Next Admin displays native crash and relative frames');
+    return;
+  }
   const open = path => call('Page.navigate', { url: base + (path.startsWith('/admin') ? path + (path.includes('?') ? '&' : '?') + 'section=errors' : path) });
   const button = label => `Array.from(document.querySelectorAll('[data-testid="client-errors-panel"] [role="button"]')).find(el=>el.textContent.trim()===${JSON.stringify(label)})`;
   const press = async label => { await until(button(label)); await evaluate(`${button(label)}.click()`); };
@@ -100,4 +118,14 @@ withBrowser(async ({ base, call, evaluate, until, errors, capture }) => {
   await capture('diagnostics-handled-failure');
   assert.deepEqual(errors, []);
   console.log('PASS handled ticket failure collected automatically, sanitized and shown with operation/reason in Admin');
+
+  await open('/admin?nativeCrash=1');
+  await until(`document.body.innerText.includes('Native crash')`);
+  await press('Technical details');
+  await until(`document.body.innerText.includes('MetricKit · Signal SIGABRT · Exception 10') && document.body.innerText.includes('70b89f27-1634-3580-a695-57cdb41d7743 + 0x760')`);
+  await press('Export JSON (loaded reports)'); await until('window.__qa.export');
+  assert.equal(await evaluate('window.__qa.export.reports[0].nativeCrash.frames[0].offset'), 1888);
+  await capture('diagnostics-native-crash');
+  assert.deepEqual(errors, []);
+  console.log('PASS native crash is identified and technical details survive admin export');
 }).catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,21 +1,53 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import { requireOptionalNativeModule } from 'expo';
 import * as Application from 'expo-application';
-import { randomUUID } from "expo-crypto";
+import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import { AppState, Platform } from "react-native";
 import { API_URL } from "../config";
 import { REMOTE_API_URL } from "../config.shared";
-import { safeVersion } from "@packages/app-core/diagnostics/report";
+import { safeVersion, type ErrorReport } from "@packages/app-core/diagnostics/report";
 import { createErrorReporter } from "./reporter";
 import { bindHandledReporting } from './handled';
 import { diagnosticVersions } from './metadata';
 import { installBrowserErrorReporting } from './browserErrors';
+import { createNativeCrashReporting, type NativeCrashBridge } from './nativeCrashReporting';
 
 const enabled =
   process.env.EXPO_PUBLIC_DIAGNOSTICS_ENABLED === "true" ||
   (!__DEV__ && process.env.EXPO_PUBLIC_DIAGNOSTICS_ENABLED !== "false");
 export const diagnosticsEnabled = enabled;
 const key = "spottr-native:diagnostics:v1:" + REMOTE_API_URL;
+async function sendReport(report: ErrorReport, cancellation?: AbortSignal) {
+  const abort = new AbortController();
+  const cancel = () => abort.abort();
+  if (cancellation?.aborted) cancel();
+  else cancellation?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, 5000);
+  try {
+    // No bearer token, user ID, cookies, request body, raw message or URL.
+    const response = await fetch(API_URL + '/diagnostics/errors', {
+      method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(report), signal: abort.signal,
+    });
+    const retryAfter = Number(response.headers.get('Retry-After') ?? 0);
+    return { status: response.status, retryAfter: Number.isFinite(retryAfter) ? retryAfter : 0 };
+  } finally {
+    clearTimeout(timer);
+    cancellation?.removeEventListener('abort', cancel);
+  }
+}
+
+const crashBridge = Platform.OS === 'ios' && process.env.EXPO_PUBLIC_DIAGNOSTICS_ENABLED !== 'false'
+  ? requireOptionalNativeModule<Omit<NativeCrashBridge, 'getEnabled'> & { getEnabled(scope: string): Promise<boolean> }>('SpottrNativeCrashes') : null;
+// An explicit per-device opt-in is required even in Release. Test builds may
+// opt in too, independently of the automatic JS error reporter.
+export const nativeCrashReporting = crashBridge ? createNativeCrashReporting({
+  getEnabled: async () => crashBridge.getEnabled(await digestStringAsync(CryptoDigestAlgorithm.SHA256, REMOTE_API_URL)),
+  setEnabled: value => crashBridge.setEnabled(value),
+  readPending: () => crashBridge.readPending(),
+  acknowledge: id => crashBridge.acknowledge(id),
+}, sendReport) : undefined;
 const reporter = enabled
   ? createErrorReporter({
       storage: {
@@ -33,27 +65,7 @@ const reporter = enabled
         ...diagnosticVersions(Application, Constants.expoConfig, Platform.OS, Constants.expoGoConfig != null),
         osVersion: safeVersion(String(Platform.Version ?? "unknown")),
       },
-      send: async (report) => {
-        const abort = new AbortController(),
-          timer = setTimeout(() => abort.abort(), 5000);
-        try {
-          // No bearer token, user ID, cookies, request body, raw message or URL.
-          const response = await fetch(API_URL + "/diagnostics/errors", {
-            method: "POST",
-            credentials: "omit",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(report),
-            signal: abort.signal,
-          });
-          const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
-          return {
-            status: response.status,
-            retryAfter: Number.isFinite(retryAfter) ? retryAfter : 0,
-          };
-        } finally {
-          clearTimeout(timer);
-        }
-      },
+      send: sendReport,
     })
   : undefined;
 bindHandledReporting(reporter ? (error, detail) => { void reporter.capture(error, false, false, detail); } : undefined);
@@ -73,11 +85,11 @@ type ErrorUtils = {
 };
 let installed = false;
 export function installErrorReporting() {
-  if (installed || !reporter) return;
+  if (installed || (!reporter && !nativeCrashReporting)) return;
   installed = true;
-  if (Platform.OS === "web") {
+  if (reporter && Platform.OS === "web") {
     installBrowserErrorReporting(window, captureAppError);
-  } else {
+  } else if (reporter) {
     const utils = (globalThis as unknown as { ErrorUtils?: ErrorUtils })
       .ErrorUtils;
     if (utils) {
@@ -88,12 +100,17 @@ export function installErrorReporting() {
       });
     }
   }
-  void reporter.flush();
+  void reporter?.flush();
+  void nativeCrashReporting?.initialize();
+  const refresh = () => { void reporter?.flush(); void nativeCrashReporting?.flush(); };
   AppState.addEventListener("change", (state) => {
-    if (state === "active") void reporter.flush();
+    if (state === 'active') {
+      void nativeCrashReporting?.initialize();
+      refresh();
+    }
   });
   setInterval(() => {
-    if (AppState.currentState === "active") void reporter.flush();
+    if (AppState.currentState === 'active') refresh();
   }, 30000);
 }
 installErrorReporting();

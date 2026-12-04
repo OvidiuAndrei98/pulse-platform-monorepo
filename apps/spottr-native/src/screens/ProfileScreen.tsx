@@ -4,7 +4,7 @@ import { GlassPressable } from '../ui/GlassPressable';
 import { FormInput } from '../ui/FormInput';
 import { uploadProfileAvatar } from "../profile/avatar";
 import { DeleteAccountSheet } from "../profile/DeleteAccountSheet";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   Keyboard,
@@ -72,6 +72,7 @@ import { FeaturedEventPass } from "../profile/WalletEvent";
 import { profileTicketGroups } from "../profile/ticketGroups";
 import { useEventClock } from "../data/useEventClock";
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
+import { nativeCrashReporting } from '../diagnostics/runtime';
 
 type ProfileAction = "avatar" | "details" | "password" | "language" | "privacy";
 type ProfileNotice = { kind: "error" | "success"; key: string };
@@ -560,6 +561,7 @@ export function ProfileScreen() {
               title={copy("userProfile.privacy")}
               onPress={() => navigation.navigate('Legal', { document: 'privacy' })}
             />
+            {nativeCrashReporting && <CrashReportingSetting reporting={nativeCrashReporting} ro={language === 'ro'} />}
           </View>
         </View>
         {link.error && <AuthMessage text={copy("feedback.actionFailed")} />}
@@ -642,6 +644,26 @@ function ProfileFeedback({ action, notice }: { action: ProfileAction; notice?: P
     </View>
   );
 }
+function CrashReportingSetting({ reporting, ro }: { reporting: NonNullable<typeof nativeCrashReporting>; ro: boolean }) {
+  const state = useSyncExternalStore(reporting.subscribe, reporting.snapshot);
+  const title = ro ? 'Trimite rapoarte de crash' : 'Share crash reports';
+  const update = (enabled: boolean) => { void reporting.setEnabled(enabled); };
+  return <>
+    <Row separator icon={CircleAlert} tileColor="#42adff" title={title}
+      hint={ro ? 'Opțional, pe acest dispozitiv. Trimite versiunea aplicației, versiunea iOS și cadre tehnice pentru remedierea crashurilor, fără date de cont.'
+        : 'Optional, on this device. Shares the app and iOS versions and technical frames to help fix crashes, without account details.'}
+      trailing={<Switch testID="profile-native-crash-sharing" accessibilityLabel={title}
+        value={state.enabled} disabled={!state.ready || state.busy || state.failed}
+        trackColor={{ true: colors.accent, false: '#333' }} onValueChange={update} />} />
+    {state.failed && <NativePressable accessibilityRole="button" style={s.rowFeedback}
+      onPress={() => state.retryChoice !== undefined ? update(state.retryChoice) : void reporting.initialize()}>
+      <Text accessibilityLiveRegion="polite" style={s.hint}>
+        {ro ? 'Preferința nu a putut fi salvată sau citită. Încearcă din nou.' : 'The preference could not be saved or read. Try again.'}
+      </Text>
+    </NativePressable>}
+  </>;
+}
+
 function Row({
   icon: Icon,
   tileColor,

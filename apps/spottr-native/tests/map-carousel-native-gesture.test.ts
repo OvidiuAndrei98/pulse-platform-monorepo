@@ -1,27 +1,30 @@
 ﻿import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
 import { createMapCarouselResponder, type MapCarouselDisplay, type MapCarouselMotionValue } from '../src/map/mapCarouselResponder';
 
-const source = transformSync(readFileSync(new URL('../src/map/MapEventsDeck.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'cjs' }).code;
 function route(os: string, expoGo: boolean) {
+  const platformFile = new URL(`../src/map/MapEventsDeck.${os}.ts`, import.meta.url);
+  const entry = existsSync(platformFile) ? platformFile : new URL('../src/map/MapEventsDeck.ts', import.meta.url);
+  const source = transformSync(readFileSync(entry, 'utf8'), { loader: 'ts', format: 'cjs' }).code;
   const loaded: string[] = [], module = { exports: {} as Record<string, unknown> };
   runInNewContext(source, { module, exports: module.exports, require(id: string) {
     if (id === 'expo') return { isRunningInExpoGo: () => expoGo };
     if (id === 'react-native') return { Platform: { OS: os } };
     loaded.push(id);
-    if (id === './MapEventsCarouselExpoIOS') return { MapEventsCarouselExpoIOS: 'isolated' };
+    if (id === './MapEventsCarouselIOS') return { MapEventsCarouselIOS: 'isolated' };
     if (id === './MapEventsCarousel') return { MapEventsCarousel: 'normal' };
     throw Error(id);
   } });
   return { renderer: module.exports.MapEventsCarousel, loaded };
 }
 
-test('only iOS Expo Go loads the responder carousel without mounting the Worklets component', () => {
-  assert.deepEqual(route('ios', true), { renderer: 'isolated', loaded: ['./MapEventsCarouselExpoIOS'] });
-  for (const [platform, go] of [['ios', false], ['android', true], ['web', false]] as const) {
+test('iOS selects the responder carousel without loading the Worklets component in either binary', () => {
+  assert.equal(route('ios', false).renderer, 'isolated', 'An iOS build installed from Xcode must also avoid the Worklets carousel');
+  for (const go of [false, true]) assert.deepEqual(route('ios', go), { renderer: 'isolated', loaded: ['./MapEventsCarouselIOS'] });
+  for (const [platform, go] of [['android', true], ['android', false], ['web', false]] as const) {
     assert.deepEqual(route(platform, go), { renderer: 'normal', loaded: ['./MapEventsCarousel'] });
   }
 });
@@ -80,11 +83,72 @@ test('responder repeatedly closes by drag and reopens by tap or swipe with valid
   assert.deepEqual(selected, []);
 });
 
-test('selection follows a settled swipe, while newer pins and reordered data invalidate old callbacks', () => {
+test('a released swipe selects the camera destination before the rail settles', () => {
+  const { carousel, rail, selected } = mount();
+  carousel.begin('horizontal'); carousel.drag(-240, 0); carousel.finish(-200, 0, false);
+  assert.deepEqual(selected, ['b'], 'Camera focus and rail movement must start together');
+  rail.flush();
+  assert.deepEqual(selected, ['b'], 'A finished spring does not ask the camera to move again');
+});
+
+test('a side tap only centers the card, and details open only after the tapped card is centered', () => {
+  const { carousel, rail, selected } = mount();
+  assert.equal(carousel.tapCard('a'), true);
+  assert.equal(carousel.tapCard('b'), false);
+  assert.deepEqual(selected, ['b']);
+  rail.step(.9);
+  assert.equal(carousel.tapCard('b'), false, 'A tap during travel must not open details');
+  rail.flush();
+  assert.equal(carousel.tapCard('b'), true);
+  assert.equal(carousel.tapCard('a'), false);
+  rail.flush();
+  assert.deepEqual(selected, ['b', 'a']);
+  assert.equal(carousel.tapCard('a'), true);
+  carousel.hide();
+  assert.equal(carousel.tapCard('b'), false);
+  assert.equal(carousel.tapCard('removed'), false);
+});
+
+test('rapid reversals, a cancelled swipe and closing the deck keep the latest camera destination', () => {
+  const { carousel, morph, rail, selected } = mount();
+  carousel.begin('horizontal'); carousel.drag(-240, 0); carousel.finish(-200, 0, false);
+  const stale = rail.staleCallback();
+  carousel.begin('horizontal'); carousel.drag(200, 0); carousel.finish(220, 0, false);
+  assert.deepEqual(selected, ['b', 'a']);
+  carousel.sync({ ...initial, activeIndex: 1 });
+  stale?.();
+  rail.flush();
+  assert.equal(rail.read(), 0, 'An acknowledgement of the previous swipe cannot reverse the newer one');
+  carousel.sync(initial);
+  carousel.begin('horizontal'); carousel.drag(-210, 0); carousel.finish(0, 0, true);
+  rail.flush();
+  assert.equal(rail.read(), 0);
+  assert.deepEqual(selected, ['b', 'a']);
+  carousel.begin('horizontal'); carousel.drag(-180, 0); carousel.finish(-130, 0, false);
+  carousel.begin('vertical'); carousel.drag(0, 75); carousel.finish(0, 100, false);
+  morph.flush(); rail.flush();
+  carousel.show(); morph.flush();
+  assert.equal(rail.read(), 1);
+  assert.deepEqual(selected, ['b', 'a', 'b'], 'Close and reopen must not send a new focus');
+});
+
+test('acknowledging a swipe selection does not cancel the next drag', () => {
+  const { carousel, rail, selected } = mount();
+  carousel.begin('horizontal'); carousel.drag(-240, 0); carousel.finish(-200, 0, false);
+  rail.step(.92);
+  carousel.begin('horizontal');
+  carousel.sync({ ...initial, activeIndex: 1 });
+  carousel.drag(-250, 0); carousel.finish(-200, 0, false);
+  rail.flush();
+  assert.equal(rail.read(), 2);
+  assert.deepEqual(selected, ['b', 'c']);
+});
+
+test('newer pins and reordered data invalidate old rail callbacks', () => {
   const { carousel, morph, rail, selected, displays } = mount();
   assert.equal(carousel.claim(-40, 4, 1), 'horizontal');
   carousel.begin('horizontal'); carousel.drag(-240, 0); carousel.finish(-200, 0, false);
-  assert.deepEqual(selected, []);
+  assert.deepEqual(selected, ['b']);
   rail.flush();
   assert.deepEqual(selected, ['b']);
   carousel.sync({ ...initial, activeIndex: 1 });
@@ -97,7 +161,7 @@ test('selection follows a settled swipe, while newer pins and reordered data inv
   assert.equal(morph.read(), 1);
   assert.equal(rail.read(), 3);
   assert.equal(displays.at(-1)?.focal, 3);
-  assert.deepEqual(selected, ['b']);
+  assert.deepEqual(selected, ['b', 'c']);
   carousel.sync({ ...initial, ids: ['d', 'a', 'c'], activeIndex: 0, pinRevision: 1 });
   rail.flush();
   assert.equal(rail.read(), 0);
@@ -115,6 +179,6 @@ test('small and cancelled drags restore the previous presentation and disposed m
   carousel.dispose();
   stale?.();
   carousel.show();
-  assert.deepEqual(selected, []);
+  assert.deepEqual(selected, ['b']);
   assert.deepEqual(collapsed, []);
 });

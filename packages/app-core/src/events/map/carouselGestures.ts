@@ -59,6 +59,12 @@ export function carouselNeedsSettle(progress: number, target: number) {
   return Math.abs(progress - target) > .001;
 }
 
+export function carouselCardTap(index: number, position: number, destination: number) {
+  'worklet';
+  if (index !== destination) return 'select';
+  return carouselNeedsSettle(position, index) ? 'ignore' : 'open';
+}
+
 export function carouselPresentationSpring(target: number, releaseVelocity?: number) {
   'worklet';
   const slowRelease = releaseVelocity !== undefined && Math.abs(releaseVelocity) < 1.2;

@@ -1,5 +1,5 @@
 import {
-  carouselAxis, carouselNeedsSettle, carouselPresentationSpring, carouselRebase,
+  carouselAxis, carouselCardTap, carouselNeedsSettle, carouselPresentationSpring, carouselRebase,
   carouselReleaseTarget, clampCarousel, MAP_RAIL_SPRING,
 } from '@packages/app-core/events/map/carouselGestures';
 
@@ -19,10 +19,10 @@ type Setup = {
   travel: number;
   reduced: boolean;
 };
-type Drag = { axis: AxialDrag; progress: number; position: number; target: number };
+type Drag = { axis: AxialDrag; progress: number; position: number; target: number; destination: number };
 export type MapCarouselDisplay = { collapsed: boolean; focal: number; windowIndex: number; destination: number };
 
-// The iOS Expo Go port uses RN's responder and Animated JS clocks. Keep the
+// The iOS carousel uses RN's responder and Animated JS clocks. Keep the
 // gesture and selection state out of render and expose only discrete changes.
 export function createMapCarouselResponder(
   initial: Setup,
@@ -32,7 +32,7 @@ export function createMapCarouselResponder(
   notify: { display(value: MapCarouselDisplay): void; collapse(value: boolean): void; select(id: string): void },
 ) {
   let live = false, setup = initial;
-  let target = Number(!initiallyCollapsed), positionToken = 0, manual = false, drag: Drag | undefined;
+  let target = Number(!initiallyCollapsed), positionToken = 0, localSelection: string | undefined, drag: Drag | undefined;
   let shown: MapCarouselDisplay = {
     collapsed: initiallyCollapsed, focal: initial.activeIndex, windowIndex: initial.activeIndex, destination: initial.activeIndex,
   };
@@ -59,29 +59,35 @@ export function createMapCarouselResponder(
     const token = ++positionToken;
     const id = setup.ids[index];
     if (!id) return;
-    manual = select;
     publish({ destination: index });
     const complete = () => {
       if (!live || token !== positionToken || setup.ids[index] !== id) return;
       publish({ focal: index, windowIndex: index });
-      if (select) notify.select(id);
     };
     if (setup.reduced || !carouselNeedsSettle(rail.read(), index)) {
       rail.snap(index);
       complete();
     } else rail.animate(index, { ...MAP_RAIL_SPRING, velocity }, complete);
+    // A confirmed swipe owns the new pin immediately. A spring finishing
+    // later must not move the camera a second time or restore a superseded pin.
+    if (select && id !== (localSelection ?? setup.ids[setup.activeIndex])) {
+      localSelection = id;
+      notify.select(id);
+    }
   };
   const snapRail = (index: number) => {
     positionToken++;
-    manual = false;
     rail.snap(index);
     publish({ focal: index, windowIndex: index, destination: index });
   };
   const open = (velocity?: number) => {
-    if (morph.read() <= .04) snapRail(setup.activeIndex);
-    else if (!manual && shown.destination !== setup.activeIndex) settleRail(setup.activeIndex);
+    const index = localSelection === undefined ? setup.activeIndex : setup.ids.indexOf(localSelection);
+    const selected = index === -1 ? setup.activeIndex : index;
+    if (morph.read() <= .04) snapRail(selected);
+    else if (shown.destination !== selected) settleRail(selected);
     setTarget(1, velocity);
   };
+  const canOpenCard = () => live && !drag && target === 1 && morph.read() >= .9;
   return {
     activate() { live = true; },
     dispose() {
@@ -96,7 +102,13 @@ export function createMapCarouselResponder(
       setup = next;
       const pin = next.pinRevision !== previous.pinRevision;
       const changed = next.ids.length !== previous.ids.length || next.ids.some((id, i) => previous.ids[i] !== id);
+      const acknowledged = localSelection !== undefined && next.ids[next.activeIndex] === localSelection;
+      // React may acknowledge the first of two fast swipes before the last
+      // one. Only the matching acknowledgement or an explicit pin can win.
+      if (!pin && !changed && localSelection !== undefined && !acknowledged) return;
+      if (pin || changed || acknowledged) localSelection = undefined;
       if (!live || !next.ids[next.activeIndex] || (!pin && !changed && next.activeIndex === previous.activeIndex)) return;
+      if (acknowledged && !pin && !changed) return;
       if (pin || changed || drag?.axis === 'horizontal') drag = undefined;
       if (changed) {
         positionToken++;
@@ -126,15 +138,12 @@ export function createMapCarouselResponder(
     },
     begin(axis: AxialDrag) {
       if (!live) return;
-      drag = { axis, progress: morph.read(), position: rail.read(), target };
+      drag = { axis, progress: morph.read(), position: rail.read(), target, destination: shown.destination };
       if (axis === 'vertical') {
         morph.stop();
-        const index = indexInRange(Math.round(rail.read()));
-        publish({ focal: index });
-        settleRail(index, 0, manual && index !== setup.activeIndex);
+        publish({ focal: shown.destination });
       } else {
         positionToken++;
-        manual = false;
         rail.stop();
       }
     },
@@ -151,14 +160,15 @@ export function createMapCarouselResponder(
       drag = undefined;
       if (!live || !origin) return;
       if (origin.axis === 'horizontal') {
-        const velocity = !cancelled && Number.isFinite(vx) ? clampCarousel(-vx / setup.stride, -5, 5) : 0;
+        if (cancelled) { settleRail(origin.destination); return; }
+        const velocity = Number.isFinite(vx) ? clampCarousel(-vx / setup.stride, -5, 5) : 0;
         const page = indexInRange(Math.round(origin.position));
-        const next = Math.round(cancelled ? origin.position : rail.read() + velocity * .12);
-        settleRail(clampCarousel(next, Math.max(0, page - 1), indexInRange(page + 1)), velocity, !cancelled);
+        const next = Math.round(rail.read() + velocity * .12);
+        settleRail(clampCarousel(next, Math.max(0, page - 1), indexInRange(page + 1)), velocity, true);
       } else {
         const velocity = !cancelled && Number.isFinite(vy) ? -vy / setup.travel : 0;
         const next = cancelled ? origin.target : carouselReleaseTarget(origin, morph.read(), velocity, setup.travel);
-        if (next === 1 && !manual) open(velocity);
+        if (next === 1) open(velocity);
         else setTarget(next, velocity);
       }
     },
@@ -168,6 +178,14 @@ export function createMapCarouselResponder(
       const index = indexInRange(setup.activeIndex + delta);
       if (live && target === 1 && !drag && index !== setup.activeIndex) settleRail(index, 0, true);
     },
-    canOpenCard() { return live && !drag && target === 1 && morph.read() >= .9; },
+    canOpenCard,
+    tapCard(id: string) {
+      if (!canOpenCard()) return false;
+      const index = setup.ids.indexOf(id);
+      if (index < 0) return false;
+      const action = carouselCardTap(index, rail.read(), shown.destination);
+      if (action === 'select') settleRail(index, 0, true);
+      return action === 'open';
+    },
   };
 }

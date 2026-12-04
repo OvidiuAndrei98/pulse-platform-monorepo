@@ -139,14 +139,31 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   assert.ok(await evaluate(`(() => {const r=${selector('map-events-tray')}.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+20)?.classList.contains('maplibregl-canvas')})()`),'Collapsed cards leave the map interactive');
   await capture((next?'next-':'')+'map-collapsed-tray');
   await pressToggle(); await waitOpen(first);
-  const rightPeek = await evaluate(`(() => {const r=${selector(second)}.getBoundingClientRect();return {x:r.left+8,y:r.top+80}})()`);
+  const peekPoint = (id, side) => evaluate(`(() => {
+    const r=${selector(id)}.getBoundingClientRect();
+    return {x:${side === 'right' ? 'r.left+8' : 'r.right-8'},y:r.top+80};
+  })()`);
+  const tapPoint = async point => {
+    await call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+  };
+  const rightPeek = await peekPoint(second, 'right');
   assert.ok(Math.abs(original.viewport-rightPeek.x+8-20)<1, JSON.stringify(rightPeek));
-  await call('Input.dispatchMouseEvent',{type:'mousePressed',...rightPeek,button:'left',clickCount:1});
-  await call('Input.dispatchMouseEvent',{type:'mouseReleased',...rightPeek,button:'left',clickCount:1});
+  await tapPoint(rightPeek);
+  await until(`${centred(second)} || ${dialog}`);
+  assert.equal(await evaluate(`Boolean(${dialog})`),false,'The right peek selects its card instead of opening details');
+  await waitOpen(second);
+  await until(`${pin(2)}?.getAttribute('aria-pressed')==='true'`);
+  await click(second);
   await until(`${dialog}?.textContent.includes('Map event 2')`);
   await delay(650);
   await closeDetails();
+  await waitOpen(second);
+  await tapPoint(await peekPoint(first, 'left'));
+  await until(`${centred(first)} || ${dialog}`);
+  assert.equal(await evaluate(`Boolean(${dialog})`),false,'The left peek selects its card instead of opening details');
   await waitOpen(first);
+  await until(`${pin(1)}?.getAttribute('aria-pressed')==='true'`);
   await delay(350);
   await call('Emulation.setTouchEmulationEnabled', {enabled:true});
   const panSamples = [];

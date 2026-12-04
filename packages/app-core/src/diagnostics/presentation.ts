@@ -25,10 +25,24 @@ const failureLabels: Record<HandledFailure['failure'], [string, string]> = {
   fulfillment_missing: ['Plată confirmată, biletul nu apare în răspunsul actualizat', 'Payment confirmed, ticket missing from refreshed response'],
 };
 export function diagnosticTitle(report: ErrorReport, ro: boolean) {
+  if (report.nativeCrash) return ro ? 'Crash nativ' : 'Native crash';
   return report.operation ? operationLabels[report.operation][ro ? 0 : 1] : `${report.errorType} · ${report.category}`;
 }
 export function diagnosticFailure(report: ErrorReport, ro: boolean) {
   return report.failure ? failureLabels[report.failure][ro ? 0 : 1] + (report.httpStatus ? ` · HTTP ${report.httpStatus}` : '') : '';
+}
+
+export function diagnosticStack(report: ErrorReport, ro: boolean) {
+  if (report.nativeCrash) {
+    const { signal, exceptionType, frames } = report.nativeCrash;
+    const signalLabel = ({ 4: 'SIGILL', 5: 'SIGTRAP', 6: 'SIGABRT', 8: 'SIGFPE', 10: 'SIGBUS', 11: 'SIGSEGV' } as Record<number, string>)[signal];
+    const unknown = ro ? 'necunoscut' : 'unknown';
+    const header = `MetricKit · ${ro ? 'Semnal' : 'Signal'} ${signalLabel ?? (signal || unknown)} · ${ro ? 'Excepție' : 'Exception'} ${exceptionType || unknown}`;
+    const stack = frames.map(({ imageUuid, offset }) => `${imageUuid} + 0x${offset.toString(16)}`).join('\n');
+    return `${header}\n${stack || (ro ? 'Fără cadre native disponibile' : 'No native frames available')}`;
+  }
+  return report.frames.map(f => `${f.function} (${f.file}:${f.line}:${f.column})`).join('\n') ||
+    (ro ? 'Fără stack disponibil' : 'No stack available');
 }
 
 /** Counts cover the loaded pages only; exports keep every original report. */

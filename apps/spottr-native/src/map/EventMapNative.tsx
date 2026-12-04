@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
 import type { MapRef, CameraRef, StyleSpecification } from '@maplibre/maplibre-react-native';
 import { MapPin } from 'lucide-react-native';
 import darkStyle from '@packages/app-core/events/map/openFreeMapDark.json';
@@ -18,7 +18,8 @@ export function EventMapNative(props: EventMapProps) {
   const { Map: MapView, Camera, Marker } = require('@maplibre/maplibre-react-native') as typeof import('@maplibre/maplibre-react-native');
   const {copy}=usePreferences();
   const map=useRef<MapRef>(null),camera=useRef<CameraRef>(null),latest=useRef(props);latest.current=props;
-  const [level,setLevel]=useState(props.zoom),[ready,setReady]=useState(false),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0),[height,setHeight]=useState(844);
+  const [level,setLevel]=useState(props.zoom),[ready,setReady]=useState(false),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0);
+  const size=useRef({width:0,height:0}), cameraIntent=useRef(0);
   useEffect(()=>{props.onErrorChange?.(failed);},[failed,props.onErrorChange]);
   const reduced=useRef(false),revision=useRef(0),nativeReady=useRef(false),mounted=useRef(true),activeAttempt=useRef(0);
   useEffect(()=>{
@@ -49,22 +50,50 @@ export function EventMapNative(props: EventMapProps) {
   };
   useEffect(()=>{void updatePoint();},[props.selected,selected?.latitude,selected?.longitude,ready,attempt]);
   useEffect(()=>{
+    cameraIntent.current++;
     if(ready)camera.current?.easeTo({center:[props.center.longitude,props.center.latitude],zoom:props.zoom,duration:reduced.current?0:250});
   },[ready,props.center.latitude,props.center.longitude,props.zoom]);
   useEffect(()=>{
-    if(!ready||!props.focus)return;
-    const event=props.events.find(event=>event.id===props.focus?.id);
+    const request=props.focus, view=map.current, control=camera.current;
+    if(!ready||!view||!control||!request||request.id!==props.selected)return;
+    const event=props.events.find(event=>event.id===request.id);
     if(!event||!validCoordinate(event as Coordinate))return;
-    camera.current?.flyTo({center:[event.longitude!,event.latitude!],zoom:Math.max(18,level),pitch:50,
-      padding:{top:Math.min(80,height*.12),right:36,bottom:Math.min((props.attributionBottom??0)+24,height-80),left:36},duration:reduced.current?0:550});
-  },[ready,props.focus?.id,props.focus?.revision]);
+    const zoom=Math.max(18,level), height=size.current.height||844, duration=reduced.current?0:550;
+    const center:[number,number]=[event.longitude!,event.latitude!];
+    const padding={top:Math.min(80,height*.12),right:36,bottom:Math.max(0,Math.min((props.attributionBottom??0)+24,height-80)),left:36};
+    if(Platform.OS!=='ios'){control.flyTo({center,zoom,pitch:50,padding,duration});return;}
+    const intent=++cameraIntent.current;
+    const current=()=>mounted.current&&nativeReady.current&&intent===cameraIntent.current&&attempt===activeAttempt.current&&view===map.current
+      &&latest.current.focus?.revision===request.revision&&latest.current.selected===request.id;
+    // Verify the visible pin, not the requested camera settings. On a missed
+    // flight, try one direct movement. On replacement or manual pan, do nothing.
+    const verifyPin=async()=>{
+      if(!current())return;
+      try{
+        const coordinate=selectedRef.current;
+        const [x,y]=await view.project(coordinate?[coordinate.longitude,coordinate.latitude]:center);
+        const {width,height}=size.current;
+        const safeBottom=height-(latest.current.attributionBottom??0);
+        if(!current()||!width||safeBottom<=padding.top+48)return;
+        if(x>=24&&x<=width-24&&y>=padding.top+24&&y<=safeBottom-24)return;
+        await control.setStop({center,zoom,pitch:45,padding:{top:1,bottom:1,left:0,right:0},
+          duration:reduced.current?0:240,easing:'ease'});
+      }catch{ /* The native view can be detached while the command is in flight. */ }
+    };
+    try {
+      void control.setStop({center,zoom,pitch:50,padding,duration,easing:'fly'}).catch(()=>{});
+    } catch { return; }
+    const timer=setTimeout(()=>void verifyPin(),duration+80);
+    return()=>{cameraIntent.current++;clearTimeout(timer);};
+  },[ready,attempt,props.focus?.id,props.focus?.revision,props.selected]);
   return <>
     <MapView key={attempt} ref={map} testID="event-map" style={StyleSheet.absoluteFill}
       mapStyle={darkStyle as unknown as StyleSpecification} attribution={true} attributionPosition={{left:4,bottom:props.attributionBottom??112}} logo={false}
-      onLayout={event=>setHeight(event.nativeEvent.layout.height)}
+      onLayout={event=>{size.current=event.nativeEvent.layout;}}
       onPress={()=>props.onSelect(null)}
       onDidFinishLoadingMap={()=>{if(!mounted.current||attempt!==activeAttempt.current)return;nativeReady.current=true;setReady(true);setFailed(false);void updatePoint();}}
       onDidFailLoadingMap={()=>{if(!mounted.current||attempt!==activeAttempt.current)return;nativeReady.current=false;revision.current++;setReady(false);setFailed(true);latest.current.onSelectedPoint(null);}}
+      onRegionWillChange={event=>{if(event.nativeEvent.userInteraction&&attempt===activeAttempt.current)cameraIntent.current++;}}
       onRegionIsChanging={()=>{void updatePoint();}}
       onRegionDidChange={event=>{if(!mounted.current||attempt!==activeAttempt.current)return;const view=event.nativeEvent;setLevel(view.zoom);props.onViewport({latitude:view.center[1],longitude:view.center[0]},view.zoom);void updatePoint();}}>
       <Camera ref={camera} initialViewState={{center:[props.center.longitude,props.center.latitude],zoom:props.zoom,pitch:45}} minZoom={3} maxZoom={20}/>

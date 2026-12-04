@@ -9,10 +9,11 @@ import * as geometry from '@packages/app-core/maps/geometry';
 
 // Run the actual component's effects and native callbacks. The bridge can throw
 // before it returns a promise, just like MapLibre's findNodeHandle(ref).
-function mount(project: (coordinate: number[]) => Promise<number[]>) {
+function mount(project: (coordinate: number[]) => Promise<number[]>, options: { ios?: boolean } = {}) {
   const slots: any[] = [], effects: (() => void)[] = [], points: any[] = [];
+  const checks = new Set<() => void>(), cameraStops: any[] = [];
   let cursor = 0, tree: any;
-  const native = { project }, camera = { easeTo() {}, flyTo() {} };
+  const native = { project }, camera = { easeTo() {}, flyTo(stop: unknown) { cameraStops.push(stop); }, async setStop(stop: unknown) { cameraStops.push(stop); } };
   const props: any = { events: [{id:'a',latitude:44,longitude:26}, {id:'b',latitude:45,longitude:27}],
     center:{latitude:44,longitude:26}, zoom:18, location:null, selected:'a',
     onSelect() {}, onViewport() {}, onSelectedPoint:(point: any)=>points.push(point) };
@@ -33,7 +34,7 @@ function mount(project: (coordinate: number[]) => Promise<number[]>) {
         });
       },
     },
-    'react-native':{AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:()=>({remove(){}})},StyleSheet:{absoluteFill:{},create:(v:any)=>v},View:'View'},
+    'react-native':{Platform:{OS:options.ios?'ios':'android'},AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:()=>({remove(){}})},StyleSheet:{absoluteFill:{},create:(v:any)=>v},View:'View'},
     '@maplibre/maplibre-react-native':{Map:'Map',Camera:'Camera',Marker:'Marker'},
     'lucide-react-native':{MapPin:'MapPin'},
     '@packages/app-core/events/map/openFreeMapDark.json':{},
@@ -44,7 +45,8 @@ function mount(project: (coordinate: number[]) => Promise<number[]>) {
   };
   const module={exports:{} as any};
   const code=transformSync(readFileSync(new URL('../src/map/EventMapNative.tsx',import.meta.url),'utf8'),{loader:'tsx',format:'cjs',jsx:'transform'}).code;
-  runInNewContext(code,{module,exports:module.exports,require:(id:string)=>{assert.ok(id in deps,id);return deps[id];}});
+  runInNewContext(code,{module,exports:module.exports,require:(id:string)=>{assert.ok(id in deps,id);return deps[id];},
+    setTimeout:(check:()=>void)=>{checks.add(check);return check;},clearTimeout:(check:()=>void)=>checks.delete(check)});
   function elements(node:any):any[]{return Array.isArray(node)?node.flatMap(elements):React.isValidElement(node)?[node,...elements((node.props as any).children)]:[];}
   const render=(patch={})=>{
     Object.assign(props,patch);cursor=0;tree=module.exports.EventMapNative(props);
@@ -56,7 +58,8 @@ function mount(project: (coordinate: number[]) => Promise<number[]>) {
   const retry=()=>{elements(tree).find(el=>el.type==='Feedback').props.retry();render();};
   const unmount=()=>{for(const slot of slots)if(typeof slot?.cleanup==='function')slot.cleanup();};
   render();
-  return{render,map,load,retry,unmount,points,hasLocalFailure:()=>elements(tree).some(el=>el.type==='Feedback')};
+  return{render,map,load,retry,unmount,points,cameraStops,runFocusChecks:()=>{for(const check of [...checks]){checks.delete(check);check();}},
+    hasLocalFailure:()=>elements(tree).some(el=>el.type==='Feedback')};
 }
 const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
 const latest=(points:any[])=>JSON.parse(JSON.stringify(points.at(-1)));
@@ -117,5 +120,33 @@ test('a containing map screen owns the single notice while the native renderer s
   assert.equal(typeof ui.map().onRegionDidChange,'function','The map and its native callbacks stay present');
   ui.load();
   assert.deepEqual(changes,[false,true,false],'Successful loading clears the parent notice');
+  ui.unmount();
+});
+
+test('the installed iOS map refocuses the latest card if its pin ends up outside the visible map', async()=>{
+  let visible = false;
+  const ui=mount(async()=>visible?[195,340]:[195,-120],{ios:true});
+  ui.map().onLayout({nativeEvent:{layout:{width:390,height:844}}});
+  ui.load();
+  ui.render({selected:'b',focus:{id:'b',revision:1},attributionBottom:240});
+  ui.render({selected:'a',focus:{id:'a',revision:2}});
+  assert.deepEqual(ui.cameraStops.map(stop=>Array.from(stop.center)),[[27,45],[26,44]]);
+  ui.runFocusChecks();await flush();
+  assert.deepEqual(ui.cameraStops.map(stop=>Array.from(stop.center)),[[27,45],[26,44],[26,44]]);
+  ui.runFocusChecks();await flush();
+  assert.equal(ui.cameraStops.length,3,'Only one correction, and only for the latest destination');
+
+  visible=true;
+  ui.render({selected:'b',focus:{id:'b',revision:3}});
+  ui.runFocusChecks();await flush();
+  assert.equal(ui.cameraStops.length,4,'A visible pin does not need a second camera movement');
+
+  visible=false;
+  ui.render({selected:'a',focus:{id:'a',revision:4}});
+  ui.map().onRegionWillChange({nativeEvent:{userInteraction:true}});
+  ui.runFocusChecks();await flush();
+  assert.equal(ui.cameraStops.length,5,'Dragging the map manually cancels a pending check');
+  ui.render({selected:'b',focus:{id:'a',revision:5}});
+  assert.equal(ui.cameraStops.length,5,'A stale focus command cannot move the map away from the tapped pin');
   ui.unmount();
 });

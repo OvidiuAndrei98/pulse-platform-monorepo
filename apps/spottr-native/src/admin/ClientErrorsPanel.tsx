@@ -8,7 +8,7 @@ import { Text } from "../ui/Text";
 import { Button, Feedback, Loading } from "../ui/common";
 import { parseErrorPage } from "@packages/app-core/diagnostics/report";
 import { exportClientErrors } from "./exportClientErrors";
-import { diagnosticTitle, diagnosticFailure, groupDiagnosticReports } from '@packages/app-core/diagnostics/presentation';
+import { diagnosticTitle, diagnosticFailure, diagnosticStack, groupDiagnosticReports } from '@packages/app-core/diagnostics/presentation';
 import { diagnosticsEnabled } from '../diagnostics/runtime';
 
 export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
@@ -71,7 +71,7 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
               : "Technical reports from the last 30 days. Raw messages and personal data are excluded."}
           </Text>
           {!diagnosticsEnabled && <Text style={{ color: '#aaa', fontSize: 12 }}>
-            {ro ? 'Raportarea automată este oprită în acest build de dezvoltare. Lista arată în continuare rapoartele primite de la alte dispozitive.' : 'Automatic reporting is disabled in this development build. Reports received from other devices still appear here.'}
+            {ro ? 'Raportarea JavaScript este oprită în acest build. Lista arată în continuare rapoartele primite.' : 'JavaScript reporting is disabled in this build. Received reports still appear here.'}
           </Text>}
           <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
             {["", "ios", "android", "web"].map((value) => (
@@ -136,7 +136,7 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
                 {count > 1 && <Text style={{ color: '#ff0044', fontSize: 12 }}>{ro ? `${count} apariții în rapoartele încărcate` : `${count} occurrences in loaded reports`}</Text>}
                 <Text style={{ color: "#aaa", fontSize: 12 }}>
                   {row.platform} · v{row.appVersion} ({row.buildVersion}) · OS{" "}
-                  {row.osVersion} · {row.screen}
+                  {row.osVersion}{row.nativeCrash ? '' : ` · ${row.screen}`}
                 </Text>
                 <Text style={{ color: "#aaa", fontSize: 12 }}>
                   {new Date(row.occurredAt).toLocaleString(
@@ -155,17 +155,11 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
                 </Pressable>
                 {detail === row.id && (
                   <>
-                    <Text selectable style={{ color: "#ccc", fontSize: 11 }}>
+                    {!!row.breadcrumbs.length && <Text selectable style={{ color: "#ccc", fontSize: 11 }}>
                       {row.breadcrumbs.join(" → ")}
-                    </Text>
+                    </Text>}
                     <Text selectable style={{ color: "#ccc", fontSize: 11 }}>
-                      {row.frames
-                        .map(
-                          (f) =>
-                            `${f.function} (${f.file}:${f.line}:${f.column})`,
-                        )
-                        .join("\n") ||
-                        (ro ? "Fără stack disponibil" : "No stack available")}
+                      {diagnosticStack(row, ro)}
                     </Text>
                     <Text selectable style={{ color: "#aaa", fontSize: 10 }}>
                       ID: {row.id}

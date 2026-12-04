@@ -57,7 +57,7 @@ function createTrack(initial: number): MapCarouselMotionValue & {
   };
 }
 
-export function MapEventsCarouselExpoIOS(props: MapCarouselProps) {
+export function MapEventsCarouselIOS(props: MapCarouselProps) {
   const { events, activeIndex, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision } = props;
   const { copy, language } = usePreferences('copy');
   const { reduced, solid } = useSystemMotion();
@@ -205,7 +205,7 @@ export function MapEventsCarouselExpoIOS(props: MapCarouselProps) {
                   if (e.nativeEvent.actionName === 'previousEvent') controller.step(-1);
                   if (e.nativeEvent.actionName === 'hideEvents') { focusPill.current = true; controller.hide(); }
                 }}
-                onPress={() => { if (controller.canOpenCard()) props.onOpen(event); }} style={styles.cardAction} />
+                onPress={() => { if (controller.tapCard(event.id)) props.onOpen(event); }} style={styles.cardAction} />
               <Animated.View pointerEvents="none" style={[styles.rim, curved, { borderRadius: bounds.borderRadius, opacity: geometry.artOpacity }]} />
             </Animated.View>
           </Animated.View>

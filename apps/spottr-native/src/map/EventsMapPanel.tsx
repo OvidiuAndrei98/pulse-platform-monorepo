@@ -19,42 +19,54 @@ import { GlassButtonGroup } from '../ui/GlassButtonGroup';
 import { GlassPressable } from '../ui/GlassPressable';
 import { GlassSurface } from '../ui/GlassSurface';
 
+type MapSelection = { id: string | null; source: 'rail' | 'pin' | 'catalog'; revision: number; pinRevision: number };
+
 export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, error, retry,toolbarHeight=44,onLocationChange }: { events: Event[]; cityCenter?: Coordinate | null; distance: number; onOpen: (event: Event) => void; loading: boolean; error: boolean; retry: () => void;toolbarHeight?:number;onLocationChange?:(coordinate:readonly[number,number])=>void }) {
   const { copy, language } = usePreferences(), [location, setLocation] = useState<Coordinate | null>(null);
   const [camera, setCamera] = useState({ center: cityCenter ?? DEFAULT_CENTER, zoom: 12 });
-  const [selected, setSelected] = useState<string | null>(null), [point, setPoint] = useState<Point | null>(null), [previewHeight, setPreviewHeight] = useState(150);
+  const [selection, setSelection] = useState<MapSelection>({ id: null, source: 'catalog', revision: 0, pinRevision: 0 });
+  const selected = selection.id;
+  const [point, setPoint] = useState<Point | null>(null), [previewHeight, setPreviewHeight] = useState(150);
   const [locating, setLocating] = useState(false), [locationError, setLocationError] = useState('');
   const [mapFailed, setMapFailed] = useState(false), [mapAttempt, setMapAttempt] = useState(0);
-  const viewport = useRef(camera), generation = useRef(0), pending = useRef(false);
+  const viewport = useRef(camera), generation = useRef(0), pending = useRef(false), cameraIntent = useRef(0);
   const dimensions = useWindowDimensions(), [width, setWidth] = useState(dimensions.width);
   const [collapsed,setCollapsed]=useState(false);
-  const [pinRevision, setPinRevision] = useState(0);
-  const [focus,setFocus]=useState<{id:string;revision:number}|null>(null);
   const mapEvents = useMemo(() => events.filter(event => validCoordinate(event as Coordinate)), [events]);
   const carousel = Platform.OS !== 'web' || dimensions.width < 768;
   const previousIndex = useRef(0);
   const activeIndex = carouselIndex(mapEvents, selected, previousIndex.current);
   const activeId = mapEvents[activeIndex]?.id ?? null;
+  const focus = selection.source === 'rail' && selected && selected === activeId
+    ? { id: selected, revision: selection.revision } : null;
   const inset = useSafeAreaInsets(), controlTop = Math.max(24, inset.top)+toolbarHeight+12;
   const bottom = (Platform.OS === 'ios' ? iosTabBarBottom(inset.bottom) : tabBarBottom) + tabBarHeight + 12;
   const railHeight = mapCarouselHeight(dimensions.fontScale);
   const choose = (id: string, focusMap = false) => {
-    if (activeId === id) return;
-    setSelected(id);
-    if(focusMap)setFocus(current=>({id,revision:(current?.revision??0)+1}));
+    if (focusMap) cameraIntent.current++;
+    setSelection(current => current.id === id ? current
+      : { ...current, id, source: focusMap ? 'rail' : 'catalog', revision: current.revision + 1 });
+  };
+  const selectPin = (id: string | null) => {
+    cameraIntent.current++;
+    setSelection(current => ({ id, source: 'pin', revision: current.revision + 1,
+      pinRevision: current.pinRevision + Number(Boolean(id && carousel)) }));
+    setPoint(null);
   };
   useLayoutEffect(() => {
     if (carousel && activeId) {
       previousIndex.current = activeIndex;
-      if (activeId !== selected) setSelected(activeId);
-    } else if (!carousel && selected && !mapEvents.some(event => event.id === selected)) setSelected(null);
+      if (activeId !== selected) setSelection(current => current.id === selected ? { ...current, id: activeId, source: 'catalog' } : current);
+    } else if (selected && !mapEvents.some(event => event.id === selected)) {
+      setSelection(current => current.id === selected ? { ...current, id: null, source: 'catalog' } : current);
+    }
   }, [activeId, activeIndex, carousel, mapEvents, selected]);
   useEffect(() => () => { generation.current++; pending.current = false; }, []);
   useEffect(() => { setCamera({ center: cityCenter ?? location ?? DEFAULT_CENTER, zoom: zoomForDistance(distance) }); }, [cityCenter?.latitude, cityCenter?.longitude, distance]);
   const locate = async () => {
     if (pending.current) return;
     pending.current = true; setLocating(true); setLocationError('');
-    const version = generation.current;
+    const version = generation.current, intent = ++cameraIntent.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const result = await Promise.race([
@@ -66,7 +78,14 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('feedback.locationTimeout')), 15_000); }),
       ]);
       if (!validCoordinate(result.coords)) throw new Error('feedback.locationUnavailable');
-      if (version === generation.current) { setLocation(result.coords);onLocationChange?.([result.coords.latitude,result.coords.longitude]); setCamera({ center: result.coords, zoom: viewport.current.zoom }); }
+      if (version === generation.current) {
+        setLocation(result.coords);
+        onLocationChange?.([result.coords.latitude,result.coords.longitude]);
+        if (intent === cameraIntent.current) {
+          setSelection(current => current.source === 'rail' ? { ...current, source: 'catalog' } : current);
+          setCamera({ center: result.coords, zoom: viewport.current.zoom });
+        }
+      }
     } catch (cause) {
       if (version === generation.current) setLocationError(cause instanceof Error && ['feedback.locationDenied', 'feedback.locationTimeout'].includes(cause.message) ? cause.message : 'feedback.locationUnavailable');
     } finally {
@@ -75,16 +94,18 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
     }
   };
   useEffect(() => { void locate(); }, []);
-  const changeZoom = (delta: number) => setCamera({ center: viewport.current.center, zoom: Math.max(3, Math.min(20, viewport.current.zoom + delta)) });
+  const changeZoom = (delta: number) => {
+    cameraIntent.current++;
+    setSelection(current => current.source === 'rail' ? { ...current, source: 'catalog' } : current);
+    setCamera({ center: viewport.current.center, zoom: Math.max(3, Math.min(20, viewport.current.zoom + delta)) });
+  };
   const event = events.find(row => row.id === selected), previewWidth = Math.min(width - 32, width >= 768 ? 320 : 304);
   return <View testID="events-map-panel" onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ flex: 1, overflow: 'hidden', backgroundColor: '#030604' }}>
     <EventMap key={mapAttempt} onErrorChange={setMapFailed} events={mapEvents} center={camera.center} zoom={camera.zoom} location={location} selected={carousel ? activeId : selected}
       onSelect={id => {
         if (carousel && !id) return;
         if (id && !mapEvents.some(event => event.id === id)) return;
-        setSelected(id);
-        setPoint(null);
-        if (id && carousel) setPinRevision(revision => revision + 1);
+        selectPin(id);
       }}
       onViewport={(center, zoom) => { viewport.current = { center, zoom }; }}
       onSelectedPoint={carousel ? () => {} : setPoint}
@@ -109,7 +130,7 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
         retry={mapFailed ? () => { setMapFailed(false); setPoint(null); setCamera({ ...viewport.current }); setMapAttempt(value => value + 1); } : error ? retry : () => void locate()} />
     </View>}
     {!carousel && event && point && <View testID="map-event-preview" onLayout={e => setPreviewHeight(e.nativeEvent.layout.height)} style={[s.preview, { width: previewWidth, left: point.x - previewWidth / 2, top: point.y - previewHeight - 45 }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={copy('common.close')} onPress={() => setSelected(null)} style={s.close}><X size={14} color="#d4d4d8" /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={copy('common.close')} onPress={() => selectPin(null)} style={s.close}><X size={14} color="#d4d4d8" /></Pressable>
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <EventImage uri={event.bannerUrl} style={{ width: 56, height: 56, borderRadius: 8, borderWidth: 1, borderColor: '#ffffff1a' }} />
         <View style={{ flex: 1, paddingRight: 20 }}>
@@ -125,7 +146,7 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
       <View pointerEvents="none" style={s.tip}/>
     </View>}
     {carousel && mapEvents.length > 0 && <MapEventsCarousel events={mapEvents} activeIndex={activeIndex} width={width} bottom={bottom}
-      insetLeft={inset.left} insetRight={inset.right} height={railHeight} initiallyCollapsed={collapsed} pinRevision={pinRevision}
+      insetLeft={inset.left} insetRight={inset.right} height={railHeight} initiallyCollapsed={collapsed} pinRevision={selection.pinRevision}
       onCollapsed={setCollapsed} onSelect={choose} onOpen={onOpen} />}
     {!mapEvents.length && !loading && !error && !mapFailed && <View pointerEvents="none" style={[s.empty, { bottom }]}>
       <Text style={s.emptyLabel}>{copy('common.noEvents')}</Text>

@@ -5,7 +5,7 @@ import { useDataProvider } from "@/core/DataProviderContext";
 import { apiRoot } from "@/core/apiRoot";
 import { getAccessTokenSync } from "@/lib/native/sessionStorage";
 import { parseErrorPage, type ErrorEntry } from "@packages/app-core/diagnostics/report";
-import { diagnosticTitle, diagnosticFailure, groupDiagnosticReports } from '@packages/app-core/diagnostics/presentation';
+import { diagnosticTitle, diagnosticFailure, diagnosticStack, groupDiagnosticReports } from '@packages/app-core/diagnostics/presentation';
 
 export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: boolean }) {
   const { user, isAdmin } = useDataProvider(),
@@ -150,7 +150,7 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
             <details key={row.id} className="rounded-2xl bg-white/5 p-4">
               <summary className="cursor-pointer">
                 {!!row.simulation&&<span className="block break-all text-xs text-muted-foreground">{ro?'Simulator de test':'Test simulator'} · {row.simulation.scenario} · {row.simulation.step} · {row.simulation.runId}</span>}
-                {diagnosticTitle(row, ro)} · {row.screen}
+                {diagnosticTitle(row, ro)}{row.nativeCrash ? '' : ` · ${row.screen}`}
                 {!!row.failure && <span className="block text-xs text-muted-foreground">{diagnosticFailure(row, ro)}</span>}
                 {!!row.errorCode && <span className="block text-xs text-muted-foreground">{ro ? 'Raportat de client' : 'Client reported'}: {row.errorSource} · {row.errorCode} · {row.safeMessage}</span>}
                 {!!row.endpoint && <span className="block break-all text-xs text-muted-foreground">{row.httpMethod} · {row.endpoint}{row.requestId ? ` · Request ID: ${row.requestId}` : ''}</span>}
@@ -164,15 +164,9 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
                 </span>
               </summary>
               <div className="mt-3 space-y-2 text-xs text-muted-foreground">
-                <p>{row.breadcrumbs.join(" → ")}</p>
+                {!!row.breadcrumbs.length && <p>{row.breadcrumbs.join(" → ")}</p>}
                 <pre className="whitespace-pre-wrap break-all">
-                  {row.frames
-                    .map(
-                      (frame) =>
-                        `${frame.function} (${frame.file}:${frame.line}:${frame.column})`,
-                    )
-                    .join("\n") ||
-                    (ro ? "Fără stack disponibil" : "No stack available")}
+                  {diagnosticStack(row, ro)}
                 </pre>
                 <p className="break-all">
                   ID: {row.id}

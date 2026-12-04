@@ -46,6 +46,7 @@ type Report struct {
 	Endpoint     string             `json:"endpoint,omitempty"`
 	HTTPMethod   string             `json:"httpMethod,omitempty"`
 	RequestID    string             `json:"requestId,omitempty"`
+	NativeCrash  *NativeCrash       `json:"nativeCrash,omitempty"`
 }
 type Entry struct {
 	Report
@@ -89,6 +90,9 @@ func (r Report) valid(now time.Time) bool {
 	if !r.validContext() || !oneOf(r.ErrorType, "Error|TypeError|ReferenceError|RangeError|SyntaxError|InvariantViolation|Unknown") || !oneOf(r.Category, "property_access|undefined_identifier|invalid_hook|render_exception|network|timeout|unknown") || !Screen(r.Screen) || len(r.Breadcrumbs) > 8 || len(r.Frames) > 12 {
 		return false
 	}
+	if r.NativeCrash != nil && !r.validNativeCrash() {
+		return false
+	}
 	if r.Operation != "" || r.Failure != "" || r.HTTPStatus != 0 {
 		if !oneOf(r.Operation, "api_request|tickets_load|tickets_storage|orders_load|payment_prepare|payment_confirm|payment_present|payment_storage|payment_ticket_delivery|scanner_events|scanner_prepare|scanner_validate|scanner_sync|scanner_storage") || !oneOf(r.Failure, "server_error|invalid_response|storage_error|sdk_error|configuration|fulfillment_missing") || (r.HTTPStatus != 0 && (r.HTTPStatus < 500 || r.HTTPStatus > 599)) {
 			return false
@@ -115,6 +119,9 @@ func fingerprint(r Report) string {
 	}
 	if r.ErrorCode != "" {
 		data, _ = json.Marshal([]any{string(data), r.ErrorCode, r.ErrorSource, r.Endpoint, r.HTTPMethod})
+	}
+	if r.NativeCrash != nil {
+		data, _ = json.Marshal([]any{r.Platform, r.AppVersion, r.BuildVersion, "nativeCrash", r.NativeCrash})
 	}
 	if r.Simulation != nil && r.Simulation.Valid() {
 		data, _ = json.Marshal([]any{string(data), r.Simulation.RunID, r.Simulation.Scenario, r.Simulation.Step})
