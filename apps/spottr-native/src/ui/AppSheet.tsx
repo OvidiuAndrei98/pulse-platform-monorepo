@@ -6,17 +6,18 @@ import { Gesture, GestureDetector, GestureHandlerRootView, State } from 'react-n
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming, type WithSpringConfig, type WithTimingConfig } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { drawerDesign } from '@packages/app-core/presentation/drawerDesign';
+import { drawerDesign, drawerShadeColors, type SheetSurfaceVariant } from '@packages/app-core/presentation/drawerDesign';
 import { SheetScrollProvider, sheetGestureHandlersHook, useSheetScrollSurface } from './SheetScrollBridge';
+import { colors } from './theme';
 
-type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; dragFromHandleOnly?: boolean; closeFromHandle?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: ViewStyle; maxSurfaceWidth?: number }>;
+type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; dragFromHandleOnly?: boolean; closeFromHandle?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: Omit<ViewStyle, 'backgroundColor'>; surfaceVariant?: SheetSurfaceVariant; maxSurfaceWidth?: number }>;
 const FooterContext = createContext<React.ReactNode>(null);
 // Stable component identity keeps the footer mounted when ticket/RSVP data changes.
 function SheetFooter(props: BottomSheetFooterProps) {
   return <BottomSheetFooter {...props}>{useContext(FooterContext)}</BottomSheetFooter>;
 }
 
-/** Same black surface, grabber, drag-to-dismiss and 90% event height as the web sheets. */
+/** Shared surface, grabber, drag-to-dismiss and 90% event height as the web sheets. */
 export function AppSheet({ open, onRequestClose, embedded = false, ...props }: Props) {
   if (!open) return null;
   const content = <SheetContent {...props} />;
@@ -28,8 +29,10 @@ export function AppSheet({ open, onRequestClose, embedded = false, ...props }: P
     <GestureHandlerRootView style={props.maxSurfaceWidth ? s.fullRoot : s.root}>{content}</GestureHandlerRootView>
   </Modal>;
 }
-function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, dragFromHandleOnly = false, closeFromHandle = true, label, testID, footer, children, surfaceStyle, maxSurfaceWidth }: Omit<Props, 'open'>) {
+function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, dragFromHandleOnly = false, closeFromHandle = true, label, testID, footer, children, surfaceStyle, surfaceVariant = 'profile', maxSurfaceWidth }: Omit<Props, 'open'>) {
   const ref = useRef<BottomSheet>(null), viewport = useWindowDimensions(), safe = useSafeAreaInsets();
+  const backgroundColor = surfaceVariant === 'event-details' ? colors.bg : colors.profilePanel;
+  const surface = useMemo(() => ({ ...surfaceStyle, backgroundColor }), [surfaceStyle, backgroundColor]);
   useEffect(() => { if (closing) ref.current?.forceClose(); }, [closing]);
   const points = useMemo(() => [Math.max(180, Math.min(viewport.height - safe.top - 8, viewport.height * height))], [height, viewport.height, safe.top]);
   // Keep Gorhom's original spring trajectory/velocity. Reanimated's default
@@ -54,17 +57,17 @@ function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edge
       onChange={index => { if (closing && index >= 0) ref.current?.forceClose(); }}
       backdropComponent={backdrop}
       style={maxSurfaceWidth ? { width: '100%', maxWidth: maxSurfaceWidth, alignSelf: 'center' } : undefined}
-      backgroundStyle={surfaceStyle ? [s.surface, surfaceStyle] : s.surface} handleComponent={null}>
+      backgroundStyle={[s.surface, surface]} handleComponent={null}>
       {/* The native viewport needs its own bound. Flex alone can inherit an
           oversized animated ancestor: UIKit then thinks long content fits and
           rubber-bands every drag back to zero. Exclude Gorhom's overdrag padding. */}
-      <SheetGestureBoundary viewportHeight={points[0]!} surfaceStyle={surfaceStyle}>
+      <SheetGestureBoundary viewportHeight={points[0]!} surfaceStyle={surface}>
         <View style={[s.body, !edgeToEdge && { marginTop: drawerDesign.handleAreaHeight }]}>{children}</View>
         {/* Short task sheets move their footer with their bounded surface.
             Gorhom's sticky footer intentionally cancels the sheet's travel,
             which leaves checkout actions behind during a downward dismiss. */}
         {contentSized&&footer?<View testID="sheet-attached-footer" style={{flexShrink:0}}>{footer}</View>:null}
-        <SheetHandleOverlay label={label} dismissible={dismissible} closeFromHandle={closeFromHandle} onClose={() => ref.current?.close()} />
+        <SheetHandleOverlay label={label} dismissible={dismissible} closeFromHandle={closeFromHandle} backgroundColor={backgroundColor} onClose={() => ref.current?.close()} />
       </SheetGestureBoundary>
     </BottomSheet>
   </View></SheetScrollProvider></FooterContext.Provider>;
@@ -184,15 +187,16 @@ function SheetGestureBoundary({ children, viewportHeight, surfaceStyle }: React.
     {children}
   </Animated.View>;
 }
-function SheetHandleOverlay({ label, onClose, dismissible, closeFromHandle }: { label: string; onClose: () => void; dismissible: boolean; closeFromHandle: boolean }) {
+function SheetHandleOverlay({ label, onClose, dismissible, closeFromHandle, backgroundColor }: { label: string; onClose: () => void; dismissible: boolean; closeFromHandle: boolean; backgroundColor: string }) {
   // Use the library's handle recognizer so the grabber remains draggable even
   // when the content below it has scrolled, without reserving a black header.
   const { handlePanGestureHandler: handler } = useBottomSheetGestureHandlers();
+  const shadeColors = useMemo(() => drawerShadeColors(backgroundColor), [backgroundColor]);
   const pan = useMemo(() => Gesture.Pan().shouldCancelWhenOutside(false).runOnJS(false)
     .onStart(handler.handleOnStart).onChange(handler.handleOnChange)
     .onEnd(handler.handleOnEnd).onFinalize(handler.handleOnFinalize), [handler]);
   return <View pointerEvents="box-none" style={s.overlay}>
-    <LinearGradient pointerEvents="none" colors={drawerDesign.shadeColors} locations={drawerDesign.shadeLocations} style={s.shade} />
+    <LinearGradient pointerEvents="none" colors={shadeColors} locations={drawerDesign.shadeLocations} style={s.shade} />
     <GestureDetector gesture={pan}>
       <Animated.View style={s.handle}>
         {closeFromHandle ? <Pressable testID="sheet-handle" accessibilityRole="button" accessibilityLabel={label} disabled={!dismissible}
@@ -206,7 +210,7 @@ function SheetHandleOverlay({ label, onClose, dismissible, closeFromHandle }: { 
 const s = StyleSheet.create({
   fullRoot: { flex: 1, width: '100%' },
   root: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 600 : undefined, alignSelf: 'center' },
-  surface: { backgroundColor: '#000', borderTopLeftRadius: 32, borderTopRightRadius: 32 },
+  surface: { borderTopLeftRadius: 32, borderTopRightRadius: 32 },
   content: { flex: 1, minHeight: 0, borderTopLeftRadius: 32, borderTopRightRadius: 32, overflow: 'hidden' },
   body: { flex: 1, minHeight: 0 },
   overlay: { position: 'absolute', top: 0, left: 0, right: 0, height: drawerDesign.shadeHeight, zIndex: 30 },

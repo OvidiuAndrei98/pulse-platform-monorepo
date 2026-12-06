@@ -4,7 +4,7 @@ import * as React from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 import { useBackLayer } from "@/lib/navigation/useBackLayer";
 import { useDrawerViewport } from "./useDrawerViewport";
-import { drawerDesign, drawerShadeCss } from "@packages/app-core/presentation/drawerDesign";
+import { drawerDesign, drawerShadeCss, type SheetSurfaceVariant } from "@packages/app-core/presentation/drawerDesign";
 
 export function Drawer({ historyBack = false, ...props }: React.ComponentProps<typeof DrawerPrimitive.Root> & { historyBack?: boolean }) {
   useBackLayer(historyBack && Boolean(props.open), () => {
@@ -45,8 +45,8 @@ DrawerOverlay.displayName = DrawerPrimitive.Overlay.displayName;
 
 export const DrawerContent = React.forwardRef<
   React.ElementRef<typeof DrawerPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DrawerPrimitive.Content> & { showHandle?: boolean; sideInset?: boolean; lockDocument?: boolean; overlayProps?: React.ComponentPropsWithoutRef<typeof DrawerOverlay> }
->(({ className = "", children, showHandle = true, sideInset = false, lockDocument = true, overlayProps, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DrawerPrimitive.Content> & { showHandle?: boolean; sideInset?: boolean; lockDocument?: boolean; surfaceVariant?: SheetSurfaceVariant; overlayProps?: React.ComponentPropsWithoutRef<typeof DrawerOverlay> }
+>(({ className = "", children, showHandle = true, sideInset = false, lockDocument = true, surfaceVariant = 'profile', overlayProps, ...props }, ref) => {
   const viewportRef = useDrawerViewport(true, "sheet", lockDocument);
   const setRef = React.useCallback((node: HTMLDivElement | null) => {
     viewportRef(node);
@@ -59,6 +59,7 @@ export const DrawerContent = React.forwardRef<
     <DrawerPrimitive.Content
       ref={setRef}
       data-drawer-viewport
+      data-sheet-surface={surfaceVariant}
       className={`fixed ${sideInset ? "w-full md:inset-x-0" : "inset-x-0"} bottom-0 z-[100] flex flex-col overflow-visible rounded-t-2xl border border-white/15 text-foreground shadow-2xl outline-none ${className}`}
       {...props}
     >

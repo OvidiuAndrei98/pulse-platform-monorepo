@@ -87,7 +87,7 @@ export function OrganizerProfile({ profile, returnTo, upcomingEvents, pastEvents
         </div>
       </div>
     </main>
-      <DrawerContent data-organizer-info sideInset showHandle={false} lockDocument={false} className="mx-auto max-h-[90svh] max-w-xl rounded-t-4xl border-none bg-black p-0 touch-none">
+      <DrawerContent data-organizer-info sideInset showHandle={false} lockDocument={false} className="mx-auto max-h-[90svh] max-w-xl rounded-t-4xl border-none p-0 touch-none">
       <DrawerHandleOverlay />
       <header className="shrink-0 px-5 pb-5 pt-9 text-left">
         <DrawerTitle className="text-2xl! font-bold! tracking-[-0.035em] text-white">{t("publicProfile.aboutOrganizer")}</DrawerTitle>

@@ -1,5 +1,5 @@
 .group, .logout {
-  background: #1c1c1e;
+  background: var(--ui-profile-panel);
   border-radius: 26px;
   overflow: hidden;
 }
@@ -142,6 +142,8 @@
 .shortAction:disabled { opacity: .6; }
 .savedError { grid-column: 1 / -1; padding: 0 14px 10px 88px; font-size: .8125rem; color: var(--destructive); }
 .seeAll { display: inline-flex; min-height: 44px; align-items: center; font-size: .8125rem; font-weight: 600; color: var(--primary); }
+/* Keep the 44px target without pushing the heading down when See all appears. */
+.sectionSeeAll { flex: none; margin-block: -12px; }
 
 .emptyTickets { display: flex; align-items: flex-start; gap: 14px; padding: 16px 16px 8px; }
 .emptyTickets > svg { color: var(--muted-foreground); flex: none; }

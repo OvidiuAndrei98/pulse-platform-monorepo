@@ -94,7 +94,7 @@ function Popover({
     borderRadius: native ? 24 : 16,
     borderWidth: 1,
     borderColor: "#ffffff26",
-    backgroundColor: "#171717",
+    backgroundColor: colors.profilePanel,
     overflow: "hidden",
     boxShadow: "0 20px 46px rgba(0,0,0,0.5)",
     maxHeight: Math.max(100, height - insets.top - (desktop ? 32 : 128)),

@@ -23,7 +23,7 @@ export function ProfileEmptyState({ icon: Icon, title, detail, onExplore, testID
   </View>;
 }
 const s = StyleSheet.create({
-  panel: { padding: 16, paddingBottom: 8, borderRadius: 26, borderCurve:'continuous',backgroundColor: '#1c1c1e', flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  panel: { padding: 16, paddingBottom: 8, borderRadius: 26, borderCurve:'continuous',backgroundColor: colors.profilePanel, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   heading:{color:colors.text,fontSize:16,fontWeight:'600',lineHeight:22,marginBottom:4},detail:{color:colors.muted,fontSize:13,lineHeight:20},
   action: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6 },
 });

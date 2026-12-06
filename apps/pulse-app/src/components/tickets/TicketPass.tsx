@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import {useEffect,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {CheckCircle2,Clock3,MapPin} from 'lucide-react';
 import QRCode from 'qrcode';
 import {useTranslation} from 'react-i18next';
@@ -12,8 +12,18 @@ import s from './ticketPass.module.css';
 
 export function TicketPass({ticket,status}:{ticket:UserTicket;status:WalletStatus}) {
   const {t}=useTranslation(), [result,setResult]=useState({key:'',image:'',failed:false}),[attempt,setAttempt]=useState(0);
+  const viewport=useRef<HTMLDivElement>(null),pass=useRef<HTMLElement>(null);
   const key=ticket.id+':'+ticket.validationHash,hasCode=hasTicketCode(ticket);
   const hint=status==='active'?'ticketPdf.validationHint':status==='used'?'tickets.alreadyUsed':status==='expired'?'tickets.eventEnded':null;
+  useLayoutEffect(()=>{
+    const area=viewport.current,card=pass.current;
+    if(!area||!card)return;
+    const fit=()=>area.style.setProperty('--pass-scale',String(Math.min(1,Math.max(1,area.clientHeight-2)/Math.max(1,card.offsetHeight))));
+    fit();
+    const observer=new ResizeObserver(fit);
+    observer.observe(area);observer.observe(card);
+    return()=>observer.disconnect();
+  },[]);
   useEffect(()=>{
     if(!hasCode)return;
     let active=true;
@@ -23,7 +33,7 @@ export function TicketPass({ticket,status}:{ticket:UserTicket;status:WalletStatu
     return()=>{active=false;};
   },[attempt,hasCode,key,ticket.validationHash]);
   const current=result.key===key;
-  return <article className={s.pass} data-ticket-pass data-testid="ticket-pass">
+  return <div ref={viewport} className={s.passViewport}><article ref={pass} className={s.pass} data-ticket-pass data-testid="ticket-pass">
     <header>
       <img className={s.logo} src="/spottr-logo-desktop.svg" width="120" height="20" alt="SPOTTR" draggable={false}/>
       <div className={s.passStatus} data-ready={status==='active'} data-testid="ticket-current-status" role="status">
@@ -46,5 +56,5 @@ export function TicketPass({ticket,status}:{ticket:UserTicket;status:WalletStatu
       <a className={s.location} href={'https://maps.google.com/?q='+encodeURIComponent(ticket.locationName)} target="_blank" rel="noreferrer"><MapPin size={14} aria-hidden/>{ticket.locationName}</a>
       {hint&&<p className={s.validationHint}>{t(hint)}</p>}
     </footer>
-  </article>;
+  </article></div>;
 }

@@ -55,6 +55,7 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
   const [mode,setMode]=useState(initialMode),[hasQrView,setHasQrView]=useState(initialMode==='qr'),[visitedPicker,setVisitedPicker]=useState(initialMode==='picker');
   const [closing,setClosing]=useState(false),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const index=rows.findIndex(ticket=>ticket.id===id),ticket=index<0?undefined:rows[index];
+  const transferTicket=ticket&&canOfferTransfer(ticket)?ticket:null;
   const code=!!ticket&&hasTicketCode(ticket),brightness=useTicketBrightness(mode==='qr'&&code&&!closing);
   const reduceTransparency=useReducedTransparencyPreference();
   const glass=supportsLiquidGlass&&!reduceTransparency;
@@ -101,6 +102,9 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
   };
   const showPicker=mode==='picker',date=walletDate(context?.startTime??'',language);
   const close=()=>setClosing(true);
+  const transfer=transferTicket&&<ActionButton testID="ticket-transfer" tone={glass?'ghost':'secondary'}
+    title={copy('outings.transferTitle')} disabled={busy}
+    onPress={()=>{onClose();navigation.navigate('TicketTransfers',{ticketId:transferTicket.id});}}/>;
   return <AppSheet open closing={closing} onClose={onClose} onRequestClose={close}
     horizontalContent closeFromHandle={false} height={.94} label={copy('wallet.closeViewer')} testID="ticket-preview">
     <View style={[s.viewer,{paddingBottom:Math.max(safe.bottom,12)}]}>
@@ -128,8 +132,7 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
             </Pressable>
             <GlassPressable testID="ticket-next" style={[s.circle,index>=rows.length-1&&s.disabled]} accessibilityRole="button" accessibilityLabel={copy('tickets.nextTicket')} disabled={index>=rows.length-1||busy} onPress={()=>move(1)}><ChevronRight size={19} color={colors.text}/></GlassPressable>
           </View>}
-          <AppSheetScrollView testID="ticket-qr-scroll" style={s.scroll} bounces={false} showsVerticalScrollIndicator={false} contentContainerStyle={s.qrContent}>
-            {ticket&&<TicketPassGesture enabled={rows.length>1&&!busy&&!closing} onMove={move}>
+            {ticket?<TicketPassGesture enabled={rows.length>1&&!busy&&!closing} onMove={move}>
                 <View testID="ticket-pass" style={[s.pass,glass&&s.glassPass]}>
                   {glass&&<GlassSurface pointerEvents="none" interactive={false} tintColor="#25171e99" style={s.glassLayer}/>}
                   <Wordmark/>
@@ -152,18 +155,16 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
                   </Pressable>
                   {ticketHint&&<Text style={s.validationHint}>{copy(ticketHint)}</Text>}
                 </View>
-            </TicketPassGesture>}
-            {!ticket&&<View style={s.empty}><Text accessibilityRole="header" style={s.title}>{copy('wallet.unavailable')}</Text><Text style={s.muted}>{copy('wallet.unavailableHint')}</Text>
+            </TicketPassGesture>:
+            <View style={[s.stage,s.empty]}><Text accessibilityRole="header" style={s.title}>{copy('wallet.unavailable')}</Text><Text style={s.muted}>{copy('wallet.unavailableHint')}</Text>
               {rows.length>0&&<ActionButton tone="secondary" title={copy('tickets.chooseTicket')} onPress={openPicker}/>}
             </View>}
+          {(code||transfer||failed||link.error)&&<View style={s.bottom}>
             {brightness&&<View style={s.hint} testID="ticket-brightness-hint"><Zap size={13} color={colors.accent}/><Text style={s.muted}>{copy('tickets.autoBrightness')}</Text></View>}
             {(failed||link.error)&&<Text accessibilityRole="alert" style={s.error}>{copy('feedback.actionFailed')}</Text>}
-            {ticket&&canOfferTransfer(ticket)&&<ActionButton testID="ticket-transfer" tone="ghost" title={copy('outings.transferTitle')} disabled={busy}
-              onPress={()=>{onClose();navigation.navigate('TicketTransfers',{ticketId:ticket.id});}}/>}
-          </AppSheetScrollView>
-          {code&&<View style={s.bottom}>
-            <ActionButton testID="ticket-download" tone="primary" icon={busy?undefined:<Download size={16}/>}
-              title={copy('ticketPdf.downloadPdf')} busy={busy} onPress={()=>void download()}/>
+            {transfer&&(glass?<GlassSurface style={s.transferSurface}>{transfer}</GlassSurface>:transfer)}
+            {code&&<ActionButton testID="ticket-download" tone="primary" icon={busy?undefined:<Download size={16}/>}
+              title={copy('ticketPdf.downloadPdf')} busy={busy} onPress={()=>void download()}/>}
           </View>}
         </>}
       </View>
@@ -173,6 +174,7 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
 
 function TicketPassGesture({enabled,onMove,children}:React.PropsWithChildren<{enabled:boolean;onMove:(direction:number)=>void}>){
   const stage=useRef<ViewInstance>(null),latest=useRef({enabled,onMove});
+  const [available,setAvailable]=useState(0),[naturalHeight,setNaturalHeight]=useState(0);
   latest.current={enabled,onMove};
   useEffect(()=>{
     if(Platform.OS!=='web')return;
@@ -192,8 +194,7 @@ function TicketPassGesture({enabled,onMove,children}:React.PropsWithChildren<{en
       const x=event.clientX-from.x,y=event.clientY-from.y;
       if(Math.abs(x)>=45&&Math.abs(x)>2*Math.abs(y))latest.current.onMove(x<0?1:-1);
     };
-    // The Native recognizer in Gorhom's web scrollable owns its pointer.
-    // Observe the horizontal axis without competing with its vertical gesture.
+    // Let the sheet own the vertical gesture on web while observing horizontal swipes.
     node.style.touchAction='pinch-zoom';
     node.addEventListener('pointerdown',down,true);
     window.addEventListener('pointermove',move,true);
@@ -210,7 +211,13 @@ function TicketPassGesture({enabled,onMove,children}:React.PropsWithChildren<{en
     .activeOffsetX([-20,20]).failOffsetY([-12,12]).onEnd(({translationX})=>{
       if(Math.abs(translationX)>=45)runOnJS(onMove)(translationX<0?1:-1);
     });
-  const content=<View ref={stage} collapsable={false} testID="ticket-fit-area" style={s.stage}>{children}</View>;
+  const ready=available>0&&naturalHeight>0;
+  const scale=ready?Math.min(1,Math.max(1,available-2)/naturalHeight):1;
+  const content=<View ref={stage} collapsable={false} testID="ticket-fit-area" style={s.stage}
+    onLayout={({nativeEvent})=>setAvailable(nativeEvent.layout.height)}>
+    <View collapsable={false} style={[s.stagePass,{opacity:ready?1:0,transform:[{scale}]}]}
+      onLayout={({nativeEvent})=>setNaturalHeight(nativeEvent.layout.height)}>{children}</View>
+  </View>;
   return Platform.OS==='web'?content:<GestureDetector gesture={swipe} touchAction="pan-y">{content}</GestureDetector>;
 }
 
@@ -318,7 +325,7 @@ const s=StyleSheet.create({
   entranceTitle:{color:colors.text,fontSize:28,lineHeight:32,fontWeight:'800',letterSpacing:-1.1},
   circle:{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',backgroundColor:'#171719'},
   disabled:{opacity:.35},
-  body:{flex:1,minHeight:0},scroll:{flex:1,minHeight:0},picker:{flex:1,minHeight:0,backgroundColor:colors.bg},
+  body:{flex:1,minHeight:0},scroll:{flex:1,minHeight:0},picker:{flex:1,minHeight:0},
   context:{paddingHorizontal:6,paddingTop:6,paddingBottom:12,gap:5,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:'#ffffff1f'},
   title:{fontSize:21,fontWeight:'700',color:colors.text},meta:{color:colors.muted,fontSize:13,flexShrink:1},
   muted:{color:colors.muted,fontSize:12,lineHeight:17},type:{fontSize:14,lineHeight:20,fontWeight:'600',color:colors.text},
@@ -328,7 +335,8 @@ const s=StyleSheet.create({
   paging:{flexDirection:'row',gap:8,alignItems:'center',justifyContent:'space-between',paddingVertical:4},
   pickerTrigger:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,flexShrink:1,paddingHorizontal:4},
   pagerText:{color:colors.text,fontSize:14,fontWeight:'600',flexShrink:1,textAlign:'center',fontVariant:['tabular-nums']},
-  qrContent:{flexGrow:1,justifyContent:'center',gap:10,paddingVertical:8},stage:{width:'100%',alignItems:'center'},
+  stage:{flex:1,minHeight:0,overflow:'hidden',alignItems:'center',justifyContent:'center'},
+  stagePass:{width:'100%',maxWidth:420,flexShrink:0},
   pass:{width:'100%',maxWidth:420,padding:18,borderRadius:26,borderCurve:'continuous',overflow:'hidden',backgroundColor:'#140f12',borderColor:'#ff004447',borderWidth:1},
   glassPass:{borderColor:'transparent'},
   glassLayer:{...StyleSheet.absoluteFill,borderRadius:26,borderCurve:'continuous'},
@@ -338,7 +346,7 @@ const s=StyleSheet.create({
   passTitle:{marginTop:4,color:colors.text,fontSize:24,lineHeight:27,fontWeight:'800',letterSpacing:-.6},
   passDate:{marginTop:6,color:'#bab4b7',fontSize:12},
   tear:{borderTopWidth:1,borderStyle:'dashed',borderColor:'#49313a',marginHorizontal:-18,marginVertical:13},
-  notch:{width:18,height:18,borderRadius:9,backgroundColor:colors.bg,position:'absolute',top:-9},
+  notch:{width:18,height:18,borderRadius:9,backgroundColor:colors.profilePanel,position:'absolute',top:-9},
   codeSection:{alignItems:'center',gap:9},
   codeLabel:{color:'#d8d1d4',fontSize:10,fontWeight:'700',letterSpacing:1.6,textAlign:'center'},
   codeValue:{color:colors.text,fontSize:10,lineHeight:14,fontWeight:'600',textAlign:'center',maxWidth:'100%'},
@@ -346,5 +354,7 @@ const s=StyleSheet.create({
   location:{minHeight:34,marginTop:8,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6},
   validationHint:{color:'#a9a0a5',fontSize:10,lineHeight:15,textAlign:'center'},
   hint:{flexDirection:'row',gap:6,alignItems:'center',justifyContent:'center'},error:{color:colors.danger,fontSize:13},
-  empty:{padding:22,gap:12},bottom:{paddingTop:4,width:'100%',maxWidth:420,alignSelf:'center'},
+  empty:{paddingHorizontal:22,gap:12},
+  bottom:{paddingTop:4,gap:6,flexShrink:0,width:'100%',maxWidth:420,alignSelf:'center'},
+  transferSurface:{width:'100%',borderRadius:999,borderCurve:'continuous'},
 });

@@ -96,7 +96,8 @@ export function DeleteAccountDialog({
         aria-busy={busy}
         aria-labelledby="delete-account-title"
         aria-describedby="delete-account-description"
-        className="max-h-[calc(100dvh-max(1.5rem,var(--native-safe-top))-max(1.5rem,var(--native-safe-bottom)))] w-full max-w-md overflow-y-auto overscroll-contain rounded-[28px] border border-red-500/25 bg-[#0b0b0c] p-5 shadow-2xl shadow-red-950/30 outline-none sm:p-6"
+        data-sheet-surface="profile"
+        className="max-h-[calc(100dvh-max(1.5rem,var(--native-safe-top))-max(1.5rem,var(--native-safe-bottom)))] w-full max-w-md overflow-y-auto overscroll-contain rounded-[28px] border border-red-500/25 p-5 shadow-2xl shadow-red-950/30 outline-none sm:p-6"
       >
         <div className="flex items-start gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-red-500/12 text-red-400">

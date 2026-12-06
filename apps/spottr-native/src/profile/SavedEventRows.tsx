@@ -12,7 +12,7 @@ import { MotionPressable } from '../ui/MotionPressable';
 import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
 
-export const profilePanel = {borderRadius:26,borderCurve:'continuous' as const,backgroundColor:'#1c1c1e',overflow:'hidden' as const};
+export const profilePanel = {borderRadius:26,borderCurve:'continuous' as const,backgroundColor:colors.profilePanel,overflow:'hidden' as const};
 
 export function SavedEventRows({events}:{events:readonly Event[]}) {
   const navigation=useNavigation<NativeStackNavigationProp<RootParamList>>();

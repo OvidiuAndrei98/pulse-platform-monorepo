@@ -202,7 +202,7 @@ export function TicketCheckoutDrawer(props: Parameters<typeof useTicketCheckout>
       </div>
       <footer
         data-drawer-keyboard-footer
-        className="relative z-10 flex shrink-0 items-center gap-2.5 bg-linear-to-b from-black/10 via-black/70 to-black px-4 pt-3 pb-7"
+        className="relative z-10 flex shrink-0 items-center gap-2.5 px-4 pt-3 pb-7"
       >
         <UIActionButton
           data-testid="checkout-next"
@@ -275,6 +275,7 @@ export function TicketCheckoutDrawer(props: Parameters<typeof useTicketCheckout>
               className={`pointer-events-auto fixed right-0 top-0 z-[231] h-[100dvh] ${sidePanelWidth}`}
             >
               <motion.div
+                data-sheet-surface="profile"
                 style={{
                   x: swipeX,
                   touchAction: nativeSwipeEnabled ? "pan-y" : undefined,
@@ -283,7 +284,7 @@ export function TicketCheckoutDrawer(props: Parameters<typeof useTicketCheckout>
                 onPointerMoveCapture={moveEdgeSwipe}
                 onPointerUpCapture={endEdgeSwipe}
                 onPointerCancelCapture={cancelEdgeSwipe}
-                className="flex h-full flex-col overflow-hidden border-white/10 bg-[#080909] text-foreground shadow-2xl md:border-l"
+                className="flex h-full flex-col overflow-hidden border-white/10 text-foreground shadow-2xl md:border-l"
               >
                 {content}
               </motion.div>

@@ -97,7 +97,6 @@ export function DiscoveryFiltersSheet({ value, onApply, onDismiss, gpsReady, sho
   const height = Math.min(760, Math.max(Math.min(600, viewport.height - safe.top - 8), viewport.height * .76));
   const visibleHeight = Math.min(height, viewport.height - safe.top - 8);
   const surface = useMemo<ViewStyle>(() => ({
-    backgroundColor: '#111113',
     borderTopLeftRadius: 30,
     borderTopRightRadius: 30,
     ...(Platform.OS === 'ios' && !Platform.isPad ? { borderCurve: 'continuous' } : {}),

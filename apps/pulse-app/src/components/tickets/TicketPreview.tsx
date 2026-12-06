@@ -111,7 +111,7 @@ export function TicketPreview({ticket,tickets=ticket?[ticket]:empty,event,initia
               </ActionButton>
               <IconButton tone="secondary" label={t('tickets.nextTicket')} data-testid="ticket-next" disabled={index>=rows.length-1} onClick={()=>move(1)}><ChevronRight size={19}/></IconButton>
             </div>}
-            <div className={s.qrScroll} data-testid="ticket-qr-scroll"
+            <div className={s.qrStage} data-testid="ticket-fit-area"
               onTouchStart={event=>{const touch=event.touches[0];pointer.current=!desktop&&touch?{x:touch.clientX,y:touch.clientY}:null;}}
               onTouchEnd={event=>{const from=pointer.current,touch=event.changedTouches[0];pointer.current=null;
                 if(from&&touch&&Math.abs(touch.clientX-from.x)>Math.max(45,2*Math.abs(touch.clientY-from.y)))move(touch.clientX<from.x?1:-1);}}>
@@ -119,13 +119,13 @@ export function TicketPreview({ticket,tickets=ticket?[ticket]:empty,event,initia
                 <div className={s.empty}><strong>{t('wallet.unavailable')}</strong><p>{t('wallet.unavailableHint')}</p>
                   {rows.length>0&&<ActionButton tone="secondary" onClick={showList}>{t('tickets.chooseTicket')}</ActionButton>}
                 </div>}
-              {brightness&&<p className={s.brightness} data-testid="ticket-brightness-hint"><Zap size={13} aria-hidden/>{t('tickets.autoBrightness')}</p>}
-              {selected&&canOfferTransfer(selected)&&<Link className={s.transfer} data-testid="ticket-transfer" href={'/ticket-transfers?ticket='+selected.id}
-                onClick={()=>setOpen(false)}>{t('outings.transferTitle')}</Link>}
             </div>
-            {selected&&hasCode&&<div className={s.actions}>
-              <TicketPdfButton key={selected.id} ticket={selected} className={s.download}
-                isCurrent={()=>pdfTicket.current?.id===selected.id&&pdfTicket.current?.validationHash===selected.validationHash}/>
+            {selected&&(hasCode||canOfferTransfer(selected))&&<div className={s.actions}>
+              {brightness&&<p className={s.brightness} data-testid="ticket-brightness-hint"><Zap size={13} aria-hidden/>{t('tickets.autoBrightness')}</p>}
+              {canOfferTransfer(selected)&&<Link className={s.transfer} data-testid="ticket-transfer" href={'/ticket-transfers?ticket='+selected.id}
+                onClick={()=>setOpen(false)}>{t('outings.transferTitle')}</Link>}
+              {hasCode&&<TicketPdfButton key={selected.id} ticket={selected} className={s.download}
+                isCurrent={()=>pdfTicket.current?.id===selected.id&&pdfTicket.current?.validationHash===selected.validationHash}/>}
             </div>}
           </>}
         </div>

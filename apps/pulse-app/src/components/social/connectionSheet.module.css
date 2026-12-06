@@ -19,7 +19,7 @@
 .name { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; font-size: 14px; font-weight: 600; }
 .message { flex-shrink: 0; margin: 0; border-radius: 16px; background: #151013; padding: 10px 12px; font-size: 12px; line-height: 1.5; text-align: center; color: var(--primary); }
 .desktopOverlay { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / .7); backdrop-filter: blur(4px); }
-.desktop { position: relative; display: flex; width: min(448px, calc(100vw - 32px)); flex-direction: column; overflow: hidden; border-radius: 28px; background: #000; border: 1px solid rgb(255 255 255 / .1); }
+.desktop { position: relative; display: flex; width: min(448px, calc(100vw - 32px)); flex-direction: column; overflow: hidden; border-radius: 28px; border: 1px solid rgb(255 255 255 / .1); }
 :global(body.barcode-scanner-active) .surface { background: transparent !important; }
 :global(body.barcode-scanner-active) .desktopOverlay { backdrop-filter: none; }
 :global(body.barcode-scanner-active) .surface > :global([data-drawer-body]) { background: transparent !important; }

@@ -10,6 +10,7 @@ const record = process.argv.includes('--record');
 const railOnly = process.argv.includes('--rail');
 const desktopOnly = process.argv.includes('--rail-desktop');
 const dismissOnly = process.argv.includes('--dismiss');
+const surfacesOnly = process.argv.includes('--sheet-surfaces');
 
 withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
   await call('Page.addScriptToEvaluateOnNewDocument',{source:'('+function fixture(){
@@ -30,6 +31,8 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
     const additional=Array.from({length:4},(_,i)=>item(800+i,40+i,'Event '+(i+3),'General Access',...future));
     const archived=Array.from({length:35},(_,i)=>item(300+i,30,'Past Event','General Access','2024-12-11T20:00:00Z','2024-12-12T04:00:00Z'));
     const mode=new URL(location.href).searchParams.get('qa');
+    const saved={...rooftop[0],id:id(10),title:'ROOF TOP',organizerId:id(3),category:'TECHNO',city:'Bucuresti',bannerUrl:'/party-event.webp',
+      description:'Sheet fixture',status:'published',stats:{isFavorited:true,goingCount:0},ticketTypes:[],lineup:[]};
     if(mode==='scanned')qa.used=id(100);
     const original=fetch.bind(window);
     window.fetch=async(input,init)=>{
@@ -37,6 +40,12 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
       if(!req.pathname.includes('/api/v1'))return original(input,init);
       const p=req.pathname.split('/api/v1')[1],reply=(data,status=200)=>Response.json(data,{status});
       if(p==='/users/me')return reply(user);
+      if(mode==='surfaces'){
+        if(p==='/events'||p==='/users/me/saved-events')return reply([saved]);
+        if(p==='/events/'+saved.id)return reply(saved);
+        if(p.startsWith('/profiles/'))return reply({id:saved.organizerId,username:'Spottr QA',role:'organizer',relationship:'none'});
+        if(p.endsWith('/social'))return reply({friends:[],goingCount:0,interestedCount:0});
+      }
       if(p==='/users/me/tickets'){
         qa.requests++;
         if(qa.fail)return reply({error:'TEMPORARILY_UNAVAILABLE'},503);
@@ -89,6 +98,63 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
     const go=path=>call('Page.navigate',{url:'http://localhost:'+port+path});
     const shot=part=>screenshot('wallet-dec06-'+name+'-'+(baseline?'before':'after')+'-'+part);
     const activeEvent=n=>`${el('profile-ticket-rail')}?.dataset.activeEvent==='${id(n)}'`;
+    if(surfacesOnly){
+      const sheet=name=>`document.querySelector(${JSON.stringify(name)})`;
+      const color=element=>`(node=>node?getComputedStyle(node).backgroundColor:null)(${element})`;
+      const surface=async(root,expected)=>{
+        const element=native?`${root}?.querySelector('[data-testid="sheet-content-viewport"]')`:`${root}?.closest('[data-sheet-surface]')`;
+        await until(element,20000);
+        assert.equal(await evaluate(color(element)),expected,root);
+      };
+      const invisible='rgba(0, 0, 0, 0)',grey='rgb(28, 28, 30)';
+      const profile=()=>go('/users/me?qa=surfaces');
+      const settingsPanel=native?el('profile-account-settings'):`${el('profile-account-heading')}?.nextElementSibling`;
+      const supportPanel=native?el('profile-support-settings'):`${el('profile-support-heading')}?.nextElementSibling`;
+      const quick=native?el('profile-quick-connect'):`Array.from(document.querySelectorAll('button')).find(e=>e.getClientRects().length&&e.textContent.trim()==='My code')`;
+      const quickSheet=native?el('quick-connect-sheet'):sheet('[data-connection-sheet]');
+      await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      await profile();await until(settingsPanel,60000);
+      assert.equal(await evaluate(color(settingsPanel)),grey);
+      await until(supportPanel);
+      assert.equal(await evaluate(color(supportPanel)),grey);
+      await click('tickets-qr-'+id(10));await until(el('ticket-qr'));
+      await surface(el('ticket-preview'),grey);
+      assert.equal(await evaluate(color(el('ticket-qr'))),'rgb(255, 255, 255)');
+      assert.equal(await evaluate(color(el('ticket-pass'))),'rgb(20, 15, 18)');
+      await delay(500);await click('ticket-picker-toggle');await until(el('ticket-picker'));
+      await surface(el('ticket-preview'),grey);
+      assert.equal(await evaluate(color(el('ticket-picker'))),invisible,'Picker does not paint a second background');
+      await delay(350);await click('ticket-viewer-close');await until('!'+el('ticket-preview'));
+      await until(quick);await evaluate(quick+'.click()');await until(quickSheet);
+      await surface(quickSheet,grey);
+      await profile();await until(settingsPanel,45000);
+      const preferences=`Array.from(${settingsPanel}.querySelectorAll('button,[role=button]')).find(e=>e.textContent.includes('Event preferences'))`;
+      await until(preferences);await evaluate(preferences+'.click()');
+      await surface(native?el('preferences-sheet'):sheet('[data-preferences-sheet]'),grey);
+      const openEvent=async()=>{
+        if(!native){await go('/users/me?qa=surfaces&eventId='+id(10));return;}
+        await profile();await until(el('saved-open-'+id(10)),45000);await click('saved-open-'+id(10));
+      };
+      await openEvent();
+      const eventSurface=native?el('event-sheet')+`?.closest('[data-testid="sheet-content-viewport"]')`:sheet('[data-sheet-surface="event-details"]:has([data-event-sheet-actions])');
+      await until(`${color(eventSurface)}==='rgb(0, 0, 0)'`,40000);
+      assert.equal(await evaluate(color(eventSurface)),'rgb(0, 0, 0)');
+      await go('/events?qa=surfaces');
+      await until(`(() => {const button=${el('event-filters')};if(!button)return false;const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`,45000);
+      await click('event-filters');
+      await surface(el('discovery-filters-sheet'),grey);
+      if(!native){
+        await call('Emulation.setDeviceMetricsOverride',{width:1150,height:850,deviceScaleFactor:1,mobile:false});
+        await profile();await until(quick,45000);await evaluate(quick+'.click()');
+        await surface(quickSheet,grey);
+        await until(`${quickSheet}?.tagName==='SECTION'`); // Centered desktop counterpart, not the mobile drawer.
+        await openEvent();
+        await until(`${color(eventSurface)}==='rgb(0, 0, 0)'`,40000);
+        assert.equal(await evaluate(color(eventSurface)),'rgb(0, 0, 0)');
+      }
+      console.log('PASS',name,'Profile, QR and picker, Quick connect, Preferences, black event details and Filters');
+      continue;
+    }
     if(dismissOnly){
       await call('Emulation.setDeviceMetricsOverride',{width:390,height:700,deviceScaleFactor:1,mobile:true});
       const viewer=el('ticket-preview'), qr=el('ticket-qr'),scroll=el('ticket-picker-scroll');
@@ -107,7 +173,9 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
         await call('Emulation.setTouchEmulationEnabled',{enabled:false});
       };
       await open();
-      await touch('ticket-pass',0,320,60);
+      // Exceed the middle of the sheet after gesture activation slop, even
+      // when the runner is busy and Chrome reports low release velocity.
+      await touch('ticket-pass',0,420,60);
       await until('!'+viewer,5000);
       console.log('PASS',name,'dismiss by a downward swipe started inside the ticket');
       await open();
@@ -247,6 +315,21 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
         await click('ticket-viewer-close');await until(`!${viewer}`,8000);
       };
       const viewport=()=>evaluate(`Math.round(${viewer}.getBoundingClientRect().height)`);
+      const assertFixedPass=async(minQrWidth)=>{
+        const layout=await evaluate(`(()=>{
+          const sheet=${viewer},area=${el('ticket-fit-area')},pass=${el('ticket-pass')},qr=${el('ticket-qr')};
+          const a=area.getBoundingClientRect(),p=pass.getBoundingClientRect(),q=qr.getBoundingClientRect();
+          const scrollable=[];
+          for(let node=qr;node&&sheet.contains(node);node=node.parentElement){
+            if(/auto|scroll/.test(getComputedStyle(node).overflowY)&&node.scrollHeight>node.clientHeight+1)scrollable.push(node.dataset.testid||node.className);
+          }
+          const fullyVisible=(r,frame)=>r.top>=frame.top-1&&r.bottom<=frame.bottom+1&&r.left>=frame.left-1&&r.right<=frame.right+1;
+          const buttons=['ticket-transfer','ticket-download'].map(id=>document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect());
+          return {scrollable,qrWidth:q.width,passFits:fullyVisible(p,a),qrFits:fullyVisible(q,a),actionsFit:buttons.every(r=>r&&r.top>=a.bottom-1&&r.bottom<=innerHeight+1)};
+        })()`);
+        assert.deepEqual(layout.scrollable,[],name+' QR mode has no scrollable ancestor');
+        assert.ok(layout.qrWidth>=minQrWidth&&layout.passFits&&layout.qrFits&&layout.actionsFit,JSON.stringify(layout));
+      };
       await go('/users/me?qa=scanned');await until(el('wardrobe-card'),85000);await until(el('tickets-event-'+id(10)));
       assert.equal(await evaluate(`Boolean(${el('profile-event-night')}||document.querySelector('a[href*="/night"]'))||document.body.innerText.includes('You are at ROOF TOP')`),false);
       await click('wardrobe-card');await until("location.pathname==='/wardrobe'");
@@ -271,8 +354,7 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
       await decoded(100);await shot('qr');const height=await viewport();
       assert.ok(await evaluate(`${text(viewer,'Show it at the door.')} && ${el('ticket-pass')}.textContent.toLowerCase().includes('ticket code')`));
       assert.ok(await evaluate(text(el('ticket-code'),id(100))));
-      assert.ok(await evaluate(`(()=>{const qr=${el('ticket-qr')}.getBoundingClientRect(),scroll=${el('ticket-qr-scroll')}.getBoundingClientRect();
-        return qr.top>=scroll.top&&qr.bottom<=scroll.bottom&&qr.width>=150;})()`),'The whole QR is visible when opening a ticket');
+      await assertFixedPass(150);
       assert.equal(await evaluate(`(${el('ticket-previous')}.disabled||${el('ticket-previous')}.getAttribute('aria-disabled')==='true')`),true);
       await click('ticket-picker-toggle');await until(visible(picker));
       assert.equal(await viewport(),height);
@@ -337,6 +419,9 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
       await go('/users/me?qa=single');await until(text(el('profile-featured-pass'),'1 ticket'),30000);
       assert.equal(await evaluate(`Boolean(${el('profile-ticket-rail')})`),false);
       await click('profile-featured-pass-count');await until(qr);assert.equal(await evaluate(`Boolean(${picker}||${el('ticket-paging')})`),false);
+      await delay(500);
+      await assertFixedPass(120);
+      await shot('qr-small');
       await close();
       await go('/users/me?qa=empty');await until(el('profile-empty-tickets'));await until(el('profile-tickets-all'));
       console.log('PASS',name,'ticket appearance, stable picker, exact QR/PDF and mobile archive');

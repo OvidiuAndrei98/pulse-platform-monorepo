@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
 import {useReducedMotionPreference} from "../ui/useReducedMotionPreference";
+import { colors as appColors } from "../ui/theme";
 import { dColors as colors } from "./common";
 import { p } from "./managementUi";
 
@@ -112,7 +113,7 @@ export function ManagementPanel({
               height: "100%",
               position: "absolute",
               right: 0,
-              backgroundColor: "#0b0d0c",
+              backgroundColor: appColors.profilePanel,
               borderLeftWidth: 1,
               borderLeftColor: "#ffffff1a",
               boxShadow: "-24px 0px 70px rgba(0,0,0,0.5)",

@@ -426,7 +426,7 @@ export function EventScreen({
     </View>
   );
   return <View style={{ flex: 1 }}>{isSheet ? (
-    <AppSheet open embedded edgeToEdge footer={nativeSheet ? footer : undefined} label={copy("common.close")} onClose={close}>
+    <AppSheet open embedded edgeToEdge surfaceVariant="event-details" footer={nativeSheet ? footer : undefined} label={copy("common.close")} onClose={close}>
       {content}
     </AppSheet>
   ) : (

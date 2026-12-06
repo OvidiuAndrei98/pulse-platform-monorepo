@@ -179,7 +179,8 @@ export function HeroCard({
     <View pointerEvents="none" style={s.hero}>
       <PromotionArtwork key={artworkGroup} uri={event.bannerUrl} />
       <LinearGradient
-        colors={["#00000033", "#00000026", "#000000ff"]}
+        colors={["#00000033", "#00000026", "#00000030", "#0000004b", "#00000075", "#000000a1", "#000000c4", "#000000d8", "#000000e0"]}
+        locations={[0, 0.48, 0.56, 0.64, 0.72, 0.8, 0.88, 0.94, 1]}
         style={StyleSheet.absoluteFill}
       />
       <GlassBadge testID="promotion-date-badge" style={[s.date, s.heroDate]}>

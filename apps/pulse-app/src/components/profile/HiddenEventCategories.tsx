@@ -94,7 +94,7 @@ function CategoryPreferences({ user, open, onOpenChange, onHiddenCountChange, re
     <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground={false} fixed closeThreshold={0.35} repositionInputs={false}>
       <DrawerContent
         data-preferences-sheet sideInset showHandle={false} lockDocument={false}
-        className="mx-auto h-[min(78svh,36rem)] max-w-xl rounded-t-4xl border-none bg-black p-0 touch-none"
+        className="mx-auto h-[min(78svh,36rem)] max-w-xl rounded-t-4xl border-none p-0 touch-none"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           returnFocusRef.current?.focus({ preventScroll: true });

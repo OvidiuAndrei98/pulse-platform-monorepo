@@ -140,7 +140,7 @@ export function EventDetailsProvider({ children }: { children: ReactNode }) {
     <EventDetailsContext.Provider value={{ open, close, selectedEvent }}>
       {children}
       <Drawer open={loadState !== "idle"} historyBack={false} onOpenChange={(open) => { if (!open) close(); }}>
-        <DrawerContent className="bg-[#101010] px-5 pb-10">
+        <DrawerContent surfaceVariant="event-details" className="px-5 pb-10">
           <DrawerTitle className="py-4">{t("search.events")}</DrawerTitle>
           {loadState === "loading" ? <RequestProgress className="py-10" /> : <RequestError onRetry={() => setAttempt((value) => value + 1)} />}
           <button type="button" onClick={close} className="mt-4 min-h-11 text-sm text-white/60">{t("common.close")}</button>
@@ -730,6 +730,7 @@ export function EventDetailsSheet({
         >
           <DrawerContent
             ref={mobileSheetRef}
+            surfaceVariant="event-details"
             showHandle={false}
             sideInset
             lockDocument={false}
@@ -741,7 +742,7 @@ export function EventDetailsSheet({
               animation: activeEvent && checkoutVisited ? "none" : undefined,
               visibility: checkoutOpen ? "hidden" : undefined,
             }}
-            className="h-[90svh] max-h-none rounded-t-4xl border-none bg-black p-0 touch-none"
+            className="h-[90svh] max-h-none rounded-t-4xl border-none p-0 touch-none"
           >
             <DrawerTitle className="sr-only">{event.title}</DrawerTitle>
 
@@ -770,7 +771,8 @@ export function EventDetailsSheet({
           exit={{ y: 24, opacity: 0 }}
           transition={{ type: "spring", damping: 28, stiffness: 260 }}
           onClick={(clickEvent) => clickEvent.stopPropagation()}
-          className="relative z-10 flex h-[min(88vh,49rem)] w-[calc(100%-1.5rem)] max-w-2xl flex-col overflow-hidden rounded-[28px] border border-white/10 bg-black text-foreground shadow-2xl backdrop-blur-xl cursor-default"
+          data-sheet-surface="event-details"
+          className="relative z-10 flex h-[min(88vh,49rem)] w-[calc(100%-1.5rem)] max-w-2xl flex-col overflow-hidden rounded-[28px] border border-white/10 text-foreground shadow-2xl backdrop-blur-xl cursor-default"
         >
           {sheetContent}
         </motion.div>

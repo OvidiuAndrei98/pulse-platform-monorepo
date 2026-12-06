@@ -134,7 +134,7 @@ withBrowser(async ({ base: fixtureOrigin, call, evaluate, until, click, delay, c
   await capture('wallet-qr-used');
   // Cross the sheet's distance threshold; a short synthetic flick depends on
   // Chrome/CDP scheduling and is not a reliable test of release velocity.
-  await drag(0, 400); await until(`!${preview}`);
+  await drag(0, 480); await until(`!${preview}`);
   const requests = await evaluate('window.__qa.ticketRequests'); await delay(5300);
   assert.equal(await evaluate('window.__qa.ticketRequests'), requests);
   await call('Page.navigate', { url: base + '/users/me/tickets?admission=1' });

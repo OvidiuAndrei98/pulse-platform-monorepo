@@ -48,6 +48,9 @@
 .ui-modal-header h2 { font-size:var(--ui-text-section); line-height:1.4; font-weight:700; }
 .ui-modal-header p { color:var(--ui-muted); font-size:var(--ui-text-label); margin-top:4px; }
 }
+[data-sheet-surface] { --spottr-sheet-background: var(--ui-profile-panel); background-color: var(--spottr-sheet-background); }
+[data-sheet-surface="event-details"] { --spottr-sheet-background: var(--ui-background); }
+
 /* Deliberately outside layers: legacy utility focus resets must not erase focus. */
 :where(button,a[href],input,textarea,select,[tabindex]:not([tabindex="-1"])):focus-visible { outline:2px solid var(--ui-focus); outline-offset:3px; }
 @media(forced-colors:active) { :where(button,a[href],input,textarea,select,[tabindex]:not([tabindex="-1"])):focus-visible { outline-color:Highlight; } }

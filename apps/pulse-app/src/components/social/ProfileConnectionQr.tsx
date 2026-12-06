@@ -148,7 +148,7 @@ export function ProfileConnectionQr({compact=false}:{compact?:boolean}={}) {
 
       {isDesktop ? (presented && createPortal(
         <div ref={desktopViewportRef} className={styles.desktopOverlay} onClick={closeSheet}>
-          <section role="dialog" aria-modal="true" aria-label={t("qr.quickConnect")} data-connection-sheet data-mode={mode} data-resizing={resizing}
+          <section role="dialog" aria-modal="true" aria-label={t("qr.quickConnect")} data-connection-sheet data-sheet-surface="profile" data-mode={mode} data-resizing={resizing}
             className={`native-barcode-scanner-ui ${styles.surface} ${styles.desktop}`} onClick={event => event.stopPropagation()}>
             {body}
           </section>
@@ -159,7 +159,7 @@ export function ProfileConnectionQr({compact=false}:{compact?:boolean}={}) {
           modal fixed closeThreshold={0.35} repositionInputs={false} shouldScaleBackground={false}>
           {presented && <DrawerContent ref={surfaceRef} showHandle={false} sideInset lockDocument={false}
             data-connection-sheet data-mode={mode} data-resizing={resizing}
-            className={`native-barcode-scanner-ui rounded-t-4xl border-none bg-black p-0 touch-none ${styles.surface}`}>
+            className={`native-barcode-scanner-ui rounded-t-4xl border-none p-0 touch-none ${styles.surface}`}>
             <DrawerHandleOverlay />
             {body}
           </DrawerContent>}

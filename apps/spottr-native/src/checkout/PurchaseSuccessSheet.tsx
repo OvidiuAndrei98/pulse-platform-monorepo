@@ -103,7 +103,7 @@ function PurchaseSuccessSheet({ receipt }: { receipt: PurchaseCompletion }) {
 }
 
 const s = StyleSheet.create({
-  surface: { flex: 1, backgroundColor: '#131011' },
+  surface: { flex: 1 },
   content: { flexGrow: 1, paddingTop: 44, paddingHorizontal: 24, alignItems: 'center' },
   title: { color: 'white', fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.8, textAlign: 'center' },
   hint: { marginTop: 14, color: '#ffffffb3', fontSize: 14, lineHeight: 22, textAlign: 'center', maxWidth: 420 },

@@ -138,7 +138,8 @@ export function HeroCarouselContent({ items, interval, suspended = false, return
             onLoad={() => setLoaded(current => current.has(imageId(item)) ? current : new Set(current).add(imageId(item)))}
             onError={e => { const img = e.currentTarget; if (!img.src.endsWith("/party-event.webp")) { img.srcset = ""; img.src = "/party-event.webp"; } }} />
         </motion.div>)}
-        {active && <div className="relative z-10 flex min-h-56 h-full flex-col items-start justify-between gap-6 bg-gradient-to-t from-black/95 via-black/30 to-black/20 p-5 sm:p-8">
+        {active && <div className="relative z-10 flex min-h-56 h-full flex-col items-start justify-between gap-6 p-5 sm:p-8"
+          style={{ backgroundImage: "linear-gradient(to bottom, #00000033, #0000004d 48%, #00000055 56%, #0000006a 64%, #0000008c 72%, #000000ad 80%, #000000c8 88%, #000000d9 94%, #000000e0)" }}>
           <span className="rounded-full bg-black/65 px-3 py-1.5 text-xs font-semibold text-white">{formatEventDateShort(active.event.startTime)} · {formatEventTime(active.event.startTime)}</span>
           <div className="max-w-3xl"><p className="mb-2 text-xs font-bold text-white">{active.label ? t(labels[active.label]) : active.event.category}{active.soldOut && " · " + t("checkout.soldOut")}</p>
             <h3 className="line-clamp-2 text-2xl leading-tight font-black tracking-tight sm:text-4xl md:text-5xl">{active.event.title}</h3>

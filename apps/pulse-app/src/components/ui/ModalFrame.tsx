@@ -8,7 +8,7 @@ import {useDrawerViewport} from './useDrawerViewport';
 import {IconButton} from './ActionButton';
 
 // The browser owns the modal top layer, focus containment and background inertness.
-export function ModalFrame({open,onClose,label,children,placement='center',dismissible=true,className='',testId,initialFocusRef}:{open:boolean;onClose:()=>void;label:string;children:ReactNode;placement?:'center'|'side';dismissible?:boolean;className?:string;testId?:string;initialFocusRef?:{current:HTMLElement|null}}){
+export function ModalFrame({open,onClose,label,children,placement='center',sheet=false,dismissible=true,className='',testId,initialFocusRef}:{open:boolean;onClose:()=>void;label:string;children:ReactNode;placement?:'center'|'side';sheet?:boolean;dismissible?:boolean;className?:string;testId?:string;initialFocusRef?:{current:HTMLElement|null}}){
   const [mounted,setMounted]=useState(false),dialog=useRef<HTMLDialogElement|null>(null),closeRef=useRef(onClose),canClose=useRef(dismissible);
   closeRef.current=onClose;canClose.current=dismissible;
   const viewport=useDrawerViewport(open&&mounted,placement==='side'?'panel':'dialog');
@@ -24,7 +24,7 @@ export function ModalFrame({open,onClose,label,children,placement='center',dismi
     return()=>{if(node.open)node.close();if(previous?.isConnected)previous.focus({preventScroll:true});};
   },[open,mounted,placement,initialFocusRef]);
   if(!mounted||!open)return null;
-  return createPortal(<dialog ref={bind} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} data-testid={testId}
+  return createPortal(<dialog ref={bind} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} data-testid={testId} data-sheet-surface={sheet||placement==='side'?'profile':undefined}
     onKeyDown={event=>{
       if(event.defaultPrevented)return;
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(canClose.current)closeRef.current();return;}

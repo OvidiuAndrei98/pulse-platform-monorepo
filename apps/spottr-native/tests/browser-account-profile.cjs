@@ -5,7 +5,9 @@ const {withBrowser}=require('./browser-harness.cjs');
 
 const id=n=>'11111111-1111-4111-8111-'+String(n).padStart(12,'0');
 const el=name=>`document.querySelector('[data-testid="${name}"]')`;
-const ports=[8083,8084].filter(p=>!process.argv[2]||String(p)===process.argv[2]);
+const portArg=process.argv.slice(2).find(arg=>/^\d+$/.test(arg));
+const ports=[8083,8084].filter(p=>!portArg||String(p)===portArg);
+const layoutOnly=process.argv.includes('--section-layout');
 
 withBrowser(async({call,evaluate,until,click,input,delay,capture,onCDPEvent})=>{
   const image=fs.readFileSync(path.resolve(__dirname,'../assets/party-event.webp')).toString('base64');
@@ -59,7 +61,8 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,onCDPEvent})=>{
         const ticketsRoute=path.endsWith('/tickets');
         if(ticketsRoute)api.ticketCalls++;else api.orderCalls++;
         if(mode==='error'){await new Promise(resolve=>setTimeout(resolve,1050));return reply({error:'TEMPORARILY_UNAVAILABLE'},503);}
-        return reply(ticketsRoute?(mode==='none'?[]:tickets):orders);
+        const upcoming={...tickets[0],isValidated:false,startTime:new Date(Date.now()+86_400_000).toISOString(),endTime:new Date(Date.now()+100_800_000).toISOString()};
+        return reply(ticketsRoute?(mode==='none'?[]:mode==='layout-active'?[upcoming]:tickets):orders);
       }
       if(path==='/notifications')return reply({items:[],unreadCount:0});
       if(path==='/wardrobe/mine')return reply({deposits:[],staffAccess:false});
@@ -84,11 +87,39 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,onCDPEvent})=>{
       }
     };
     const shot=async label=>{await evaluate('document.fonts.ready.then(()=>true)');await delay(200);await capture('account-'+name+'-'+label);};
+    const sectionLayout=async savedCount=>{
+      await evaluate('document.fonts.ready.then(()=>true)');
+      const {gaps,styles,titleToSaved}=await evaluate(`(()=>{
+        const tickets=${el('profile-tickets-heading')}.firstElementChild;
+        const saved=${el('profile-saved-heading')}.firstElementChild;
+        const accountHeader=${el('profile-account-heading')},supportHeader=${el('profile-support-heading')};
+        const account=${native}?accountHeader.firstElementChild:accountHeader;
+        const support=${native}?supportHeader.firstElementChild:supportHeader;
+        const savedBody=${el(savedCount?'profile-saved-rows':'profile-empty-saved')};
+        const accountBody=${native}?${el('profile-account-settings')}:accountHeader.nextElementSibling;
+        const gap=(a,b)=>b.getBoundingClientRect().top-a.getBoundingClientRect().bottom;
+        return {
+          gaps:[gap(${el('profile-orders')},saved),gap(savedBody,account),gap(accountBody,support)],
+          titleToSaved:gap(saved,savedBody),
+          styles:[tickets,saved,account,support].map(title=>{const s=getComputedStyle(title);return [s.fontFamily,s.fontSize,s.fontWeight,s.lineHeight,s.color];}),
+        };
+      })()`);
+      assert.ok(gaps.every(value=>Math.abs(value-gaps[0])<2),JSON.stringify({name,savedCount,gaps}));
+      assert.ok(Math.abs(titleToSaved-12)<2,JSON.stringify({name,savedCount,titleToSaved}));
+      for(const s of styles.slice(1))assert.deepEqual(s,styles[0]);
+    };
     for(const n of [0,1,3,4,5]){
-      await go('/users/me?saved='+n);await until(el('profile-tickets-all'),60000);
+      const active=layoutOnly&&n===5;
+      await go('/users/me?saved='+n+(active?'&qa=layout-active':''));await until(el('profile-tickets-all'),60000);
+      if(active)await until(el('profile-featured-pass'),25000);
       await until(n?`${el('profile-saved-rows')}?.querySelectorAll('[data-testid^="saved-row-"]').length===${Math.min(n,4)}`:el('profile-empty-saved'),25000);
       assert.equal(await evaluate(`!!${el('profile-saved-all')}`),n>4);
       assert.equal(await evaluate(`document.body.innerText.includes('Where are we going?')`),false);
+      await sectionLayout(n);
+      if(layoutOnly){
+        if(n===5){await click('profile-saved-all');await until(`location.pathname==='/users/me/saved-events'`,25000);}
+        continue;
+      }
       if(n===3){
         await until(`${el('saved-row-'+id(10))}.querySelector('img')?.naturalWidth>0`);
         await until(`!${el('saved-row-'+id(11))}.querySelector('img')`);
@@ -98,6 +129,7 @@ withBrowser(async({call,evaluate,until,click,input,delay,capture,onCDPEvent})=>{
       }
       if(n===5){await click('profile-saved-all');await until(`location.pathname==='/users/me/saved-events' && ${el('saved-events-page')}?.querySelectorAll('[data-testid^="saved-row-"]').length===5`,25000);}
     }
+    if(layoutOnly){console.log('PASS',name,'consistent Profile section headings and spacing with 0–5 saved events');continue;}
     await go('/users/me');await until(el('profile-empty-tickets'));await click('profile-tickets-all');
     await until(shown('tickets-empty-active','Tickets for your upcoming events'),30000);await shot('wallet');
     await click('tickets-tab-history');

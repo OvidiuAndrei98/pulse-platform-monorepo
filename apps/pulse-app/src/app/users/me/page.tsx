@@ -249,9 +249,9 @@ export default function MePage() {
 
           <div className="md:col-span-8 space-y-8">
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3" data-testid="profile-tickets-heading">
                 <h2 className="text-lg font-semibold">{t('tickets.title')}</h2>
-                <Link href="/users/me/tickets" data-testid="profile-tickets-all" className={settings.seeAll}>{t('common.seeAll')}</Link>
+                <Link href="/users/me/tickets" data-testid="profile-tickets-all" className={settings.seeAll+' '+settings.sectionSeeAll}>{t('common.seeAll')}</Link>
               </div>
               {Boolean(ticketsQuery.refreshError)&&<RequestError onRetry={ticketsQuery.retry}/>}
               {ticketsLoading?<TicketStackSkeleton/>:ticketsQuery.error?<RequestError onRetry={ticketsQuery.retry}/>:activeTicketGroups.length?<>
@@ -262,9 +262,9 @@ export default function MePage() {
               </div>
             </section>
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3" data-testid="profile-saved-heading">
                 <h2 className="text-lg font-semibold">{t('userProfile.savedEvents')}</h2>
-                {!savedEventsLoading&&!savedQuery.error&&savedEvents.length>4&&<Link href="/users/me/saved-events" data-testid="profile-saved-all" className={settings.seeAll}>{t('common.seeAll')}</Link>}
+                {!savedEventsLoading&&!savedQuery.error&&savedEvents.length>4&&<Link href="/users/me/saved-events" data-testid="profile-saved-all" className={settings.seeAll+' '+settings.sectionSeeAll}>{t('common.seeAll')}</Link>}
               </div>
               {Boolean(savedQuery.refreshError)&&<RequestError onRetry={savedQuery.retry}/>}
               {savedEventsLoading?<div className="h-20 animate-pulse rounded-3xl bg-white/[0.04]" role="status" aria-label={t('common.loading')}/>:
@@ -276,7 +276,7 @@ export default function MePage() {
             {/* Secțiunile de Setări de Mobil */}
             <div className="space-y-6 md:hidden">
               <section>
-                <h2 className="mb-3 text-lg font-semibold">
+                <h2 className="mb-3 text-lg font-semibold" data-testid="profile-account-heading">
                   {t("userProfile.accountSecurity")}
                 </h2>
                 <div className={settings.group}>
@@ -316,7 +316,7 @@ export default function MePage() {
             </div>
 
             <section>
-              <h2 className="mb-3 text-lg font-semibold md:text-sm md:font-medium md:text-muted-foreground">
+              <h2 className="mb-3 text-lg font-semibold md:text-sm md:font-medium md:text-muted-foreground" data-testid="profile-support-heading">
                 {t("userProfile.supportLegal")}
               </h2>
               <div className={settings.group}>

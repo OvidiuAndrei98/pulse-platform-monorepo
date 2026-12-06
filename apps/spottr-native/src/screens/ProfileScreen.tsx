@@ -103,12 +103,23 @@ function validationAccessOptions(accountId?:string) {
   }};
 }
 
+function ProfileSectionHeading({title,testID,action}:{title:string;testID?:string;action?:{label:string;testID:string;onPress:()=>void}}) {
+  return <View testID={testID} style={s.sectionHeading}>
+    <Text accessibilityRole="header" style={s.section}>{title}</Text>
+    {action&&<Pressable testID={action.testID} accessibilityRole="button"
+      hitSlop={{top:12,bottom:12,left:6,right:6}} onPress={action.onPress} style={s.seeAll}>
+      <Text style={s.more}>{action.label}</Text>
+    </Pressable>}
+  </View>;
+}
+
 function ProfileSavedEvents() {
   const { copy, saved, savedLoading, savedError, retrySaved, actionError } = usePreferences();
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
   const explore = () => navigation.navigate('Tabs', { screen: 'Explore' });
-  return (<View style={{ gap: 12 }}>
-          <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={s.section}>{copy("userProfile.savedEvents")}</Text>{saved.length > 4 && <Pressable accessibilityRole="button" testID="profile-saved-all" onPress={() => openAccountPage(navigation, 'SavedEvents')} style={{minHeight:44,justifyContent:"center"}}><Text style={{fontSize:12,color:colors.accent}}>{copy("common.seeAll")}</Text></Pressable>}</View>
+  return (<View style={s.profileSection}>
+          <ProfileSectionHeading title={copy("userProfile.savedEvents")} testID="profile-saved-heading"
+            action={saved.length>4?{label:copy("common.seeAll"),testID:"profile-saved-all",onPress:()=>openAccountPage(navigation,'SavedEvents')}:undefined}/>
           {actionError && <AuthMessage text={copy("feedback.actionFailed")} />}
           {savedLoading ? <Loading /> : savedError ? <Feedback title={copy("feedback.loadFailed")} retry={retrySaved} /> : saved.length ? (
             <SavedEventRows events={saved.slice(0,4)} />
@@ -278,15 +289,9 @@ export function ProfileScreen() {
         )}
         <WardrobeCard />
         {user.role !== 'organizer' && !!validationEvents.data?.length && <Row icon={QrCode} title={copy('userProfile.ticketValidation')} hint={copy('userProfile.validationAccess', { count: validationEvents.data.length })} onPress={() => navigation.navigate('Scanner')}/>}
-        <View style={{ gap: 12 }}>
-          <View testID="profile-tickets-heading" style={s.sectionHeading}>
-            <Text style={[s.section, { flex: 1 }]}>{copy("tickets.title")}</Text>
-            <Pressable testID="profile-tickets-all" accessibilityRole="button" hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }}
-              onPress={() => openAccountPage(navigation, 'Tickets')}
-              style={s.seeAll}>
-              <Text style={s.more}>{copy("common.seeAll")}</Text>
-            </Pressable>
-          </View>
+        <View style={s.profileSection}>
+          <ProfileSectionHeading title={copy("tickets.title")} testID="profile-tickets-heading"
+            action={{label:copy("common.seeAll"),testID:"profile-tickets-all",onPress:()=>openAccountPage(navigation,'Tickets')}}/>
           {tickets.isPending ? (
             <Loading />
           ) : tickets.isError && !tickets.data ? (
@@ -308,8 +313,8 @@ export function ProfileScreen() {
           /></View>
         </View>
         <ProfileSavedEvents />
-        <View style={{ gap: 12 }}>
-          <Text style={s.section}>{copy("userProfile.accountSecurity")}</Text>
+        <View style={s.profileSection}>
+          <ProfileSectionHeading title={copy("userProfile.accountSecurity")} testID="profile-account-heading"/>
           <View testID="profile-account-settings" style={s.panel}>
             <Row testID="profile-transfers" icon={Ticket} tileColor="#ffba52" title={copy('outings.transfers')} onPress={()=>navigation.navigate('TicketTransfers')}/>
             <Row
@@ -447,8 +452,8 @@ export function ProfileScreen() {
             />
           </View>
         </View>
-        <View style={{ gap: 12 }}>
-          <Text style={s.section}>{copy("userProfile.supportLegal")}</Text>
+        <View style={s.profileSection}>
+          <ProfileSectionHeading title={copy("userProfile.supportLegal")} testID="profile-support-heading"/>
           <View testID="profile-support-settings" style={s.panel}>
             <Row
               testID="profile-help-toggle"
@@ -663,7 +668,8 @@ const s = StyleSheet.create({
     gap: 6,
     alignItems: "center",
   },
-  section: { fontSize: 18, fontWeight: "600", color: "white" },
+  profileSection: { gap: 12 },
+  section: { flex: 1, fontSize: 18, fontWeight: "600", color: "white" },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   seeAll: { alignSelf: 'stretch', justifyContent: 'center', flexShrink: 0 },
   more: { color: colors.accent, fontSize: 12, fontWeight: '600' },

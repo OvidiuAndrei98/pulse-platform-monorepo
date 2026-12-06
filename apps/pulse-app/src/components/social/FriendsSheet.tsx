@@ -77,7 +77,7 @@ export function FriendsSheet({
       closeThreshold={0.35}
       repositionInputs={false}
     >
-      <DrawerContent data-friends-sheet sideInset showHandle={false} lockDocument={false} className="mx-auto h-[90svh] max-w-xl rounded-t-4xl border-none bg-black p-0 touch-none">
+      <DrawerContent data-friends-sheet sideInset showHandle={false} lockDocument={false} className="mx-auto h-[90svh] max-w-xl rounded-t-4xl border-none p-0 touch-none">
         <DrawerHandleOverlay />
         <header data-drawer-keyboard-header className="shrink-0 px-5 pb-5 pt-9 text-left">
           <div>
