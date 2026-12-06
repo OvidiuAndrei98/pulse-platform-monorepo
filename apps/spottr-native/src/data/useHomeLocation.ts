@@ -52,6 +52,7 @@ export function useHomeLocation(active: boolean) {
   const refresh = useCallback(async (explicit = false) => {
     const stamp = ++generation.current;
     checked.current = Date.now();
+    setPlace(previous => ({ ...previous, status: 'loading' }));
     const allow = explicit || !prompted.current;
     prompted.current = true;
     const saved = canonicalHomeCity(await AsyncStorage.getItem(cityKey).catch(() => null) ?? '', 'RO');
@@ -72,9 +73,12 @@ export function useHomeLocation(active: boolean) {
   }, [active, refresh]);
   useEffect(() => () => { generation.current++; checked.current = 0; }, []);
   const choose = (city: string) => {
+    const canonical = canonicalHomeCity(city);
+    if (!canonical) return;
     ++generation.current;
-    remember(city);
-    setPlace({ status: 'unknown', city, coords: null });
+    checked.current = Date.now();
+    remember(canonical);
+    setPlace({ status: 'unknown', city: canonical, coords: null });
   };
   return { ...place, choose, refresh };
 }

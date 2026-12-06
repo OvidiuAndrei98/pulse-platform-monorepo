@@ -3,7 +3,7 @@ import { eventDistanceKm, otherMusic, primaryMusic } from './discoveryFilters';
 import { canonicalHomeCity } from './homeCity';
 import { promotionOrder } from './promotions';
 
-export { canonicalHomeCity, resolveHomePosition } from './homeCity';
+export { canonicalHomeCity, resolveHomePosition, DEFAULT_HOME_CITY } from './homeCity';
 
 export const homeGenres: string[] = [...primaryMusic, ...otherMusic];
 

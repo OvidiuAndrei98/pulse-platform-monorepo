@@ -73,7 +73,7 @@ function bootstrap(fixture, makePosters) {
 withBrowser(async ({call, evaluate, until, delay, errors}) => {
   fs.mkdirSync(output, {recursive:true});
   await call("Page.addScriptToEvaluateOnNewDocument", {source: "(" + bootstrap.toString() + ")(" + localHomeFixture.toString() + "," + localHomePosters.toString() + ")"});
-  const go = async mode => { await call("Page.navigate", {url: origin + "/?qa=" + mode}); await until("window.homeQA && document.querySelector('[data-home-section=music]')", 45_000); };
+  const go = async mode => { await call("Page.navigate", {url: origin + "/?qa=" + mode}); await until("window.homeQA && document.querySelector('" + (mode === "unknown" || mode === "operator" ? '[data-testid=home-city-dialog]' : '[data-home-section=music]') + "')", 45_000); };
   const shot = async name => {
     await delay(350);
     const result = await call("Page.captureScreenshot", {format:"png"});
@@ -433,8 +433,11 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
   await go("small"); await until(music + ".querySelector('[data-home-genre=ROCK]')");
   assert.ok(await evaluate("!homeQA.requests.some(r => r.route === '/users/me/home-genres')"));
   await exerciseGenreLayouts();
-  await go("operator"); await until("document.querySelector('[data-testid=wardrobe-card]') && document.querySelector('[data-testid=home-city]')");
-  assert.equal(await evaluate(hero),null,"Cloakroom remains accessible without a discovery city");
+  await go("operator"); await until("document.querySelector('[data-testid=home-city-dialog]')");
+  assert.ok(await evaluate("!!document.querySelector('[data-testid=home-location-loading]')"));
+  await evaluate("document.querySelector('[data-testid=home-city-dialog] button[aria-label=Close]').click()");
+  await until("document.querySelector('[data-testid=wardrobe-card]')");
+  assert.equal(await evaluate("localStorage.getItem('spottr:home-city')"), "Bucuresti", "Dismissing location loads Home and the operator's cloakroom");
   assert.deepEqual(errors.filter(e => !/HOME_CITY_UNCONFIRMED|Eroare la încărcarea|Failed to load resource/.test(String(e))),[]);
   console.log("PASS local Home mobile, desktop, premium, organic, return, draft cancel/save/retry, pagination, shortcuts, unknown/saved/empty, error and legacy API guards. Screenshots: " + output);
 }).catch(error => { console.error(error); process.exitCode = 1; });

@@ -5,17 +5,17 @@ import { MapPin } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { buildLocalHome } from "@packages/app-core/events/localHome";
-import { eventCities } from "@packages/app-core/events/constants";
+import { buildLocalHome, DEFAULT_HOME_CITY } from "@packages/app-core/events/localHome";
 import { PROMOTION_REFRESH_MS } from "@packages/app-core/events/promotions";
 import { useEventDetails } from "@/components/EventDetailsSheet";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { PublicEventsService, type Event, type PromotedEvent, type User } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
-import { ThemedSelect } from "@/features/events/form/ThemedSelect";
 import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { HomeHeader } from "./HomeHeader";
+import { HomeCityDialog } from "./HomeCityDialog";
+import { HomeLocationSkeleton } from "./HomeLocationSkeleton";
 import { HomeMusic, useHomeMusic } from "./HomeMusic";
 import { HomePreview } from "./HomePreview";
 import { HeroCarouselContent } from "./PromotedEventsHeroCarousel";
@@ -53,6 +53,10 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
   const editing = useRef(editor);
   editing.current = editor;
   const [changeSavedCity, setChangeSavedCity] = useState(false);
+  useEffect(() => {
+    if (!city && location.status !== "locating") setChangeSavedCity(true);
+    if (location.status === "confirmed") setChangeSavedCity(false);
+  }, [city, location.status]);
   const [now, setNow] = useState(Date.now);
   const [seed] = useState(() => Math.random().toString(36));
   const [returnToken, setReturnToken] = useState(0);
@@ -118,7 +122,7 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, Math.min(2_147_483_647, model.nextChangeAt - Date.now() + 1)));
     return () => clearTimeout(timer);
   }, [model.nextChangeAt]);
-  const active = foreground && !checking && !overlay && !editor && !selectedEvent;
+  const active = !!city && foreground && !checking && !overlay && !editor && !changeSavedCity && !selectedEvent;
   const metric = useCallback((entry: { event: Event; campaignId?: string }, type: "click" | "impression") => {
     if (!entry.campaignId || !active || refreshing.current || document.hidden) return;
     const campaign = campaigns.data?.find(row => row.campaignId === entry.campaignId);
@@ -142,17 +146,15 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
     model.rails.filter(rail => rail.carousel === carousel).map(rail =>
       <HomePreview key={rail.items[0].placement} rail={rail} city={city} coords={coords} user={user} active={active} now={now} favorites={favorites} onMetric={metric}/>);
   const canChooseCity = location.status !== "confirmed" && location.status !== "locating";
-  const cityPicker = canChooseCity && (!city || changeSavedCity) && <div className="max-w-sm space-y-2"><p className="text-sm text-muted-foreground">{t("localHome." + location.status)}</p>
-    <ThemedSelect value={city ?? ""} testId="home-city" icon={MapPin} placeholder={t("localHome.chooseCity")} options={eventCities.map(city => ({value: city, label: city}))} onChange={city => { chooseHomeCity(city); setChangeSavedCity(false); }}/>
-    <button type="button" className="min-h-11 text-sm text-primary" onClick={location.retry}>{t("common.retry")}</button>
-  </div>;
+  const closeCityDialog = () => {
+    if (!city) chooseHomeCity(DEFAULT_HOME_CITY);
+    setChangeSavedCity(false);
+  };
   return <div className="min-h-screen text-foreground pb-[calc(var(--spottr-bottom-nav-height)+env(safe-area-inset-bottom)+3rem)]">
     <HomeHeader user={user} loading={loading} events={catalog.data}
       tonightCount={city && snapshot?.events && !catalog.error && !catalog.refreshError ? model.tonightCount : undefined}/>
+    {!city ? <HomeLocationSkeleton /> : <>
     <div className="app-page-gutter mx-auto max-w-7xl"><WardrobeCard /></div>
-    {!city && canChooseCity && <div className="app-page-gutter mx-auto mt-5 max-w-7xl">{cityPicker}</div>}
-    {!city && location.status === "locating" && <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestProgress label={t("common.loading")} /></div>}
-    {city && <>
       {error ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestError onRetry={() => void revalidate(true)}/></div> : null}
       {model.heroState === "empty" && !waiting ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><div className="rounded-3xl bg-white/[.045] p-6"><p>{t("localHome.empty", { city })}</p>
           <Link className="mt-2 inline-flex min-h-11 items-center text-primary" href="/events">{t("localHome.explore")}</Link></div></div> :
@@ -160,7 +162,6 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
             <HeroCarouselContent key={scope} items={model.hero} interval={5000} context={scope || undefined} suspended={!active}
               canOpen={() => !refreshing.current} returnToken={returnToken} onMetric={metric}/>
           </div>}
-    </>}
     {renderRails(true)}
     <HomeMusic music={music} city={city} open={editor} onOpenChange={setEditor}/>
     {renderRails(false)}
@@ -169,8 +170,10 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
         data-testid="home-saved-city" title={t("localHome.chooseCity")} onClick={() => setChangeSavedCity(value => !value)}>
         <MapPin size={14} aria-hidden/>{t("localHome.savedCity", {city})}
       </button>
-      {changeSavedCity && cityPicker}
     </div>}
+    </>}
+    <HomeCityDialog open={changeSavedCity} location={location} onClose={closeCityDialog}
+      onChoose={value => { chooseHomeCity(value); setChangeSavedCity(false); }} />
   </div>;
 }
 

@@ -4,7 +4,7 @@ import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { AudioLines, Check, Disc3, Drum, Guitar, Headphones, Mic2, Music2, Piano, Radio, Waves, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { filterOptionLabel } from '@packages/app-core/events/discoveryFilters';
-import { homeGenres } from '@packages/app-core/events/localHome';
+import { DEFAULT_HOME_CITY, homeGenres } from '@packages/app-core/events/localHome';
 import { chooseHomeLargeGenre, createHomeGenreDraft, homeGenreUpdate, HomeGenreSaveUnconfirmed, resolveLargeGenre, sameHomeGenres, toggleHomeGenre,
   type HomeGenrePreferences, type HomeGenreUpdate } from '@packages/app-core/events/homeGenrePreferences';
 import { ActionButton } from '../ui/ActionButton';
@@ -173,17 +173,44 @@ export function HomeGenreEditor({ initial, current, save, onClose }: {
   </AppSheet>;
 }
 
-export function HomeCitySheet({ city, choose, onClose }: { city: string | null; choose: (city: string) => void; onClose: () => void }) {
+export function HomeCitySheet({ city, choose, onClose, status, retry }: {
+  city: string | null; choose: (city: string) => void; onClose: () => void;
+  status: string; retry: () => void;
+}) {
   const { copy } = usePreferences('copy'), [closing, setClosing] = useState(false);
-  const close = () => setClosing(true);
+  const closingRef = useRef(false);
+  const finish = (value?: string) => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    if (value) choose(value);
+    else if (!city) choose(DEFAULT_HOME_CITY);
+    setClosing(true);
+  };
+  const close = () => finish();
+  const closed = () => {
+    // Backdrop taps and pan-down finish directly through AppSheet.onClose.
+    if (!closingRef.current) {
+      closingRef.current = true;
+      if (!city) choose(DEFAULT_HOME_CITY);
+    }
+    onClose();
+  };
+  useEffect(() => {
+    if (status === 'confirmed') setClosing(true);
+  }, [status]);
   useWebEscape(close);
-  return <AppSheet open closing={closing} onClose={onClose} onRequestClose={close} maxSurfaceWidth={520}
+  return <AppSheet open closing={closing} onClose={closed} onRequestClose={close} maxSurfaceWidth={520}
     height={.52} contentSized testID="home-city-sheet" label={copy('localHome.chooseCity')}>
     <View style={s.sheetHeading}><Text accessibilityRole="header" style={s.header}>{copy('localHome.cityTitle')}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={copy('common.close')} onPress={close} style={s.close}><X size={20} color={colors.text} /></Pressable>
+      <Pressable testID="home-city-close" accessibilityRole="button" accessibilityLabel={copy('common.close')} onPress={close} style={s.close}><X size={20} color={colors.text} /></Pressable>
     </View>
-    <AppSheetScrollView contentContainerStyle={s.sheetContent}><View style={s.chips}><CityChoices city={city}
-      onChoose={value => { choose(value); close(); }} /></View></AppSheetScrollView>
+    <AppSheetScrollView contentContainerStyle={s.sheetContent}>
+      {!city && <Text style={s.hint}>{copy('localHome.' + (status === 'loading' ? 'locating' : status))}</Text>}
+      <View style={s.chips}><CityChoices city={city} onChoose={finish} /></View>
+      {!city && <Text style={s.hint}>{copy('localHome.cityFallback')}</Text>}
+      <ActionButton testID="home-city-retry" title={copy(status === 'loading' ? 'localHome.locating' : 'common.retry')}
+        tone="ghost" size="compact" busy={status === 'loading'} onPress={retry} />
+    </AppSheetScrollView>
   </AppSheet>;
 }
 
