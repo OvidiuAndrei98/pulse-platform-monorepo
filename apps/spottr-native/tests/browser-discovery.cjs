@@ -63,6 +63,46 @@ withBrowser(async({base,call,evaluate,until,click,input,delay,capture,errors})=>
     await call('Emulation.setTouchEmulationEnabled', { enabled: false });
   };
 
+  if (next && !recording) {
+    assert.equal(await evaluate('!!'+button('discovery-calendar-toggle')), false, 'Next desktop has no separate calendar button');
+    await openFilters();
+    const geometry = await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(sheet)}),r=e.getBoundingClientRect();return {tag:e.tagName,top:r.top,bottom:r.bottom,center:r.y+r.height/2,handle:!!e.querySelector('[data-testid="sheet-handle"]')};})()`);
+    assert.equal(geometry.tag, 'DIALOG', 'Desktop filters use the shared modal frame');
+    assert.ok(geometry.top >= 16 && geometry.bottom <= 884, 'Desktop modal is inset from both viewport edges');
+    assert.ok(Math.abs(geometry.center - 450) < 2, 'Desktop filters are vertically centered');
+    assert.equal(geometry.handle, false, 'Desktop modal has no sheet grabber');
+    await tap('House');
+    await click('filters-close');
+    await waitClosed();
+    assert.equal(await applied(), '', 'Closing the desktop modal discards its draft');
+    await openFilters();
+    assert.equal(await pressed('House'), 'false');
+    await click('filters-calendar-toggle');
+    await tap('All genres');
+    await evaluate(button('filters-scroll')+'.scrollTop=9999');
+    assert.ok(await evaluate(`(() => {const body=${button('filters-scroll')},footer=${button('apply-filters')},panel=document.querySelector(${JSON.stringify(sheet)});return body.scrollHeight>body.clientHeight&&panel.scrollHeight<=panel.clientHeight+1&&footer.getBoundingClientRect().bottom<=innerHeight-16&&document.documentElement.scrollWidth<=innerWidth+1;})()`), 'Expanded desktop content scrolls inside the modal and keeps its footer visible');
+    await capture('next-discover-filters-desktop-modal');
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});
+    await waitClosed();
+    assert.equal(await evaluate('document.activeElement?.getAttribute("data-testid")'), 'event-filters', 'Modal returns focus to its trigger');
+    await openFilters();
+    await call('Input.dispatchMouseEvent',{type:'mousePressed',x:10,y:100,button:'left',clickCount:1});
+    await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:10,y:100,button:'left',clickCount:1});
+    await waitClosed();
+    await openFilters();
+    await tap('House');
+    await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await until(`document.querySelector(${JSON.stringify(sheet)})?.tagName==='DIV'&&${button('sheet-handle')}`);
+    await delay(550);
+    assert.equal(await pressed('House'), 'true', 'Resizing into the mobile sheet retains the uncommitted draft');
+    await call('Emulation.setDeviceMetricsOverride',{width:1152,height:540,deviceScaleFactor:1,mobile:false});
+    await until(`document.querySelector(${JSON.stringify(sheet)})?.tagName==='DIALOG'`);
+    assert.equal(await pressed('House'), 'true');
+    assert.ok(await evaluate(`(() => {const e=document.querySelector(${JSON.stringify(sheet)}),r=e.getBoundingClientRect();return r.top>=16&&r.bottom<=innerHeight-16&&${button('apply-filters')}.getBoundingClientRect().bottom<=r.bottom;})()`), 'Short desktop viewports retain an inset modal and visible footer');
+    await click('filters-close');
+    await waitClosed();
+  }
   await call('Emulation.setDeviceMetricsOverride',{width:320,height:680,deviceScaleFactor:1,mobile:true});
   await delay(300);
   if (!next && await evaluate(`(() => {const e=${button('discovery-search-back')};if(!e)return false;const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`)) {
@@ -165,6 +205,20 @@ withBrowser(async({base,call,evaluate,until,click,input,delay,capture,errors})=>
   assert.ok(await evaluate('!'+radius), 'No radius control for All cities');
   await capture((next?'next-':'native-web-')+'discover-filters-default');
   if (process.env.RECORD_DISCOVER_FILTERS) await capture('discover-filters-end');
+  if (next && !recording) {
+    await click('filters-close');
+    await waitClosed();
+    await click('discovery-calendar-toggle');
+    await until(button('discovery-date-ribbon'));
+    await call('Emulation.setDeviceMetricsOverride',{width:1152,height:900,deviceScaleFactor:1,mobile:false});
+    await until('!'+button('discovery-calendar-toggle'));
+    await until(`${button('discovery-toolbar')}?.inert===false&&Number(getComputedStyle(${button('discovery-toolbar')}).opacity)>.99`);
+    assert.equal(await evaluate('!!'+button('discovery-calendar-anchor')), false, 'Desktop reserves no empty calendar slot');
+    await capture('next-discover-desktop-no-calendar');
+    await call('Emulation.setDeviceMetricsOverride',{width:320,height:680,deviceScaleFactor:1,mobile:true});
+    await until(button('discovery-calendar-toggle'));
+    assert.equal(await evaluate('!!'+button('discovery-date-ribbon')), false, 'Returning to mobile leaves the calendar closed');
+  }
   assert.deepEqual(errors,[]);
   console.log((next?'Next':'Native web')+' Discover search, draft/discard, OR filters, radius and active calendar: PASS');
 

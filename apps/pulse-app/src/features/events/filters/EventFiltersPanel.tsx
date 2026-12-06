@@ -21,9 +21,10 @@ type Props = {
   onApply: () => void;
   distanceReady: boolean;
   error: boolean;
+  modal?: boolean;
 };
 
-export function EventFiltersPanel({ filters, onChange, onClose, onReset, onApply, distanceReady, error }: Props) {
+export function EventFiltersPanel({ filters, onChange, onClose, onReset, onApply, distanceReady, error, modal = false }: Props) {
   const { t, i18n } = useTranslation();
   const [dates, setDates] = useState(false);
   const [location, setLocation] = useState(false);
@@ -61,10 +62,11 @@ export function EventFiltersPanel({ filters, onChange, onClose, onReset, onApply
     </Chip>,
   );
 
+  const Title = modal ? "h2" : DrawerTitle;
   return <>
-    <div className={s.handle} data-testid="sheet-handle" aria-hidden />
+    {!modal && <div className={s.handle} data-testid="sheet-handle" aria-hidden />}
     <header className={s.header}>
-      <DrawerTitle className={s.title}>{t("filters.title")}</DrawerTitle>
+      <Title className={s.title}>{t("filters.title")}</Title>
       <button type="button" className={s.reset} onClick={() => { onReset(); setDates(false); setLocation(false); }}>{t("common.reset")}</button>
       <button type="button" className={s.close} data-testid="filters-close" aria-label={t("common.close")} onClick={onClose}><X size={19} aria-hidden /></button>
     </header>

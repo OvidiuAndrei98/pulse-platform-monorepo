@@ -1,7 +1,12 @@
-.sheet {
+.sheet,
+.modal {
   --filter-gutter: clamp(16px, 5vw, 22px);
   --filter-divider: rgb(255 255 255 / 8%);
   --filter-muted: #aaa7b0;
+  color: #f6f5f7;
+}
+
+.sheet {
   margin-inline: auto;
   width: min(100%, 520px);
   max-height: min(760px, calc(100dvh - max(24px, env(safe-area-inset-top)) - 12px));
@@ -14,6 +19,19 @@
 .sheet[data-vaul-drawer], .backdrop[data-vaul-overlay] { animation-duration: 320ms; }
 .sheet[data-vaul-drawer][data-state="closed"], .backdrop[data-vaul-overlay][data-state="closed"] { animation-duration: 250ms; }
 .sheet button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+
+.modal[open][role="dialog"] {
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, calc(100% - 32px));
+  max-height: min(88dvh, 49rem);
+  border-radius: 28px;
+  overflow: hidden;
+  outline: none;
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 60%);
+}
+
+.modal::backdrop { background: rgb(0 0 0 / 70%); backdrop-filter: blur(4px); }
 
 .handle {
   flex: none;
