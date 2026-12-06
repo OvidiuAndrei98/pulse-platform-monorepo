@@ -24,8 +24,8 @@ withBrowser(async({base,call,evaluate,until,click,input,capture,errors,delay})=>
     const end=new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10);
     const events=[4,5].map(n=>({id:id(n),organizerId:id(3),title:'Outing Event '+n,description:'Test event',locationName:'QA Venue',city:'Bucuresti',category:'house',vibe:'indoor',status:'published',startTime:day+'T20:00:00Z',endTime:end+'T04:00:00Z',latitude:44.4,longitude:26.1,ticketTypes:[],lineup:[{id:id(20),name:'QA Artist',stage:'Main stage',performanceTime:'22:00',isHeadliner:true,source:'MANUAL'}],stats:{goingCount:1,isFavorited:false}}));
     const friend={avatarUrl:avatar,id:id(2),username:'Friend QA',role:'user',relationship:'friends',showAttendancePublicly:false,createdAt:'2026-01-01T00:00:00Z'};
-    const ticket={id:id(90),orderId:id(80),eventId:id(4),validationHash:'a'.repeat(64),isValidated:mode==='night',ticketTypeName:'General',eventTitle:events[0].title,locationName:'QA Venue',startTime:'2099-01-01T20:00:00Z',endTime:'2099-01-02T04:00:00Z'};
-    const qa=window.__outings={writes:[],profileRequests:0,plans:[],transfers:[],ticket,messages:[],help:false,meeting:'Main entrance',approved:false};
+    const ticket={id:id(90),orderId:id(80),eventId:id(4),validationHash:'a'.repeat(64),isValidated:mode==='group',ticketTypeName:'General',eventTitle:events[0].title,locationName:'QA Venue',startTime:'2099-01-01T20:00:00Z',endTime:'2099-01-02T04:00:00Z'};
+    const qa=window.__outings={writes:[],profileRequests:0,plans:[],transfers:[],ticket,messages:[],help:false,meeting:'Main entrance'};
     if(mode==='invited')qa.plans=[{id:id(30),ownerId:id(2),title:'Invited plan',status:'pending',expiresAt:'2099-01-01T00:00:00Z',members:[{userId:id(2),username:friend.username,avatarUrl:avatar,status:'accepted'},{userId:id(1),username:user.username,avatarUrl:avatar,status:'pending'}],options:events.map(e=>({eventId:e.id,title:e.title,location:e.locationName,startTime:e.startTime,available:true}))}];
     if(mode==='list'||mode==='legacy-avatars')qa.plans=[
       {id:id(31),ownerId:id(2),title:'Friday with friends',outingDate:day,city:'Bucuresti',status:'pending',expiresAt:'2099-01-01T00:00:00Z',members:[],options:[]},
@@ -35,7 +35,6 @@ withBrowser(async({base,call,evaluate,until,click,input,capture,errors,delay})=>
     if(mode==='suggest')qa.plans=[{id:id(30),ownerId:id(1),title:'Suggest plan',outingDate:day,city:'Bucuresti',status:'accepted',expiresAt:'2099-01-01T00:00:00Z',members:[{userId:id(1),username:user.username,avatarUrl:avatar,status:'accepted'}],options:[]}];
     if(mode==='incoming')qa.transfers=[{id:id(40),ticketId:id(91),eventId:id(4),eventTitle:events[0].title,senderId:id(2),senderName:friend.username,recipientId:'',recipientName:'',status:'pending',expiresAt:'2099-01-01T00:00:00Z'}];
     const group=()=>({canCreate:true,ticketValidated:true,eligibleFriends:[],group:{id:id(50),eventId:id(4),ownerId:id(1),eventTitle:events[0].title,eventLocation:'QA Venue',startTime:events[0].startTime,endTime:events[0].endTime,expiresAt:'2099-01-03T04:00:00Z',currentMemberStatus:'accepted',canSendHelp:true,currentUserNeedsHelp:qa.help,meetingPoint:qa.meeting,members:[{userId:id(1),username:user.username,avatarUrl:avatar,status:'accepted'}],messages:qa.messages}});
-    const deposit=()=>({id:id(60),eventId:id(4),eventTitle:events[0].title,userId:id(1),customerName:user.username,zoneId:id(61),zoneName:'A',number:'A001',status:'stored',items:{coat:1,bag:0,backpack:0},remaining:{coat:1,bag:0,backpack:0},revision:1,reservedUntil:'2099-01-01T00:00:00Z',createdAt:'2026-01-01T00:00:00Z',storedAt:'2026-01-01T00:00:00Z',returnedAt:null,pickupId:id(62),pickupItems:{coat:1,bag:0,backpack:0},pickupExpiresAt:'2099-01-03T00:00:00Z',pickupApproved:qa.approved});
     window.fetch=async(input,init={})=>{
       const url=new URL(typeof input==='string'?input:input.url,location.href);if(!url.pathname.includes('/api/v1/'))return original(input,init);
       const route=url.pathname.split('/api/v1')[1],method=init.method||'GET',body=init.body?JSON.parse(init.body):undefined;
@@ -76,8 +75,7 @@ withBrowser(async({base,call,evaluate,until,click,input,capture,errors,delay})=>
       if(route.endsWith('/safety-group/help')){qa.help=true;return reply({ok:true});}
       if(route.endsWith('/safety-group/help-resolved')){qa.help=false;return reply({ok:true});}
       if(route.startsWith('/outings/meeting-point/')){qa.meeting=body.content;return reply({ok:true});}
-      if(route==='/wardrobe/mine')return reply({deposits:mode==='night'?[deposit()]:[],staffAccess:false});
-      if(route.startsWith('/wardrobe/')&&method==='POST'){qa.approved=body.approve;return reply({ok:true});}
+      if(route==='/wardrobe/mine')return reply({deposits:[],staffAccess:false});
       if(route.endsWith('/updates'))return reply([]);
       if(method==='GET')return reply([]);
       throw Error('Unexpected outing mutation: '+route);
@@ -120,16 +118,6 @@ withBrowser(async({base,call,evaluate,until,click,input,capture,errors,delay})=>
   await open('/outings?ticket=00000000-0000-4000-8000-000000000090');await until(`document.querySelector('[data-testid="transfer-email"]')`);assert.equal(await evaluate('location.pathname'),'/ticket-transfers','Legacy transfer link redirects to the separate screen');await input('transfer-email','recipient@example.test');await choose(t('outings.confirmTransfer'));await click('transfer-send');await until(`window.__outings.transfers.length===1`);
   assert.equal(await evaluate(`window.__outings.writes.filter(w=>w.route==='/outings/transfers').length`),1);
   console.log('PASS private invitation acceptance, incoming transfer and confirmed outgoing transfer');
-  await open('/events/00000000-0000-4000-8000-000000000004/night?case=night');await until(`document.querySelector('[data-testid="night-ticket"]')`);
-  await input('night-meeting','Next to the main entrance');await press(t('common.save'));await until(`window.__outings.meeting==='Next to the main entrance'`);
-  await press(t('safetyGroup.holdForHelp'));assert.equal(await evaluate('window.__outings.help'),false,'A quick tap cannot send a help alert');
-  await evaluate(`[...document.querySelectorAll('button,[role="button"]')].find(n=>n.getAttribute('aria-label')===${JSON.stringify(t('safetyGroup.holdForHelp'))}).focus()`);
-  await call('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});await delay(1600);await call('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
-  await until('window.__outings.help');await press(t('safetyGroup.iAmSafe'));await until('!window.__outings.help');
-  await press(t('wardrobe.approve'));await until('window.__outings.approved');
-  assert.equal(await evaluate(`document.body.innerText.includes('QA Artist')`),true);
-  for(const width of [320,390,1024]){await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<700});await until('document.documentElement.scrollWidth<=innerWidth+1');await capture('outings-'+(web?'web':'native-web')+'-night-'+width);}
-  console.log('PASS event night group help/resolve, customer pickup approval, program and responsive width');
-  await open('/events/00000000-0000-4000-8000-000000000004/group?case=night');await until(`document.querySelector('[data-testid="safety-message-input"]')`);await responsive('group');await namedControls();await input('safety-message-input','See you at the entrance');await click('safety-send');await until('window.__outings.messages.length===1');await until('document.body.innerText.includes("See you at the entrance")');console.log('PASS private event group, message composer and responsive layout');
+  await open('/events/00000000-0000-4000-8000-000000000004/group?case=group');await until(`document.querySelector('[data-testid="safety-message-input"]')`);await responsive('group');await namedControls();await input('safety-message-input','See you at the entrance');await click('safety-send');await until('window.__outings.messages.length===1');await until('document.body.innerText.includes("See you at the entrance")');console.log('PASS private event group, message composer and responsive layout');
   assert.deepEqual(errors,[],'No browser exceptions');
 }).catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>avatarServer?.close());

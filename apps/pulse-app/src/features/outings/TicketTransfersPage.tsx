@@ -7,6 +7,7 @@ import { useDataProvider } from '@/core/DataProviderContext';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { TicketTransfers } from './TicketTransfers';
 import { useOutings } from './useOutings';
+import { AccountHeader } from '@/components/profile/AccountHeader';
 
 export default function TicketTransfersPage() {
   const {user}=useDataProvider(),params=useSearchParams();
@@ -14,9 +15,8 @@ export default function TicketTransfersPage() {
 }
 function Transfers() {
   const model=useOutings('transfers'),{t}=useTranslation(),params=useSearchParams(),ticket=params.get('ticket');
-  return <main className="mx-auto w-full max-w-3xl space-y-6 px-5 pt-6 pb-32">
-    <Link href="/users/me" className="inline-flex min-h-11 items-center text-muted-foreground">← {t('common.back')}</Link>
-    <h1 className="text-3xl font-bold">{t('outings.transfers')}</h1>
+  return <main data-testid="ticket-transfers-page" className="app-page-spacing mx-auto w-full max-w-3xl space-y-6 pb-32">
+    <AccountHeader title={t('outings.transfers')}/>
     {!model.user?<Link href="/login" className="text-primary underline">{t('nav.profile')}</Link>:<>
       {model.error&&<p role="alert" className="text-destructive">{t(model.error)}</p>}{model.notice&&<p role="status">{t(model.notice)}</p>}
       {model.pending?<p role="status">{t('common.loading')}</p>:<TicketTransfers model={model} initialTicketId={isOutingId(ticket)?ticket:undefined}/>}

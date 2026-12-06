@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { drawerDesign } from '@packages/app-core/presentation/drawerDesign';
 import { SheetScrollProvider, sheetGestureHandlersHook, useSheetScrollSurface } from './SheetScrollBridge';
 
-type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: ViewStyle; maxSurfaceWidth?: number }>;
+type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; dragFromHandleOnly?: boolean; closeFromHandle?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: ViewStyle; maxSurfaceWidth?: number }>;
 const FooterContext = createContext<React.ReactNode>(null);
 // Stable component identity keeps the footer mounted when ticket/RSVP data changes.
 function SheetFooter(props: BottomSheetFooterProps) {
@@ -28,7 +28,7 @@ export function AppSheet({ open, onRequestClose, embedded = false, ...props }: P
     <GestureHandlerRootView style={props.maxSurfaceWidth ? s.fullRoot : s.root}>{content}</GestureHandlerRootView>
   </Modal>;
 }
-function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, label, testID, footer, children, surfaceStyle, maxSurfaceWidth }: Omit<Props, 'open'>) {
+function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, dragFromHandleOnly = false, closeFromHandle = true, label, testID, footer, children, surfaceStyle, maxSurfaceWidth }: Omit<Props, 'open'>) {
   const ref = useRef<BottomSheet>(null), viewport = useWindowDimensions(), safe = useSafeAreaInsets();
   useEffect(() => { if (closing) ref.current?.forceClose(); }, [closing]);
   const points = useMemo(() => [Math.max(180, Math.min(viewport.height - safe.top - 8, viewport.height * height))], [height, viewport.height, safe.top]);
@@ -49,7 +49,7 @@ function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edge
       activeOffsetY={horizontalContent ? [-12, 12] : undefined}
       failOffsetX={horizontalContent ? [-18, 18] : undefined}
       footerComponent={footer && !contentSized ? SheetFooter : undefined}
-      enableContentPanningGesture keyboardBehavior="interactive" keyboardBlurBehavior="restore" enableBlurKeyboardOnGesture
+      enableContentPanningGesture={!dragFromHandleOnly} keyboardBehavior="interactive" keyboardBlurBehavior="restore" enableBlurKeyboardOnGesture
       android_keyboardInputMode="adjustResize" onClose={onClose}
       onChange={index => { if (closing && index >= 0) ref.current?.forceClose(); }}
       backdropComponent={backdrop}
@@ -64,7 +64,7 @@ function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edge
             Gorhom's sticky footer intentionally cancels the sheet's travel,
             which leaves checkout actions behind during a downward dismiss. */}
         {contentSized&&footer?<View testID="sheet-attached-footer" style={{flexShrink:0}}>{footer}</View>:null}
-        <SheetHandleOverlay label={label} dismissible={dismissible} onClose={() => ref.current?.close()} />
+        <SheetHandleOverlay label={label} dismissible={dismissible} closeFromHandle={closeFromHandle} onClose={() => ref.current?.close()} />
       </SheetGestureBoundary>
     </BottomSheet>
   </View></SheetScrollProvider></FooterContext.Provider>;
@@ -184,7 +184,7 @@ function SheetGestureBoundary({ children, viewportHeight, surfaceStyle }: React.
     {children}
   </Animated.View>;
 }
-function SheetHandleOverlay({ label, onClose, dismissible }: { label: string; onClose: () => void; dismissible: boolean }) {
+function SheetHandleOverlay({ label, onClose, dismissible, closeFromHandle }: { label: string; onClose: () => void; dismissible: boolean; closeFromHandle: boolean }) {
   // Use the library's handle recognizer so the grabber remains draggable even
   // when the content below it has scrolled, without reserving a black header.
   const { handlePanGestureHandler: handler } = useBottomSheetGestureHandlers();
@@ -195,10 +195,10 @@ function SheetHandleOverlay({ label, onClose, dismissible }: { label: string; on
     <LinearGradient pointerEvents="none" colors={drawerDesign.shadeColors} locations={drawerDesign.shadeLocations} style={s.shade} />
     <GestureDetector gesture={pan}>
       <Animated.View style={s.handle}>
-        <Pressable testID="sheet-handle" accessibilityRole="button" accessibilityLabel={label} disabled={!dismissible}
+        {closeFromHandle ? <Pressable testID="sheet-handle" accessibilityRole="button" accessibilityLabel={label} disabled={!dismissible}
           onPress={onClose} style={s.grabArea}>
           <View testID="sheet-pill" style={s.capsule} />
-        </Pressable>
+        </Pressable> : <View testID="sheet-handle" style={s.grabArea}><View testID="sheet-pill" style={s.capsule}/></View>}
       </Animated.View>
     </GestureDetector>
   </View>;

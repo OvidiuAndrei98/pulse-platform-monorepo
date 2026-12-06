@@ -1599,6 +1599,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/outings/friends-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["FriendGroups_friendsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/outings/groups": {
         parameters: {
             query?: never;
@@ -2884,6 +2900,7 @@ export interface components {
             previewKind?: "text" | "event" | "outing";
             previewAuthor?: string;
             previewDate?: string;
+            previewUpdated?: boolean;
             members: components["schemas"]["FriendGroupMember"][];
             outings: components["schemas"]["OutingPlan"][];
             outingsHasMore: boolean;
@@ -2922,6 +2939,28 @@ export interface components {
             createdAt: string;
             event?: components["schemas"]["SharedGroupEvent"];
             outingContext?: components["schemas"]["GroupOutingMessageContext"];
+        };
+        FriendsOutingDestination: {
+            title: string;
+            imageUrl?: string;
+            /** Format: date-time */
+            startTime: string;
+        };
+        FriendsOutingPage: {
+            items: components["schemas"]["FriendsOutingSummary"][];
+            hasMore: boolean;
+        };
+        FriendsOutingSummary: {
+            groupId: string;
+            outingId: string;
+            groupName: string;
+            members: components["schemas"]["FriendGroupMember"][];
+            outingDate: string;
+            /** Format: date-time */
+            endsAt: string;
+            /** @enum {string} */
+            stage: "ongoing" | "upcoming" | "choosing" | "replace_destination";
+            destination?: components["schemas"]["FriendsOutingDestination"];
         };
         GroupMessages: {
             items: components["schemas"]["FriendGroupMessage"][];
@@ -7078,6 +7117,28 @@ export interface operations {
                     "application/json": {
                         followsOrganizer: boolean;
                     };
+                };
+            };
+        };
+    };
+    FriendGroups_friendsSummary: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FriendsOutingPage"];
                 };
             };
         };

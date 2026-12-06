@@ -68,6 +68,10 @@ export function GroupOutingScreen({groupId,planId,historyMessageId}:{groupId:str
      <AttendanceResponse key={plan.id+':'+plan.decisionRound} plan={plan} group={group} actor={model.user?.id} busy={model.busy} getError={()=>model.store.getSnapshot().error} onRespond={answer=>mutation('attendance',{answer,decisionRound:plan.decisionRound},true)} testID="group-attendance"/>
      </EventPreview>
      {(ended||cancelled)&&<Text style={[s.body,{color:cancelled?colors.danger:colors.muted}]}>{copy(cancelled?'groups.cancelled':'groups.completed')}</Text>}
+     {cancelled&&Date.parse(plan.expiresAt)>Date.now()&&<View style={{gap:8}}>
+      <Text style={s.muted}>{copy('friendsHub.replaceHint')}</Text>
+      {owner&&<ActionButton title={copy('friendsHub.replaceDestination')} tone="secondary" disabled={model.busy} onPress={()=>void mutation('reopen',{revision:plan.revision,reason:'cancelled'})}/>}
+     </View>}
      <View style={{gap:6}}><View style={s.row}><Text style={[s.heading,{flex:1}]}>{copy('groups.participants')}</Text>{!!readiness?.unknown&&sale!=='unavailable'&&<ActionButton testID="group-retry-tickets" title={copy('common.retry')} tone="ghost" size="compact" onPress={()=>void model.store.loadPlan(groupId,planId)}/>}</View>
       {members.length>1&&readiness&&<Text testID="group-readiness" style={[s.caption,readiness.allConfirmedReady&&{color:colors.success}]}>{copy(readiness.summaryKey,readiness.values)}</Text>}
       <View style={s.memberList}>{members.map(member=>{

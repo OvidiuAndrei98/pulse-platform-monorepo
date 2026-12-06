@@ -10,6 +10,8 @@ export type WebMapState = {
   attributionBottom: number;
   focus: { id: string; revision: number } | null;
   reducedMotion: boolean;
+  iosEventPins?: true;
+  pinMotionActive?: boolean;
   label: string;
   clusterLabel: string;
 };

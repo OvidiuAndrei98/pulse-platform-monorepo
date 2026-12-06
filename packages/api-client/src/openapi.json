@@ -3874,6 +3874,35 @@
         }
       }
     },
+    "/outings/friends-summary": {
+      "get": {
+        "operationId": "FriendGroups_friendsSummary",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FriendsOutingPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/outings/groups": {
       "get": {
         "operationId": "FriendGroups_groups",
@@ -8234,6 +8263,9 @@
           "previewDate": {
             "type": "string"
           },
+          "previewUpdated": {
+            "type": "boolean"
+          },
           "members": {
             "type": "array",
             "items": {
@@ -8373,6 +8405,91 @@
           },
           "outingContext": {
             "$ref": "#/components/schemas/GroupOutingMessageContext"
+          }
+        }
+      },
+      "FriendsOutingDestination": {
+        "type": "object",
+        "required": [
+          "title",
+          "startTime"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FriendsOutingPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendsOutingSummary"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FriendsOutingSummary": {
+        "type": "object",
+        "required": [
+          "groupId",
+          "outingId",
+          "groupName",
+          "members",
+          "outingDate",
+          "endsAt",
+          "stage"
+        ],
+        "properties": {
+          "groupId": {
+            "type": "string"
+          },
+          "outingId": {
+            "type": "string"
+          },
+          "groupName": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendGroupMember"
+            }
+          },
+          "outingDate": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "ongoing",
+              "upcoming",
+              "choosing",
+              "replace_destination"
+            ]
+          },
+          "destination": {
+            "$ref": "#/components/schemas/FriendsOutingDestination"
           }
         }
       },

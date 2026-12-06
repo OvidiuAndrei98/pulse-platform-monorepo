@@ -154,6 +154,7 @@ func (h *Handler) endpoint(scope string, write bool, f operation) http.HandlerFu
 }
 func (h *Handler) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Get("/friends-summary", h.endpoint("friends_summary", false, h.friendsSummary))
 	r.Get("/groups", h.endpoint("groups", false, h.listGroups))
 	r.Post("/groups", h.endpoint("create_group", true, h.createGroup))
 	r.Get("/groups/{groupID}", h.endpoint("group", false, h.getGroup))

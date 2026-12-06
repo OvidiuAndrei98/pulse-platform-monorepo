@@ -5,12 +5,13 @@ const path = require('node:path');
 const { withBrowser } = require('./browser-harness.cjs');
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 
-withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors }) => {
+withBrowser(async ({ base: fixtureOrigin, call, evaluate, until, click, delay, capture, errors }) => {
+  const base=process.env.WALLET_TEST_URL||fixtureOrigin;
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = fetch.bind(window), id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
     const params = new URL(location.href).searchParams;
-    const user = { id: id(100), username: 'Franco', role: 'user', email: 'qa@example.test', preferredLanguage: params.get('lang') || 'en', hasPassword: true, createdAt: '2026-01-01T00:00:00Z' };
-    localStorage.setItem('spottr-native.session.v1', JSON.stringify({ token: 'tickets-qa-only', user }));
+    const user = { id: id(100), username: 'Franco', role: 'user', email: 'qa@example.test', preferredLanguage: params.get('lang') || 'en', hasPassword: true, showAttendancePublicly:false, createdAt: '2026-01-01T00:00:00Z' };
+    localStorage.setItem('spottr-native.session.v1', JSON.stringify({ version:1,token: 'tickets-qa-only', user }));
     const ticket = (n, day, title) => ({ id: id(n), eventId: id(n + 10), eventTitle: title, ticketTypeName: 'General Access', locationName: 'Piata Unirii · Bucuresti', validationHash: 'test-admission-' + n, startTime: '2099-10-' + day + 'T18:30:00Z', endTime: '2099-10-' + day + 'T23:00:00Z', isValidated: false });
     const first = ticket(1, '02', 'AFTER DARK');
     const rows = [ticket(5, '20', 'Last night'), ticket(3, '06', 'ROOFTOP SESSIONS WITH A VERY LONG EVENT NAME'), first, ticket(2, '04', 'NOCTURNE'), ticket(4, '08', 'Pool party'), { ...first, id: id(20), ticketTypeName: 'VIP', validationHash: 'test-admission-20' }, ticket(6, '21', 'Warehouse'), ticket(7, '22', 'Closing party'), { ...ticket(8, '01', 'Older night'), startTime: '2024-10-01T18:30:00Z', endTime: '2024-10-02T04:00:00Z' }, { ...ticket(9, '01', 'Recent night'), startTime: '2025-10-01T18:30:00Z', endTime: '2025-10-02T04:00:00Z', isValidated: true }];
@@ -34,25 +35,25 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
     };
   }.toString()})();` });
   const el = name => `document.querySelector('[data-testid="${name}"]')`;
-  const pass = el('profile-featured-pass'), preview = el('ticket-preview'), status = el('ticket-admission-status');
+  const pass = el('tickets-event-'+id(11)), preview = el('ticket-preview'), status = el('ticket-admission-status');
   const open = async query => { await call('Page.navigate', { url: base + '/users/me' + query }); };
-  const closeQr = async () => { await delay(600); await click('sheet-handle'); await until(`!${preview}`); await delay(350); };
+  const closeQr = async () => { await delay(600); await click('ticket-viewer-close'); await until(`!${preview}`); await delay(350); };
   const drag = async (dx, dy = 0) => {
-    const point = await evaluate(`{const r=${el('ticket-fit-area')}.getBoundingClientRect();({x:r.x+r.width/2,y:r.y+r.height*.42})}`);
+    const point = await evaluate(`{const r=${el(dy?'sheet-handle':'ticket-fit-area')}.getBoundingClientRect();({x:r.x+r.width/2,y:r.y+r.height*.42})}`);
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     for (let step = 1; step <= 10; step++) { await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x+dx*step/10, y: point.y+dy*step/10, button: 'left', buttons: 1 }); await delay(16); }
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x+dx, y: point.y+dy, button: 'left', clickCount: 1 }); await delay(300);
   };
-  await open(''); await until(pass);
+  await open(''); await until(pass,65000);
   assert.ok(await evaluate(`${pass}.textContent.includes('AFTER DARK') && ${pass}.textContent.includes('2 tickets')`));
-  assert.ok(await evaluate(`${pass}.textContent.includes('1 × General Access · 1 × VIP')`));
-  assert.equal(await evaluate(`!!${el('profile-ticket-carousel')}`), false);
+  assert.ok(await evaluate(`${pass}.textContent.includes('2 ticket types')`));
+  assert.equal(await evaluate(`!!${el('profile-ticket-carousel')}`), true);
   assert.ok(await evaluate(`${el('profile-tickets-heading')}.textContent.includes('My tickets')`));
-  assert.ok(await evaluate(`document.body.innerText.includes('View orders')`));
+  assert.ok(await evaluate(`document.body.innerText.includes('Order history')`));
   await evaluate(`${pass}.scrollIntoView({block:'center'})`); await capture('wallet-profile');
-  await click('profile-featured-pass-qr'); await until(`${preview}?.textContent.includes('Ticket 1 of 2')`); await delay(500);
+  await click('tickets-qr-'+id(11)); await until(`${preview}?.textContent.includes('Ticket 1 of 2')`); await delay(500);
   await click('ticket-picker-toggle'); await until(el('ticket-picker'));
-  await click('ticket-picker-' + id(20)); await until(`!${el('ticket-picker')} && ${preview}?.textContent.includes('Ticket 2 of 2')`);
+  await click('ticket-picker-' + id(20)); await until(`${el('ticket-picker')}?.closest('[aria-hidden=true]') && ${preview}?.textContent.includes('Ticket 2 of 2')`);
   const qrDecoder = require.resolve('jsqr', { paths: [path.resolve(__dirname, '../../pulse-app')] });
   await evaluate(fs.readFileSync(qrDecoder, 'utf8') + ';true');
   await evaluate(`(${function observePdf() {
@@ -104,8 +105,8 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await click('profile-tickets-all'); await until(el('tickets-page')); await until(el('tickets-event-' + id(11)));
   assert.equal(await evaluate(`!!${el('tickets-open-' + id(1))}`), false, 'Admissions stay collapsed initially');
   await capture('wallet-active');
-  await click('tickets-expand-' + id(11)); await until(el('tickets-open-' + id(20))); await delay(450);
-  await click('tickets-open-' + id(20)); await until(`${preview}?.textContent.includes('Ticket 2 of 2')`); await closeQr();
+  await click('tickets-event-' + id(11)+'-count'); await delay(450);
+  await click('ticket-picker-' + id(20)); await until(`${preview}?.textContent.includes('Ticket 2 of 2')`); await closeQr();
   const switchY = await evaluate(`${el('tickets-switch')}.getBoundingClientRect().top`);
   await evaluate(`${el('tickets-active-list')}.scrollTop=550`); await delay(200);
   assert.ok(Math.abs(await evaluate(`${el('tickets-switch')}.getBoundingClientRect().top`) - switchY) < 1);
@@ -119,11 +120,11 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await click('tickets-filter-expired'); await until(el('tickets-event-' + id(18)));
   assert.equal(await evaluate(`!!${el('tickets-event-' + id(19))}`), false);
   await click('account-back'); await until(pass);
-  console.log('PASS one featured pass, direct QR/picker, grouped admissions, sticky switch and month history');
+  console.log('PASS grouped rail, direct QR/picker, grouped admissions, sticky switch and month history');
 
   await open('?admission=1'); await until(pass);
   assert.ok(await evaluate(`${pass}.textContent.includes('2 tickets')`), 'Used and valid admissions stay in one event');
-  await click('profile-featured-pass-qr'); await until(`${preview}?.textContent.includes('Ticket 2 of 2')`); await delay(650);
+  await click('tickets-qr-'+id(11)); await until(`${preview}?.textContent.includes('Ticket 2 of 2')`); await delay(650);
   await drag(110); await until(`${preview}?.textContent.includes('Ticket 1 of 2') && ${status}?.textContent.includes('Used')`);
   await drag(110); assert.ok(await evaluate(`${preview}?.textContent.includes('Ticket 1 of 2')`));
   await drag(-110); await until(`${preview}?.textContent.includes('Ticket 2 of 2')`);
@@ -138,7 +139,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   assert.equal(await evaluate('window.__qa.ticketRequests'), requests);
   await call('Page.navigate', { url: base + '/users/me/tickets?admission=1' });
   await until(el('tickets-event-' + id(11)));
-  await click('tickets-expand-' + id(11)); await delay(450); await click('tickets-open-' + id(20)); await until(preview);
+  await click('tickets-event-' + id(11)+'-count'); await delay(450); await click('ticket-picker-' + id(20)); await until(preview);
   await evaluate(`window.__qa.usedTicketId=${JSON.stringify(id(20))}`);
   await until(`${status}?.textContent.includes('Used')`, 8000);
   assert.ok(await evaluate(`${preview}?.textContent.includes('Ticket 2 of 2')`)); await closeQr();
@@ -157,18 +158,18 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
 
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await call('Page.navigate', { url: base + '/users/me/tickets?many=1' }); await until(el('tickets-event-' + id(11)));
-  await click('tickets-expand-' + id(11)); await delay(700);
+  await delay(400);
   assert.ok(await evaluate(`document.querySelectorAll('[data-testid^="tickets-open-"]').length < 50`), '400-ticket event remains virtualized');
   await click('tickets-qr-' + id(11)); await until(preview); await delay(650); await click('ticket-picker-toggle'); await until(el('ticket-picker'));
   assert.ok(await evaluate(`document.querySelectorAll('[data-testid^="ticket-picker-000"]').length < 30`), 'Picker is virtualized');
-  await capture('wallet-qr-picker'); await click('ticket-picker-close'); await closeQr();
+  await capture('wallet-qr-picker'); await click('ticket-picker-back'); await closeQr();
   await click('tickets-tab-history'); await until(el('tickets-event-' + id(19))); await delay(600);
   assert.ok(await evaluate(`document.querySelectorAll('[data-testid^="tickets-event-"]').length < 50`), 'Large history remains virtualized');
   console.log('PASS Romanian, narrow viewport, large event picker and virtualized history');
 
-  await open('?empty=1'); await until(`document.body.innerText.includes('You have no active tickets')`);
+  await open('?empty=1'); await until(el('profile-empty-tickets'));
   assert.equal(await evaluate(`!!${pass}`), false);
-  await click('profile-tickets-all'); await click('tickets-tab-history'); await until(`document.body.innerText.includes('No tickets in this category yet.')`);
+  await click('profile-tickets-all'); await click('tickets-tab-history'); await until(el('tickets-empty-history'));
   await open('?fail=1'); await until(`document.body.innerText.includes("We couldn't load this information.")`);
   await evaluate(`window.__qa.fail=false;document.querySelector('[data-testid="status-notice-retry"]').click()`);
   await until(pass);

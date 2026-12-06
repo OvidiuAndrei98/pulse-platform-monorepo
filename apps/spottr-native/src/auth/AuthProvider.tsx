@@ -7,13 +7,17 @@ import React, {
 import { API_URL } from "../config";
 import { createHttp, bindSession } from "../data/http";
 import { queryClient } from "../data/queries";
-import { clearAccountQueries } from '../data/sessionQueries';
-import { SessionController, type AccountState, type SessionState } from "./session";
+import { clearAccountQueries } from "../data/sessionQueries";
+import {
+  SessionController,
+  type AccountState,
+  type SessionState,
+} from "./session";
 import { sessionStorage } from "./storage";
 import { clearNativePayments } from "../checkout/nativePayment";
 import { purchaseCompletion } from "../checkout/purchaseCompletion";
 import { ticketCache } from "../data/ticketStorage";
-import {clearGroupSession} from '../groups/session';
+import { clearGroupSession } from "../groups/session";
 
 export const accountApi = createHttp(API_URL);
 export const sessionController = new SessionController(
@@ -31,7 +35,8 @@ export const sessionController = new SessionController(
   },
   () => {
     const previousAccount = sessionController.getSnapshot().user?.id;
-    if (previousAccount) void ticketCache.remove(previousAccount).catch(() => {});
+    if (previousAccount)
+      void ticketCache.remove(previousAccount).catch(() => {});
     clearNativePayments();
     clearGroupSession();
     purchaseCompletion.clear();
@@ -52,14 +57,20 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
   );
 }
 export function useAuth(): SessionState & { controller: SessionController };
-export function useAuth(scope: 'account'): AccountState & { controller: SessionController };
-export function useAuth(scope?: 'account') {
+export function useAuth(
+  scope: "account",
+): AccountState & { controller: SessionController };
+export function useAuth(scope?: "account") {
   const controller = useContext(Context);
   if (!controller) throw new Error("Missing AuthProvider");
   const state = useSyncExternalStore(
     controller.subscribe,
-    scope === 'account' ? controller.getAccountSnapshot : controller.getSnapshot,
-    scope === 'account' ? controller.getAccountSnapshot : controller.getSnapshot,
+    scope === "account"
+      ? controller.getAccountSnapshot
+      : controller.getSnapshot,
+    scope === "account"
+      ? controller.getAccountSnapshot
+      : controller.getSnapshot,
   );
   return { ...state, controller };
 }

@@ -1,12 +1,14 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
-import {useNavigation} from '@react-navigation/native';
+import {useIsFocused,useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {SquarePen, UsersRound} from 'lucide-react-native';
 import {friendsInboxGroups} from '@packages/app-core/social/groupPresentation';
+import {isFriendsInboxEmpty,shouldOfferFriendsProposal,type FriendsOuting} from '@packages/app-core/social/friendsOutings';
 import {useAuth} from '../auth/AuthProvider';
 import {usePreferences} from '../usePreferences';
 import {useGroups} from '../groups/useGroups';
+import {GroupActionSheet} from '../groups/GroupActionSheet';
 import {ConversationRow} from '../groups/GroupContent';
 import {OutingAction as ActionButton} from '../outings/OutingPrimitives';
 import {GlassPressable} from '../ui/GlassPressable';
@@ -17,6 +19,8 @@ import {useNavbarScroll} from '../navigation/useNavbarScroll';
 import {iosTabBarBottom, tabBarBottom, tabBarHeight} from '../navigation/tabCapsuleGeometry';
 import {FriendsListSheet} from './components';
 import {useSocial} from './useSocial';
+import {FriendsProposal,FriendsStarter,OutingHighlight} from './FriendsHighlights';
+import {hideFriendsPrompt,isFriendsPromptHidden} from './friendsPrompt';
 
 
 export function FriendsHome() {
@@ -30,10 +34,18 @@ function FriendsContent() {
   const safe = useSafeAreaInsets();
   const {fontScale} = useWindowDimensions();
   const navigation = useNavigation<any>();
-  const social = useSocial({includeFeed:false}), plans = useGroups(), scroll = useNavbarScroll();
-  const [sheet, setSheet] = useState<'friends' | null>(null);
+  const social = useSocial({includeFeed:false}), plans = useGroups(undefined,undefined,true), scroll = useNavbarScroll();
+  const [sheet, setSheet] = useState<'friends' | 'outings' | 'chooseGroup' | null>(null);
+  const [closing,setClosing]=useState(false),[dismissed,setDismissed]=useState<boolean>();
+  const pendingNavigation=useRef<(() => void) | undefined>(undefined);
+  const focused=useIsFocused();
   const leaving = useRef(false);
   useEffect(() => navigation.addListener('focus', () => {leaving.current = false;}), [navigation]);
+  useEffect(()=>{
+    if(!focused||!user?.id)return;
+    let active=true;void isFriendsPromptHidden(user.id).then(value=>{if(active)setDismissed(value)});
+    return ()=>{active=false};
+  },[focused,user?.id]);
   const jump = (screen: string, params?: object) => {
     if (leaving.current || !navigation.isFocused()) return;
     leaving.current = true;
@@ -44,12 +56,22 @@ function FriendsContent() {
   const organizer = user?.role === 'organizer';
 
   const preview = useMemo(() => friendsInboxGroups(plans.groups), [plans.groups]);
-  const waitingForGroups = !plans.hasLoadedList && preview.length === 0;
+  const waitingForGroups = !plans.hasLoadedList;
+  const summary=plans.friendsSummary,next=summary.items[0];
+  const inboxEmpty=!!user&&ready&&!organizer&&isFriendsInboxEmpty(preview.length,plans.hasLoadedList,plans.groupsHasMore,plans.listError,!!next);
+  const accepted=preview.filter(group=>group.status==='accepted');
+  const withoutFriends=social.friends.isSuccess&&social.friends.data.length===0;
+  const propose=shouldOfferFriendsProposal(preview.length,accepted.length,plans.hasLoadedList&&!plans.groupsHasMore&&!plans.listError&&summary.loaded&&!summary.error&&dismissed!==undefined,!!next,dismissed===true);
+  const dismiss=()=>{if(user){setDismissed(true);void hideFriendsPrompt(user.id)}};
+  const openOuting=(item:FriendsOuting)=>jump('GroupOuting',{groupId:item.groupId,planId:item.outingId});
+  const openPicker=(groupId:string)=>jump('GroupEventPicker',{groupId,fromFriends:true});
+  const closeSheet=(action?:()=>void)=>{if(closing)return;pendingNavigation.current=action;setClosing(true)};
+  const finishSheet=()=>{setSheet(null);setClosing(false);const action=pendingNavigation.current;pendingNavigation.current=undefined;action?.()};
   const friendRequests = social.requests.data?.length ?? 0;
   const friendListLabel = [copy('friendsHub.manage'), friendRequests ? copy('friendsHub.requests', {count: friendRequests}) : ''].filter(Boolean).join(', ');
   const bottom = tabBarHeight + Math.max(safe.bottom, Platform.OS === 'ios' ? iosTabBarBottom(safe.bottom) : tabBarBottom) + tokens.spacing.md;
   return <View testID="friends-hub" style={s.root}>
-    <ScrollView testID="friends-scroll" {...scroll} contentContainerStyle={[s.page, {paddingTop: Math.max(28, safe.top), paddingBottom: bottom}]} contentInsetAdjustmentBehavior="never">
+    <ScrollView testID="friends-scroll" {...scroll} contentContainerStyle={[s.page, inboxEmpty&&s.emptyPage, {paddingTop: Math.max(28, safe.top), paddingBottom: bottom}]} contentInsetAdjustmentBehavior="never">
       <View style={s.header}>
         <Text accessibilityRole="header" style={s.title}>{copy('friendsHub.title')}</Text>
         {user && !organizer && <View style={s.headerActions}>
@@ -64,24 +86,41 @@ function FriendsContent() {
       </View>
       {!ready ? <Loading /> : !user ? <View style={s.accountNotice}><Text style={s.muted}>{copy('friendsHub.guestHint')}</Text><ActionButton title={copy('social.signIn')} onPress={() => jump('Auth', {returnTab: 'Friends'})} /></View>
         : organizer ? <View style={s.accountNotice}><Text style={s.muted}>{copy('friendsHub.organizer')}</Text><ActionButton title={copy('nav.feed')} onPress={openFeed} /></View> : <>
-          <View style={s.section}>
+          {!!next&&user&&<View style={s.section} testID="friends-next-outing">
+            <View style={s.sectionHead}><Text accessibilityRole="header" style={s.sectionTitle}>{copy('friendsHub.nextOuting')}</Text>
+              {(summary.hasMore||summary.items.length>1)&&<ActionButton testID="friends-see-all-outings" title={copy('friendsHub.seeAll')} tone="ghost" size="compact" onPress={()=>setSheet('outings')}/>}
+            </View>
+            <OutingHighlight item={next} actor={user.id} open={()=>openOuting(next)}/>
+          </View>}
+          {summary.error&&!inboxEmpty&&(!waitingForGroups||next)&&<Feedback compact title={copy('friendsHub.couldntLoadOutings')} retry={()=>void plans.store.loadFriendsOutings()}/>}
+          {inboxEmpty?<FriendsStarter withoutFriends={withoutFriends} open={withoutFriends?()=>jump('Search'):createGroup}/>:<View style={s.section}>
             {waitingForGroups ? (plans.listError ? <Feedback title={copy(plans.listError)} retry={() => void plans.store.load()} /> : <SectionPlaceholder />)
-              : preview.length > 0 ? <View testID="friends-conversations">
+              : preview.length > 0 ? <><Text accessibilityRole="header" style={s.sectionTitle}>{copy('friendsHub.conversations')}</Text><View testID="friends-conversations">
                 {preview.map((group, index) => <React.Fragment key={group.id}>
                   {index > 0 && <View style={s.divider} />}
                   <ConversationRow group={group} overview multiline={fontScale > 1.3} onPress={() => jump('FriendGroup', {id: group.id})} />
                 </React.Fragment>)}
                 {plans.groupsHasMore && <ActionButton title={copy('feed.loadMore')} disabled={plans.groupsLoadingMore}
                   tone="ghost" onPress={() => void plans.store.loadMoreGroups()} />}
-              </View> : <View style={s.empty}>
-                <Text style={s.muted}>{copy('friendsHub.groupsEmpty')}</Text>
-                <ActionButton testID="friends-create-empty" title={copy('groups.create')} size="compact" style={s.emptyAction} onPress={createGroup} />
-              </View>}
-          </View>
+              </View></> : null}
+            {!waitingForGroups&&plans.listError&&<Feedback compact title={copy(plans.listError)} retry={()=>void plans.store.load()}/>}
+          </View>}
+          {propose&&<FriendsProposal open={()=>accepted.length===1?openPicker(accepted[0]!.id):setSheet('chooseGroup')} dismiss={dismiss}/>}
         </>}
     </ScrollView>
     {sheet === 'friends' && user && !organizer && <FriendsListSheet social={social} close={() => setSheet(null)}
       openProfile={id => jump('PublicProfile', {id})} manage={() => {setSheet(null); jump('FriendsManage');}} />}
+    {(sheet==='outings'||sheet==='chooseGroup')&&user&&<GroupActionSheet
+      title={copy(sheet==='outings'?'friendsHub.outings':'friendsHub.chooseGroup')}
+      testID={sheet==='outings'?'friends-outings-sheet':'friends-proposal-groups'} closing={closing}
+      onRequestClose={()=>closeSheet()} onDismiss={finishSheet}>
+        {sheet==='outings'?<>
+          {summary.items.map(item=><OutingHighlight key={item.outingId} item={item} actor={user.id} compact open={()=>closeSheet(()=>openOuting(item))}/>)}
+          {summary.hasMore&&<ActionButton title={copy('feed.loadMore')} tone="ghost" disabled={summary.loadingMore} onPress={()=>void plans.store.loadMoreFriendsOutings()}/>}
+          {summary.error&&<Feedback compact title={copy('friendsHub.couldntLoadOutings')} retry={()=>void plans.store.loadFriendsOutings()}/>}
+          {!summary.items.length&&!summary.error&&<Text style={s.muted}>{copy('outings.empty')}</Text>}
+        </>:accepted.map(group=><ConversationRow key={group.id} group={group} testID={'friends-proposal-group-'+group.id} onPress={()=>closeSheet(()=>openPicker(group.id))}/>)}
+      </GroupActionSheet>}
   </View>;
 }
 
@@ -93,17 +132,18 @@ function SectionPlaceholder() {
 }
 const s = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.bg},
-  page: {paddingHorizontal: screenPadding, gap: 28, maxWidth: 760, width: '100%', alignSelf: 'center'},
+  page: {paddingHorizontal: screenPadding, gap: 22, maxWidth: 760, width: '100%', alignSelf: 'center'},
+  emptyPage: {flexGrow: 1},
   header: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: tokens.spacing.sm},
   headerActions: {flexDirection: 'row', gap: tokens.spacing.sm, marginStart: 'auto'},
   title: {fontSize: 32, lineHeight: 39, letterSpacing: -1, color: colors.text, fontWeight: '700', flexShrink: 1, maxWidth: '100%'},
   circle: {width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line},
   requestDot: {position: 'absolute', width: 7, height: 7, borderRadius: 4, top: 8, end: 8, backgroundColor: colors.accent},
-  section: {gap: tokens.spacing.md},
+  section: {gap: tokens.spacing.sm},
+  sectionHead:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
+  sectionTitle:{color:colors.text,fontSize:18,fontWeight:'600',flexShrink:1},
   divider: {marginStart: 44 + tokens.spacing.md, height: StyleSheet.hairlineWidth, backgroundColor: colors.line},
   muted: {fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 1},
-  empty: {gap: tokens.spacing.sm, paddingVertical: tokens.spacing.xs},
-  emptyAction: {alignSelf: 'flex-start', maxWidth: '100%'},
   accountNotice: {padding: tokens.spacing.lg, borderRadius: tokens.radius.overlay, backgroundColor: colors.surface, gap: tokens.spacing.md},
   placeholderGroup: {minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: tokens.spacing.md},
   placeholderAvatar: {width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surface},

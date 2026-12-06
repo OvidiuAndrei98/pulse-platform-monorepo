@@ -4,31 +4,28 @@ import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import { SavedEventCard } from "@/components/profile/SavedEventCard";
 
-import { useNavigationState } from "@/lib/navigation/useNavigationState";
-import { routeForPlatform } from "@/lib/native/navigation";
-
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { Event } from "@/core/DataProvider";
 import { ApiClient, ApiError, ReadableSchema } from "@packages/api-client/client";
 import { TicketPreview } from "@/components/tickets/TicketPreview";
-import { TicketStatusTabs } from "@/components/tickets/TicketStatusTabs";
+import { ProfileWalletRail } from "@/components/tickets/WalletSummary";
+import walletStyle from "@/components/tickets/wallet.module.css";
+import { useWallet } from "@/components/tickets/useWallet";
+import { walletGroups } from "@packages/app-core/tickets/wallet";
 import { ProfileConnectionQr } from "@/components/social/ProfileConnectionQr";
 import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
 import { ProfileAvatarUpload } from "@/components/profile/ProfileAvatarUpload";
-import { PersonalDetailsForm } from "@/components/profile/PersonalDetailsForm";
 import { PasswordResetRequest } from "@/components/profile/PasswordResetRequest";
 import { ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
+import { ProfileDetailsEditor } from "@/components/profile/ProfileDetailsEditor";
 import settings from "@/components/profile/ProfileSettings.module.css";
+import {SPOTTR_SUPPORT_EMAIL} from '@packages/app-core/legal/publicLegalDocuments';
 import { LanguagePreferenceRow } from "@/components/profile/LanguagePreferenceRow";
 import { AttendancePrivacyRow } from "@/components/profile/AttendancePrivacyRow";
 import { EventPreferencesRow, HiddenEventCategories } from "@/components/profile/HiddenEventCategories";
 import { DeleteAccountDialog } from "@/components/profile/DeleteAccountDialog";
-import {
-  formatEventDate,
-  formatEventTime,
-} from "@/features/events/dateFormat";
 import Link from "next/link";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -39,8 +36,6 @@ import {
   Ticket,
   Receipt,
   ChevronRight,
-  MapPin,
-  Calendar,
   User,
   Lock,
   Trash2,
@@ -54,86 +49,17 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type TicketData = {
-  source: UserTicket;
-  id: string;
-  eventId: string;
-  event: string;
-  date: string;
-  time: string;
-  location: string;
-  type: string;
-  hash: string;
-  startTime?: string;
-  endTime?: string;
-  isValidated?: boolean;
-  priceRon?: number;
-  organizerCompanyName?: string;
-  organizerCui?: string;
-  organizerFiscalAddress?: string;
-};
-
-type UserTicket = ReadableSchema<"UserTicketResponse">;
 type ValidationEvent = ReadableSchema<"ValidationEventResponse">;
-
-type Order = {
-  id: string;
-  event: string;
-  date: string;
-  amount: string;
-  status: "completed" | "refunded" | "failed";
-  stripeId: string;
-};
-
-const orderHistory: Order[] = [
-  {
-    id: "ORD-1042",
-    event: "Neon Warehouse",
-    date: "12 Nov 2026",
-    amount: "220.00 RON",
-    status: "completed",
-    stripeId: "pi_3PxQ2k…9f",
-  },
-  {
-    id: "ORD-1039",
-    event: "Sunset Rooftop",
-    date: "08 Nov 2026",
-    amount: "150.00 RON",
-    status: "completed",
-    stripeId: "pi_3PwLm1…2c",
-  },
-];
-
-function groupTicketsByEvent(tickets: TicketData[]) {
-  const groups = new Map<string, TicketData[]>();
-  tickets.forEach((ticket) => {
-    groups.set(ticket.eventId, [...(groups.get(ticket.eventId) ?? []), ticket]);
-  });
-  return Array.from(groups.values());
-}
 
 export default function MePage() {
   const { t } = useTranslation();
-  const { user, loading, logout, isOrganizer, updateSessionUser } =
+  const { user, loading, logout, isOrganizer, updateSessionUser, getToken } =
     useDataProvider();
   const router = useRouter();
-  const [tab, setTab] = useNavigationState<"active" | "history">("profile-tab:" + (user?.properties.id ?? "guest"), "active");
-  const [openTicket, setOpenTicket] = useState<TicketData | null>(null);
   const savedQuery = useCachedClientQuery<Event[]>(user ? 'saved-events:' + user.properties.id : null, () => user!.getSavedEvents(), []);
   const { data: savedEvents, pending: savedEventsLoading } = savedQuery;
-  const ticketsQuery = useCachedClientQuery<TicketData[]>(user ? 'profile-tickets:' + user.properties.id : null, async () => {
-    const response: UserTicket[] = await ApiClient.instance.get("/users/me/tickets");
-    return response.map((ticket) => ({
-      source: ticket,
-      id: ticket.id, eventId: ticket.eventId, event: ticket.eventTitle,
-      date: formatEventDate(ticket.startTime), time: formatEventTime(ticket.startTime),
-      location: ticket.locationName, type: ticket.ticketTypeName, hash: ticket.validationHash,
-      startTime: ticket.startTime, endTime: ticket.endTime, isValidated: ticket.isValidated,
-      priceRon: ticket.priceRon, organizerCompanyName: ticket.organizerCompanyName,
-      organizerCui: ticket.organizerCui, organizerFiscalAddress: ticket.organizerFiscalAddress,
-    }));
-  }, []);
-  const { data: tickets, pending: ticketsLoading } = ticketsQuery;
+  const ticketsQuery=useWallet(user?.properties.id);
+  const {tickets,pending:ticketsLoading,viewer}=ticketsQuery;
   const [validationEvents, setValidationEvents] = useState<ValidationEvent[]>(
     [],
   );
@@ -148,7 +74,7 @@ export default function MePage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null);
 
-  // Stare pentru a ști ce secțiune de setări este extinsă ("details" | "password" | "delete" | null)
+  // Stare pentru a ști ce secțiune de setări este extinsă ("password" | "help" | null)
   const [activeRow, setActiveRow] = useState<string | null>(null);
 
   useEffect(() => {
@@ -221,25 +147,14 @@ export default function MePage() {
 
   if (!user) return null;
 
-  const activeTickets = tickets.filter(
-    (ticket) =>
-      !ticket.isValidated &&
-      (!ticket.endTime || new Date(ticket.endTime).getTime() >= Date.now()),
-  );
-  const activeTicketGroups = groupTicketsByEvent(activeTickets);
-  const activeValidatedEvent = tickets.find(
-    (ticket) =>
-      ticket.isValidated &&
-      Boolean(ticket.endTime) &&
-      new Date(ticket.endTime!).getTime() + 24 * 60 * 60 * 1000 >= Date.now(),
-  );
+  const activeTicketGroups=walletGroups(tickets,'active',ticketsQuery.now);
 
   const toggleRow = (rowId: string) => {
     setActiveRow(activeRow === rowId ? null : rowId);
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-black pb-[110px] text-foreground overflow-y-auto">
+    <div className={`relative min-h-screen w-full bg-black pb-[110px] text-foreground overflow-y-auto ${walletStyle.profileViewport}`}>
       <div className="app-page-gutter mx-auto max-w-md pt-[max(1.5rem,var(--native-safe-top))] md:max-w-7xl md:pt-8">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-12 items-start">
           <div className="md:col-span-4 md:sticky md:top-16 space-y-6">
@@ -258,26 +173,6 @@ export default function MePage() {
                 </div>
               </div>
             </header>
-
-            {!isOrganizer && activeValidatedEvent && (
-              <Link
-                href={routeForPlatform(`/events/${activeValidatedEvent.eventId}/night`)}
-                className="flex items-center gap-3 rounded-[26px] border border-emerald-400/30 bg-emerald-400/[0.09] p-4 text-left transition hover:bg-emerald-400/[0.14]"
-              >
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-400 text-black">
-                  <ShieldCheck className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">
-                    {t("eventNight.activeEvent", { event: activeValidatedEvent.event })}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {t("outings.night")}
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-emerald-300" />
-              </Link>
-            )}
 
             {!isOrganizer && validationEvents.length > 0 && (
               <Link
@@ -303,7 +198,6 @@ export default function MePage() {
 
             {!isOrganizer && <ProfileConnectionQr />}
             <WardrobeCard />
-            <Link href="/groups" className="flex min-h-14 items-center justify-between rounded-3xl border border-white/10 p-5"><span>{t('groups.title')}</span><ChevronRight aria-hidden="true" size={18}/></Link>
 
             {/* Securitatea pe Desktop */}
             <section className="hidden md:block">
@@ -313,17 +207,14 @@ export default function MePage() {
               <div className={settings.group}>
                 <Row
                   icon={User} tint="#ff477e"
+                  testID="profile-details-desktop"
                   label={t("userProfile.personalDetails")}
                   hint={t("userProfile.personalDetailsHint")}
                   isOpen={activeRow === "details-desktop"}
                   onClick={() => toggleRow("details-desktop")}
                 >
-                  <div className="pt-2">
-                    <PersonalDetailsForm
-                      user={user}
-                      onSaved={updateSessionUser}
-                    />
-                  </div>
+                  <ProfileDetailsEditor key={user.properties.id} user={user} getToken={getToken}
+                    onSaved={updated=>{updateSessionUser(updated);setActiveRow(row=>row==="details-desktop"?null:row);}}/>
                 </Row>
                 <Row
                   icon={Lock} tint="#bf9aff"
@@ -357,216 +248,31 @@ export default function MePage() {
           </div>
 
           <div className="md:col-span-8 space-y-8">
-            <section className="md:border md:border-white/5 md:bg-white/[0.01] md:p-6 md:rounded-[26px]">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <Bookmark className="h-4 w-4 text-primary" />{" "}
-                  {t("userProfile.savedEvents")}
-                </h2>
-                {!savedEventsLoading && !savedQuery.error && savedEvents.length > 4 && (
-                  <Link
-                    href="/users/me/saved-events"
-                    className="ml-1 inline-flex h-8 shrink-0 items-center rounded-full text-xs font-semibold text-primary transition-opacity hover:opacity-80"
-                  >
-                    {t("common.seeAll")}
-                  </Link>
-                )}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold">{t('tickets.title')}</h2>
+                <Link href="/users/me/tickets" data-testid="profile-tickets-all" className={settings.seeAll}>{t('common.seeAll')}</Link>
               </div>
-              {Boolean(savedQuery.refreshError) && <RequestError onRetry={savedQuery.retry} className="mb-3" />}
-              {savedEventsLoading ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="h-20 animate-pulse border border-white/10 bg-white/[0.04]" />
-                  <div className="h-20 animate-pulse border border-white/10 bg-white/[0.04]" />
-                </div>
-              ) : savedQuery.error ? (
-                <RequestError onRetry={savedQuery.retry} />
-              ) : savedEvents.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-muted-foreground">
-                  {t("userProfile.noSavedEvents")}
-                </p>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {savedEvents.slice(0, 4).map((event) => (
-                    <SavedEventCard key={event.id} event={event} />
-                  ))}
-                </div>
-              )}
-            </section>
-            <section className="md:border md:border-white/5 md:bg-white/[0.01] md:p-6 md:rounded-[26px]">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-lg font-semibold">
-                  {t("userProfile.ticketsOrders")}
-                </h2>
-
-                <TicketStatusTabs value={tab} onChange={setTab} activeCount={activeTickets.length} />
-              </div>
-
-              {/* RENDER MOBIL */}
-              {Boolean(ticketsQuery.refreshError) && <RequestError onRetry={ticketsQuery.retry} className="mb-3" />}
-              <div className="md:hidden">
-                {tab === "active" ? (
-                  ticketsLoading ? (
-                    <TicketStackSkeleton />
-                  ) : ticketsQuery.error ? (
-                    <RequestError onRetry={ticketsQuery.retry} />
-                  ) : activeTicketGroups.length ? (
-                    <>
-                      <div data-nav-scroll="profile-saved-events" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
-                        {activeTicketGroups.map((group) => (
-                          <TicketEventStack
-                            key={group[0].eventId}
-                            tickets={group}
-                            onOpen={setOpenTicket}
-                            className="w-[min(86vw,22rem)] shrink-0 snap-start"
-                          />
-                        ))}
-                      </div>
-                      <Link
-                        href="/users/me/tickets"
-                        className="mt-3 flex items-center justify-between border border-white/10 px-4 py-3 text-sm font-semibold transition hover:border-primary/50 rounded-[26px]"
-                      >
-                        <span>{t("userProfile.viewAllTickets")}</span>
-                        <ChevronRight className="h-4 w-4 text-primary" />
-                      </Link>
-                    </>
-                  ) : (
-                    <EmptyTickets />
-                  )
-                ) : (
-                  <>
-                    <Link
-                      href="/users/me/invoices"
-                      className="flex items-center gap-3 border border-white/10 bg-white/[0.03] px-4 py-4 transition hover:border-primary/50 rounded-[26px]"
-                    >
-                      <span className="grid h-9 w-9 place-items-center bg-primary/10 text-primary rounded-2xl">
-                        <Receipt className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold">
-                          {t("userProfile.viewInvoices")}
-                        </span>
-                        <span className="mt-0.5 block text-xs text-muted-foreground">
-                          {t("userProfile.ordersPayments")}
-                        </span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 text-primary" />
-                    </Link>
-                    <div className="hidden divide-y divide-white/5 rounded-2xl border border-white/10 bg-white/5">
-                      {orderHistory.map((o) => (
-                        <div key={o.id} className="flex items-center gap-3 p-3">
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">
-                              {o.event}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground truncate">
-                              {o.date} · {o.id} · {o.stripeId}
-                            </p>
-                          </div>
-                          <div className="flex flex-col items-end gap-1">
-                            <span className="text-sm font-semibold">
-                              {o.amount}
-                            </span>
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[10px] capitalize ${statusStyles[o.status]}`}
-                            >
-                              {o.status}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* RENDER DESKTOP */}
-              <div className="hidden md:grid md:grid-cols-1 md:gap-6">
-                <div>
-                  <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
-                    <Ticket className="h-4 w-4" /> {ticketsLoading ? t("common.loading") : ticketsQuery.error ? t("tickets.title") : t("userProfile.activeTickets", { count: activeTickets.length })}
-                  </h3>
-                  {ticketsLoading ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      <TicketStackSkeleton />
-                      <TicketStackSkeleton />
-                    </div>
-                  ) : ticketsQuery.error ? (
-                    <RequestError onRetry={ticketsQuery.retry} />
-                  ) : activeTicketGroups.length ? (
-                    <>
-                      <div className="grid grid-cols-2 gap-3">
-                        {activeTicketGroups.slice(0, 4).map((group) => (
-                          <TicketEventStack
-                            key={group[0].eventId}
-                            tickets={group}
-                            onOpen={setOpenTicket}
-                          />
-                        ))}
-                      </div>
-                      <Link
-                        href="/users/me/tickets"
-                        className="mt-3 flex items-center justify-between border border-white/10 px-4 py-3 text-sm font-semibold transition hover:border-primary/50"
-                      >
-                        <span>{t("userProfile.viewAllTickets")}</span>
-                        <ChevronRight className="h-4 w-4 text-primary" />
-                      </Link>
-                    </>
-                  ) : (
-                    <EmptyTickets />
-                  )}
-                </div>
-
-                <div className="pt-2">
-                  <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
-                    <Receipt className="h-4 w-4" />{" "}
-                    {t("userProfile.orderHistory")}
-                  </h3>
-                  <Link
-                    href="/users/me/invoices"
-                    className="flex items-center gap-3 border border-white/10 bg-white/[0.03] px-4 py-4 transition hover:border-primary/50 rounded-lg"
-                  >
-                    <span className="grid h-9 w-9 place-items-center bg-primary/10 text-primary">
-                      <Receipt className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold">
-                        {t("userProfile.viewInvoices")}
-                      </span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {t("userProfile.ordersPayments")}
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-primary" />
-                  </Link>
-                  <div className="hidden divide-y divide-white/5 rounded-2xl border border-white/10 bg-white/5">
-                    {orderHistory.map((o) => (
-                      <div key={o.id} className="flex items-center gap-3 p-3.5">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium">{o.event}</p>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {o.date} · {o.id} ·{" "}
-                            <span className="font-mono text-zinc-500">
-                              {o.stripeId}
-                            </span>
-                          </p>
-                        </div>
-                        <div className="flex flex-col items-end gap-1">
-                          <span className="text-sm font-semibold">
-                            {o.amount}
-                          </span>
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] capitalize ${statusStyles[o.status]}`}
-                          >
-                            {o.status}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              {Boolean(ticketsQuery.refreshError)&&<RequestError onRetry={ticketsQuery.retry}/>}
+              {ticketsLoading?<TicketStackSkeleton/>:ticketsQuery.error?<RequestError onRetry={ticketsQuery.retry}/>:activeTicketGroups.length?<>
+                <ProfileWalletRail key={user.properties.id} owner={user.properties.id} groups={activeTicketGroups} now={ticketsQuery.now} onOpen={ticketsQuery.open}/>
+              </>:<EmptyTickets/>}
+              <div className={settings.group}>
+                <ProfileSettingsRow data-testid="profile-orders" icon={Receipt} tint="#ff477e" label={t('orders.title')} hint={t('userProfile.ordersPayments')} onClick={()=>router.push('/users/me/invoices',{scroll:false})}/>
               </div>
             </section>
-
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold">{t('userProfile.savedEvents')}</h2>
+                {!savedEventsLoading&&!savedQuery.error&&savedEvents.length>4&&<Link href="/users/me/saved-events" data-testid="profile-saved-all" className={settings.seeAll}>{t('common.seeAll')}</Link>}
+              </div>
+              {Boolean(savedQuery.refreshError)&&<RequestError onRetry={savedQuery.retry}/>}
+              {savedEventsLoading?<div className="h-20 animate-pulse rounded-3xl bg-white/[0.04]" role="status" aria-label={t('common.loading')}/>:
+                savedQuery.error?<RequestError onRetry={savedQuery.retry}/>:
+                savedEvents.length?<div className={settings.group+' '+settings.savedGroup} data-testid="profile-saved-rows">
+                  {savedEvents.slice(0,4).map(event=><SavedEventCard key={event.id} event={event}/>)}
+                </div>:<p className={settings.group+' p-4 text-sm text-muted-foreground'} data-testid="profile-empty-saved">{t('userProfile.noSavedEvents')}</p>}
+            </section>
             {/* Secțiunile de Setări de Mobil */}
             <div className="space-y-6 md:hidden">
               <section>
@@ -576,17 +282,14 @@ export default function MePage() {
                 <div className={settings.group}>
                   <Row
                     icon={User} tint="#ff477e"
+                    testID="profile-details-toggle"
                     label={t("userProfile.personalDetails")}
                     hint={t("userProfile.personalDetailsHint")}
                     isOpen={activeRow === "details-mobile"}
                     onClick={() => toggleRow("details-mobile")}
                   >
-                    <div className="pt-2">
-                      <PersonalDetailsForm
-                        user={user}
-                        onSaved={updateSessionUser}
-                      />
-                    </div>
+                    <ProfileDetailsEditor key={user.properties.id} user={user} getToken={getToken}
+                      onSaved={updated=>{updateSessionUser(updated);setActiveRow(row=>row==="details-mobile"?null:row);}}/>
                   </Row>
                   <Row
                     icon={Lock} tint="#bf9aff"
@@ -598,7 +301,7 @@ export default function MePage() {
                       <PasswordResetRequest email={user.properties.email} />
                     </div>
                   </Row>
-                  <Row icon={Ticket} tint="#ffba52" label={t('outings.transfers')} onClick={()=>router.push('/ticket-transfers')}/>
+                  <Row testID="profile-transfers" icon={Ticket} tint="#ffba52" label={t('outings.transfers')} onClick={()=>router.push('/ticket-transfers')}/>
                 <LanguagePreferenceRow />
                   {!isOrganizer && <EventPreferencesRow hiddenCount={hiddenCategoryCount} onOpen={openPreferences} />}
                   <AttendancePrivacyRow />
@@ -619,6 +322,7 @@ export default function MePage() {
               <div className={settings.group}>
                 <Row
                   icon={CircleHelp} tint="#42adff"
+                  testID="profile-help-toggle"
                   label={t("userProfile.helpSupport")}
                   hint={t("userProfile.helpHint")}
                   isOpen={activeRow === "help"}
@@ -627,6 +331,7 @@ export default function MePage() {
                   <p className="text-xs text-muted-foreground pt-2">
                     {t("userProfile.helpText")}
                   </p>
+                  <a href={'mailto:'+SPOTTR_SUPPORT_EMAIL} className={settings.seeAll} data-testid="profile-support-contact">{t('profileWallet.contact')} · {SPOTTR_SUPPORT_EMAIL}</a>
                 </Row>
                 <Row icon={FileText} tint="#bac2d0" label={t("userProfile.terms")} onClick={() => router.push("/legal/terms")} />
                 <Row icon={ShieldCheck} tint="#53d98a" label={t("userProfile.privacy")} onClick={() => router.push("/legal/privacy")} />
@@ -647,12 +352,8 @@ export default function MePage() {
         </div>
       </div>
 
-      {openTicket && (
-        <TicketPreview
-          ticket={openTicket.source}
-          onClose={() => setOpenTicket(null)}
-        />
-      )}
+      {viewer&&<TicketPreview key={viewer.owner+':'+viewer.event.eventId} owner={viewer.owner} initialId={viewer.id} initialMode={viewer.mode}
+        event={viewer.event} tickets={tickets.filter(ticket=>ticket.eventId===viewer.event.eventId)} now={ticketsQuery.now} onClose={ticketsQuery.close}/>}
       {!isOrganizer && (
         <HiddenEventCategories
           open={preferencesOpen}
@@ -682,10 +383,12 @@ function Row({
   label,
   hint,
   danger,
+  testID,
   isOpen,
   onClick,
   children,
 }: {
+  testID?:string;
   icon: LucideIcon;
   tint: string;
   label: string;
@@ -700,6 +403,7 @@ function Row({
   return (
     <div>
       <ProfileSettingsRow
+        data-testid={testID}
         icon={icon}
         tint={tint}
         label={label}
@@ -745,152 +449,12 @@ function TicketStackSkeleton() {
   );
 }
 
-function EmptyTickets({ used = false }: { used?: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <div className="border border-dashed border-white/15 px-4 py-8 text-center">
-      <Ticket className="mx-auto h-5 w-5 text-muted-foreground" />
-      <p className="mt-3 text-sm font-medium">
-        {used
-          ? t("userProfile.noUsedTickets")
-          : t("userProfile.noActiveTickets")}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {used
-          ? t("userProfile.noUsedTicketsHint")
-          : t("userProfile.noActiveTicketsHint")}
-      </p>
+function EmptyTickets() {
+  const {t}=useTranslation();
+  return <div className={settings.group+' '+settings.emptyTickets} data-testid="profile-empty-tickets">
+    <Ticket size={22} aria-hidden/>
+    <div><h3>{t('wallet.noUpcoming')}</h3>
+      <Link href="/events" className={settings.seeAll}>{t('tickets.exploreEvents')}</Link>
     </div>
-  );
+  </div>;
 }
-
-function TicketEventStack({
-  tickets,
-  onOpen,
-  className = "",
-}: {
-  tickets: TicketData[];
-  onOpen: (ticket: TicketData) => void;
-  className?: string;
-}) {
-  const { t } = useTranslation();
-  const event = tickets[0];
-  if (!event) return null;
-
-  return (
-    <div
-      className={`overflow-hidden rounded-lg border border-white/10 bg-white/[0.03] ${className}`}
-    >
-      <div className="flex items-start justify-between gap-3 p-4">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold">{event.event}</p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Calendar className="h-3 w-3" /> {event.date}, {event.time}
-            </span>
-            <span className="flex min-w-0 items-center gap-1">
-              <MapPin className="h-3 w-3 shrink-0" />{" "}
-              <span className="truncate">{event.location}</span>
-            </span>
-          </p>
-        </div>
-        <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-          {t("userProfile.ticketCount", { count: tickets.length })}
-        </span>
-      </div>
-      <div className="max-h-56 divide-y divide-white/10 overflow-y-auto overscroll-contain border-t border-white/10">
-        {tickets.map((ticket, index) => (
-          <button
-            key={ticket.id}
-            type="button"
-            onClick={() => onOpen(ticket)}
-            className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-white/[0.05]"
-          >
-            <span className="grid h-8 w-8 shrink-0 place-items-center border border-primary/25 bg-primary/10 text-primary">
-              <QrCode className="h-4 w-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">
-                {ticket.type}
-              </span>
-              <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                {t("userProfile.ticketNumber", { count: index + 1 })}
-              </span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function TabBtn({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${active ? "bg-[var(--ui-action)] text-primary-foreground font-semibold" : "text-muted-foreground hover:text-white"}`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function FauxQR({ seed }: { seed: string }) {
-  const size = 21;
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  const cells: boolean[] = [];
-  for (let i = 0; i < size * size; i++) {
-    h = (h * 1664525 + 1013904223) >>> 0;
-    cells.push((h & 1) === 1);
-  }
-  const isFinder = (r: number, c: number) => {
-    const inBox = (br: number, bc: number) =>
-      r >= br && r < br + 7 && c >= bc && c < bc + 7;
-    return inBox(0, 0) || inBox(0, size - 7) || inBox(size - 7, 0);
-  };
-  const finderPixel = (r: number, c: number) => {
-    const inRing = (br: number, bc: number) => {
-      const rr = r - br,
-        cc = c - bc;
-      if (rr < 0 || rr > 6 || cc < 0 || cc > 6) return null;
-      if (rr === 0 || rr === 6 || cc === 0 || cc === 6) return true;
-      if (rr >= 2 && rr <= 4 && cc >= 2 && cc <= 4) return true;
-      return false;
-    };
-    return inRing(0, 0) ?? inRing(0, size - 7) ?? inRing(size - 7, 0) ?? false;
-  };
-  return (
-    <div
-      className="grid"
-      style={{ gridTemplateColumns: `repeat(${size}, 6px)`, gap: 0 }}
-    >
-      {Array.from({ length: size * size }).map((_, i) => {
-        const r = Math.floor(i / size);
-        const c = i % size;
-        const on = isFinder(r, c) ? finderPixel(r, c) : cells[i];
-        return (
-          <div
-            key={i}
-            style={{ width: 6, height: 6, background: on ? "#000" : "#fff" }}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-const statusStyles: Record<Order["status"], string> = {
-  completed: "bg-primary/15 text-primary border-primary/30",
-  refunded: "bg-white/10 text-muted-foreground border-white/15",
-  failed: "bg-red-500/15 text-red-400 border-red-500/30",
-};

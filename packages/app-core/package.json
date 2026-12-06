@@ -58,6 +58,7 @@
     "./social/feedTypes": "./src/social/feedTypes.ts",
     "./social/groupFeedItems": "./src/social/groupFeedItems.ts",
     "./social/groups": "./src/social/groups.ts",
+    "./social/friendsOutings": "./src/social/friendsOutings.ts",
     "./social/groupPresentation": "./src/social/groupPresentation.ts",
     "./wardrobe/flow": "./src/wardrobe/flow.ts",
     "./wardrobe/model": "./src/wardrobe/model.ts",
@@ -66,6 +67,8 @@
     "./maps/geometry": "./src/maps/geometry.ts",
     "./events/map/openFreeMapLicense.txt": "./src/events/map/openFreeMapLicense.txt",
     "./tickets/design": "./src/tickets/design.ts",
+    "./tickets/wallet": "./src/tickets/wallet.ts",
+    "./tickets/walletRail": "./src/tickets/walletRail.ts",
     "./events/dateFormat": "./src/events/dateFormat.ts"
   },
   "scripts": {

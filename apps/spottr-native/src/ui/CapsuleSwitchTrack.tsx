@@ -143,6 +143,9 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
 }
 const s = StyleSheet.create({
   track: { position: 'relative', flexDirection: 'row' },
-  capsule: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: colors.accent },
+  capsule: {
+    position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: colors.accent,
+    ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' } : {}),
+  },
   option: { flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
 });

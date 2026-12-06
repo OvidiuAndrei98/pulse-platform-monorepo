@@ -37,7 +37,9 @@ test('explicit conversation names are preserved; only genuinely unnamed groups d
 });
 test('conversation previews localize structured outings without reinterpreting ordinary text',()=>{
  const group=g({previewKind:'outing',previewAuthor:'Ana',preview:'2026-11-18',previewDate:'2026-11-18'});
- assert.match(conversationPreview(group,'en',en),/^Ana: Outing ·/);assert.doesNotMatch(conversationPreview(group,'en',en),/2026-11-18/);
+ assert.match(conversationPreview(group,'en',en),/^Ana proposed an outing for 18 Nov/);assert.doesNotMatch(conversationPreview(group,'en',en),/2026-11-18/);
+ assert.equal(conversationPreview({...group,previewUpdated:true},'en',en),'Ana updated the outing');
+ assert.equal(conversationPreview(g({previewKind:'event',preview:'AFTER DARK',previewAuthor:'Ana'}),'en',en),'Ana shared AFTER DARK');
  assert.equal(conversationPreview(g({previewKind:'text',preview:'2026-11-18'}),'en',en),'2026-11-18');
  assert.equal(conversationPreview(g({status:'pending',preview:'private'}),'en',en),'Invitation pending');
  assert.equal(outingTitle(p(),'en').includes('2026-11-18'),false);
@@ -47,6 +49,29 @@ test('event dates use the Bucharest occurrence, never the purchase time, and dis
  assert.equal(groupEventDate('invalid','en',now),'');
  assert.deepEqual(groupEventStamp('2026-12-31T22:30:00Z','en',now),{day:'1',month:'Jan',year:'2027',time:'00:30'});
  assert.equal(groupEventStamp('2026-12-31T22:30:00Z','ro',Date.parse('2026-12-31T22:00:00Z'))?.year,'');
+});
+
+test('group cards keep a localized date when Intl omits calendar parts', t => {
+ const value = '2026-12-31T22:30:00Z'; // 1 January in Bucharest.
+ const labels = ['en', 'ro'].map(language => ({
+  language,
+  stamp: groupEventStamp(value, language, now),
+  label: groupEventDate(value, language, now),
+ }));
+ const formatToParts = Intl.DateTimeFormat.prototype.formatToParts;
+ const missing = new Set<Intl.DateTimeFormatPartTypes>();
+ t.mock.method(Intl.DateTimeFormat.prototype, 'formatToParts', function (this: Intl.DateTimeFormat, at?: Date | number) {
+  return formatToParts.call(this, at).filter(part => !missing.has(part.type));
+ });
+ for (const fields of [['day'], ['month'], ['year'], ['day', 'month', 'year']] as const) {
+  missing.clear();
+  for (const field of fields) missing.add(field);
+  for (const { language, stamp, label } of labels) {
+   assert.deepEqual(groupEventStamp(value, language, now), stamp);
+   assert.equal(groupEventDate(value, language, now), label);
+   assert.equal(groupEventStamp(value, language, Date.parse(value))?.year, '');
+  }
+ }
 });
 
 test('outing headings follow the saved date without duplicating it or rewriting explicit names',()=>{

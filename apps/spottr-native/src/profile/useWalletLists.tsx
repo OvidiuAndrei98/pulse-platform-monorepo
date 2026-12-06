@@ -9,16 +9,17 @@ import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
 import { Feedback, Loading } from '../ui/common';
 import { ActionButton } from '../ui/ActionButton';
-import { FeaturedEventPass, WalletEventRow, WalletTicketRow } from './WalletEvent';
+import { WalletEventRow, WalletTicketRow } from './WalletEvent';
 import { historyMonths, profileTicketGroups, type TicketGroup } from './ticketGroups';
+import { WalletSummaryPass, type OpenWalletGroup } from './WalletSummaryPass';
 
 const reveal = FadeIn.duration(160).reduceMotion(ReduceMotion.System);
 export const walletLayout = LinearTransition.springify().mass(.65).damping(26).stiffness(260).reduceMotion(ReduceMotion.System);
 
-export function useWalletLists({ all, now, owner, pending, error, retry, onOpen, onGroup, onExplore }: {
+export function useWalletLists({ all, now, owner, pending, error, retry, onOpen, onOpenGroup, onExplore }: {
   all: UserTicket[]; now: number; owner?: string; pending: boolean; error: boolean;
   retry: () => unknown; onOpen: (ticket: UserTicket) => void;
-  onGroup: (id: string) => void; onExplore: () => void;
+  onOpenGroup: OpenWalletGroup; onExplore: () => void;
 }) {
   const { copy, language } = usePreferences();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -33,34 +34,31 @@ export function useWalletLists({ all, now, owner, pending, error, retry, onOpen,
 
   // Flatten expanded admissions into the same FlatList: a group with 500 tickets
   // must not turn into a nested ScrollView rendering 500 QR buttons at once.
-  const eventRows = useCallback((group: TicketGroup, featured = false) => {
-    const props = { group, now, expanded: !!expanded[group.eventId], onToggle: toggle, onOpen, onGroup };
-    const rows: React.ReactNode[] = [featured ? <FeaturedEventPass key={group.eventId} {...props}/> : <WalletEventRow key={group.eventId} {...props}/>];
+  const eventRows = useCallback((group: TicketGroup) => {
+    const props = { group, now, expanded: !!expanded[group.eventId], onToggle: toggle, onOpen };
+    const rows: React.ReactNode[] = [<WalletEventRow key={group.eventId} {...props}/>];
     if (expanded[group.eventId]) group.tickets.forEach((ticket, index) => rows.push(
       <Animated.View key={ticket.id} entering={reveal} layout={walletLayout}>
         <WalletTicketRow ticket={ticket} index={index} now={now} onOpen={onOpen}/>
       </Animated.View>
     ));
     return rows;
-  }, [expanded, now, onOpen, onGroup, toggle]);
+  }, [expanded, now, onOpen, toggle]);
 
   const fallback = useCallback((isActive: boolean) => {
     if (pending) return [<Loading key="loading"/>];
     if (error) return [<Feedback key="error" title={copy('feedback.loadFailed')} retry={() => void retry()}/>];
-    return [<View key="empty" style={{ padding: 28, borderWidth: 1, borderColor: colors.line, borderRadius: 22, gap: 12, alignItems: 'center' }}>
-      <Ticket size={24} color={colors.accent}/><Text style={{ color: colors.text, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{copy(isActive ? 'tickets.noUpcoming' : 'tickets.noHistory')}</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>{copy(isActive ? 'tickets.noUpcomingHint' : 'tickets.emptyHint')}</Text>
-      {isActive && <ActionButton title={copy('tickets.exploreEvents')} onPress={onExplore}/>}
+    return [<View key="empty" testID={isActive?'tickets-empty-active':'tickets-empty-history'} style={{ paddingHorizontal: 20, paddingVertical: 28, gap: 10, alignItems: 'center' }}>
+      <Ticket size={24} color={colors.muted}/><Text style={{ color: colors.text, fontSize: 18, fontWeight: '600', textAlign: 'center' }}>{copy(isActive ? 'profileWallet.noActive' : 'tickets.noHistory')}</Text>
+      <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 21, textAlign: 'center' }}>{copy(isActive ? (all.length?'profileWallet.noActiveHint':'profileWallet.noTicketsHint') : 'tickets.emptyHint')}</Text>
+      {isActive && <ActionButton tone="secondary" title={copy('tickets.exploreEvents')} onPress={onExplore}/>}
     </View>];
-  }, [pending, error, retry, copy, onExplore]);
+  }, [pending, error, retry, copy, onExplore, all.length]);
 
   const activeNodes = useMemo(() => {
     if (pending || error || !active.length) return fallback(true);
-    return active.flatMap((group, index) => [
-      ...(index === 1 ? [<Text key="upcoming" style={{ color: colors.text, fontSize: 14, fontWeight: '600', marginTop: 8 }}>{copy('tickets.upcomingEvents')}</Text>] : []),
-      ...eventRows(group, index === 0),
-    ]);
-  }, [active, pending, error, fallback, eventRows, copy]);
+    return active.map(group=><WalletSummaryPass key={group.eventId} group={group} now={now} onOpen={onOpenGroup}/>);
+  }, [active,pending,error,fallback,now,onOpenGroup]);
   const historyNodes = useMemo(() => {
     if (pending || error) return fallback(false);
     const filters = <View key="filters" style={{ flexDirection: 'row', gap: 8 }}>{(['history', 'used', 'expired'] as const).map(value =>

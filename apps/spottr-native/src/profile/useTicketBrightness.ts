@@ -6,10 +6,10 @@ const manager = new BrightnessManager({
   get: Brightness.getBrightnessAsync,
   set: Brightness.setBrightnessAsync,
 });
-export function useTicketBrightness() {
+export function useTicketBrightness(enabled = true) {
   const [active, setActive] = useState(false);
   useEffect(() => {
-    if (Platform.OS === "web") return;
+    if (Platform.OS === "web" || !enabled) { setActive(false); return; }
     let mounted = true;
     const update = async (foreground: boolean) => {
       try {
@@ -38,6 +38,6 @@ export function useTicketBrightness() {
       // so leaving the app during that fade restores immediately before JS sleeps.
       void manager.release().catch(() => {}).finally(() => listener.remove());
     };
-  }, []);
-  return active;
+  }, [enabled]);
+  return enabled && active;
 }

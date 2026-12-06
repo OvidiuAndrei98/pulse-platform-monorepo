@@ -16,6 +16,7 @@ export function Drawer({ historyBack = false, ...props }: React.ComponentProps<t
 export const DrawerTrigger = DrawerPrimitive.Trigger;
 export const DrawerClose = DrawerPrimitive.Close;
 export const DrawerPortal = DrawerPrimitive.Portal;
+export const DrawerHandle = DrawerPrimitive.Handle;
 
 /** Fixed handle and fading shade that travel with the sheet from its first frame. */
 export function DrawerHandleOverlay() {

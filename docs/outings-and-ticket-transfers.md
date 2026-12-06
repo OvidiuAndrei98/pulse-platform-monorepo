@@ -1,4 +1,4 @@
-# Outing plans, event night and ticket transfers
+# Outing plans and ticket transfers
 
 ## Entry points
 
@@ -9,10 +9,10 @@
 - The response deadline closes availability, proposals and event votes. It does not select a winner automatically. The creator can confirm or extend it. Notifications are recorded once before the deadline and once to the creator after it. Foreground screens use bounded, abortable long polling for current revisions, not a persistent socket.
 - After confirmation, the plan shows existing ticket access, a creator-editable meeting place/time and manual arrival states. Manual arrival never substitutes an admission scan. The creator may reopen the event vote (Plan B) within the same night/city: prior choices and ticket ownership remain visible; no ticket is bought, exchanged, cancelled or refunded. Meeting/arrival data resets for the new round.
 - Member photos use real avatarUrl values from the API. Initials are a fallback only. Native planner avatars share the Home photo component and native glass rim where available. Friends deliberately has no additional Find friends search or Quick Connect QR row.
-- A ticket opens “Your event night” (`/events/{eventId}/night`): admission QR, private group/help, meeting point, cloakroom pickup confirmation, lineup and event updates. The existing private group can be created before the event; help requires a validated admission. This is an in-app alert to friends, not an emergency service.
+- Admission QR opens from My tickets. Cloakroom pickup confirmation is available separately in Cloakroom, and visitors can see the lineup on the event's details.
 - The ticket viewer also opens the transfer form. Enter the recipient’s account email and confirm. An active account with that verified email accepts from its transfer inbox. Pending invitations generate in-app notifications; this feature does not send transfer invitation emails. Addresses not registered yet get the same creation response and can register/activate before accepting.
 
-After the choice, accepted participants see current Spottr admission ownership, live ticket pricing/availability and links to buy their own ticket. Eligible holders can open the event-night screen and existing private event group. Membership in an outing never creates ticket rights or bypasses group invitations. External-platform tickets cannot be verified by Spottr.
+After the choice, accepted participants see current Spottr admission ownership, live ticket pricing/availability and links to buy their own ticket. Membership in an outing never creates ticket rights or bypasses group invitations. External-platform tickets cannot be verified by Spottr.
 
 Pending invitees receive only the plan context, never members, proposals, votes or admission status. Declined/outsider accounts cannot read the plan. Plans created by older versions are backfilled from their first proposal; an empty legacy plan without context is preserved but cannot receive new proposals.
 
@@ -37,7 +37,7 @@ Pending invitees receive only the plan context, never members, proposals, votes 
 
 1. Apply migrations through `20261103180000_outing_nights_and_group_decisions.sql` before starting the new API, including both older outing migrations if missing. New dates, reactions, deadline markers and decision history are backfilled. Read the guarded Down migrations before any rollback; prefer a compatible roll-forward once plans/transfers exist.
 2. Deploy the API and verify health checks, then publish Web and the Native build.
-3. Check on staging: create/accept/vote/choose; transfer/accept/old QR rejection; buyer invoice/refund ownership; offline package creation followed by transfer rejection; event-night help and pickup approval.
+3. Check on staging: create/accept/vote/choose; transfer/accept/old QR rejection; buyer invoice/refund ownership; offline package creation followed by transfer rejection; pickup approval in Cloakroom.
 
 The migration deliberately rejects old snapshot writers and old validators for rotated tickets. During a rolling deployment those old requests can fail closed until all API tasks use the new version. Use a short maintenance window to avoid that interruption. Do not roll back the migration after real transfers: it would remove the persistent invalidation guards. Roll forward with a compatible API instead.
 

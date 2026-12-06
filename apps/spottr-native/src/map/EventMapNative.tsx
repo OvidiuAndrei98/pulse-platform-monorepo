@@ -10,6 +10,11 @@ import { colors } from '../ui/theme';
 import { isLive } from '../data/events';
 import { clusterEvents, clusterZoom, radialPositions, validCoordinate, type Coordinate } from '@packages/app-core/maps/geometry';
 import type { EventMapProps } from './types';
+import { IosEventPin } from './IosEventPin';
+import { IOS_EVENT_PIN_OFFSET_Y, pinIsInViewport, type PinViewport } from './liveEventPin';
+import { useIosMapPinVisibility } from './useIosMapPinVisibility';
+
+const iosPinOffset: [number, number] = [0, IOS_EVENT_PIN_OFFSET_Y];
 
 export function EventMapNative(props: EventMapProps) {
   // EventMap checks the binary before mounting this renderer. Keep the native
@@ -22,13 +27,18 @@ export function EventMapNative(props: EventMapProps) {
   const size=useRef({width:0,height:0}), cameraIntent=useRef(0);
   useEffect(()=>{props.onErrorChange?.(failed);},[failed,props.onErrorChange]);
   const reduced=useRef(false),revision=useRef(0),nativeReady=useRef(false),mounted=useRef(true),activeAttempt=useRef(0);
+  const ios = Platform.OS === 'ios';
+  const [pinReduced, setPinReduced] = useState(true), [pinViewport, setPinViewport] = useState<PinViewport>();
+  const pinVisible = useIosMapPinVisibility() && ready;
   useEffect(()=>{
     mounted.current=true;
     let disposed=false;
-    void AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(!disposed)reduced.current=value;}).catch(()=>{});
-    const listener=AccessibilityInfo.addEventListener('reduceMotionChanged',value=>{reduced.current=value;});
+    let updated=false;
+    const setMotion=(value:boolean)=>{reduced.current=value;if(ios)setPinReduced(value);};
+    void AccessibilityInfo.isReduceMotionEnabled().then(value=>{if(!disposed&&!updated)setMotion(value);}).catch(()=>{});
+    const listener=AccessibilityInfo.addEventListener('reduceMotionChanged',value=>{updated=true;setMotion(value);});
     return()=>{disposed=true;mounted.current=false;nativeReady.current=false;revision.current++;listener.remove();};
-  },[]);
+  },[ios]);
   const clusters=useMemo(()=>clusterEvents(props.events,level+1),[props.events,level]);
   const rows=useMemo(()=>clusters.flatMap(cluster=>cluster.events.length===1?[{event:cluster.events[0]!,coordinate:cluster}]:level>17?radialPositions(cluster,level+1):[]),[clusters,level]);
   const selected=rows.find(row=>row.event.id===props.selected)?.coordinate;
@@ -95,7 +105,7 @@ export function EventMapNative(props: EventMapProps) {
       onDidFailLoadingMap={()=>{if(!mounted.current||attempt!==activeAttempt.current)return;nativeReady.current=false;revision.current++;setReady(false);setFailed(true);latest.current.onSelectedPoint(null);}}
       onRegionWillChange={event=>{if(event.nativeEvent.userInteraction&&attempt===activeAttempt.current)cameraIntent.current++;}}
       onRegionIsChanging={()=>{void updatePoint();}}
-      onRegionDidChange={event=>{if(!mounted.current||attempt!==activeAttempt.current)return;const view=event.nativeEvent;setLevel(view.zoom);props.onViewport({latitude:view.center[1],longitude:view.center[0]},view.zoom);void updatePoint();}}>
+      onRegionDidChange={event=>{if(!mounted.current||attempt!==activeAttempt.current)return;const view=event.nativeEvent;setLevel(view.zoom);if(ios)setPinViewport(view.bounds);props.onViewport({latitude:view.center[1],longitude:view.center[0]},view.zoom);void updatePoint();}}>
       <Camera ref={camera} initialViewState={{center:[props.center.longitude,props.center.latitude],zoom:props.zoom,pitch:45}} minZoom={3} maxZoom={20}/>
       {validCoordinate(props.location)&&<Marker id="user-location" lngLat={[props.location.longitude,props.location.latitude]}><View style={s.location}/></Marker>}
       {level<=17&&clusters.filter(cluster=>cluster.events.length>1).map(cluster=><Marker key={'cluster:'+cluster.key} id={'cluster:'+cluster.key} lngLat={[cluster.longitude,cluster.latitude]}
@@ -103,14 +113,18 @@ export function EventMapNative(props: EventMapProps) {
         <View style={s.cluster} accessible accessibilityRole="button" accessibilityLabel={copy('eventMap.cluster',{count:cluster.events.length})}><Text style={{color:'white',fontWeight:'700'}}>{cluster.events.length}</Text></View>
       </Marker>)}
       {rows.map(({event,coordinate})=><Marker key={event.id} id={event.id} lngLat={[coordinate.longitude,coordinate.latitude]} selected={event.id===props.selected}
+        offset={ios ? iosPinOffset : undefined} style={ios ? s.iosAnnotation : undefined}
         accessibilityRole="button" accessibilityLabel={event.title} onPress={click=>{click.stopPropagation();props.onSelect(event.id);}}>
-        <View style={[s.pin,event.id===props.selected&&s.selected]}><MapPin size={22} color={event.id===props.selected?'white':colors.accent}/>{isLive(event)&&<View style={s.live}/>}</View>
+        {ios ? <IosEventPin selected={event.id===props.selected} live={isLive(event)} reducedMotion={pinReduced}
+          visible={pinVisible && pinIsInViewport(coordinate.latitude, coordinate.longitude, pinViewport)}/>
+          : <View style={[s.pin,event.id===props.selected&&s.selected]}><MapPin size={22} color={event.id===props.selected?'white':colors.accent}/>{isLive(event)&&<View style={s.live}/>}</View>}
       </Marker>)}
     </MapView>
     {failed&&!props.onErrorChange&&<View style={s.failure}><Feedback compact title={copy('eventMap.loadFailed')} retry={()=>{nativeReady.current=false;revision.current++;setReady(false);setFailed(false);setAttempt(++activeAttempt.current);latest.current.onSelectedPoint(null);}}/></View>}
   </>;
 }
 const s=StyleSheet.create({
+  iosAnnotation:{overflow:'visible'},
   pin:{width:44,height:44,borderRadius:22,borderWidth:2,borderColor:colors.accent,backgroundColor:'#19191c',alignItems:'center',justifyContent:'center',boxShadow:'0 4px 16px #0008'},
   selected:{width:48,height:48,borderRadius:24,borderWidth:3,borderColor:'white',backgroundColor:colors.accent},
   live:{position:'absolute',top:0,right:0,width:8,height:8,borderRadius:4,borderWidth:2,borderColor:'white',backgroundColor:colors.accent},

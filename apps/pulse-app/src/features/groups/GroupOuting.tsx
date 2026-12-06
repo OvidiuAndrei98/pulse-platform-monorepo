@@ -35,7 +35,7 @@ export default function GroupOuting({groupId,planId}:{groupId:string;planId:stri
  useEffect(()=>{if(plan?.members.find(m=>m.userId===actor)?.ticketState==='valid')tickets.retry()},[plan?.members.find(m=>m.userId===actor)?.ticketState,tickets.retry]);
  const historicalId=params.get('history');
  useEffect(()=>{if(historicalId&&group?.status==='accepted')void model.store.loadMessages(groupId)},[historicalId,group?.status,groupId,model.store]);
- const back='/groups/'+groupId+(params.get('from')==='outings'?'/outings?from='+(params.get('origin')==='chat'?'chat':'info'):''),path='/groups/'+groupId+'/outings/'+planId;
+ const back=params.get('from')==='friends'?'/friends':'/groups/'+groupId+(params.get('from')==='outings'?'/outings?from='+(params.get('origin')==='chat'?'chat':'info'):''),path='/groups/'+groupId+'/outings/'+planId;
  if(!model.ready||model.loading&&!group||group?.status==='accepted'&&!plan&&attempted!==groupId+':'+planId)return <main className={s.page}><StatusNotice kind="loading" title={t('common.loading')}/></main>;
  if(!plan||!group||group.status!=='accepted'||model.revoked.includes(groupId))return <main className={s.page}><ActionLink href={back}>{t('common.back')}</ActionLink><StatusNotice kind="error" title={t(model.error??'groups.accessLost')}/></main>;
  const owner=plan.ownerId===actor,chosen=plan.options.find(e=>e.eventId===plan.chosenEventId),completed=plan.lifecycle==='completed',cancelled=plan.lifecycle==='cancelled',closed=completed||cancelled;
@@ -53,6 +53,8 @@ export default function GroupOuting({groupId,planId}:{groupId:string;planId:stri
  <section className={s.outingContext}><CalendarDays size={17} aria-hidden/><p>{[groupNightDate(plan.outingDate??'',i18n.language),plan.city].filter(Boolean).join(' · ')}</p>{owner&&!closed&&<ActionButton data-testid="group-edit-date" tone="ghost" size="compact" onClick={()=>setPanel('edit')}>{t('groups.change')}</ActionButton>}</section>
  {model.error&&<StatusNotice kind="error" title={t(model.error)} action={()=>void model.store.load(groupId)} actionLabel={t('common.retry')}/>}
  {completed&&<p className={s.state}>{t('groups.completed')}</p>}{cancelled&&<p className={s.error}>{t('groups.cancelled')}</p>}
+ {cancelled&&Date.parse(plan.expiresAt)>Date.now()&&<><p className={s.muted}>{t('friendsHub.replaceHint')}</p>
+   {owner&&<ActionButton tone="secondary" onClick={()=>setPanel('reconsider')}>{t('friendsHub.replaceDestination')}</ActionButton>}</>}
  {chosen?<>
   <section className={s.outingPass}><EventPreview variant="cover" title={chosen.title} imageUrl={chosen.imageUrl} startTime={chosen.startTime} location={chosen.location} city={plan.city} href={'/events/'+chosen.eventId}/>
   <DecisionPoll plan={plan} group={group} actor={actor} testId="group-attendance" disabled={model.busy} onChange={answer=>action('attendance',{answer,decisionRound:plan.decisionRound})}/></section>

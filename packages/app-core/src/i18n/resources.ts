@@ -26,6 +26,32 @@ const discoveryTranslations = {
     likeFailed: 'Aprecierea nu a putut fi actualizată. Încearcă din nou.', loadMore: 'Mai multe evenimente', end: 'Ai văzut toate evenimentele',
   },
 };
+const friendsHubContent = {
+  en: {
+    conversations:'Conversations', nextOuting:'Next outing', outings:'Your outings', happening:'Happening now',
+    chooseDestination:'Choose an event', replaceDestination:'Choose a new event',
+    replaceHint:'The original event is no longer available.', groupMembers:'Group members',
+    emptyTitle:'Who are you going with?', emptyHint:'Create a group to share events and make plans.',
+    emptyNoFriends:'Add a friend first, then create a group to make plans together.',
+    planTitle:'Plan your next night', planHint:'Pick an event and suggest it to your group.',
+    propose:'Propose an event', dismiss:'Dismiss suggestion', chooseGroup:'Choose a group',
+    confirmProposal:'Propose to the group', proposeHint:'Your group will see this event in the conversation.',
+    couldntLoadOutings:'We couldn’t load your outings.', sharedPreview:'{{name}} shared {{event}}',
+    proposedPreview:'{{name}} proposed an outing for {{date}}', unnamedDatePreview:'{{name}} proposed an outing', updatedPreview:'{{name}} updated the outing',
+  },
+  ro: {
+    conversations:'Conversații', nextOuting:'Următoarea ieșire', outings:'Ieșirile tale', happening:'În desfășurare',
+    chooseDestination:'Alegeți un eveniment', replaceDestination:'Alegeți alt eveniment',
+    replaceHint:'Evenimentul inițial nu mai este disponibil.', groupMembers:'Membrii grupului',
+    emptyTitle:'Cu cine ieși?', emptyHint:'Creează un grup ca să trimiți evenimente și să faceți planuri împreună.',
+    emptyNoFriends:'Adaugă mai întâi un prieten, apoi creează un grup ca să faceți planuri împreună.',
+    planTitle:'Când mai ieșiți?', planHint:'Alege un eveniment și propune-l în grup.',
+    propose:'Propune un eveniment', dismiss:'Închide sugestia', chooseGroup:'Alege grupul',
+    confirmProposal:'Propune în grup', proposeHint:'Prietenii din grup vor vedea evenimentul în conversație.',
+    couldntLoadOutings:'Nu am putut încărca ieșirile.', sharedPreview:'{{name}} a distribuit {{event}}',
+    proposedPreview:'{{name}} a propus o ieșire pe {{date}}', unnamedDatePreview:'{{name}} a propus o ieșire', updatedPreview:'{{name}} a actualizat ieșirea',
+  },
+};
 const friendsHubTranslations = {
   en: {title: 'Friends', hint: 'Make plans. Go together.', plans: 'Where are we going?', plansHint: 'One plan for your group: propose, vote and pick a night out.', allPlans: 'All plans', newPlan: 'Make a plan', events: 'Events with friends', eventsHint: 'Shared by friends who make their attendance visible.', noEvents: 'No shared plans yet', noEventsHint: 'No events from your friends yet.', manage: 'Friend list', requests_one: '{{count}} friend request', requests_other: '{{count}} friend requests', seeAll: 'See all', seeAllGroups: 'See all groups', groupsEmpty: 'Start a group to plan your next night out.', activityMixed: 'Friends have tickets or are going', activityTickets: 'Friends have tickets', activityGoing: 'Friends are going', alsoGoing_one: '{{count}} other friend is going', alsoGoing_other: '{{count}} other friends are going', find: 'Find friends', invitations: '{{count}} pending invitations', guestHint: 'Sign in to make plans and see where your friends are going.', organizer: 'Friends and plans are available on personal accounts.', back: 'Back to friends'},
   ro: {title: 'Prieteni', hint: 'Faceți planuri. Ieșiți împreună.', plans: 'Unde ieșim?', plansHint: 'Un plan pentru grup: propuneți, votați și alegeți împreună.', allPlans: 'Toate planurile', newPlan: 'Creează un plan', events: 'Evenimente cu prietenii', eventsHint: 'Distribuit de prietenii care își fac participarea vizibilă.', noEvents: 'Încă nu sunt ieșiri distribuite', noEventsHint: 'Încă nu ai evenimente de la prieteni.', manage: 'Lista de prieteni', requests_one: '{{count}} cerere de prietenie', requests_few: '{{count}} cereri de prietenie', requests_other: '{{count}} de cereri de prietenie', seeAll: 'Vezi toate', seeAllGroups: 'Vezi toate grupurile', groupsEmpty: 'Creează un grup ca să vă planificați următoarea ieșire.', activityMixed: 'Prieteni cu bilete sau care merg', activityTickets: 'Prieteni cu bilete', activityGoing: 'Prieteni care merg', alsoGoing_one: 'Mai merge {{count}} prieten', alsoGoing_few: 'Mai merg {{count}} prieteni', alsoGoing_other: 'Mai merg {{count}} de prieteni', find: 'Caută prieteni', invitations: '{{count}} invitații în așteptare', guestHint: 'Intră în cont pentru a face planuri și a vedea unde merg prietenii.', organizer: 'Prietenii și planurile sunt disponibile în conturile personale.', back: 'Înapoi la prieteni'},
@@ -59,7 +85,6 @@ const outingsTranslations = {
     "chosen": "The group’s choice",
     "chosenHint": "Each person books their own ticket. This plan does not reserve tickets.",
     "viewEvent": "View event",
-    "night": "My event night",
     "share": "Share private link",
     "shareHint": "Only invited accounts can open this plan.",
     "expires": "Expires {{date}}",
@@ -227,7 +252,6 @@ const outingsTranslations = {
     "chosen": "Alegerea grupului",
     "chosenHint": "Fiecare își rezervă propriul bilet. Planul nu rezervă bilete.",
     "viewEvent": "Vezi evenimentul",
-    "night": "Seara mea la eveniment",
     "share": "Distribuie linkul privat",
     "shareHint": "Doar conturile invitate pot deschide acest plan.",
     "expires": "Expiră {{date}}",
@@ -367,37 +391,6 @@ const outingsTranslations = {
       "privacyHint": "Doar prietenii invitați pot deschide această ieșire.",
       "refreshHint": "Actualizează ieșirile"
     }
-  }
-} as const;
-
-const eventNightTranslations = {
-  "en": {
-    "title": "Your event night",
-    "ticket": "Entry ticket",
-    "activeEvent": "You are at {{event}}",
-    "wardrobe": "My cloakroom",
-    "wardrobeHint": "Check your belongings and confirm pickup.",
-    "program": "Lineup and schedule",
-    "updates": "Event updates",
-    "details": "Event details",
-    "noTicket": "You need a ticket for this event to open your event night.",
-    "expired": "This event has ended.",
-    "noProgram": "The organizer hasn't published a schedule yet.",
-    "noUpdates": "No recent event updates."
-  },
-  "ro": {
-    "title": "Seara ta la eveniment",
-    "ticket": "Biletul de acces",
-    "activeEvent": "Ești la {{event}}",
-    "wardrobe": "Obiectele mele la garderobă",
-    "wardrobeHint": "Verifică obiectele și confirmă ridicarea.",
-    "program": "Lineup și program",
-    "updates": "Actualizările evenimentului",
-    "details": "Detaliile evenimentului",
-    "noTicket": "Ai nevoie de un bilet la acest eveniment pentru a deschide seara ta.",
-    "expired": "Evenimentul s-a încheiat.",
-    "noProgram": "Organizatorul nu a publicat încă un program.",
-    "noUpdates": "Nu există actualizări recente."
   }
 } as const;
 
@@ -760,8 +753,9 @@ export const resources = {
       outings: outingsTranslations.en,
       discovery: discoveryTranslations.en,
       localHome: localHomeCopy.en,
-      friendsHub: friendsHubTranslations.en,
-      eventNight: eventNightTranslations.en,
+      wallet: {viewerTitle:'Tickets',ready:'Ready for entry',types_one:'{{count}} ticket type',types_other:'{{count}} ticket types',closeViewer:'Close ticket viewer',backToTicket:'Back to ticket',unavailable:'Ticket unavailable',unavailableHint:'This ticket can no longer be shown. Choose another ticket if available.',noUpcoming:'No upcoming tickets'},
+      profileWallet: {save:'Save', noActive:'No active tickets', noActiveHint:'Tickets for your upcoming events will appear here.', noTicketsHint:'When you get your first ticket, it will appear here.', orderId:'Order ID', copyOrder:'Copy order ID', orderCopied:'Order ID copied.', contact:'Email SPOTTR support', removeSaved:'Remove from saved events', invoice:'Invoice'},
+      friendsHub: {...friendsHubTranslations.en,...friendsHubContent.en},
       ui: {quantity:"Quantity",decrease:"Decrease {{field}}",increase:"Increase {{field}}"},
       feedback: {
         retry: "Try again", loadFailed: "We couldn't load this information. Please try again.",
@@ -2173,7 +2167,7 @@ export const resources = {
         refundedAmount: "Refunded: {{amount}}",
         storno: "Credit note",
         invoiceStatus: {
-          pending: "Waiting to be issued",
+          pending: "Not issued yet",
           processing: "Being issued",
           issued: "Issued",
           failed: "Issuing failed",
@@ -2546,8 +2540,9 @@ export const resources = {
       outings: outingsTranslations.ro,
       discovery: discoveryTranslations.ro,
       localHome: localHomeCopy.ro,
-      friendsHub: friendsHubTranslations.ro,
-      eventNight: eventNightTranslations.ro,
+      wallet: {viewerTitle:'Bilete',ready:'Gata de intrare',types_one:'{{count}} tip de bilet',types_few:'{{count}} tipuri de bilete',types_other:'{{count}} de tipuri de bilete',closeViewer:'Închide afișarea biletelor',backToTicket:'Înapoi la bilet',unavailable:'Bilet indisponibil',unavailableHint:'Acest bilet nu mai poate fi afișat. Alege alt bilet dacă este disponibil.',noUpcoming:'Nu ai bilete pentru evenimente viitoare'},
+      profileWallet: {save:'Salvează', noActive:'Nu ai bilete active', noActiveHint:'Biletele pentru evenimentele următoare vor apărea aici.', noTicketsHint:'Primul tău bilet va apărea aici după ce îl obții.', orderId:'ID comandă', copyOrder:'Copiază ID-ul comenzii', orderCopied:'ID-ul comenzii a fost copiat.', contact:'Scrie echipei de suport SPOTTR', removeSaved:'Elimină din evenimentele salvate', invoice:'Factură'},
+      friendsHub: {...friendsHubTranslations.ro,...friendsHubContent.ro},
       ui: {quantity:"Cantitate",decrease:"Scade {{field}}",increase:"Crește {{field}}"},
       feedback: {
         retry: "Reîncearcă", loadFailed: "Nu am putut încărca informațiile. Te rugăm să reîncerci.",

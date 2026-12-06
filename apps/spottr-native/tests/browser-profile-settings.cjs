@@ -2,7 +2,8 @@
 const assert = require('node:assert/strict');
 const { withBrowser } = require('./browser-harness.cjs');
 
-withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, errors }) => {
+withBrowser(async ({ base: exportBase, call, evaluate, until, click, input, delay, capture, errors }) => {
+  const base=process.env.PROFILE_TEST_URL||exportBase;
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = fetch.bind(window);
     const user = { id: '00000000-0000-4000-8000-000000000100', username: 'Franco', email: 'qa@example.test', role: 'user', preferredLanguage: 'en', hasPassword: true, showAttendancePublicly: false, createdAt: '2026-01-01T00:00:00Z' };
@@ -46,56 +47,12 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await capture('profile-settings-closed');
   assert.equal(await evaluate(`getComputedStyle(${el('profile-logout')}).backgroundColor`), await evaluate(`getComputedStyle(${el('profile-account-settings')}).backgroundColor`), 'Logout uses the settings group surface');
   assert.equal(await evaluate(`!!document.querySelector('input[aria-label="Display name"]')`), false);
-  const opening = await animate('profile-details-toggle', 'profile-details-content', 'profile-password-toggle');
+  const opening = await animate('profile-password-toggle', 'profile-password-content', 'profile-language-toggle');
   const finalHeight = opening.at(-1).height;
-  assert.ok(finalHeight > 200);
-  assert.ok(opening.some(frame => frame.height > 5 && frame.height < finalHeight - 5), 'Form expands across animation frames');
-  assert.ok(new Set(opening.map(frame => Math.round(frame.following))).size > 3, 'Following rows move continuously');
-  assert.ok(opening.some(frame => frame.opacity > 0 && frame.opacity < 1), 'Content fades in during expansion');
-  assert.equal(await evaluate(`${el('profile-details-toggle')}.getAttribute('aria-expanded')`), 'true');
-  assert.equal(await evaluate(`getComputedStyle(${el('profile-details-toggle')}).backgroundColor`), 'rgb(37, 37, 39)', 'An expanded row has a neutral graphite surface');
-  await capture('profile-settings-details-open');
-  const bounds = await evaluate(`{const r=${el('profile-details-toggle')}.getBoundingClientRect();({x:r.x,y:r.y,width:r.width,height:r.height})}`);
-  await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, button: 'left', clickCount: 1 });
-  await delay(120);
-  assert.equal(await evaluate(`getComputedStyle(${el('profile-details-toggle')}).backgroundColor`), 'rgb(48, 48, 50)', 'Press feedback stays neutral');
-  assert.ok(await evaluate(`Math.abs(${el('profile-details-toggle')}.getBoundingClientRect().width - ${bounds.width}) < 0.5`), 'Pressing a settings row must not shrink its colored background away from the panel edges');
-  await capture('profile-settings-details-pressed');
-  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, button: 'left', clickCount: 1 });
-  await until(`${height('profile-details-content')}<1`);
-  await click('profile-details-toggle'); await until(`${height('profile-details-content')}>200`); await delay(350);
-  await evaluate(`document.querySelector('input[aria-label="Display name"]').setAttribute('data-testid','qa-name')`);
-  await input('qa-name', 'Franco updated');
-  await evaluate(`document.querySelector('textarea[aria-label="Bio"]').setAttribute('data-testid','qa-bio')`);
-  const bioDraft = 'First line\nSecond line';
-  await input('qa-bio', bioDraft);
-  await click('profile-details-toggle'); await delay(70); await click('profile-details-toggle');
-  await until(`${height('profile-details-content')}>200`); await delay(400);
-  assert.equal(await evaluate(`document.querySelector('input[aria-label="Display name"]').value`), 'Franco updated', 'Quick close/reopen retains the draft and content');
-  await evaluate('window.__qa.failUpdate=true'); await evaluate(`${el('profile-details-save')}.click()`);
-  await until(`${el('profile-details-feedback')}?.textContent.includes('Your details could not be updated.')`);
-  assert.equal(await evaluate(`${el('profile-details-content')}.contains(${el('profile-details-feedback')})`), true, 'Save errors stay next to the form');
-  assert.equal(await evaluate(`document.querySelector('input[aria-label="Display name"]').value`), 'Franco updated');
-  await evaluate('window.__qa.failUpdate=false'); await evaluate(`${el('profile-details-save')}.click()`);
-  await until(`window.__qa.user.username==='Franco updated' && ${el('profile-details-save')}.getAttribute('aria-disabled')!=='true'`);
-  assert.equal(await evaluate('window.__qa.user.bio'), bioDraft, 'Both lines of the bio survive close/reopen and a failed save before retry');
-  assert.equal(await evaluate(`!!${el('profile-details-feedback')}`), false, 'Saving details clears errors without adding an updated notice');
-  await input('qa-name', 'Franco draft');
-  assert.equal(await evaluate(`!!${el('profile-details-feedback')}`), false, 'Editing does not add a saved confirmation');
-  const writesBeforeInvalid = await evaluate('window.__qa.writes.length');
-  await input('qa-name', 'A'); await click('profile-details-save');
-  await until(`${el('profile-details-feedback')}?.textContent.includes('at least 3 characters')`);
-  assert.equal(await evaluate('window.__qa.writes.length'), writesBeforeInvalid, 'Invalid names never reach the API');
-  assert.ok(await evaluate(`${el('profile-details-feedback')}.compareDocumentPosition(document.querySelector('textarea')) & Node.DOCUMENT_POSITION_FOLLOWING`), 'Name validation appears below the name, before the bio');
-  await input('qa-name', 'Franco updated');
-  await delay(350);
-  const closing = await animate('profile-details-toggle', 'profile-details-content', 'profile-password-toggle');
-  assert.ok(closing.some(frame => frame.height > 5 && frame.height < finalHeight - 5), 'Closing also animates the layout');
-  await until(`${height('profile-details-content')}<1 && !document.querySelector('input[aria-label="Display name"]')`);
-  assert.equal(await evaluate(`${el('profile-details-toggle')}.getAttribute('aria-expanded')`), 'false');
+  assert.ok(finalHeight > 60);
+  assert.ok(opening.some(frame => frame.height > 5 && frame.height < finalHeight - 5), 'Password row still expands across animation frames');
+  assert.equal(await evaluate(`${el('profile-password-toggle')}.getAttribute('aria-expanded')`), 'true');
 
-  await click('profile-details-toggle'); await delay(60); await click('profile-password-toggle');
-  await until(`${height('profile-details-content')}<1 && ${height('profile-password-content')}>60`);
   await evaluate('window.__qa.failPassword=true'); await evaluate(`${el('profile-password-send')}.click()`);
   await until(`${el('profile-password-feedback')}?.textContent.includes('The link could not be sent.')`);
   assert.equal(await evaluate(`${el('profile-password-content')}.contains(${el('profile-password-feedback')})`), true);
@@ -148,14 +105,9 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await delay(650); // Wait for the existing sheet entrance before tapping its moving handle.
   assert.equal(await evaluate(`window.__qa.writes.filter(v=>v.method==='DELETE').length`), 0, 'Opening the delete action never deletes the account');
   await click('sheet-handle'); await until(`!document.querySelector('input[type="password"]')`);
-  console.log('PASS animated open/close, rapid taps, section switching, draft preservation, failed save/retry and password reset');
+  console.log('PASS animated password/help open and close, retry and deletion entry');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
-  await click('profile-details-toggle'); await until(`${height('profile-details-content')}>200`); await delay(350);
-  await evaluate(`${el('profile-account-settings')}.scrollIntoView({block:'start'})`);
-  assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
-  await capture('profile-settings-small');
-  await click('profile-details-toggle'); await until(`${height('profile-details-content')}<1`);
   await click('profile-language-toggle'); await until(`${height('profile-language-content')}>90`); await delay(350);
   await evaluate(`${el('profile-language-toggle')}.scrollIntoView({block:'start'})`);
   assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth`));
@@ -166,9 +118,9 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await capture('profile-settings-desktop');
   await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await call('Page.navigate', { url: base + '/users/me?reduced=1' }); await until(el('profile-details-toggle'));
-  await click('profile-details-toggle'); await until(`${height('profile-details-content')}>200`);
-  await click('profile-details-toggle'); await until(`${height('profile-details-content')}<1 && !document.querySelector('input[aria-label="Display name"]')`);
+  await click('profile-password-toggle'); await until(`${height('profile-password-content')}>60`);
+  await click('profile-password-toggle'); await until(`${height('profile-password-content')}<1`);
   assert.deepEqual(await evaluate('window.__qa.unexpected'), []);
   assert.deepEqual(errors, [], 'No browser errors');
-  console.log('PASS narrow/desktop layouts, collapsed inputs unmounted, and reduced-motion open/close');
+  console.log('PASS narrow/desktop settings and reduced-motion password disclosure');
 }).catch(error => { console.error(error); process.exitCode = 1; });

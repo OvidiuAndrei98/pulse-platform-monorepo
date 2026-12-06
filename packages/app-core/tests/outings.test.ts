@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OutingsStore, canCreatePlan, canOfferTransfer, eventNightTickets, parsePlans, parseTransfers, planVoteCount, planningToday, validPlanningDate, matchesPlanningContext, type OutingPlan, type OutingsRequest } from '../src/outings/model';
+import { OutingsStore, canCreatePlan, canOfferTransfer, parsePlans, parseTransfers, planVoteCount, planningToday, validPlanningDate, matchesPlanningContext, type OutingPlan, type OutingsRequest } from '../src/outings/model';
 import { translate } from '../src/i18n/translate';
 import { resources } from '../src/i18n/resources';
 import { wardrobeText,itemsText,depositedSince } from '../src/wardrobe/model';
@@ -29,7 +29,6 @@ test('transfer presentation excludes used, started, ended and malformed tickets'
   const base={isValidated:false,startTime:'2099-01-01T00:00:00Z',endTime:'2099-01-02T00:00:00Z'};
   assert.equal(canOfferTransfer(base,0),true);assert.equal(canOfferTransfer({...base,isValidated:true},0),false);
   assert.equal(canOfferTransfer({...base,startTime:'bad'},0),false);assert.equal(canOfferTransfer(base,Date.parse(base.startTime)),false);
-  assert.equal(eventNightTickets([{eventId:id(1),endTime:base.endTime},{eventId:id(2),endTime:base.endTime}],id(1),0).length,1);
 });
 test('private API contracts reject invalid permissions/identities instead of guessing',()=>{
   assert.equal(parsePlans([plan]).length,1);

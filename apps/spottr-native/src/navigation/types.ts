@@ -34,7 +34,7 @@ export type RootParamList = {
   GroupInfo: {groupId:string};
   GroupOutings: {groupId:string};
   GroupSharedEvents: {groupId:string};
-  GroupEventPicker: {groupId:string;planId?:string;selectionSourceKey?:string;date?:string;city?:string};
+  GroupEventPicker: {groupId:string;planId?:string;selectionSourceKey?:string;date?:string;city?:string;fromFriends?:boolean};
   GroupNewOuting: {groupId:string;pickedEvent?:import('@packages/app-core/outings/model').PlanEvent};
   Tickets: undefined;
   Orders: undefined;
@@ -44,7 +44,6 @@ export type RootParamList = {
   SafetyGroup: { eventId: string };
   Outings: { new?:boolean; planId?:string; ticketId?:string; plan?:string; ticket?:string; event?:string; tab?:'plans'|'transfers' } | undefined;
   TicketTransfers: {ticketId?:string;ticket?:string} | undefined;
-  EventNight: { eventId:string };
   Dashboard: { section?: string; eventId?: string; filter?: string; organizerReturn?: 'connect' | 'promotion'; campaignId?: string; returnStatus?: 'complete' | 'refresh' | 'cancelled' } | undefined;
   Scanner: { eventId?: string } | undefined;
   ScannerHistory: { eventId: string; eventTitle?: string };
@@ -65,7 +64,6 @@ export type RootParamList = {
         returnOutings?: boolean;
         returnOutingsEvent?: string;
         returnTicketTransfers?: boolean;
-        returnEventNight?: string;
         returnDashboard?: boolean;
         returnDashboardParams?: RootParamList['Dashboard'];
         returnScanner?: boolean;

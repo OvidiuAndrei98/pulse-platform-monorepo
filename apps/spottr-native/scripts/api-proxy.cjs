@@ -14,6 +14,7 @@ function createApiProxy(apiUrl, { timeoutMs = 15000 } = {}) {
   const publicPath = /^\/(?:events(?:\/[0-9a-f-]{36}(?:\/(?:social|updates))?)?|profiles(?:\/(?:search|[0-9a-f-]{36}))?|organizers\/[0-9a-f-]{36}\/updates|promotions\/active)$/i;
   const routes = [
     [/^\/outings\/groups$/, ['GET', 'POST']],
+    [/^\/outings\/friends-summary$/, ['GET']],
     [/^\/outings\/groups\/[0-9a-f-]{36}$/i, ['GET']],
     [/^\/outings\/groups\/[0-9a-f-]{36}\/messages$/i, ['GET', 'POST']],
     [/^\/outings\/groups\/[0-9a-f-]{36}\/outings$/i, ['GET', 'POST']],

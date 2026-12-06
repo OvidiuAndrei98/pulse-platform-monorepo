@@ -1,176 +1,91 @@
-"use client";
+﻿"use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Calendar, ChevronLeft, ChevronRight, MapPin, QrCode, Ticket } from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
-import { useDataProvider } from "@/core/DataProviderContext";
-import { useNavigationState } from "@/lib/navigation/useNavigationState";
-import { useClientQuery } from "@/lib/useClientQuery";
-import { BackLink } from "@/components/BackLink";
-import { RequestError } from "@/components/ui/RequestFeedback";
-import { Skeleton } from "@/components/ui/loading";
-import { TicketPreview } from "@/components/tickets/TicketPreview";
-import { formatEventDateTime } from "@/features/events/dateFormat";
-import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
-import {ActionLink as UIActionLink} from '@/components/ui/ActionButton';
+import {useEffect,useState} from 'react';
+import {useRouter} from 'next/navigation';
+import {ChevronRight,Ticket} from 'lucide-react';
+import {useTranslation} from 'react-i18next';
+import {walletDate,walletGroups,walletMonths,walletStatus} from '@packages/app-core/tickets/wallet';
+import {useDataProvider} from '@/core/DataProviderContext';
+import {useNavigationState} from '@/lib/navigation/useNavigationState';
+import {AccountHeader} from '@/components/profile/AccountHeader';
+import {RequestError} from '@/components/ui/RequestFeedback';
+import {Skeleton} from '@/components/ui/loading';
+import {ActionLink} from '@/components/ui/ActionButton';
+import {TicketPreview} from '@/components/tickets/TicketPreview';
+import {WalletSummary} from '@/components/tickets/WalletSummary';
+import {useWallet,type WalletGroup} from '@/components/tickets/useWallet';
+import s from '@/components/tickets/wallet.module.css';
 
-type UserTicket = ReadableSchema<"UserTicketResponse">;
-type TicketTab = "active" | "history" | "used" | "expired";
-
-function ticketStatus(ticket: UserTicket, now: number) {
-  if (ticket.isValidated) return "used";
-  return new Date(ticket.endTime).getTime() <= now ? "expired" : "active";
-}
-
-function groupByEvent(tickets: UserTicket[], ascending: boolean) {
-  const groups = new Map<string, UserTicket[]>();
-  for (const ticket of tickets) {
-    const group = groups.get(ticket.eventId) ?? [];
-    group.push(ticket);
-    groups.set(ticket.eventId, group);
-  }
-  return [...groups.values()].sort((left, right) => {
-    const difference = new Date(left[0].startTime).getTime() - new Date(right[0].startTime).getTime();
-    return Number.isFinite(difference) ? difference * (ascending ? 1 : -1) : 0;
-  });
-}
+type Tab='active'|'history'|'used'|'expired';
 
 export default function TicketsPage() {
-  const { user, loading } = useDataProvider();
-  const { t } = useTranslation();
-  const router = useRouter();
-  const { data: tickets, pending, error, retry } = useClientQuery<UserTicket[]>(
-    user ? `tickets:${user.properties.id}` : null,
-    async () => (await ApiClient.instance.get("/users/me/tickets")) ?? [], [],
-  );
-  const [openTicketId, setOpenTicketId] = useState<string | null>(null);
-  const [tab, setTab] = useNavigationState<TicketTab>("tickets-tab:" + (user?.properties.id ?? "guest"), "active");
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!loading && !user) router.replace("/login?returnTo=%2Fusers%2Fme%2Ftickets");
-  }, [loading, router, user]);
-
-  useEffect(() => {
-    const update = () => setNow(Date.now());
-    const timer = window.setInterval(update, 60_000);
-    document.addEventListener("visibilitychange", update);
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", update); };
-  }, []);
-
-  const activeTickets = tickets.filter(ticket => ticketStatus(ticket, now) === "active");
-  const historyTickets = tickets.filter(ticket => ticketStatus(ticket, now) !== "active");
-  const selectedTickets = tab === "active" ? activeTickets : tab === "history" ? historyTickets : historyTickets.filter(ticket => ticketStatus(ticket, now) === tab);
-  const groups = groupByEvent(selectedTickets, tab === "active");
-  const isLoading = loading || !user || pending;
-  const openTicket = tickets.find(ticket => ticket.id === openTicketId);
-  // Page through the same event group shown in the list, including mixed history.
-  const previewTickets = openTicket ? selectedTickets.filter(ticket => ticket.eventId === openTicket.eventId) : [];
-
-  return (
-    <main className="app-page-spacing mx-auto min-h-screen max-w-3xl pb-32 text-foreground">
-      <BackLink href="/users/me" className="inline-flex min-h-10 items-center gap-1.5 text-sm text-muted-foreground transition hover:text-primary">
-        <ChevronLeft className="h-4 w-4" /> {t("tickets.profile")}
-      </BackLink>
-      <div className="mt-4">
-        <h1 className="text-3xl font-bold tracking-tight">{t("tickets.title")}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {isLoading ? t("common.loading") : error ? "" : t("tickets.count", { count: tickets.length })}
-        </p>
-      </div>
-
-      <div className="mt-7 grid grid-cols-2 gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1" role="group" aria-label={t("tickets.title")}>
-        {(["active", "history"] as const).map(item => {
-          const selected = item === "active" ? tab === "active" : tab !== "active";
-          const count = item === "active" ? activeTickets.length : historyTickets.length;
-          return (
-            <button key={item} type="button" aria-pressed={selected} onClick={() => setTab(item)}
-              className={`flex min-h-11 items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary ${selected ? "bg-[var(--ui-action)] text-white" : "text-muted-foreground hover:text-white"}`}>
-              {t(item === "active" ? "tickets.upcoming" : "tickets.history")}
-              {!isLoading && !error && <span className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${selected ? "bg-black/20" : "bg-white/5"}`}>{count}</span>}
-            </button>
-          );
+  const {user,loading}=useDataProvider(),{t,i18n}=useTranslation(),router=useRouter();
+  const owner=user?.properties.id,wallet=useWallet(owner),{tickets,now,viewer}=wallet;
+  const [tab,setTab]=useNavigationState<Tab>('tickets-tab:'+(owner??'guest'),'active');
+  const [openMonths,setOpenMonths]=useState<Record<string,boolean>>({});
+  useEffect(()=>{
+    if(!loading&&!user)router.replace('/login?returnTo=%2Fusers%2Fme%2Ftickets');
+  },[loading,router,user]);
+  useEffect(()=>setOpenMonths({}),[owner]);
+  const active=walletGroups(tickets,'active',now),history=walletGroups(tickets,'history',now);
+  const sum=(groups:WalletGroup[])=>groups.reduce((count,group)=>count+group.tickets.length,0);
+  const months=walletMonths(history.filter(group=>tab==='history'||group.tickets.some(ticket=>walletStatus(ticket,now)===tab)),i18n.language);
+  const pending=loading||!owner||wallet.pending,error=wallet.error;
+  const empty=tab==='active'?!active.length:!months.length;
+  return <main className={'app-page-spacing mx-auto max-w-3xl pb-32 text-foreground '+s.inventory} data-testid="tickets-page">
+    <div className={s.inventoryHeader} data-testid="tickets-sticky-header">
+      <AccountHeader title={t('tickets.title')} description={pending?t('common.loading'):error?undefined:t('tickets.count',{count:tickets.length})}/>
+      <div className={s.inventoryTabs} data-testid="tickets-switch" role="group" aria-label={t('tickets.title')}>
+        {(['active','history'] as const).map(item=>{
+          const selected=item==='active'?tab==='active':tab!=='active',count=sum(item==='active'?active:history);
+          return <button key={item} type="button" aria-pressed={selected} data-testid={'tickets-tab-'+item} onClick={()=>setTab(item)}
+            className={'flex min-h-11 items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary '+(selected?'bg-[var(--ui-action)] text-white':'text-muted-foreground')}>
+            {t('tickets.'+item)}{!pending&&!error&&<span className="rounded-full bg-black/20 px-2 py-0.5 text-[11px] tabular-nums">{count}</span>}
+          </button>;
         })}
       </div>
-
-      {tab !== "active" && <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={t("tickets.history")}>
-        {(["history", "used", "expired"] as const).map(item => (
-          <button key={item} type="button" aria-pressed={tab === item} onClick={() => setTab(item)}
-            className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-primary ${tab === item ? "border-white/25 bg-white/10 text-white" : "border-white/10 text-muted-foreground hover:text-white"}`}>
-            {t(item === "history" ? "tickets.allHistory" : `tickets.${item}`)}
-          </button>
-        ))}
+    </div>
+    {tab!=='active'&&<div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={t('tickets.history')}>
+      {(['history','used','expired'] as const).map(item=><button key={item} type="button" data-testid={'tickets-filter-'+item}
+        aria-pressed={tab===item} onClick={()=>setTab(item)} className={'min-h-10 rounded-full border px-4 text-xs font-semibold '+(tab===item?'border-white/25 bg-white/10':'border-transparent text-muted-foreground')}>
+        {t(item==='history'?'tickets.allHistory':'tickets.'+item)}
+      </button>)}
+    </div>}
+    {pending?<div className="mt-6 grid gap-4" role="status" aria-label={t('common.loading')}><Skeleton className="h-48 rounded-3xl"/><Skeleton className="h-48 rounded-3xl"/></div>:
+      error?<RequestError className="mt-7" onRetry={()=>void wallet.retry()}/>:
+      empty?<div data-testid={tab==='active'?'tickets-empty-active':'tickets-empty-history'} className="mt-7 px-5 py-7 text-center">
+        <Ticket className="mx-auto h-6 w-6 text-muted-foreground" aria-hidden/>
+        <h2 className="mt-3 text-lg font-semibold">{t(tab==='active'?'profileWallet.noActive':'tickets.noHistory')}</h2>
+        <p className="mt-2 text-sm leading-5 text-muted-foreground">{t(tab==='active'?(tickets.length?'profileWallet.noActiveHint':'profileWallet.noTicketsHint'):'tickets.emptyHint')}</p>
+        {tab==='active'&&<ActionLink tone="secondary" href="/events" className="mt-4">{t('tickets.exploreEvents')}</ActionLink>}
+      </div>:
+      tab==='active'?<div className="mt-3 grid gap-4" data-testid="tickets-active-list">
+        {active.map(group=><WalletSummary key={group.eventId} group={group} now={now} onOpen={wallet.open}/>)}
+      </div>:<div className="mt-3 space-y-4" data-testid="tickets-history-list">
+        {months.map((month,index)=>{
+          const expanded=openMonths[month.key]??index===0;
+          return <section key={month.key}>
+            <button type="button" data-testid={'tickets-month-'+month.key} aria-expanded={expanded}
+              onClick={()=>setOpenMonths(values=>({...values,[month.key]:!expanded}))} className="flex min-h-12 w-full items-center justify-between gap-3 text-left">
+              <span className="capitalize">{month.label}</span><span className="text-sm text-muted-foreground">{t('tickets.eventsCount',{count:month.groups.length})}</span>
+            </button>
+            {expanded&&<div className="grid gap-2">
+              {month.groups.map(group=>{
+                const event=group.tickets[0]!,date=walletDate(event.startTime,i18n.language);
+                const used=group.tickets.filter(ticket=>walletStatus(ticket,now)==='used').length;
+                const expired=group.tickets.filter(ticket=>walletStatus(ticket,now)==='expired').length;
+                return <button type="button" key={group.eventId} data-testid={'tickets-event-'+group.eventId} data-ticket-event={group.eventId}
+                  className="flex min-h-16 w-full items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 text-left" onClick={()=>wallet.open(group,group.tickets.length>1?'picker':'qr')}>
+                  <span className="min-w-0 flex-1"><strong className="block break-words">{event.eventTitle}</strong>
+                    <span className="mt-1 block text-xs text-muted-foreground">{[date.heading,event.locationName,t('userProfile.ticketCount',{count:group.tickets.length}),used?used+' '+t('tickets.used'):'',expired?expired+' '+t('tickets.expired'):''].filter(Boolean).join(' · ')}</span>
+                  </span><ChevronRight size={17} className="shrink-0 text-muted-foreground" aria-hidden/>
+                </button>;
+              })}
+            </div>}
+          </section>;
+        })}
       </div>}
-
-      {isLoading ? (
-        <div role="status" aria-label={t("common.loading")} className="mt-6 space-y-5">
-          {[0, 1].map(index => <section key={index} className="space-y-5 rounded-[26px] border border-white/10 bg-white/[0.025] p-5">
-            <Skeleton className="h-3 w-24 rounded-full" />
-            <Skeleton className="h-7 w-3/4 rounded-lg" />
-            <Skeleton className="h-4 w-1/2 rounded-full" />
-            <Skeleton className="h-12 w-full rounded-full" />
-          </section>)}
-        </div>
-      ) : error ? <RequestError onRetry={retry} className="mt-7" /> : selectedTickets.length === 0 ? (
-        <div className="mt-7 rounded-[26px] border border-dashed border-white/15 px-5 py-12 text-center">
-          <Ticket className="mx-auto h-7 w-7 text-primary" />
-          <p className="mt-4 text-sm font-semibold">{t(tab === "active" ? "tickets.noUpcoming" : "tickets.noHistory")}</p>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">{t(tab === "active" ? "tickets.noUpcomingHint" : "tickets.emptyHint")}</p>
-          {tab === "active" && <UIActionLink href="/events" className="mt-5 inline-flex min-h-11 items-center gap-2  bg-[var(--ui-action)] px-5 text-sm font-semibold">{t("tickets.exploreEvents")}<ChevronRight className="h-4 w-4" /></UIActionLink>}
-        </div>
-      ) : (
-        <div className="mt-6 space-y-6">
-          {groups.map((eventTickets, index) => (
-            <TicketEventGroup key={eventTickets[0].eventId} tickets={eventTickets} now={now} featured={tab === "active" && index === 0} onOpen={ticket => setOpenTicketId(ticket.id)} />
-          ))}
-        </div>
-      )}
-      {openTicket && user && <TicketPreview key={user.properties.id} tickets={previewTickets} ticket={openTicket} now={now} onSelect={ticket => setOpenTicketId(ticket.id)} onClose={() => setOpenTicketId(null)} />}
-    </main>
-  );
-}
-
-function TicketEventGroup({ tickets, now, featured, onOpen }: {
-  tickets: UserTicket[];
-  now: number;
-  featured: boolean;
-  onOpen: (ticket: UserTicket) => void;
-}) {
-  const { t } = useTranslation();
-  const event = tickets[0];
-  const happening = new Date(event.startTime).getTime() <= now && new Date(event.endTime).getTime() > now;
-  return (
-    <section data-ticket-event={event.eventId} data-featured={featured || undefined} className={`overflow-hidden rounded-[26px] border ${featured ? "border-primary/30 bg-gradient-to-br from-primary/[0.12] via-[#111111] to-[#0a0a0a]" : "border-white/10 bg-white/[0.025]"}`}>
-      <div className="p-5">
-        {featured && <p className="mb-4 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-primary"><span className="h-1.5 w-1.5 rounded-full bg-primary" />{t(happening ? "tickets.happeningNow" : "tickets.nextEvent")}</p>}
-        <h2 className={`${featured ? "text-2xl" : "text-lg"} break-words font-bold leading-tight tracking-tight`}>{event.eventTitle}</h2>
-        <div className="mt-3 space-y-2 text-xs text-muted-foreground">
-          <p className="flex items-start gap-2"><Calendar className="h-4 w-4 shrink-0" />{formatEventDateTime(event.startTime)}</p>
-          <p className="flex items-start gap-2"><MapPin className="h-4 w-4 shrink-0 text-primary" />{event.locationName}</p>
-        </div>
-        {featured && <UIActionButton type="button" onClick={() => onOpen(event)} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 px-5 text-sm font-semibold transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-          <QrCode className="h-4 w-4" />{t("tickets.showQr")}{tickets.length > 1 && <span className="rounded-full bg-black/20 px-2 py-0.5 text-xs tabular-nums">{tickets.length}</span>}
-        </UIActionButton>}
-      </div>
-      <div className="divide-y divide-white/10 border-t border-dashed border-white/15">
-        {tickets.map((ticket, index) => {
-          const status = ticketStatus(ticket, now);
-          return (
-            <button key={ticket.id} type="button" data-ticket-id={ticket.id} onClick={() => onOpen(ticket)} className="flex min-h-20 w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
-              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${status === "active" ? "bg-primary/10 text-primary" : "bg-white/5 text-muted-foreground"}`}><QrCode className="h-4 w-4" /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{ticket.ticketTypeName}</span>
-                <span className="mt-1 block text-xs text-muted-foreground">{t("tickets.ticketNumber", { count: index + 1 })}</span>
-              </span>
-              {status !== "active" && <span className="text-xs text-muted-foreground">{t(`tickets.${status}`)}</span>}
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
+    {viewer&&<TicketPreview key={viewer.owner+':'+viewer.event.eventId} owner={viewer.owner} initialId={viewer.id} initialMode={viewer.mode}
+      event={viewer.event} tickets={tickets.filter(ticket=>ticket.eventId===viewer.event.eventId)} now={now} onClose={wallet.close}/>}
+  </main>;
 }

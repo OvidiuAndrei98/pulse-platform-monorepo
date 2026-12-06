@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Linking, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Linking, Platform, StyleSheet, View } from 'react-native';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { WebView } from 'react-native-webview';
@@ -10,6 +10,7 @@ import { validCoordinate, type Coordinate } from '@packages/app-core/maps/geomet
 import { isMapCredit, isMapDocument, parseMapMessage, type WebMapState } from './webview/bridge';
 import type { EventMapProps } from './types';
 import { writeMapTrace } from './mapTransitionTrace';
+import { useIosMapPinVisibility } from './useIosMapPinVisibility';
 
 let documentPromise: Promise<string> | undefined;
 function loadDocument() {
@@ -30,6 +31,7 @@ export function EventMapExpoGo(props: EventMapProps) {
   const [html, setHtml] = useState<string>(), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
   useEffect(() => { props.onErrorChange?.(failed); }, [failed, props.onErrorChange]);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const pinMotionActive = useIosMapPinVisibility();
   useEffect(() => {
     let disposed = false;
     ready.current = false;
@@ -48,9 +50,10 @@ export function EventMapExpoGo(props: EventMapProps) {
     })),
     center: props.center, zoom: props.zoom, selected: props.selected, location: props.location,
     attributionBottom: props.attributionBottom ?? 112, focus: props.focus ?? null, reducedMotion,
+    ...(Platform.OS === 'ios' ? { iosEventPins: true as const, pinMotionActive } : {}),
     label: copy('eventMap.map'), clusterLabel: copy('eventMap.cluster', { count: '{count}' }),
   }), [props.events, props.center.latitude, props.center.longitude, props.zoom, props.selected, props.location,
-    props.attributionBottom, props.focus?.id, props.focus?.revision, reducedMotion, copy]);
+    props.attributionBottom, props.focus?.id, props.focus?.revision, reducedMotion, pinMotionActive, copy]);
   const serialized = JSON.stringify(state), message = useRef(serialized);
   message.current = serialized;
   useEffect(() => { if (ready.current) web.current?.postMessage(serialized); }, [serialized]);

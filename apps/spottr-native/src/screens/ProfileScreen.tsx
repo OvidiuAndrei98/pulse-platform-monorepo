@@ -1,7 +1,8 @@
 import { openAccountPage } from '../navigation/accountNavigation';
 import { AccentPressable } from '../ui/AccentPressable';
 import { GlassPressable } from '../ui/GlassPressable';
-import { FormInput } from '../ui/FormInput';
+import { SavedEventRows, profilePanel } from '../profile/SavedEventRows';
+import { SPOTTR_SUPPORT_EMAIL } from '@packages/app-core/legal/publicLegalDocuments';
 import { uploadProfileAvatar } from "../profile/avatar";
 import { DeleteAccountSheet } from "../profile/DeleteAccountSheet";
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -9,10 +10,9 @@ import {
   ActivityIndicator,
   Keyboard,
   Pressable as NativePressable,
-  ScrollView,
   StyleSheet,
   Switch,
-  type TextInputInstance,
+  Linking,
   View,
 } from "react-native";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
@@ -55,33 +55,32 @@ import { QuickConnectSheet } from "../profile/QuickConnectSheet";
 import { WardrobeCard } from "../wardrobe/WardrobeScreen";
 import { ProfileDisclosure, PROFILE_DISCLOSURE_MOTION } from "../profile/ProfileDisclosure";
 import { ProfileEmptyState } from '../profile/ProfileEmptyState';
-import {
-  TicketSheet,
-  type UserTicket,
-} from "../profile/TicketSheet";
+import { ProfileDetailsEditor } from '../profile/ProfileDetailsEditor';
+import { FormScrollView } from '../ui/KeyboardForms';
+import { TicketSheet } from "../profile/TicketSheet";
 import { Text } from "../ui/Text";
-import { EventImage, Feedback, Loading, useOpenLink } from "../ui/common";
+import { EventImage, Feedback, Loading } from "../ui/common";
 import { colors } from "../ui/theme";
-import { seedEvent } from "../data/queries";
-import { formatDate } from "../data/events";
 import { WEB_URL } from "../config";
 import type { RootParamList } from "../navigation/types";
 import { AuthButton, AuthMessage } from "./AuthScreen";
 import { useTicketList, useTickets } from "../data/useTickets";
-import { FeaturedEventPass } from "../profile/WalletEvent";
+import { ProfileWalletRail } from "../profile/ProfileWalletRail";
+import { useWalletPresentation } from "../profile/useWalletPresentation";
 import { profileTicketGroups } from "../profile/ticketGroups";
 import { useEventClock } from "../data/useEventClock";
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
 import { nativeCrashReporting } from '../diagnostics/runtime';
 
-type ProfileAction = "avatar" | "details" | "password" | "language" | "privacy";
+const profileGutter=20;
+type ProfileAction = "avatar" | "password" | "language" | "privacy" | "details";
 type ProfileNotice = { kind: "error" | "success"; key: string };
 const actionMessages: Record<ProfileAction, { success?: string; error: string }> = {
   avatar: { error: "profile.imageUploadFailed" },
-  details: { error: "profile.updateFailed" },
   password: { success: "profile.resetSent", error: "profile.resetFailed" },
   language: { error: "profile.languageFailed" },
   privacy: { error: "profile.privacyUpdateFailed" },
+  details: { error: "profile.updateFailed" },
 };
 
 /** Focus changes update fetching and auth without rebuilding the account UI. */
@@ -105,45 +104,14 @@ function validationAccessOptions(accountId?:string) {
 }
 
 function ProfileSavedEvents() {
-  const { copy, language, saved, savedLoading, savedError, retrySaved, actionError } = usePreferences();
+  const { copy, saved, savedLoading, savedError, retrySaved, actionError } = usePreferences();
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
   const explore = () => navigation.navigate('Tabs', { screen: 'Explore' });
   return (<View style={{ gap: 12 }}>
           <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}><Text style={s.section}>{copy("userProfile.savedEvents")}</Text>{saved.length > 4 && <Pressable accessibilityRole="button" testID="profile-saved-all" onPress={() => openAccountPage(navigation, 'SavedEvents')} style={{minHeight:44,justifyContent:"center"}}><Text style={{fontSize:12,color:colors.accent}}>{copy("common.seeAll")}</Text></Pressable>}</View>
           {actionError && <AuthMessage text={copy("feedback.actionFailed")} />}
           {savedLoading ? <Loading /> : savedError ? <Feedback title={copy("feedback.loadFailed")} retry={retrySaved} /> : saved.length ? (
-            saved.slice(0, 4).map((event) => (
-              <Pressable
-                key={event.id}
-                accessibilityRole="button"
-                onPress={() => {
-                  seedEvent(event);
-                  navigation.navigate("Event", { id: event.id });
-                }}
-                style={s.saved}
-              >
-                <EventImage
-                  uri={event.bannerUrl}
-                  style={{ height: 48, width: 48, borderRadius: 12 }}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={{ color: "white", fontWeight: "600", fontSize: 14 }}
-                  >
-                    {event.title}
-                  </Text>
-                  <Text style={s.hint}>
-                    {event.locationName} ·{" "}
-                    {formatDate(event.startTime, language)}
-                  </Text>
-                </View>
-                <Bookmark
-                  size={16}
-                  color={colors.accent}
-                  fill={colors.accent}
-                />
-              </Pressable>
-            ))
+            <SavedEventRows events={saved.slice(0,4)} />
           ) : (
             <ProfileEmptyState testID="profile-empty-saved" icon={Bookmark} title={copy('userProfile.noSavedEvents')} onExplore={explore} />
           )}
@@ -155,32 +123,24 @@ export function ProfileScreen() {
   const auth = useAuth('account'),
     { copy, language, setLanguage } = usePreferences('copy');
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>(),
-    safe = useSafeAreaInsets(),
-    link = useOpenLink();
+    safe = useSafeAreaInsets();
+  const [supportError,setSupportError]=useState(false);
   const [row, setRow] = useState(""),
     [sheet, setSheet] = useState<"preferences" | "connect" | "delete" | null>(
       null,
     );
-  const [ticket, setTicket] = useState<UserTicket | null>(null);
+  const wallet = useWalletPresentation(auth.user?.id);
   const [activeAction, setActiveAction] = useState<ProfileAction | null>(null),
     [notices, setNotices] = useState<Partial<Record<ProfileAction, ProfileNotice>>>({});
   const busy = activeAction !== null;
-  const [username, setUsername] = useState(""),
-    [bio, setBio] = useState("");
   const tickets = useTicketList(),
     hidden = useHiddenCategories(),
     pending = useRef(false);
   const now = useEventClock();
   const validationEvents = useQuery({...validationAccessOptions(auth.user?.id),enabled:false});
-  const activeEventNight = tickets.data?.find(ticket => ticket.isValidated && Date.parse(ticket.endTime) + 86400000 >= Date.now());
-  useEffect(() => {
-    setUsername(auth.user?.username ?? "");
-    setBio(auth.user?.bio ?? "");
-  }, [auth.user?.id, auth.user?.username, auth.user?.bio]);
   useEffect(() => {
     setRow("");
     setSheet(null);
-    setTicket(null);
     setNotices({});
   }, [auth.user?.id]);
   const groups = useMemo(() => profileTicketGroups(tickets.data ?? [], 'active', now), [tickets.data, now]);
@@ -234,15 +194,15 @@ export function ProfileScreen() {
   };
   return (
     <>
-      <ProfileActivity watchAdmission={!!ticket} />
-      <ScrollView
+      <ProfileActivity watchAdmission={!!wallet.presented} />
+      <FormScrollView
         {...navbarScroll}
         testID="profile-list"
         keyboardShouldPersistTaps="handled"
         style={{ flex: 1, backgroundColor: "#000" }}
         contentContainerStyle={{
           paddingTop: Math.max(24, safe.top),
-          paddingHorizontal: 20,
+          paddingHorizontal: profileGutter,
           paddingBottom: 110,
           gap: 28,
         }}
@@ -316,9 +276,7 @@ export function ProfileScreen() {
             onPress={() => user.role === 'admin' ? navigation.navigate('Admin') : navigation.navigate('Dashboard', { section: 'profile' })}
           />
         )}
-        {user.role !== 'organizer' && activeEventNight && <Pressable accessibilityRole="button" testID="profile-event-night" onPress={() => navigation.navigate('EventNight', { eventId: activeEventNight.eventId })} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 26, borderWidth: 1, borderColor: '#34d3994d', backgroundColor: '#34d39917' }}><ShieldCheck size={26} color="#34d399"/><View style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>{copy('eventNight.activeEvent', { event: activeEventNight.eventTitle })}</Text><Text style={{ color: colors.muted, fontSize: 12, marginTop: 4 }}>{copy('outings.night')}</Text></View><ChevronRight size={16} color="#6ee7b7"/></Pressable>}
         <WardrobeCard />
-        <Row icon={UsersRound} title={copy('outings.title')} hint={copy('outings.hint')} onPress={()=>navigation.navigate('Outings')}/>
         {user.role !== 'organizer' && !!validationEvents.data?.length && <Row icon={QrCode} title={copy('userProfile.ticketValidation')} hint={copy('userProfile.validationAccess', { count: validationEvents.data.length })} onPress={() => navigation.navigate('Scanner')}/>}
         <View style={{ gap: 12 }}>
           <View testID="profile-tickets-heading" style={s.sectionHeading}>
@@ -337,30 +295,23 @@ export function ProfileScreen() {
               retry={() => void tickets.refetch()}
             />
           ) : groups.length ? (
-            <FeaturedEventPass
-              key={user.id}
-              testID="profile-featured-pass"
-              group={groups[0]!}
-              now={now}
-              onOpen={setTicket}
-            />
+            <ProfileWalletRail key={user.id} owner={user.id} groups={groups} now={now} onOpen={wallet.open} gutter={profileGutter}/>
           ) : (
             <ProfileEmptyState testID="profile-empty-tickets" icon={Ticket}
-              title={copy('userProfile.noActiveTickets')}
+              title={copy('wallet.noUpcoming')}
               onExplore={explore} />
           )}
-          <Row
-            icon={Receipt}
-            title={copy("userProfile.viewInvoices")}
+          <View style={s.panel}><Row testID="profile-orders" icon={Receipt} tileColor="#ff477e"
+            title={copy("orders.title")}
             hint={copy("userProfile.ordersPayments")}
             onPress={() => openAccountPage(navigation, 'Orders')}
-          />
+          /></View>
         </View>
         <ProfileSavedEvents />
         <View style={{ gap: 12 }}>
           <Text style={s.section}>{copy("userProfile.accountSecurity")}</Text>
           <View testID="profile-account-settings" style={s.panel}>
-            <Row icon={Ticket} tileColor="#ffba52" title={copy('outings.transfers')} onPress={()=>navigation.navigate('TicketTransfers')}/>
+            <Row testID="profile-transfers" icon={Ticket} tileColor="#ffba52" title={copy('outings.transfers')} onPress={()=>navigation.navigate('TicketTransfers')}/>
             <Row
               testID="profile-details-toggle"
               separator
@@ -372,48 +323,14 @@ export function ProfileScreen() {
               onPress={() => toggle("details")}
             />
             <ProfileDisclosure expanded={row === "details"} testID="profile-details-content">
-              <View style={s.detailsForm}>
-                <View style={s.detailFields}>
-                  <PersonalDetailField
-                    label={copy("profile.displayName")}
-                    invalid={notices.details?.key === "profile.displayNameTooShort"}
-                    value={username}
-                    onChangeText={value => { setUsername(value); clearNotice("details"); }}
-                    editable={!busy}
-                    maxLength={50}
-                  />
-                  {notices.details?.key === "profile.displayNameTooShort" && (
-                    <View style={s.fieldError}><ProfileFeedback action="details" notice={notices.details} /></View>
-                  )}
-                  <View style={s.fieldDivider} />
-                  <PersonalDetailField
-                    label={copy("profile.bio")}
-                    placeholder={copy("profile.bioPlaceholder")}
-                    value={bio}
-                    onChangeText={value => { setBio(value); clearNotice("details"); }}
-                    editable={!busy}
-                    maxLength={500}
-                    multiline
-                  />
-                </View>
-                <AuthButton
-                  testID="profile-details-save"
-                  compact
-                  title={copy(activeAction === "details" ? "profile.saving" : "profile.saveChanges")}
-                  busy={busy}
-                  onPress={() =>
-                    void run("details", async () => {
-                      if (username.trim().length < 3)
-                        throw new Error("profile.displayNameTooShort");
-                      return auth.controller.update({
-                        username: username.trim(),
-                        bio: bio.trim(),
-                      });
-                    })
-                  }
-                />
-                {notices.details?.key !== "profile.displayNameTooShort" && <ProfileFeedback action="details" notice={notices.details} />}
-              </View>
+              <ProfileDetailsEditor key={user.id} initialName={user.username} initialBio={user.bio??''}
+                onSave={async details=>{
+                  if(pending.current)return;
+                  const token=auth.controller.getToken();
+                  const saved=await run('details',()=>auth.controller.update(details));
+                  return auth.controller.getToken()===token ? !!saved : undefined;
+                }}
+                onSaved={()=>setRow(current=>current==='details'?'':current)}/>
             </ProfileDisclosure>
             <Row
               testID="profile-password-toggle"
@@ -546,6 +463,7 @@ export function ProfileScreen() {
               <Text style={[s.hint, s.help]}>
                 {copy("userProfile.helpText")}
               </Text>
+              <Row testID="profile-support-contact" icon={Mail} title={copy('profileWallet.contact')} hint={SPOTTR_SUPPORT_EMAIL} onPress={()=>{setSupportError(false);void Linking.openURL('mailto:'+SPOTTR_SUPPORT_EMAIL).catch(()=>setSupportError(true));}}/>
             </ProfileDisclosure>
             <Row
               separator
@@ -564,7 +482,7 @@ export function ProfileScreen() {
             {nativeCrashReporting && <CrashReportingSetting reporting={nativeCrashReporting} ro={language === 'ro'} />}
           </View>
         </View>
-        {link.error && <AuthMessage text={copy("feedback.actionFailed")} />}
+        {supportError && <AuthMessage text={copy("feedback.actionFailed")} />}
         <NativePressable testID="profile-logout"
           accessibilityRole="button"
           onPress={() => {
@@ -581,7 +499,7 @@ export function ProfileScreen() {
         <Text style={{ color: "#ffffff66", textAlign: "center", fontSize: 10 }}>
           SPOTTR
         </Text>
-      </ScrollView>
+      </FormScrollView>
       {sheet === "preferences" && (
         <PreferencesSheet key={user.id} onClose={() => setSheet(null)} />
       )}
@@ -589,47 +507,20 @@ export function ProfileScreen() {
         <QuickConnectSheet key={user.id} onClose={() => setSheet(null)} />
       )}
       {sheet === "delete" && <DeleteAccountSheet key={user.id} onClose={() => setSheet(null)} />}
-      {ticket && (
+      {wallet.presented && (
         <TicketSheet
-          initialId={ticket.id}
-          preferUnused
-          tickets={(tickets.data ?? []).filter(item => item.eventId === ticket.eventId)}
-          onClose={() => setTicket(null)}
+          key={wallet.presented.owner+':'+wallet.presented.event.eventId}
+          initialId={wallet.presented.id}
+          initialMode={wallet.presented.mode}
+          event={wallet.presented.event}
+          preferUnused={false}
+          tickets={(tickets.data ?? []).filter(item => item.eventId === wallet.presented!.event.eventId)}
+          onClose={wallet.close}
         />
       )}
     </>
   );
 }
-type PersonalDetailFieldProps = Pick<
-  React.ComponentProps<typeof FormInput>,
-  "multiline" | "invalid" | "editable" | "value" | "onChangeText" | "maxLength" | "placeholder"
-> & { label: string };
-
-function PersonalDetailField({ label, multiline, invalid, ...input }: PersonalDetailFieldProps) {
-  const ref = useRef<TextInputInstance>(null);
-  const [focused, setFocused] = useState(false);
-  return (
-    <View style={s.detailField}>
-      {(focused || invalid) && <View pointerEvents="none" style={[s.fieldMark, invalid && { backgroundColor: colors.danger }]} />}
-      <Text accessible={false} onPress={() => ref.current?.focus()} style={[s.fieldLabel, focused && s.fieldLabelFocused]}>
-        {label}
-      </Text>
-      <FormInput
-        {...input}
-        ref={ref}
-        variant="bare"
-        focusOwner="container"
-        accessibilityLabel={label}
-        invalid={invalid}
-        multiline={multiline}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={[s.fieldValue, multiline && s.bioValue]}
-      />
-    </View>
-  );
-}
-
 function ProfileFeedback({ action, notice }: { action: ProfileAction; notice?: ProfileNotice }) {
   const { copy } = usePreferences();
   if (!notice) return null;
@@ -777,12 +668,7 @@ const s = StyleSheet.create({
   seeAll: { alignSelf: 'stretch', justifyContent: 'center', flexShrink: 0 },
   more: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   hint: { fontSize: 12, lineHeight: 18, color: colors.muted, marginTop: 3 },
-  panel: {
-    borderRadius: 26,
-    borderCurve: "continuous",
-    backgroundColor: "#1c1c1e",
-    overflow: "hidden",
-  },
+  panel: profilePanel,
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: "#38383a", marginLeft: 54, marginRight: 14 },
   settingsRow: { minHeight: 50, paddingVertical: 9, paddingHorizontal: 14 },
   settingsSelected: { backgroundColor: "#252527" },
@@ -818,25 +704,6 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  saved: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 26,
-    borderWidth: 1,
-    borderColor: "#ffffff1a",
-  },
-  detailsForm: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 16, gap: 12 },
-  detailFields: { backgroundColor: "#29292c", borderRadius: 17, borderCurve: "continuous", overflow: "hidden" },
-  detailField: { paddingHorizontal: 15, paddingVertical: 11, gap: 2 },
-  fieldLabel: { color: "#b4b4bb", fontSize: 13, lineHeight: 18, fontWeight: "500" },
-  fieldLabelFocused: { color: colors.text },
-  fieldValue: { minHeight: 28, padding: 0, borderWidth: 0, borderRadius: 0, backgroundColor: "transparent", color: colors.text, fontFamily: "Inter_400Regular", fontSize: 16, lineHeight: 24 },
-  bioValue: { minHeight: 72, paddingVertical: 0, textAlignVertical: "top" },
-  fieldDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 15, backgroundColor: "#46464a" },
-  fieldMark: { position: "absolute", start: 5, top: 14, bottom: 14, width: 2, borderRadius: 1, backgroundColor: "#aaaab1" },
-  fieldError: { paddingHorizontal: 15, paddingBottom: 10 },
   form: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 20, gap: 10 },
   languageMenu: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 4 },
   languageOption: { minHeight: 44, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },

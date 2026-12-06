@@ -6,5 +6,9 @@ export const WEB_URL = (
 ).replace(/\/+$/, "");
 export const PAGE_SIZE = 20;
 // Same build variable used by app.config.js for the OS link associations.
-export const APP_LINK_PREFIXES = (process.env.EXPO_PUBLIC_LINK_HOSTS || 'spottr.ro,www.spottr.ro,dev.spottr.ro')
-  .split(',').map((host: string) => 'https://' + host.trim()).filter((value: string) => value !== 'https://');
+export const APP_LINK_PREFIXES = (
+  process.env.EXPO_PUBLIC_LINK_HOSTS || "spottr.ro,www.spottr.ro,dev.spottr.ro"
+)
+  .split(",")
+  .map((host: string) => "https://" + host.trim())
+  .filter((value: string) => value !== "https://");

@@ -49,6 +49,7 @@ type friendGroup struct {
 	PreviewKind     string        `json:"previewKind,omitempty"`
 	PreviewAuthor   string        `json:"previewAuthor,omitempty"`
 	PreviewDate     string        `json:"previewDate,omitempty"`
+	PreviewUpdated  bool          `json:"previewUpdated,omitempty"`
 	Outings         []plan        `json:"outings"`
 	OutingsHasMore  bool          `json:"outingsHasMore"`
 }
@@ -134,12 +135,14 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 		return g, err
 	}
 	// A new/rejoined member's preview obeys the same history boundary as messages.
-	err = q.QueryRow(ctx, `SELECT COALESCE(latest.preview,''),COALESCE(latest.kind,''),COALESCE(latest.author,''),COALESCE(latest.outing_date,'') FROM (SELECT 1) root LEFT JOIN LATERAL (
+	err = q.QueryRow(ctx, `SELECT COALESCE(latest.preview,''),COALESCE(latest.kind,''),COALESCE(latest.author,''),COALESCE(latest.outing_date,''),COALESCE(latest.updated,FALSE) FROM (SELECT 1) root LEFT JOIN LATERAL (
  SELECT CASE msg.kind WHEN 'text' THEN msg.content WHEN 'event' THEN COALESCE(e.title,'') ELSE COALESCE(msg.outing_context->>'title',p.title,'') END AS preview,
- msg.kind,COALESCE(u.username,'') AS author,COALESCE(msg.outing_context->>'outingDate',p.outing_date::text,'') AS outing_date
+ msg.kind,COALESCE(u.username,'') AS author,COALESCE(msg.outing_context->>'outingDate',p.outing_date::text,'') AS outing_date,
+ msg.kind='outing' AND EXISTS(SELECT 1 FROM friend_group_messages older WHERE older.group_id=msg.group_id
+ AND older.outing_id=msg.outing_id AND older.kind='outing' AND older.seq>m.visible_after_seq AND older.seq<msg.seq) AS updated
  FROM friend_group_messages msg LEFT JOIN events e ON e.id=msg.event_id LEFT JOIN outing_plans p ON p.id=msg.outing_id LEFT JOIN users u ON u.id=msg.sender_id
  JOIN friend_group_members m ON m.group_id=msg.group_id AND m.user_id=$2 WHERE msg.group_id=$1 AND msg.seq>m.visible_after_seq ORDER BY msg.seq DESC LIMIT 1
- ) latest ON TRUE`, id, actor).Scan(&g.Preview, &g.PreviewKind, &g.PreviewAuthor, &g.PreviewDate)
+ ) latest ON TRUE`, id, actor).Scan(&g.Preview, &g.PreviewKind, &g.PreviewAuthor, &g.PreviewDate, &g.PreviewUpdated)
 	if err != nil {
 		return g, err
 	}

@@ -1,16 +1,23 @@
 "use client";
-import { useRef, useState } from 'react';
-import { SquarePen, UsersRound } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { ChevronRight, SquarePen, UsersRound } from 'lucide-react';
 import { useHydratedTranslation as useTranslation } from '@/lib/useHydratedTranslation';
 import type { LinkProps } from 'next/link';
 import { User, type PublicProfile } from '@/core/DataProvider';
 import { useDataProvider } from '@/core/DataProviderContext';
 import { useCachedClientQuery } from '@/lib/useCachedClientQuery';
 import { useFeedbackAction } from '@/lib/useFeedbackAction';
-import {GroupsSection} from '@/features/groups/GroupRows';
-import { ActionLink, IconButton } from '@/components/ui/ActionButton';
+import {GroupAvatars,GroupsSection} from '@/features/groups/GroupRows';
+import {GroupSheet} from '@/features/groups/GroupSheet';
+import {pickerPath} from '@/features/groups/GroupManagement';
+import {useGroups} from '@/features/groups/useGroups';
+import {friendsPromptKey,isFriendsInboxEmpty,shouldOfferFriendsProposal} from '@packages/app-core/social/friendsOutings';
+import {conversationTitle} from '@packages/app-core/social/groupPresentation';
+import { ActionButton, ActionLink, IconButton } from '@/components/ui/ActionButton';
 import { StatusNotice } from '@/components/ui/StatusNotice';
 import { FriendsSheet } from '@/components/social/FriendsSheet';
+import {FriendsProposal,FriendsStarter,OutingHighlight} from './FriendsHighlights';
 import s from './friends.module.css';
 
 export default function FriendsHub() {
@@ -19,9 +26,15 @@ export default function FriendsHub() {
 }
 function FriendsContent() {
   const {user, loading, isOrganizer, getToken} = useDataProvider(), {t} = useTranslation();
+  const model=useGroups(undefined,undefined,true),router=useRouter(),actor=user?.properties.id;
   const friends = User.useFriends(isOrganizer ? undefined : user);
   const requests = useCachedClientQuery<PublicProfile[]>(user && !isOrganizer ? 'friend-requests:' + user.properties.id : null, () => user!.getFriendRequests(), []);
   const [open, setOpen] = useState(false), [responding, setResponding] = useState<string | null>(null);
+  const [panel,setPanel]=useState<'outings'|'chooseGroup'|null>(null),[dismissed,setDismissed]=useState<boolean>();
+  useEffect(()=>{
+    if(!actor)return;
+    try{setDismissed(!!localStorage.getItem(friendsPromptKey(actor)))}catch{setDismissed(false)}
+  },[actor]);
   const feedback = useFeedbackAction(), busy = useRef(false), current = useRef({user, getToken}); current.current = {user, getToken};
   const requestCount = requests.data.length;
   const lastNavigation = useRef(0);
@@ -31,6 +44,11 @@ function FriendsContent() {
     else lastNavigation.current = now;
   };
   const friendListLabel = requestCount ? `${t('friendsHub.manage')}, ${t('friendsHub.requests', {count: requestCount})}` : t('friendsHub.manage');
+  const summary=model.friendsSummary,next=summary.items[0],accepted=model.groups.filter(group=>group.status==='accepted');
+  const inboxEmpty=!!user&&!loading&&!isOrganizer&&isFriendsInboxEmpty(model.groups.length,model.hasLoadedList,model.groupsHasMore,model.listError,!!next);
+  const proposed=shouldOfferFriendsProposal(model.groups.length,accepted.length,model.hasLoadedList&&!model.groupsHasMore&&!model.listError&&summary.loaded&&!summary.error&&dismissed!==undefined,!!next,dismissed===true);
+  const dismiss=()=>{setDismissed(true);try{if(actor)localStorage.setItem(friendsPromptKey(actor),'1')}catch{/* Storage is optional in private mode. */}};
+  const openPicker=(id:string)=>router.push(pickerPath(id,'friends'));
   const respond = async (request: PublicProfile, status: 'accepted' | 'declined') => {
     if (!user || busy.current) return;
     const id = request.id;
@@ -43,7 +61,7 @@ function FriendsContent() {
       } catch (error) { void requests.retry(); throw error; } finally { busy.current = false; setResponding(null); }
     });
   };
-  return <main className={s.page} data-testid="friends-hub">
+  return <main className={inboxEmpty?`${s.page} ${s.emptyPage}`:s.page} data-testid="friends-hub">
     <header className={s.header}>
       <h1>{t('friendsHub.title')}</h1>
       {user && !isOrganizer && <div className={s.headerActions}>
@@ -57,7 +75,28 @@ function FriendsContent() {
       </div>}
     </header>
     {loading ? <StatusNotice kind="loading" title={t('common.loading')} /> : !user ? <div className={s.empty}><p>{t('friendsHub.guestHint')}</p><ActionLink href="/login?returnTo=%2Ffriends">{t('social.signIn')}</ActionLink></div> : isOrganizer ? <div className={s.empty}><p>{t('friendsHub.organizer')}</p><ActionLink href="/feed">{t('nav.feed')}</ActionLink></div> : <>
-      <GroupsSection onNavigate={guardNavigation}/>
+      {!!next&&actor&&<section className={s.section} data-testid="friends-next-outing">
+        <div className={s.sectionHead}><h2>{t('friendsHub.nextOuting')}</h2>
+          {(summary.hasMore||summary.items.length>1)&&<ActionButton tone="ghost" size="compact" data-testid="friends-see-all-outings" onClick={()=>setPanel('outings')}>{t('friendsHub.seeAll')}</ActionButton>}
+        </div>
+        <OutingHighlight item={next} actor={actor} onNavigate={guardNavigation}/>
+      </section>}
+      {summary.error&&!inboxEmpty&&model.hasLoadedList&&<StatusNotice kind="error" title={t('friendsHub.couldntLoadOutings')} action={()=>void model.store.loadFriendsOutings()} actionLabel={t('common.retry')}/>}
+      {inboxEmpty?<FriendsStarter withoutFriends={!friends.friendsLoading&&!friends.friendsError&&!friends.friends.length} onNavigate={guardNavigation}/>
+        :<GroupsSection model={model} onNavigate={guardNavigation}/>}
+      {proposed&&<FriendsProposal open={()=>accepted.length===1?openPicker(accepted[0]!.id):setPanel('chooseGroup')} dismiss={dismiss}/>}
+      {panel&&actor&&<GroupSheet title={t(panel==='outings'?'friendsHub.outings':'friendsHub.chooseGroup')}
+        testId={panel==='outings'?'friends-outings-sheet':'friends-proposal-groups'} onClose={()=>setPanel(null)}>
+        {panel==='outings'?<>
+          {summary.items.map(item=><OutingHighlight key={item.outingId} item={item} actor={actor} compact onNavigate={guardNavigation}/>)}
+          {summary.hasMore&&<ActionButton tone="ghost" disabled={summary.loadingMore} onClick={()=>void model.store.loadMoreFriendsOutings()}>{t('feed.loadMore')}</ActionButton>}
+          {summary.error&&<StatusNotice kind="error" title={t('friendsHub.couldntLoadOutings')} action={()=>void model.store.loadFriendsOutings()} actionLabel={t('common.retry')}/>}
+          {!summary.items.length&&!summary.error&&<p className={s.meta}>{t('outings.empty')}</p>}
+        </>:accepted.map(group=><ActionLink key={group.id} tone="ghost" href={pickerPath(group.id,'friends')}
+            className={s.chooseGroup} data-testid={'friends-proposal-group-'+group.id} onNavigate={guardNavigation}>
+            <GroupAvatars group={group}/><span>{conversationTitle(group,actor,true)}</span><ChevronRight size={18} aria-hidden/>
+          </ActionLink>)}
+      </GroupSheet>}
       <FriendsSheet open={open} onOpenChange={setOpen} friends={friends.friends} loading={friends.friendsLoading} error={!!friends.friendsError} onRetry={friends.refresh} requests={requests.data} requestsLoading={requests.pending} requestsError={!!requests.error} onRetryRequests={requests.retry} respondingId={responding} onRespond={respond} />
     </>}
   </main>;

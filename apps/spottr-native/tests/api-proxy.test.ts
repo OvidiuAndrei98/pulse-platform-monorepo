@@ -31,6 +31,7 @@ test('outing plans and ticket transfers use the same authenticated API through E
   const headers = { origin: base, authorization: 'Bearer outings-test-only', cookie: 'never-forward', 'content-type': 'application/json' };
   const routes = [
     ['GET','/outings/groups'],['POST','/outings/groups'],['GET',`/outings/groups/${id}`],
+    ['GET','/outings/friends-summary?offset=24'],
     ['GET',`/outings/groups/${id}/messages?before=52`],['POST',`/outings/groups/${id}/messages`],
     ['GET',`/outings/groups/${id}/messages?collection=events`],
     ['GET',`/outings/groups/${id}/outings?before=${id}`],['POST',`/outings/groups/${id}/outings`],

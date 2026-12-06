@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Bookmark, ChevronLeft } from "lucide-react";
 import { BackLink } from "@/components/BackLink";
 import { SavedEventCard } from "@/components/profile/SavedEventCard";
+import settings from '@/components/profile/ProfileSettings.module.css';
 import { RequestError } from "@/components/ui/RequestFeedback";
 import type { Event } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
@@ -25,7 +26,7 @@ export default function SavedEventsPage() {
   }, [loading, user, router]);
 
   return (
-    <main className="app-page-spacing mx-auto min-h-screen max-w-3xl pb-32 text-foreground">
+    <main className="app-page-spacing mx-auto min-h-screen max-w-3xl pb-32 text-foreground" data-testid="saved-events-page">
       <BackLink href="/users/me" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground transition hover:text-primary">
         <ChevronLeft className="h-4 w-4" /> {t("tickets.profile")}
       </BackLink>
@@ -46,7 +47,7 @@ export default function SavedEventsPage() {
             {t("userProfile.noSavedEvents")}
           </p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={`${settings.group} ${settings.savedGroup}`} data-testid="profile-saved-rows">
             {events.map((event) => <SavedEventCard key={event.id} event={event} />)}
           </div>
         )}

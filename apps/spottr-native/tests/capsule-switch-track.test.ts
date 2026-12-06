@@ -3,7 +3,7 @@ import test from 'node:test';
 import path from 'node:path';
 const { hooks, modules, find } = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 
-function fixture() {
+function fixture(platform: 'ios' | 'android' | 'web' = 'ios') {
   const h = hooks(), react = { ...h.react, useLayoutEffect: h.react.useEffect };
   let onUI = false, panHandlers: Record<string, any> = {};
   const taps: Record<string, any>[] = [];
@@ -32,7 +32,7 @@ function fixture() {
   };
   const { CapsuleSwitchTrack } = modules({
     react,
-    'react-native': { Platform: { OS: 'ios' }, View: 'View', Pressable: 'Pressable', StyleSheet: { create: (s: any) => s } },
+    'react-native': { Platform: { OS: platform }, View: 'View', Pressable: 'Pressable', StyleSheet: { create: (s: any) => s } },
     'react-native-gesture-handler': { GestureDetector: 'GestureDetector', Gesture: { Tap: () => build(false), Pan: () => build(true) } },
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' },
       useSharedValue: (initial: any) => react.useRef(shared(initial)).current,
@@ -69,6 +69,24 @@ function fixture() {
     enabled: () => taps.at(-1)!.enabled,
   };
 }
+
+test('iOS paints the segmented selection with continuous corners at full radius', () => {
+  const f = fixture();
+  const paint = Object.assign({}, ...f.blob().style.slice(0, -1));
+  assert.equal(paint.borderCurve, 'continuous');
+  assert.equal(paint.borderRadius, 18);
+  assert.equal(paint.width, '50%');
+  assert.equal(paint.backgroundColor, '#ff0044');
+});
+
+test('the segmented selection retains its round fallback on Android and web', () => {
+  for (const platform of ['android', 'web'] as const) {
+    const f = fixture(platform);
+    const paint = Object.assign({}, ...f.blob().style.slice(0, -1));
+    assert.equal(paint.borderCurve, undefined);
+    assert.equal(paint.borderRadius, 18);
+  }
+});
 
 test('native switch starts moving before busy JS commits the map and only animates transforms', () => {
   const f = fixture();

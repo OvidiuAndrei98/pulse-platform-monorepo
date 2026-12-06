@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getAccessTokenSync } from "@/lib/native/sessionStorage";
@@ -10,24 +10,28 @@ import { createTicketPdf, downloadPdf } from "@packages/browser-core/tickets/tic
 type TicketPdfButtonProps = {
   ticket: PrintableTicket;
   className?: string;
+  isCurrent?: () => boolean;
 };
 
-export function TicketPdfButton({ ticket, className }: TicketPdfButtonProps) {
+export function TicketPdfButton({ ticket, className, isCurrent }: TicketPdfButtonProps) {
   const { t, i18n } = useTranslation();
   const [isPreparing, setIsPreparing] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const pending=useRef(false);
 
   const handleDownload = async () => {
     const token = getAccessTokenSync();
-    if (!token) return;
+    if (!token || pending.current || isCurrent?.()===false) return;
+    pending.current=true;
     setIsPreparing(true);
     setHasError(false);
     try {
       const pdf = await createTicketPdf([ticket], t, i18n.language);
-      if (getAccessTokenSync() === token) downloadPdf(pdf.blob, pdf.fileName);
+      if (getAccessTokenSync() === token && isCurrent?.()!==false) downloadPdf(pdf.blob, pdf.fileName);
     } catch {
       setHasError(true);
     } finally {
+      pending.current=false;
       setIsPreparing(false);
     }
   };
@@ -35,6 +39,7 @@ export function TicketPdfButton({ ticket, className }: TicketPdfButtonProps) {
   return (
     <button
       type="button"
+      data-testid="ticket-download"
       onClick={() => void handleDownload()}
       disabled={isPreparing}
       title={hasError ? t("ticketPdf.generationFailed") : undefined}

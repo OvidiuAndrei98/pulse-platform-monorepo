@@ -2,6 +2,8 @@ import { Map as LibreMap, Marker, AttributionControl, setWorkerUrl, type StyleSp
 import darkStyle from '@packages/app-core/events/map/openFreeMapDark.json';
 import { clusterEvents, clusterZoom, radialPositions, validCoordinate, type Coordinate } from '@packages/app-core/maps/geometry';
 import type { WebMapMessage, WebMapState } from './bridge';
+import { IOS_EVENT_PIN_OFFSET_Y } from '../liveEventPin';
+import { iosEventPinGlow, iosEventPinOutline, iosEventPinShape, iosEventPinStyles } from './iosEventPin';
 
 declare const __SPOTTR_MAP_WORKER__: string;
 declare global { interface Window { ReactNativeWebView?: { postMessage(message: string): void } } }
@@ -13,6 +15,7 @@ const markers = new Map<string, Marker>();
 let map: LibreMap | undefined, state: WebMapState | undefined;
 let selectedCoordinate: Coordinate | undefined, lastPoint = '', lastFocus = '';
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
+let pinVisibility: IntersectionObserver | undefined;
 function send(message: WebMapMessage) { window.ReactNativeWebView?.postMessage(JSON.stringify(message)); }
 function point() {
   const position = map && selectedCoordinate && map.project([selectedCoordinate.longitude, selectedCoordinate.latitude]);
@@ -30,22 +33,47 @@ function pinIcon() {
 function render() {
   if (!map || !state) return;
   const level = map.getZoom(), keep = new Set<string>();
+  const iosPins = state.iosEventPins === true;
+  if (iosPins) {
+    host.dataset.pinMotion = String(state.pinMotionActive !== false && !state.reducedMotion);
+    host.dataset.pinReduced = String(state.reducedMotion);
+  }
   selectedCoordinate = undefined;
   const marker = (key: string, coordinate: Coordinate, title: string, selected: boolean, count?: number, live = false) => {
+    const iosPin = iosPins && !count;
     keep.add(key);
     let item = markers.get(key);
     if (!item) {
       const button = document.createElement('button'); button.type = 'button';
       button.className = count ? 'spottr-map-cluster' : 'spottr-map-pin';
-      if (count) button.textContent = String(count); else button.append(pinIcon());
-      item = new Marker({ element: button, anchor: 'center' }).setLngLat([coordinate.longitude, coordinate.latitude]).addTo(map!);
+      if (count) button.textContent = String(count);
+      else if (iosPin) {
+        const artwork = document.createElement('span'); artwork.className = 'spottr-ios-pin-artwork';
+        artwork.append(iosEventPinShape()); button.classList.add('spottr-ios-pin'); button.append(artwork);
+      }
+      else button.append(pinIcon());
+      item = new Marker({ element: button, anchor: 'center', ...(iosPin ? { offset: [0, IOS_EVENT_PIN_OFFSET_Y] } : {}) })
+        .setLngLat([coordinate.longitude, coordinate.latitude]).addTo(map!);
       markers.set(key, item);
+      if (iosPin) {
+        if (pinVisibility) pinVisibility.observe(button);
+        else button.dataset.pinInView = 'true';
+      }
     }
     const button = item.getElement() as HTMLButtonElement;
     // User-provided event names remain text, never HTML or executable script.
     button.setAttribute('aria-label', title); button.title = title;
     button.setAttribute('aria-pressed', String(selected)); button.dataset.selected = String(selected);
     button.dataset.live = String(live); button.dataset.testid = count ? 'map-cluster-' + count : 'map-pin-' + key;
+    if (iosPin) {
+      const artwork = button.firstElementChild!;
+      const aura = artwork.querySelector('.spottr-ios-pin-aura');
+      if (live && !aura) { artwork.prepend(iosEventPinShape(true)); artwork.append(iosEventPinGlow()); }
+      if (!live && aura) { aura.remove(); artwork.querySelector('.spottr-ios-pin-glow')?.remove(); }
+      const outline = artwork.querySelector('.spottr-ios-pin-outline');
+      if (selected && !outline) artwork.append(iosEventPinOutline());
+      if (!selected) outline?.remove();
+    }
     button.style.zIndex = selected ? '10' : '1';
     item.setLngLat([coordinate.longitude, coordinate.latitude]);
     return button;
@@ -78,7 +106,7 @@ function render() {
     }
     item.setLngLat([state.location.longitude, state.location.latitude]);
   }
-  for (const [key, item] of markers) if (!keep.has(key)) { item.remove(); markers.delete(key); }
+  for (const [key, item] of markers) if (!keep.has(key)) { pinVisibility?.unobserve(item.getElement()); item.remove(); markers.delete(key); }
   const attribution = host.querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
   if (attribution) attribution.style.bottom = `${state.attributionBottom}px`;
   host.setAttribute('aria-label', state.label);
@@ -107,6 +135,12 @@ function viewport() {
 }
 function create() {
   try {
+    if (state!.iosEventPins) {
+      const style = document.createElement('style'); style.textContent = iosEventPinStyles; document.head.append(style);
+      if (typeof IntersectionObserver !== 'undefined') pinVisibility = new IntersectionObserver(entries => {
+        for (const entry of entries) (entry.target as HTMLElement).dataset.pinInView = String(entry.isIntersecting);
+      }, { root: host });
+    }
     map = new LibreMap({ container: host, style: darkStyle as unknown as StyleSpecification,
       center: [state!.center.longitude, state!.center.latitude], zoom: state!.zoom, pitch: 45,
       minZoom: 3, maxZoom: 20, maxPitch: 60, attributionControl: false,

@@ -5,8 +5,14 @@
   padding: 28px 20px calc(var(--spottr-bottom-nav-height) + max(0px, var(--spottr-bottom-nav-offset) - var(--native-safe-bottom)) + 12px);
   display: grid;
   align-content: start;
-  gap: 28px;
+  gap: 22px;
   color: var(--foreground);
+}
+
+.emptyPage {
+  min-block-size: calc(100dvh - var(--native-safe-top) - var(--native-safe-bottom));
+  display: flex;
+  flex-direction: column;
 }
 
 .header {
@@ -130,3 +136,46 @@
 }
 
 .friendAvatars > span + span { margin-inline-start: -6px; }
+
+.section { display: grid; min-width: 0; gap: 8px; }
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sectionHead h2 { margin: 0; font-size: 1.125rem; font-weight: 650; min-width: 0; }
+.outingCard {
+  position: relative; isolation: isolate; overflow: hidden; min-height: 104px; min-width: 0;
+  display: flex; align-items: center; gap: 12px; padding: 16px;
+  background: var(--ui-raised); border: 1px solid var(--border);
+  border-radius: 20px; color: var(--foreground); text-decoration: none;
+}
+.outingCard[data-chosen=true] { min-height: 168px; }
+.outingCard[data-photo=true] { align-items: flex-end; color: white; }
+.outingCard[data-compact=true] { min-height: 68px; background: none; border: 0; padding: 8px 0; }
+.outingCard:active,.chooseGroup:active { opacity: .8; }
+.outingCard:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
+.outingPhoto,.outingFade { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.outingPhoto { object-fit: cover; object-position: center; }
+.outingFade { background: linear-gradient(180deg,#08080a18 0%,#08080a8c 42%,#09090bee 100%); }
+.outingCopy { min-width: 0; flex: 1 1 0; display: grid; gap: 5px; overflow-wrap: anywhere; }
+.outingCopy strong { font-size: 1.375rem; font-weight: 700; line-height: 1.24; letter-spacing: -.55px; margin: 0; }
+.outingCard[data-compact=true] .outingCopy strong { font-size: 1rem; letter-spacing: 0; }
+.meta,.prompt p { color: var(--muted-foreground); font-size: .8125rem; line-height: 1.46; margin: 0; }
+.outingCard[data-photo=true] .meta { color: #ffffffd9; }
+.groupLine { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.groupLine .friendAvatars > span { width: 22px; height: 22px; outline-width: 1px; }
+.chevron { flex: none; opacity: .72; }
+.symbol { width: 42px; height: 42px; flex: none; display: grid; place-items: center; background: var(--ui-surface); color: var(--primary); border-radius: 14px; }
+.starterSlot { display: flex; flex: 1 0 auto; flex-direction: column; align-items: center; padding-block: 12px; }
+.starterSlot::before { content: ''; flex-grow: 2; }
+.starterSlot::after { content: ''; flex-grow: 3; }
+.starter { display: grid; justify-items: center; min-width: 0; width: 100%; text-align: center; overflow-wrap: anywhere; }
+.starter h2 { margin: 22px 0 0; font-size: 1.625rem; line-height: 1.23; letter-spacing: -.55px; font-weight: 600; }
+.starter p { margin: 8px 0 0; max-width: 260px; color: var(--muted-foreground); font-size: .9375rem; line-height: 1.47; }
+.starterAction { margin-top: 24px; width: min(192px, 100%); }
+.starterAction > a,.starterAction > button { width: 100%; min-height: 48px; height: auto; padding-block: 10px; justify-content: center; white-space: normal; }
+.prompt { padding: 16px; border-radius: 20px; background: var(--ui-surface); color: var(--foreground); overflow-wrap: anywhere; }
+.promptHead { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.promptHead h2 { margin: 0 0 4px; font-size: 1rem; font-weight: 600; }
+.dismiss[class] { margin: -8px -8px 0 0; width: 44px; height: 44px; flex: none; color: var(--muted-foreground); }
+.promptAction[class] { color: var(--primary); padding-inline: 0; min-height: 44px; white-space: normal; }
+.chooseGroup[class] { min-height: 65px; width: 100%; justify-content: start; gap: 12px; white-space: normal; text-align: start; }
+.chooseGroup > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chooseGroup > svg { flex: none; }

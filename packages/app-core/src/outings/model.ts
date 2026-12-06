@@ -103,9 +103,6 @@ export function matchingOutingPlans(plans: readonly OutingPlan[], event: PlanEve
 export function canOfferTransfer(ticket: {isValidated: boolean; startTime: string; endTime: string}, now = Date.now()): boolean {
   return !ticket.isValidated && Date.parse(ticket.startTime) > now && Date.parse(ticket.endTime) > now;
 }
-export function eventNightTickets<T extends {eventId: string; endTime: string}>(tickets: readonly T[], eventId: string, now=Date.now()): T[] {
-  return tickets.filter(t => t.eventId === eventId && Date.parse(t.endTime)>now);
-}
 export function outingFailure(cause: unknown): string {
   const value = cause as {code?: string; message?: string; status?: number};
   if (value?.status === 401 || value?.status === 403) return 'outings.sessionEnded';

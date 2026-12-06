@@ -1,5 +1,7 @@
 import type { LegalSection } from "./types";
 
+export const SPOTTR_SUPPORT_EMAIL = 'contact@code-lab.ro';
+
 export type PublicLegalDocument = {
   eyebrow: string;
   title: string;

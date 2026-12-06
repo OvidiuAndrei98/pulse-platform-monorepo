@@ -1,4 +1,5 @@
 import type {components} from '@packages/api-client/schema';
+import {parseFriendsOutingPage,type FriendsOuting} from './friendsOutings';
 import {validCalendarDay} from '../events/discoveryFilters';
 import {canonicalPlanningCity,planningCityKey,planningBoundary,isOutingId,parsePlans,type OutingsRequest,type OutingPlan,type PlanFriend,type PlanEvent} from '../outings/model';
 export type FriendGroup=components['schemas']['FriendGroup'];
@@ -47,6 +48,8 @@ function mergeOutings(fresh:readonly OutingPlan[],previous:readonly OutingPlan[]
 function activityFraction(value:string){return Number((value.match(/\.(\d+)/)?.[1]??'').slice(3).padEnd(6,'0'))}
 function orderGroups(groups:FriendGroup[]){return groups.every(g=>Number.isFinite(Date.parse(g.activityAt??'')))?groups.slice().sort((a,b)=>Date.parse(b.activityAt!)-Date.parse(a.activityAt!)||activityFraction(b.activityAt!)-activityFraction(a.activityAt!)||a.id.localeCompare(b.id)):groups}
 export type GroupLoadStatus='idle'|'loading'|'success'|'error';
+type FriendsSummary = {items:FriendsOuting[]; loaded:boolean; error:boolean; hasMore:boolean; loadingMore:boolean};
+const emptyFriendsSummary:FriendsSummary={items:[],loaded:false,error:false,hasMore:false,loadingMore:false};
 export type GroupsState={readErrors:Record<string,string|undefined>;errorGroupId?:string;sendErrorGroupId?:string;hasLoadedList:boolean;groupsHasMore?:boolean;groupsLoadingMore?:boolean;listError:string|null;groups:FriendGroup[];messages:Record<string,GroupMessage[]>;messageErrors:Record<string,{key:string;older:boolean}|undefined>;more:Record<string,boolean>;drafts:Record<string,string>;collection:Record<string,GroupMessage[]>;collectionMore:Record<string,boolean>;historyMore:Record<string,boolean>;collectionStatus:Record<string,GroupLoadStatus>;collectionError:Record<string,string|null>;historyStatus:Record<string,GroupLoadStatus>;historyError:Record<string,string|null>;friends:PlanFriend[];friendsLoading:boolean;friendsError:string|null;events:PlanEvent[];catalogKey:string;catalogStatus:'idle'|'loading'|'success'|'error';catalogError:string|null;catalogLoading:boolean;catalogMore:boolean;contextImpact:OutingContextImpact|null;contextConflict:string|null;contextError:string|null;loading:boolean;busy:boolean;error:string|null;sendError:string|null;revoked:string[]};
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 function bad():never{throw Error('INVALID_RESPONSE');}
@@ -56,7 +59,8 @@ export function parseGroups(value:unknown):FriendGroup[]{
   for(const m of g.members)if(!object(m)||!isOutingId(m.userId)||typeof m.username!=='string'||!['pending','accepted'].includes(String(m.status)))bad();
   parsePlans(g.outings);if(g.activityAt!==undefined&&(typeof g.activityAt!=='string'||!Number.isFinite(Date.parse(g.activityAt))))bad();
   if(g.preview!==undefined&&typeof g.preview!=='string'||g.previewKind!==undefined&&!['text','event','outing'].includes(String(g.previewKind))||g.previewAuthor!==undefined&&typeof g.previewAuthor!=='string'||g.previewDate!==undefined&&!validCalendarDay(g.previewDate))bad();
-  if(g.status==='pending'&&((g.outings as unknown[]).length||g.preview||g.previewKind||g.previewAuthor||g.previewDate||g.unread))bad();
+  if(g.previewUpdated!==undefined&&(typeof g.previewUpdated!=='boolean'||g.previewUpdated&&g.previewKind!=='outing'))bad();
+  if(g.status==='pending'&&((g.outings as unknown[]).length||g.preview||g.previewKind||g.previewAuthor||g.previewDate||g.previewUpdated||g.unread))bad();
  }
  return value as FriendGroup[];
 }
@@ -118,8 +122,10 @@ export function groupFailure(cause:unknown){
  return 'groups.failed';
 }
 export class GroupsStore{
+ private friendsOutingPages=1;
+ private friendsOutingRead?:Promise<void>;
  private visibleGroupPages=1;
- private state:GroupsState={readErrors:{},hasLoadedList:false,listError:null,groups:[],messages:{},messageErrors:{},more:{},drafts:{},collection:{},collectionMore:{},historyMore:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],friendsLoading:false,friendsError:null,events:[],catalogKey:'',catalogStatus:'idle',catalogError:null,catalogLoading:false,catalogMore:false,contextImpact:null,contextConflict:null,contextError:null,loading:true,busy:false,error:null,sendError:null,revoked:[]};
+ private state:GroupsState & {friendsSummary:FriendsSummary}={friendsSummary:emptyFriendsSummary,readErrors:{},hasLoadedList:false,listError:null,groups:[],messages:{},messageErrors:{},more:{},drafts:{},collection:{},collectionMore:{},historyMore:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],friendsLoading:false,friendsError:null,events:[],catalogKey:'',catalogStatus:'idle',catalogError:null,catalogLoading:false,catalogMore:false,contextImpact:null,contextConflict:null,contextError:null,loading:true,busy:false,error:null,sendError:null,revoked:[]};
  private listeners=new Set<()=>void>();private closed=false;private reads=new Set<string>();private refreshAgain=new Set<string>();private pending=new Set<AbortController>();private ids=new Map<string,string>();private version=0;private catalogSerial=0;private gaps=new Map<string,number>();private oldestMore=new Map<string,boolean>();private historyCursor=new Map<string,string>();
  private readTargets=new Map<string,number>();private readAcknowledged=new Map<string,number>();private contextSerial=0;
  private groupReads=new Map<string,{current:Promise<void>;next?:Promise<void>}>();
@@ -131,8 +137,8 @@ export class GroupsStore{
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn)}};
  getSnapshot=()=>this.state;
  private active(){return !this.closed&&this.current()}
- private set(patch:Partial<GroupsState>){if(!this.active()||Object.entries(patch).every(([key,value])=>this.state[key as keyof GroupsState]===value))return;this.state={...this.state,...patch};this.listeners.forEach(fn=>fn())}
- dispose(){this.closed=true;for(const r of this.pending)r.abort();this.pending.clear();this.ids.clear();this.gaps.clear();this.oldestMore.clear();this.historyCursor.clear();this.collectionGaps.clear();this.collectionOldestMore.clear();this.historyGaps.clear();this.historyOldestMore.clear();this.readTargets.clear();this.readAcknowledged.clear();this.state={...this.state,readErrors:{},error:null,sendError:null,groups:[],messages:{},messageErrors:{},drafts:{},collection:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],events:[]};this.listeners.forEach(fn=>fn());this.listeners.clear()}
+ private set(patch:Partial<typeof this.state>){if(!this.active()||Object.entries(patch).every(([key,value])=>this.state[key as keyof typeof this.state]===value))return;this.state={...this.state,...patch};this.listeners.forEach(fn=>fn())}
+ dispose(){this.closed=true;for(const r of this.pending)r.abort();this.pending.clear();this.ids.clear();this.gaps.clear();this.oldestMore.clear();this.historyCursor.clear();this.collectionGaps.clear();this.collectionOldestMore.clear();this.historyGaps.clear();this.historyOldestMore.clear();this.readTargets.clear();this.readAcknowledged.clear();this.state={...this.state,friendsSummary:emptyFriendsSummary,readErrors:{},error:null,sendError:null,groups:[],messages:{},messageErrors:{},drafts:{},collection:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],events:[]};this.listeners.forEach(fn=>fn());this.listeners.clear()}
  private async call<T>(path:string,method:'GET'|'POST'='GET',body?:unknown){const controller=new AbortController();this.pending.add(controller);try{return await this.request<T>(path,method,body,controller.signal)}finally{this.pending.delete(controller)}}
  private key(kind:string,payload:unknown){const s=kind+JSON.stringify(payload);let id=this.ids.get(s);if(!id){id=this.newId();this.ids.set(s,id)}return id}
  draft(id:string,text:string){this.set({drafts:{...this.state.drafts,[id]:text}})}
@@ -145,6 +151,7 @@ export class GroupsStore{
   delete collectionStatus[id];delete collectionError[id];delete historyStatus[id];delete historyError[id];
   const readErrors={...this.state.readErrors};
   for(const key of Object.keys(readErrors))if(key===id||key.startsWith(id+'/'))delete readErrors[key];
+  if(this.state.friendsSummary.items.some(item=>item.groupId===id))this.set({friendsSummary:{...this.state.friendsSummary,loaded:false,items:this.state.friendsSummary.items.filter(item=>item.groupId!==id)}});
   this.set({readErrors,groups:this.state.groups.filter(g=>g.id!==id),messages,messageErrors,drafts,collection,more,collectionMore,historyMore,collectionStatus,collectionError,historyStatus,historyError,revoked:[...new Set([...this.state.revoked,id])]})
  }
  // A missing operation or a coordinator/admin refusal is not evidence that the
@@ -197,6 +204,51 @@ export class GroupsStore{
   this.visibleGroupPages++;
   this.set({groupsLoadingMore:true});
   try{await this.load()}finally{this.set({groupsLoadingMore:false})}
+ }
+ loadFriendsOutings(){
+  if(!this.active())return Promise.resolve();
+  if(this.friendsOutingRead)return this.friendsOutingRead;
+  const version=this.version;
+  const request=async()=>{
+   try{
+    const items=new Map<string,FriendsOuting>();let hasMore=false,offset=0;
+    for(let i=0;i<this.friendsOutingPages;i++){
+     const page=parseFriendsOutingPage(await this.call('/outings/friends-summary'+(offset?'?offset='+offset:'')));
+     if(!this.active()||version!==this.version)return;
+     for(const item of page.items)items.set(item.outingId,item);
+     hasMore=page.hasMore;if(!hasMore)break;
+     offset+=page.items.length;
+    }
+    const next=[...items.values()],current=this.state.friendsSummary;
+    if(!current.loaded||current.error||current.hasMore!==hasMore||JSON.stringify(next)!==JSON.stringify(current.items)){
+     this.set({friendsSummary:{...current,items:next,hasMore,loaded:true,error:false}});
+    }
+   }catch(error){
+    if(!this.active()||version!==this.version)return;
+    const status=(error as {status?:number}|null)?.status;
+    const current=this.state.friendsSummary;
+    if(status===401||status===403)this.set({friendsSummary:{...emptyFriendsSummary,error:true}});
+    else if(!current.error)this.set({friendsSummary:{...current,error:true}});
+   }
+  };
+  this.friendsOutingRead=request().finally(()=>{this.friendsOutingRead=undefined});
+  return this.friendsOutingRead;
+ }
+ async loadMoreFriendsOutings(){
+  if(!this.state.friendsSummary.hasMore||this.state.friendsSummary.loadingMore)return;
+  this.set({friendsSummary:{...this.state.friendsSummary,loadingMore:true}});
+  this.friendsOutingPages++;
+  try{await this.friendsOutingRead;await this.loadFriendsOutings()}
+  finally{this.set({friendsSummary:{...this.state.friendsSummary,loadingMore:false}})}
+ }
+ // The event picker calls this only after an explicit confirmation. The server
+ // reuses a compatible same-night plan; add only an occurrence not already in it.
+ async proposeFriendsEvent(groupId:string,eventId:string){
+  const plan=await this.createOuting(groupId,{eventId},{feedback:'inline'});
+  if(!plan)return;
+  if(plan.options.some(option=>option.eventId===eventId))return plan;
+  const added=await this.planAction(groupId,plan.id,'proposals',{eventId,revision:plan.revision},{feedback:'inline'});
+  return added?plan:undefined;
  }
  private async readGroupPages(){
   const groups=new Map<string,FriendGroup>();

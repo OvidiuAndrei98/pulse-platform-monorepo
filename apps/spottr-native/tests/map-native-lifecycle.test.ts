@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
 import * as geometry from '@packages/app-core/maps/geometry';
+import * as pinRules from '../src/map/liveEventPin';
 
 // Run the actual component's effects and native callbacks. The bridge can throw
 // before it returns a promise, just like MapLibre's findNodeHandle(ref).
@@ -13,6 +14,8 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
   const slots: any[] = [], effects: (() => void)[] = [], points: any[] = [];
   const checks = new Set<() => void>(), cameraStops: any[] = [];
   let cursor = 0, tree: any;
+  let motionChanged: (value: boolean) => void = () => {};
+  let pinVisible = true;
   const native = { project }, camera = { easeTo() {}, flyTo(stop: unknown) { cameraStops.push(stop); }, async setStop(stop: unknown) { cameraStops.push(stop); } };
   const props: any = { events: [{id:'a',latitude:44,longitude:26}, {id:'b',latitude:45,longitude:27}],
     center:{latitude:44,longitude:26}, zoom:18, location:null, selected:'a',
@@ -34,14 +37,15 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
         });
       },
     },
-    'react-native':{Platform:{OS:options.ios?'ios':'android'},AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:()=>({remove(){}})},StyleSheet:{absoluteFill:{},create:(v:any)=>v},View:'View'},
+    'react-native':{Platform:{OS:options.ios?'ios':'android'},AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:(_name:string,handler:typeof motionChanged)=>{motionChanged=handler;return{remove(){}};}},StyleSheet:{absoluteFill:{},create:(v:any)=>v},View:'View'},
     '@maplibre/maplibre-react-native':{Map:'Map',Camera:'Camera',Marker:'Marker'},
     'lucide-react-native':{MapPin:'MapPin'},
     '@packages/app-core/events/map/openFreeMapDark.json':{},
     '@packages/app-core/maps/geometry':geometry,
     '../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},
     '../ui/Text':{Text:'Text'},'../ui/common':{Feedback:'Feedback'},'../ui/theme':{colors:{}},
-    '../data/events':{isLive:()=>false},
+    '../data/events':{isLive:(event: {live?:boolean})=>!!event.live},
+    './IosEventPin':{IosEventPin:'IosEventPin'},'./liveEventPin':pinRules,'./useIosMapPinVisibility':{useIosMapPinVisibility:()=>pinVisible},
   };
   const module={exports:{} as any};
   const code=transformSync(readFileSync(new URL('../src/map/EventMapNative.tsx',import.meta.url),'utf8'),{loader:'tsx',format:'cjs',jsx:'transform'}).code;
@@ -59,10 +63,35 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
   const unmount=()=>{for(const slot of slots)if(typeof slot?.cleanup==='function')slot.cleanup();};
   render();
   return{render,map,load,retry,unmount,points,cameraStops,runFocusChecks:()=>{for(const check of [...checks]){checks.delete(check);check();}},
+    marker:(id:string)=>elements(tree).find(el=>el.type==='Marker'&&el.props.id===id)?.props,
+    motion:(value:boolean)=>{motionChanged(value);render();},visibility:(value:boolean)=>{pinVisible=value;render();},
     hasLocalFailure:()=>elements(tree).some(el=>el.type==='Feedback')};
 }
 const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
 const latest=(points:any[])=>JSON.parse(JSON.stringify(points.at(-1)));
+
+test('only LIVE iOS events pulse independently of selection, with a fixed tip offset', async()=>{
+  const ui=mount(async()=>[30,50],{ios:true});
+  const events=[{id:'a',latitude:44,longitude:26,live:false},{id:'b',latitude:44,longitude:26,live:true}];
+  ui.render({events,selected:'a'});ui.load();await flush();ui.render();
+  const pin=(id:string)=>ui.marker(id)?.children.props;
+  assert.deepEqual(JSON.parse(JSON.stringify(pin('a'))),{selected:true,live:false,reducedMotion:false,visible:true});
+  assert.equal(pin('b').selected,false);assert.equal(pin('b').live,true);
+  const coordinates=Array.from(ui.marker('b').lngLat),offset=Array.from(ui.marker('b').offset);
+  assert.deepEqual(offset,[0,pinRules.IOS_EVENT_PIN_OFFSET_Y]);
+  ui.render({selected:'b'});
+  assert.equal(pin('b').selected,true);assert.equal(pin('b').live,true);
+  assert.deepEqual(Array.from(ui.marker('b').lngLat),coordinates);
+  assert.deepEqual(Array.from(ui.marker('b').offset),offset);
+  ui.motion(true);assert.equal(pin('b').reducedMotion,true);
+  ui.visibility(false);assert.equal(pin('b').visible,false);
+  ui.visibility(true);ui.motion(false);
+  const move=(zoom:number,bounds:number[])=>{ui.map().onRegionDidChange({nativeEvent:{zoom,center:[26,44],bounds}});ui.render();};
+  move(18,[0,0,1,1]);assert.equal(pin('b').visible,false);
+  move(18,[25,43,27,45]);assert.equal(pin('b').visible,true);
+  move(12,[25,43,27,45]);assert.equal(ui.marker('b'),undefined,'A clustered pin unmounts');
+  ui.unmount();
+});
 
 test('native map waits for load and catches a synchronous missing-handle exception', async()=>{
   let calls=0, unavailable=true;

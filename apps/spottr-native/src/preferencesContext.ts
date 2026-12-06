@@ -1,7 +1,7 @@
-import { createContext } from 'react';
-import type { Preferences } from './data/preferences';
-import type { Event } from './data/events';
-import type { CopyKey, Language } from './i18n';
+import { createContext } from "react";
+import type { Preferences } from "./data/preferences";
+import type { Event } from "./data/events";
+import type { CopyKey, Language } from "./i18n";
 
 export type PreferencesState = Preferences & {
   ready: boolean;
@@ -18,7 +18,10 @@ export type PreferencesState = Preferences & {
 
 // Loading favorites must not broadcast through every screen that only needs
 // translated copy. Keep this context stable until language actually changes.
-export type CopyPreferences = Pick<PreferencesState, 'language' | 't' | 'copy' | 'setLanguage'>;
+export type CopyPreferences = Pick<
+  PreferencesState,
+  "language" | "t" | "copy" | "setLanguage"
+>;
 
 function createPreferencesContexts() {
   return {
@@ -34,8 +37,9 @@ function createPreferencesContexts() {
 const runtime = globalThis as typeof globalThis & {
   __spottrPreferencesContextsV1?: ReturnType<typeof createPreferencesContexts>;
 };
-const contexts = typeof __DEV__ !== 'undefined' && __DEV__
-  ? (runtime.__spottrPreferencesContextsV1 ??= createPreferencesContexts())
-  : createPreferencesContexts();
+const contexts =
+  typeof __DEV__ !== "undefined" && __DEV__
+    ? (runtime.__spottrPreferencesContextsV1 ??= createPreferencesContexts())
+    : createPreferencesContexts();
 export const PreferencesContext = contexts.preferences;
 export const CopyPreferencesContext = contexts.copy;
