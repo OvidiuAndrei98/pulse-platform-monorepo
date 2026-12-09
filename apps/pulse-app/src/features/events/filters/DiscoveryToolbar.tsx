@@ -24,7 +24,10 @@ export function DiscoveryToolbar({filters,onChange,view,onViewChange,distanceRea
   useMotionValueEvent(toolbarGate, 'change', setToolbarVisible);
   const toolbarInteractive = !dateExpanded && toolbarVisible;
   const dateAnchor=useRef<HTMLSpanElement>(null);
-  useEffect(()=>{const media=matchMedia('(min-width:1024px)');const update=()=>setWide(media.matches);update();media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
+  useEffect(()=>{const media=matchMedia('(min-width:1024px)');const update=()=>{
+    setWide(media.matches);
+    if(media.matches){setDateExpanded(false);dateProgress.set(0);setToolbarVisible(true);}
+  };update();media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[dateProgress]);
   const input=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null),toolbar=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(searchOpen){const frame=requestAnimationFrame(()=>input.current?.focus());return()=>cancelAnimationFrame(frame);}},[searchOpen]);
   useEffect(()=>{if(filters.q)setSearchOpen(true);},[filters.q]);
@@ -40,6 +43,6 @@ export function DiscoveryToolbar({filters,onChange,view,onViewChange,distanceRea
     </div>
     <div className={s.city}><ThemedSelect label={t('filters.city')} testId="discovery-city" variant="toolbar" icon={MapPin} placeholder={t('filters.allCities')} value={filters.city} onChange={city=>onChange({...filters,city,distance:city ? filters.distance : 0})} options={[{value:'',label:t('filters.allCities')},...eventCities.map(city=>({value:city,label:city}))]}/></div>
     <FiltersSheet value={filters} onChange={onChange} distanceReady={distanceReady}/>
-    <span ref={dateAnchor} data-testid="discovery-calendar-anchor" className={`${s.pill} ${s.round}`} style={{visibility:'hidden'}} aria-hidden/>
-  </motion.div><DiscoveryDateRibbon filters={filters} onChange={onChange} hidden={!wide&&searchOpen} expanded={dateExpanded} sourceRef={dateAnchor} sourceBounds={sourceBounds} progress={dateProgress} onOpenChange={setDateExpanded} center={center}/></div>;
+    {!wide&&<span ref={dateAnchor} data-testid="discovery-calendar-anchor" className={`${s.pill} ${s.round} ${s.calendarAnchor}`} style={{visibility:'hidden'}} aria-hidden/>}
+  </motion.div>{!wide&&<div className={s.mobileCalendar}><DiscoveryDateRibbon filters={filters} onChange={onChange} hidden={searchOpen} expanded={dateExpanded} sourceRef={dateAnchor} sourceBounds={sourceBounds} progress={dateProgress} onOpenChange={setDateExpanded} center={center}/></div>}</div>;
 }

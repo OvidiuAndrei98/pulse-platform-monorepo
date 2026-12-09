@@ -95,7 +95,8 @@ withBrowser(async ({ base, call, evaluate, until, click, errors, delay, onCDPEve
   const title = el('promotion-hero') + '?.getAttribute("aria-label")';
   const present = async id => until(el(id));
   const pickCity = async city => {
-    await click('home-city-choose'); await present('home-city-sheet');
+    if (!await evaluate('!!' + el('home-city-sheet'))) await click('home-city-choose');
+    await present('home-city-sheet');
     const option = el('home-city-sheet') + '?.querySelector(' + JSON.stringify('[aria-label="' + city + '"]') + ')';
     const point = await evaluate(`(async () => {
       const button = ${option};
@@ -347,7 +348,8 @@ withBrowser(async ({ base, call, evaluate, until, click, errors, delay, onCDPEve
   assert.equal(await evaluate('!!' + el('promotion-hero') + ' || !!' + el('event-promoted-badge')), false);
   await navigate('empty'); await until('document.body.innerText.includes("No upcoming or live events")'); await capture('empty');
   assert.equal(await evaluate('!!' + el('home-section-upcoming')), false);
-  await navigate('unknown'); await present('home-city-choose'); await capture('unknown-city');
+  await navigate('unknown'); await present('home-city-sheet'); await capture('unknown-city');
+  assert.equal(await evaluate('!!' + el('home-location-loading')), true);
   assert.equal(await evaluate('window.__qa.requests.some(r=>r.city)'), false);
   await pickCity('Bucuresti'); await present('promotion-hero');
   await navigate('saved'); await until(el('home-city-choose') + '?.textContent.includes("Saved")');

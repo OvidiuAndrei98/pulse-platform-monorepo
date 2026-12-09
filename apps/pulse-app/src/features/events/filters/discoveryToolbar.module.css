@@ -8,6 +8,10 @@
 .search button { display:grid; place-items:center; flex-shrink:0; min-width:36px; min-height:36px; border-radius:50%; }
 .searchToggle,.compactModes { display:none; }
 .city { min-width:150px; max-width:200px; }
+.mobileCalendar { display:contents; }
+@media(min-width:1024px) {
+  .calendarAnchor,.mobileCalendar { display:none; }
+}
 .dateButton { display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 16px; max-width:300px; font-size:14px; }
 .dateButton span { overflow-wrap:anywhere; }
 .dialog { position:fixed; margin:0; inset:88px auto auto 50%; transform:translateX(-50%); width:min(340px,calc(100% - 24px)); max-height:calc(100dvh - 110px); overflow-y:auto; overscroll-behavior:contain; padding:16px; border:1px solid #ffffff26; border-radius:16px; background:#171719; color:var(--foreground); box-shadow:0 20px 46px #0008; }

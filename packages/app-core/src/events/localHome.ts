@@ -4,7 +4,7 @@ import { canonicalHomeCity } from './homeCity';
 import { isEventLive } from './live';
 import { promotionOrder } from './promotions';
 
-export { canonicalHomeCity, resolveHomePosition } from './homeCity';
+export { canonicalHomeCity, resolveHomePosition, DEFAULT_HOME_CITY } from './homeCity';
 
 export const homeGenres: string[] = [...primaryMusic, ...otherMusic];
 

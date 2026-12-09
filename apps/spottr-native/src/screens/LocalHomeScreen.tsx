@@ -66,6 +66,9 @@ function HomeContent({ header, active, account, ready, place }: {
   const snapshot = updating && committed && committed.city === place.city ? committed : incoming;
   const preferences = useHomeGenres(active);
   const [genresAtEditorOpen, setEditor] = useState<HomeGenrePreferences | null>(null), [citySheet, setCitySheet] = useState(false);
+  useEffect(() => {
+    if (active && !place.city && place.status !== 'loading') setCitySheet(true);
+  }, [active, place.city, place.status]);
   const music = preferences.query.data;
   const editRef = useRef<ViewInstance>(null);
   const closeGenres = () => {
@@ -138,12 +141,10 @@ function HomeContent({ header, active, account, ready, place }: {
     <View testID="home-heading" style={s.gutter}>{header}
       {place.city && snapshot.events && <Text style={s.count}>{copy('home.exploreTonight', { count: local.tonightCount })}</Text>}
     </View>
-    <View style={s.gutter}><WardrobeCard /></View>
-    {!place.city && place.status !== 'loading' ? <View style={[s.message, s.gutter]}>
-      <Text style={s.muted}>{copy('localHome.' + place.status)}</Text>
-      <ActionButton title={copy('localHome.chooseCity')} onPress={() => setCitySheet(true)} testID="home-city-choose" />
-      <ActionButton size="compact" tone="ghost" title={copy('common.retry')} onPress={() => void place.refresh(true)} />
+    {!place.city ? <View testID="home-location-loading" accessibilityState={{ busy: true }}>
+      <HomeLoading hero /><HomeLoading />
     </View> : <>
+    <View style={s.gutter}><WardrobeCard /></View>
       {failure ? <View style={s.gutter}><Feedback title={copy('home.eventsUnavailable')} retry={() => void refresh()} /></View>
         : local.heroState === 'empty' && place.city ? <View style={[s.message, s.gutter]}>
           <Text style={s.muted}>{copy('localHome.empty', { city: place.city })}</Text>
@@ -151,7 +152,6 @@ function HomeContent({ header, active, account, ready, place }: {
         </View> : local.heroState === 'pending' || !place.city ? <HomeLoading hero /> : null}
       <PromotionHero key={place.city ?? ''} local items={local.hero} onOpen={open} covered={blocked}
         refreshKey={refreshKey} refreshing={refreshing} />
-    </>}
     {renderRails(true)}
     {music
       ? <HomeMusic preferences={music} editRef={editRef} canExplore={!!place.city} onEdit={() => setEditor(music)} onGenre={genre => explore('genre', genre)} />
@@ -162,9 +162,11 @@ function HomeContent({ header, active, account, ready, place }: {
         style={[s.gutter, s.changeCity]} onPress={() => setCitySheet(true)}>
         <MapPin size={14} color={colors.muted} /><Text style={s.muted}>{copy('localHome.savedCity', { city: place.city })}</Text>
       </Pressable>}
+    </>}
   </RefreshScrollView>
   {genresAtEditorOpen && music && <HomeGenreEditor initial={genresAtEditorOpen} current={music} save={preferences.save} onClose={closeGenres} />}
-  {citySheet && <HomeCitySheet city={place.city} choose={place.choose} onClose={() => setCitySheet(false)} />}
+  {citySheet && <HomeCitySheet city={place.city} choose={place.choose} onClose={() => setCitySheet(false)}
+    status={place.status} retry={() => void place.refresh(true)} />}
   </View>;
 }
 

@@ -1,6 +1,8 @@
 import boundaries from './homeCityBoundaries.json';
 import { eventCities } from './constants';
 
+export const DEFAULT_HOME_CITY = 'Bucuresti';
+
 function normalized(value: string) {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
 }

@@ -12,6 +12,7 @@ import { MapControls } from "@/features/events/map/MapControls";
 import { MapEventsCarousel } from "@/features/events/map/MapEventsCarousel";
 import { SelectedEventPopup } from "@/features/events/map/SelectedEventPopup";
 import { VectorEventMap, type MapFocus } from "@/features/events/map/VectorEventMap";
+import { useMapFocusReturn } from "@/features/events/map/useMapFocusReturn";
 import { useEventDetails } from "@/components/EventDetailsSheet";
 import { requestCurrentLocation } from "@/lib/native/location";
 import { readNavigationState, writeNavigationState } from "@/lib/navigation/state";
@@ -45,9 +46,14 @@ export function EventsMapView({
   const [internalId, setInternalId] = useState<string | null>(null);
   const previousIndex = useRef(0);
   const [location, setLocation] = useState<Coordinates | null>(userLocationProp ?? null);
+  const viewportLocation = useRef(location);
+  viewportLocation.current = location;
   const [map, setMap] = useState<LibreMap | null>(null);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null);
+  const navKey = `map:${cityCenter?.join(",") ?? "nearby"}:${distanceKm}`;
+  const { remember: rememberOverview, restore: restoreOverview } = useMapFocusReturn(map, !mobile, navKey);
+  const handledFocusRequest = useRef<typeof focusRequest>(null);
   const vectorLocation = useMemo(() => location ? { latitude: location[0], longitude: location[1] } : null, [location?.[0], location?.[1]]);
   const mapEvents = useMemo(() => events.filter(event =>
     Number.isFinite(event.latitude) && Number.isFinite(event.longitude) &&
@@ -55,18 +61,20 @@ export function EventsMapView({
   const now=useDashboardClock(mapEvents);
   const selectedId = selectedIdProp !== undefined ? selectedIdProp : internalId;
   const setSelectedId = useCallback((id: string | null) => {
+    if (id === null) { setFocus(null); restoreOverview(); }
     if (onSelect) onSelect(id);
     else setInternalId(id);
-  }, [onSelect]);
+  }, [onSelect, restoreOverview]);
   const selectedEvent = mapEvents.find(event => event.id === selectedId);
   const activeIndex = carouselIndex(mapEvents, selectedId, previousIndex.current);
   const activeId = mapEvents[activeIndex]?.id ?? null;
-  const navKey = `map:${cityCenter?.join(",") ?? "nearby"}:${distanceKm}`;
   const initial = useMemo(() => {
     const saved = readNavigationState<{ center: Coordinates; zoom: number } | null>(navKey, null);
-    const center = saved?.center ?? cityCenter ?? location ?? [44.4268, 26.1025];
+    // Only navigation scope changes should command the viewport. GPS marker
+    // updates must not replay a saved focus camera during the return animation.
+    const center = saved?.center ?? cityCenter ?? viewportLocation.current ?? [44.4268, 26.1025];
     return { center: { latitude: center[0], longitude: center[1] }, zoom: saved?.zoom ?? zoomForDistance(distanceKm) };
-  }, [navKey, cityCenter?.[0], cityCenter?.[1], location?.[0], location?.[1], distanceKm]);
+  }, [navKey, cityCenter?.[0], cityCenter?.[1], distanceKm]);
   const [locateRevision, setLocateRevision] = useState(0);
   const handleLocation = useCallback((value: Coordinates) => {
     setLocation(value);
@@ -89,8 +97,16 @@ export function EventsMapView({
     return () => { cancelled = true; };
   }, []);
   useEffect(() => {
-    if (focusRequest) setFocus({ id: focusRequest.eventId, revision: focusRequest.requestId });
-  }, [focusRequest]);
+    if (!focusRequest || handledFocusRequest.current === focusRequest) return;
+    if (focusRequest.eventId !== selectedId || !mapEvents.some(event => event.id === focusRequest.eventId)) {
+      handledFocusRequest.current = focusRequest;
+      return;
+    }
+    if (!map) return;
+    handledFocusRequest.current = focusRequest;
+    rememberOverview();
+    setFocus({ id: focusRequest.eventId, revision: focusRequest.requestId });
+  }, [focusRequest, selectedId, mapEvents, map, rememberOverview]);
   useLayoutEffect(() => {
     if (mobile && activeId) {
       previousIndex.current = activeIndex;
