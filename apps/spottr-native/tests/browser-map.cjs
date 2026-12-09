@@ -19,6 +19,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     await call('Fetch.enable', {patterns:[{urlPattern:'*/qa-map-cover-*.svg'}]});
   }
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-reduced-transparency',value:'no-preference'}]});
+  if (process.env.MAP_RENDERING_QA === '1' || process.env.MAP_SHADOW_IPHONE === '1') await call('Network.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1' });
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock(isNext, coverQA) {
     const original = window.fetch.bind(window), qa = window.__qa = { requests: [], positions: 0, denyLocation: false };
     qa.windowErrors = [];
@@ -56,7 +57,16 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   if(!next){await until(`document.querySelector('[data-testid="events-map-toggle"]')`);await evaluate(`document.querySelector('[data-testid="events-map-toggle"]').click()`);}
   await until(`document.querySelector('[data-testid="event-map"] .spottr-map-cluster')`);
   if(!next){assert.equal(await evaluate(`Math.round(document.querySelector('[data-testid="event-map"]').getBoundingClientRect().top)`),0);assert.ok(await evaluate(`document.querySelector('[data-testid="event-map"]').getBoundingClientRect().height>=innerHeight-1`));}
-  assert.equal(await evaluate(`document.querySelector('.spottr-map-cluster').textContent`), '2');
+  assert.equal(await evaluate(`document.querySelector('.spottr-map-cluster-count').textContent`), '2');
+  if(process.env.MAP_DESIGN_ONLY==='1'){
+    await until(`document.querySelector('[data-testid="map-card-live"]')`);
+    assert.ok(await evaluate(`document.querySelector('[data-testid="map-card-live"]').textContent.includes('\u00b7')`));
+    assert.equal(await evaluate(`document.querySelector('.spottr-map-cluster .spottr-map-live-badge').textContent`),'2 LIVE');
+    await capture((next?'next-':'')+'map-live-current');
+    assert.deepEqual(errors,[]);
+    console.log('PASS '+(next?'Next':'Expo Web')+' live marker design, counts and carousel time label');
+    return;
+  }
   assert.equal(await evaluate(`document.querySelector('.maplibregl-canvas').getBoundingClientRect().width>0`),true,'MapLibre WebGL canvas is present');
   await until(`document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('OpenFreeMap')&&document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('OpenMapTiles')&&document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('OpenStreetMap')`);
   assert.equal(await evaluate(`document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('Â')`),false);
@@ -120,6 +130,16 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     return g;
   };
   await waitOpen(first);
+  if (process.env.MAP_SHADOW_QA === '1') {
+    await require('./map-shadow-transition.cjs')({ next, call, evaluate, until, capture, delay,
+      first, second, selector, drag, pressToggle, waitOpen, waitClosed, stateGeometry, errors, toggle, collapseFromKeyboard });
+    return;
+  }
+  if (process.env.MAP_RENDERING_QA === '1') {
+    await require('./map-card-rendering.cjs')({ next, call, evaluate, until, capture, delay,
+      first, second, selector, drag, pressToggle, waitOpen, waitClosed, stateGeometry, errors });
+    return;
+  }
   if (coverQA) {
     await require('./map-cover-frames.cjs')({ next, call, evaluate, until, capture, delay,
       first, second, selector, height, toggle, drag, collapseFromKeyboard, pressToggle, waitOpen, waitClosed });
@@ -136,7 +156,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   await drag(first,0,68); await waitClosed(first);
   assert.match(await evaluate(`${toggle}.textContent`),/3 events/);
   assert.equal(await evaluate(`${selector(first)}.tabIndex`),-1);
-  assert.ok(await evaluate(`(() => {const r=${selector('map-events-tray')}.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+20)?.classList.contains('maplibregl-canvas')})()`),'Collapsed cards leave the map interactive');
+  assert.ok(await evaluate(`(() => {const r=(${selector('map-events-stage')}||${selector('map-events-tray')}).getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+20)?.classList.contains('maplibregl-canvas')})()`),'Collapsed cards leave the map interactive');
   await capture((next?'next-':'')+'map-collapsed-tray');
   await pressToggle(); await waitOpen(first);
   const peekPoint = (id, side) => evaluate(`(() => {

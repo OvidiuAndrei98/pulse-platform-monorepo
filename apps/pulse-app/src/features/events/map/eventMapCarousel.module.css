@@ -31,7 +31,7 @@
 
 .shadow {
   border-radius: inherit;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 50%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 28.8%);
 }
 
 .mask {
@@ -44,11 +44,12 @@
   pointer-events: none;
 }
 
+.curvedRim { position:absolute; inset:0; pointer-events:none; }
+
 .materialFrame {
   position: absolute;
   left: 0;
   bottom: 0;
-  box-shadow: 0 4px 14px #0008;
 }
 
 .material {
@@ -155,3 +156,5 @@
 .label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .label > svg { flex: none; }
 @media (min-width: 1024px) { .tray { display: none; } }
+
+.live { color:#fff; font-weight:600; }

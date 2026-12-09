@@ -46,6 +46,33 @@ async function main() {
   const css = compiled.css + '\n' + moduleRoot.toString();
   await withBrowser(async ({ base, call, evaluate, until, delay, click, errors }) => {
     await call('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch=window.fetch.bind(window);window.fetch=(url,options)=>String(url).includes('/api/v1/')?Promise.resolve(new Response('[]',{headers:{'content-type':'application/json'}})):originalFetch(url,options);` });
+    if (process.argv.includes('--widths')) {
+      assert.ok(process.env.NAVBAR_NEXT_URL, 'Set NAVBAR_NEXT_URL to the running Next.js preview');
+      const failures = [];
+      const widths = [320, 390, 400, 430, 600, 767, 768, 769, 1024, 1440, 390];
+      for (const [name, url, selector] of [
+        ['Expo Web', process.env.NAVBAR_PREVIEW_URL || base, '[data-testid="tab-bar"]'],
+        ['Next.js', process.env.NAVBAR_NEXT_URL, '[data-bottom-nav-glass]'],
+      ]) {
+        const node = `document.querySelector(${JSON.stringify(selector)})`;
+        await call('Page.navigate', { url });
+        await until(node, 45000);
+        const actual = [];
+        for (const width of widths) {
+          await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 });
+          await until(`innerWidth===${width}`);
+          await delay(250);
+          const box = await evaluate(`${node}.getBoundingClientRect().toJSON()`);
+          const expected = Math.min(width - 40, 360);
+          actual.push(box.width);
+          if (Math.abs(box.width - expected) > 0.5 || box.height !== 62)
+            failures.push(`${name} at ${width}px: expected ${expected} × 62, got ${box.width} × ${box.height}`);
+        }
+        console.log(`${name} widths ${widths.map((width, i) => `${width} → ${actual[i]}`).join(', ')}`);
+      }
+      assert.deepEqual(failures, []);
+      return;
+    }
     const results = [];
     for (const width of [390, 1024]) for (const pattern of [false, true]) {
       await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 });

@@ -14,7 +14,7 @@ export function VectorEventMap(props: VectorEventMapProps) {
     return()=>{scene?.dispose();instance.current=undefined;};
   },[attempt]);
   useEffect(()=>{instance.current?.viewport(props.center,props.zoom);},[props.center.latitude,props.center.longitude,props.zoom]);
-  useEffect(()=>{instance.current?.render();},[props.events,props.selected,props.location]);
+  useEffect(()=>{instance.current?.render();},[props.events,props.selected,props.location,props.now]);
   useEffect(()=>{instance.current?.focus();},[props.focus?.id,props.focus?.revision]);
   useEffect(()=>{instance.current?.attribution(props.attributionBottom??0);},[props.attributionBottom,attempt]);
   return <>

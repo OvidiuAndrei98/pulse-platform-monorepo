@@ -1,0 +1,58 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {withBrowser}=require('./browser-harness.cjs');
+const dist=path.resolve(__dirname,'../../../.dev/map-marker-browser');fs.mkdirSync(dist,{recursive:true});
+fs.copyFileSync(path.resolve(__dirname,'../src/map/webview/event-map.html'),path.join(dist,'map.html'));process.env.SPOTTR_WEB_DIST=dist;
+
+withBrowser(async({base,call,evaluate,until,capture,errors})=>{
+  await call('Page.addScriptToEvaluateOnNewDocument',{source:`
+    window.messages=[];window.ReactNativeWebView={postMessage:raw=>messages.push(JSON.parse(raw))};
+    window.setMap=patch=>{Object.assign(window.state,patch);window.postMessage(JSON.stringify(state),'*');};
+    window.pin=id=>document.querySelector('[data-testid="map-pin-'+id+'"]');
+    window.tip=id=>{const svg=pin(id).querySelector('.spottr-ios-pin-body');const p=new DOMPoint(16,32.5).matrixTransform(svg.getScreenCTM());return{x:p.x,y:p.y};};
+  `});
+  await call('Page.navigate',{url:base+'/map.html'});await until('messages.some(message=>message.type==="ready")');
+  const normal=(id,latitude,longitude)=>({id,title:'Event '+id,latitude,longitude,status:'published',live:false,startTime:'2099-12-09T20:00:00Z',endTime:'2099-12-10T03:00:00Z'});
+  const live=(id,lat,lon)=>({...normal(id,lat,lon),live:true,startTime:'2020-01-01T20:00:00Z'});
+  const events=[normal('normal',44.4323,26.1033),live('live',44.4323,26.1093),live('selected',44.4353,26.1063),live('mixed-a',44.4293,26.1043),normal('mixed-b',44.4293,26.1043),normal('static-a',44.4293,26.1083),normal('static-b',44.4293,26.1083)];
+  const state={events,center:{latitude:44.4323,longitude:26.1063},zoom:15,selected:'selected',location:null,focus:null,iosEventPins:true,pinMotionActive:true,attributionBottom:10,reducedMotion:true,label:'Events map',clusterLabel:'{count} events',clusterLiveLabel:'{count} events, {liveCount} live'};
+  await evaluate(`window.state=${JSON.stringify(state)};setMap({})`);
+  await until('pin("normal")&&pin("live")&&pin("selected")&&document.querySelectorAll(".spottr-map-cluster").length===2');
+  assert.equal(await evaluate('!!pin("normal").querySelector(".spottr-map-live-badge")'),false);
+  assert.equal(await evaluate('pin("live").querySelector(".spottr-map-live-badge").textContent'),'LIVE');
+  assert.equal(await evaluate('!!pin("selected").querySelector(".spottr-ios-pin-outline")'),true);
+  const clusters=await evaluate('Array.from(document.querySelectorAll(".spottr-map-cluster"),node=>({total:node.dataset.totalCount,live:node.dataset.liveCount,badge:node.querySelector(".spottr-map-live-badge")?.textContent,count:node.querySelector(".spottr-map-cluster-count").textContent,back:node.querySelectorAll(".spottr-map-cluster-back").length}))');
+  assert.ok(clusters.some(row=>row.total==='2'&&row.live==='1'&&row.badge==='1 LIVE'&&row.count==='2'));
+  assert.ok(clusters.some(row=>row.total==='2'&&row.live==='0'&&!row.badge));assert.ok(clusters.every(row=>row.back===1));
+  const geometry=await evaluate('(()=>{const badge=pin("live").querySelector(".spottr-map-live-badge").getBoundingClientRect(),body=pin("live").querySelector(".spottr-ios-pin-body").getBoundingClientRect();return{center:Math.abs(badge.left+badge.width/2-body.left-body.width/2),above:badge.bottom<body.top+6};})()');
+  assert.ok(geometry.center<1&&geometry.above,'LIVE remains centered above the original artwork');
+  await capture('map-live-family-mobile');
+  const before=await evaluate('tip("live")');
+  const badge=await evaluate('(()=>{const r=pin("live").querySelector(".spottr-map-live-badge").getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};})()');
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...badge,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...badge,button:'left',clickCount:1});
+  await until('messages.some(message=>message.type==="select"&&message.id==="live")');
+  await evaluate('window.liveNode=pin("live");setMap({selected:"live"})');await until('pin("live").dataset.selected==="true"');
+  const after=await evaluate('tip("live")');assert.ok(Math.hypot(after.x-before.x,after.y-before.y)<.05,'Selection keeps the same geographical tip');
+  await evaluate('setMap({selected:"normal"})');await until('pin("normal").dataset.selected==="true"');
+  assert.equal(await evaluate('pin("live")===window.liveNode'),true);
+  assert.equal(await evaluate('pin("live").querySelector(".spottr-map-live-badge").textContent'),'LIVE');
+  const many=Array.from({length:107},(_,i)=>i<53?live('large-'+i,44.4293,26.1043):normal('large-'+i,44.4293,26.1043));
+  await evaluate(`setMap({events:${JSON.stringify([events[0],events[1],...many])}})`);
+  await until('document.querySelector(".spottr-map-cluster-count")?.textContent==="107"');
+  assert.equal(await evaluate('document.querySelector(".spottr-map-cluster .spottr-map-live-badge").textContent'),'53 LIVE');
+  await capture('map-live-cluster-107');
+  // Keep the original grouping behavior: tap zooms to 18 and spreads the pins.
+  await evaluate('document.querySelector(".spottr-map-cluster").click()');await until('Number(document.querySelector("#map").dataset.zoom)>17');
+  await until('!document.querySelector(".spottr-map-cluster")&&document.querySelectorAll(".spottr-map-pin").length>=107');
+  const ending={...live('boundary',44.4323,26.1063),endTime:new Date(Date.now()+1800).toISOString()};
+  await evaluate(`setMap({events:[${JSON.stringify(ending)}],zoom:14,selected:null})`);
+  await until('pin("boundary")?.dataset.live==="true"');await until('pin("boundary")?.dataset.live==="false"',5000);
+  const starting={...normal('boundary',44.4323,26.1063),startTime:new Date(Date.now()+800).toISOString(),endTime:new Date(Date.now()+6000).toISOString()};
+  await evaluate(`window.boundaryNode=pin('boundary');setMap({events:[${JSON.stringify(starting)}]})`);
+  await until('pin("boundary")?.dataset.live==="true"',4000);assert.ok(await evaluate('pin("boundary")===window.boundaryNode'));
+  await evaluate('setMap({reducedMotion:false})');await until('pin("boundary").getAnimations({subtree:true}).some(animation=>animation.playState==="running")');
+  await evaluate('setMap({pinMotionActive:false})');
+  assert.ok(await evaluate('pin("boundary").getAnimations({subtree:true}).every(animation=>animation.playState!=="running")'));
+  assert.equal(await evaluate('pin("boundary").querySelector(".spottr-map-live-badge").textContent'),'LIVE');
+  assert.deepEqual(errors,[]);
+  console.log('PASS mobile normal/live/selected pins; fixed anchor and badge hit target; mixed/static/107-event clusters; original radial expansion; timed live transitions; reduced/background motion');
+}).catch(error=>{console.error(error);process.exitCode=1;});

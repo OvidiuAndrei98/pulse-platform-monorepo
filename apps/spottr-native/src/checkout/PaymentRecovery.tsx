@@ -5,9 +5,9 @@ import type { NavigationContainerRefWithCurrent, NavigationState } from '@react-
 import { accountApi, useAuth } from '../auth/AuthProvider';
 import { queryClient } from '../data/queries';
 import type { RootParamList } from '../navigation/types';
-import { haptic } from '../ui/haptics';
 import { acknowledgeNativePayment, getNativePayment, resolveNativePayment, restoreNativePayments, type PendingNativePayment } from './nativePayment';
 import { purchaseCompletion } from './purchaseCompletion';
+import { resultPresentation } from './resultPresentation';
 
 /** An interrupted PaymentSheet is not evidence of a charge. Reconcile quietly,
  * without opening a failure/pending screen or cancelling a payment on startup.
@@ -48,10 +48,11 @@ export function PaymentRecovery({ navigation, state }: {
         try { entries = await restoreNativePayments(accountId, token); }
         catch { storageRetryAt = Date.now() + 60_000; return; }
         if (!current() || !available()) return;
+        const interrupted = entries.filter(entry => entry.presentationVersion === 2).at(-1);
         // One bounded pass per foreground/navigation trigger, not continuous
         // polling. Least recently checked entries first, so a pending order
         // cannot starve others. The API's limit is shared across venue Wi-Fi.
-        const candidates = entries.filter(entry => entry.restored && !announced.current.has(entry) &&
+        const candidates = entries.filter(entry => entry.restored &&
           Date.now() - (checked.get(entry) ?? -Infinity) >= 60_000)
           .sort((a, b) => (checked.get(a) ?? -Infinity) - (checked.get(b) ?? -Infinity)).slice(0, 4);
         for (const entry of candidates) {
@@ -60,15 +61,24 @@ export function PaymentRecovery({ navigation, state }: {
           if (receipt?.orderId === entry.session.orderId && receipt.owner === token) { announced.current.add(entry); continue; }
           checked.set(entry, Date.now());
           try {
+            const suppressed = await resultPresentation.read(accountId, entry.session.orderId);
+            if (!current(entry)) return;
             // A concurrent foreground confirmation may already have verified it.
             const result = entry.status === 'pending' ? await resolveNativePayment(entry, accountApi) : { status: entry.status };
             if (!current(entry)) return;
-            if (announced.current.has(entry)) continue;
-            if (result.status === 'pending') continue;
+            if (announced.current.has(entry) && !suppressed) continue;
+            if (result.status === 'pending') {
+              if (result.paymentAttempted === true && entry === interrupted && !suppressed && available()) {
+                announced.current.add(entry);
+                purchaseCompletion.begin(entry.eventId, token, { nativeOrderId: entry.session.orderId });
+                navigation.navigate('Event', { id: entry.eventId, presentation: 'page' });
+              }
+              continue;
+            }
             for (const key of ['tickets', 'orders', 'event', 'event-social', 'event-friends', 'social-feed', 'notifications']) {
               void queryClient.invalidateQueries({ queryKey: [key] });
             }
-            if (result.status === 'completed') {
+            if (result.status === 'completed' && !suppressed && entry === interrupted) {
               // Keep the verified result if the user navigated away meanwhile.
               // Its presentation waits for Tabs/foreground without another call.
               setCompleted(previous => previous.includes(entry) ? previous : [...previous, entry]);
@@ -105,7 +115,6 @@ export function PaymentRecovery({ navigation, state }: {
     announced.current.add(entry);
     // Do not send a confirmed success to another network-dependent check page.
     purchaseCompletion.confirm({ status: entry.status, orderId: entry.session.orderId }, entry.eventId, token);
-    haptic('success');
     navigation.navigate('Event', { id: entry.eventId, presentation: 'page' });
   }, [ready, state, completed, token, navigation]);
 

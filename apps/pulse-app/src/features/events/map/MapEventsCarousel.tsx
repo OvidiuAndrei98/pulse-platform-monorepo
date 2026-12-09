@@ -11,12 +11,13 @@ import {
 } from "@packages/app-core/events/map/carouselGestures";
 import { continuousCornerPath } from "@packages/app-core/navigation/continuousCornerPath";
 import { attachMapCarouselPointer, type MapCarouselPointerCallbacks } from "@packages/browser-core/maps/carouselPointer";
+import { isEventLive } from '@packages/app-core/events/live';
 import type { Event } from "@/core/DataProvider";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
 import styles from "./eventMapCarousel.module.css";
 
 type Props = {
-  events: Event[];
+  events: Event[]; now?:number;
   activeIndex: number;
   initiallyCollapsed: boolean;
   pinRevision: number;
@@ -26,7 +27,7 @@ type Props = {
   onClearance: (bottom: number) => void;
 };
 
-export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pinRevision, onCollapsed, onSelect, onOpen, onClearance }: Props) {
+export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed, pinRevision, onCollapsed, onSelect, onOpen, onClearance }: Props) {
   const { t } = useTranslation();
   const reduced = useReducedMotion();
   const tray = useRef<HTMLDivElement>(null);
@@ -239,6 +240,7 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
   const materialHeight = useTransform(() => presentation.get().height);
   const materialRadius = useTransform(() => presentation.get().radius);
   const materialScale = useTransform(() => presentation.get().settleScale);
+  const shadowOpacity = useTransform(() => presentation.get().shadowOpacity);
   const materialBorder = useTransform(() => `rgba(255,255,255,${.14 * (1 - presentation.get().artworkOpacity)})`);
   const materialClip = useTransform(() => iPhone
     ? `path("${continuousCornerPath(materialWidth.get(), materialHeight.get(), materialRadius.get())}")` : "none");
@@ -248,12 +250,13 @@ export function MapEventsCarousel({ events, activeIndex, initiallyCollapsed, pin
     <span ref={label} aria-hidden="true" className={styles.measure}><PillLabel count={count} /></span>
     <motion.div aria-hidden="true" className={styles.materialFrame}
       style={{ x: materialX, width: materialWidth, height: materialHeight, borderRadius: materialRadius, scale: materialScale, originY: 1 }}>
+      <motion.div data-testid="map-carousel-shadow" className={styles.shadow} style={{ opacity: shadowOpacity }} />
       <motion.div className={styles.material} data-testid="map-carousel-material"
         style={{ borderRadius: materialRadius, clipPath: materialClip, borderColor: materialBorder }} />
     </motion.div>
     <div id="map-carousel-content" data-testid="map-events-carousel" className={styles.rail} aria-hidden={collapsed || undefined}>
       {dimensions.width > 0 && indexes.map(index => events[index] && <MapEventCard key={events[index]!.id}
-        event={events[index]!} index={index} selected={index === activeIndex}
+        event={events[index]!} now={now} index={index} selected={index === activeIndex}
         onOpen={() => {
           if (target.current !== 1 || progress.get() < .9) return;
           const action = carouselCardTap(index, position.get(), railTarget.current);
@@ -281,8 +284,8 @@ function PillLabel({ count }: { count: string }) {
   return <span className={styles.label}><Layers size={16} /><span>{count}</span><ChevronUp size={15} /></span>;
 }
 
-function MapEventCard({ event, index, selected, onOpen, progress, presentation, position, focal, cardWidth, stride, cardHeight, iPhone, collapsed, label }: {
-  event: Event; index: number; selected: boolean; onOpen: () => void;
+function MapEventCard({ event, now, index, selected, onOpen, progress, presentation, position, focal, cardWidth, stride, cardHeight, iPhone, collapsed, label }: {
+  event: Event; now?:number; index: number; selected: boolean; onOpen: () => void;
   progress: MotionValue<number>; position: MotionValue<number>; focal: MotionValue<number>;
   presentation: MotionValue<ReturnType<typeof mapCardPresentation>>;
   cardWidth: number; stride: number; cardHeight: number;
@@ -296,16 +299,17 @@ function MapEventCard({ event, index, selected, onOpen, progress, presentation, 
   const height = useTransform(() => index === focal.get() ? presentation.get().height : cardHeight * presentation.get().scale);
   const borderRadius = useTransform(() => index === focal.get() ? presentation.get().radius : 21 * presentation.get().scale);
   const clipPath = useTransform(() => iPhone ? `path("${continuousCornerPath(width.get(), height.get(), borderRadius.get())}")` : "none");
+  const rimPath = useTransform(() => iPhone ? continuousCornerPath(width.get() - 1, height.get() - 1, borderRadius.get() - .5) : "");
   const artworkOpacity = useTransform(() => presentation.get().artworkOpacity);
   const detailsOpacity = useTransform(() => presentation.get().detailsWithinArtwork);
-  const neighborShadow = useTransform(() => index === focal.get() ? 0 : 1);
+  const neighborShadow = useTransform(() => index === focal.get() ? 0 : presentation.get().shadowOpacity);
   const scale = useTransform(() => index === focal.get() ? presentation.get().coverScale : presentation.get().scale);
   const settleScale = useTransform(() => index === focal.get() ? presentation.get().settleScale : 1);
   const date = `${formatEventDateShort(event.startTime)} · ${formatEventTime(event.startTime)}`;
   const location = event.locationName || event.city;
   return <motion.div className={styles.slot} style={{ x, opacity, width: cardWidth, height: cardHeight }}>
     <motion.div className={styles.shell} style={{ width, height, borderRadius, scale: settleScale, originY: 1 }}>
-      <motion.div className={styles.shadow} style={{ opacity: neighborShadow }} />
+      <motion.div data-testid={`map-card-shadow-${event.id}`} className={styles.shadow} style={{ opacity: neighborShadow }} />
       <motion.div className={styles.mask} style={{ borderRadius, clipPath }}>
         <motion.span className={styles.content} data-testid={`map-card-content-${event.id}`} aria-hidden="true"
           style={{ opacity: artworkOpacity, scale, width: cardWidth, height: cardHeight, marginLeft: -cardWidth / 2 }}>
@@ -315,15 +319,17 @@ function MapEventCard({ event, index, selected, onOpen, progress, presentation, 
           </span>
           <motion.span className={styles.copy} data-testid={`map-card-copy-${event.id}`} style={{ opacity: detailsOpacity }}>
             <strong className={styles.title}>{event.title}</strong>
-            <span className={styles.date}>{date}</span>
+            <span className={styles.date}>{isEventLive(event,now)&&<strong className={styles.live} data-testid="map-card-live">{'LIVE NOW \u00b7 '}</strong>}{date}</span>
             {location && <span className={styles.location}>{location}</span>}
           </motion.span>
         </motion.span>
         <button type="button" className={styles.card} data-testid={'map-event-card-' + event.id}
           aria-current={selected ? "true" : undefined} aria-hidden={collapsed || !selected || undefined}
           tabIndex={selected && !collapsed ? 0 : -1}
-          aria-label={`${label}: ${event.title}. ${date}. ${location || ""}`} onClick={onOpen} />
-        <motion.span className={styles.rim} aria-hidden="true" style={{ opacity: artworkOpacity }} />
+          aria-label={`${label}: ${event.title}. ${isEventLive(event,now)?"LIVE NOW. ":""}${date}. ${location || ""}`} onClick={onOpen} />
+        {iPhone ? <motion.svg className={styles.curvedRim} width={width} height={height} aria-hidden="true" style={{ opacity: artworkOpacity }}>
+          <motion.path d={rimPath} transform="translate(.5 .5)" fill="none" stroke="rgba(255,255,255,.18)" strokeWidth={1} />
+        </motion.svg> : <motion.span className={styles.rim} aria-hidden="true" style={{ opacity: artworkOpacity }} />}
       </motion.div>
     </motion.div>
   </motion.div>;

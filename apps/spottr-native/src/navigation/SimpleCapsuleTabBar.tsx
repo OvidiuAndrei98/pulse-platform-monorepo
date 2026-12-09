@@ -44,8 +44,9 @@ export function SimpleCapsuleTabBar({ state, navigation, activeIndex = state.ind
   return <View pointerEvents={interactionEnabled ? 'box-none' : 'none'}
     importantForAccessibility={interactionEnabled ? 'auto' : 'no-hide-descendants'}
     style={styles.position}>
+    <View pointerEvents="box-none" style={styles.frame}>
     <NavBarMask width={barWidth} height={62}>
-    <TabBarSurface testID="tab-bar" style={[styles.bar, desktopPreview && { maxWidth: 360 }, Platform.OS === 'web' && webGlass]} onLayout={event => {
+    <TabBarSurface testID="tab-bar" style={[styles.bar, Platform.OS === 'web' && webGlass]} onLayout={event => {
       const measured = event.nativeEvent.layout.width;
       if (measured > 0) setWidth(measured);
     }}>
@@ -93,12 +94,15 @@ export function SimpleCapsuleTabBar({ state, navigation, activeIndex = state.ind
       </View>
     </TabBarSurface>
     </NavBarMask>
+    </View>
     <ToastHost placement="navbar" />
   </View>;
 }
 
 const styles = StyleSheet.create({
   position: { position: 'absolute', left: 20, right: 20, bottom: tabBarBottom, alignItems: 'center' },
+  // Constrain the Android mask and its measured surface together.
+  frame: { width: '100%', maxWidth: 360 },
   bar: { height: tabBarHeight, width: '100%', padding: tabBarInset, overflow: 'hidden',
     boxShadow: '0 12px 32px rgba(0,0,0,0.6)' },
   track: { position: 'relative', flex: 1, flexDirection: 'row' },

@@ -1,3 +1,4 @@
+import { useLiveEvent } from '@/features/events/useLiveEvent';
 import { LiveIndicator } from "@/components/ui/LiveIndicator";
 import Image from "next/image";
 import { ArrowUpRight, Calendar, CheckCircle2, MapPin, Megaphone } from "lucide-react";
@@ -37,6 +38,7 @@ export function EventBrowseCard({
 }) {
   const { open } = useEventDetails();
   const { t } = useTranslation();
+  const live=useLiveEvent(event);
   const cardRef = useRef<HTMLButtonElement>(null);
   const eventDate = event.startTime
     ? `${formatEventDateShort(event.startTime)} · ${formatEventTime(event.startTime)}`
@@ -89,7 +91,7 @@ export function EventBrowseCard({
                 {event.category || t("events.generalCategory")}
               </span>
             </span>
-            {event.isLive && (
+            {live && (
               <span className="spottr-live-badge relative inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-red-500/40 bg-red-500/20 px-1.5 py-1 text-[9px] font-bold uppercase tracking-normal text-red-400 min-[390px]:px-2 min-[390px]:text-[10px]">
                 <LiveIndicator className="mr-1 h-1.5 w-1.5" colorClassName="bg-red-400" />
                 {t("events.liveNow")}

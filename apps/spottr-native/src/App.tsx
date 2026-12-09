@@ -703,7 +703,9 @@ function EventFlow({ route }: { route: { params: RootParamList["Event"] } }) {
           name="CheckoutReturn"
           component={CheckoutReturnScreen}
           options={{
-            presentation: Platform.OS === "web" ? "transparentModal" : "card",
+            presentation: "transparentModal",
+            animation: "none",
+            gestureEnabled: false,
           }}
         />
         <Purchase.Screen
@@ -869,7 +871,7 @@ const MainNavigationScreens = React.memo(function MainNavigationScreens() {
         component={CheckoutReturnScreen}
         options={{
           presentation: "transparentModal",
-          animation: "fade",
+          animation: "none",
           gestureEnabled: false,
         }}
       />

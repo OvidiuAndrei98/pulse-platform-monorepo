@@ -6,6 +6,8 @@ import { runInNewContext } from 'node:vm';
 import test, { before } from 'node:test';
 import ts from 'typescript';
 import React from 'react';
+import { colors as themeColors } from '../src/ui/theme';
+import { drawerDesign, drawerShadeColors } from '@packages/app-core/presentation/drawerDesign';
 import { loadYoga } from 'yoga-layout/load';
 let Yoga: Awaited<ReturnType<typeof loadYoga>>;
 before(async () => { Yoga = await loadYoga(); });
@@ -21,6 +23,7 @@ function loadUI(relative: string, overrides: Record<string, any> = {}, platform 
   const deps: Record<string, any> = {
     react: { __esModule: true, default: fakeReact, ...fakeReact },
     'react-native': rn,
+    './theme': { colors: themeColors },
     'lucide-react-native': new Proxy({}, { get: (_, key) => String(key) }),
     '../usePreferences': { usePreferences: () => ({ copy: (key: string) => key, language: 'en' }) },
     '../auth/AuthProvider': { accountApi() { throw new Error('No network in layout tests'); }, useAuth: () => ({ user: { id: 'organizer', username: 'QA', email: 'qa@example.test' }, controller: {} }) },
@@ -78,7 +81,7 @@ function sheetViewportStyle(platform: string, screenHeight = 874, fraction = .9,
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' }, useAnimatedReaction() {}, useSharedValue: shared,
       useAnimatedStyle: (fn: any) => fn(), withSpring: (value: number) => value, withTiming: (value: number) => value },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 62 }) },
-    '@packages/app-core/presentation/drawerDesign': { drawerDesign: { handleAreaHeight: 32 } },
+    '@packages/app-core/presentation/drawerDesign': { drawerDesign, drawerShadeColors },
     './SheetScrollBridge': { SheetScrollProvider: 'Provider', useSheetScrollSurface() {} },
   }, platform);
   const app = ui.AppSheet({ open: true, embedded: true, height: fraction, onClose() {}, label: 'Close' });
@@ -234,7 +237,7 @@ test('ordinary native sheet touches leave scroll unlocking and animation ownersh
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' }, runOnUI: (fn: any) => fn, useAnimatedReaction() {}, useSharedValue: shared,
       useAnimatedStyle: (fn: any) => fn(), withSpring: (value: number) => value, withTiming: (value: number) => value },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0 }) },
-    '@packages/app-core/presentation/drawerDesign': { drawerDesign: {} },
+    '@packages/app-core/presentation/drawerDesign': { drawerDesign, drawerShadeColors },
     './SheetScrollBridge': { SheetScrollProvider: 'Provider', useSheetScrollSurface() {} },
   });
   const footer = React.createElement('View', { testID: 'event-actions' });
@@ -262,7 +265,7 @@ test('native sheet handle dismisses on tap without a diagnostic long-press actio
     'react-native-gesture-handler': { Gesture: { Pan: () => pan }, GestureDetector: 'GestureDetector' },
     'react-native-reanimated': { __esModule: true, default: { View: 'AnimatedView' } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 59 }) },
-    '@packages/app-core/presentation/drawerDesign': { drawerDesign: {} },
+    '@packages/app-core/presentation/drawerDesign': { drawerDesign, drawerShadeColors },
     './SheetScrollBridge': { SheetScrollProvider: 'Provider' },
   });
   const app = ui.AppSheet({ open: true, embedded: true, label: 'Close', onClose() {} });

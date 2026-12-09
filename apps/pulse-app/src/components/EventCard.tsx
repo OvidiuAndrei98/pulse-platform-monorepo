@@ -1,4 +1,5 @@
 "use client";
+import { useLiveEvent } from '@/features/events/useLiveEvent';
 
 import { LiveIndicator } from "@/components/ui/LiveIndicator";
 import Image from "next/image";
@@ -39,6 +40,7 @@ export function EventCard({
   onVisible,
 }: EventCardProps) {
   const { t, i18n } = useTranslation();
+  const eventLive=useLiveEvent(event);
   const { user } = useDataProvider();
   const { open } = useEventDetails();
   const [favorited, setFavorited] = useState(Boolean(event.stats?.isFavorited));
@@ -122,7 +124,7 @@ export function EventCard({
 
           {/* BADGES HEADER */}
           <div className="absolute left-2.5 right-2.5 top-2.5 z-10 flex items-start justify-between">
-            {live ? (
+            {eventLive ? (
               <div className="spottr-live-badge relative inline-flex h-6 items-center gap-1.5 rounded-full border border-red-500/30 bg-black/60 px-2.5">
                 <LiveIndicator />
                 <span className="text-[10px] font-bold uppercase tracking-wider text-red-400">
@@ -150,7 +152,7 @@ export function EventCard({
               <CheckCircle2 className="h-3 w-3" /> {t("events.finalPrice")}
             </span>
           )}
-          {live && promoted && (
+          {eventLive && promoted && (
             <span className="absolute left-2.5 top-10 inline-flex items-center gap-1 rounded-full border border-primary/30 bg-black/65 px-2 py-1 text-[10px] font-bold uppercase text-primary backdrop-blur-md">
               <Megaphone className="h-3 w-3" />{t("promotions.sponsored")}
             </span>

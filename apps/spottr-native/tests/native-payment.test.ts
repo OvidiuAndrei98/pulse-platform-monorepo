@@ -113,6 +113,8 @@ test('card checkout works without wallet identities; Google test mode follows se
   assert.equal(cards.applePay, undefined); assert.equal(cards.googlePay, undefined);
   assert.equal(cards.defaultBillingDetails?.address?.country, 'RO');
   assert.equal(cards.allowsDelayedPaymentMethods, false);
+  assert.equal(cards.appearance?.primaryButton?.shapes?.borderWidth, 0, 'Primary button must not inherit the 1pt field border');
+  assert.equal(cards.appearance?.shapes?.borderWidth, 1, 'Input borders remain available');
   const wallets = paymentSheetOptions(session, 'test@example.test', details, { applePay: true, googlePay: true });
   assert.equal(wallets.googlePay?.testEnv, true);
   assert.equal(paymentSheetOptions({ ...session, publishableKey: 'pk_live_test123' }, '', details, { applePay: false, googlePay: true }).googlePay?.testEnv, false);

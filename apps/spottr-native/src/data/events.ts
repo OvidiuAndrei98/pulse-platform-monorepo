@@ -184,9 +184,7 @@ export function ensurePageProgress(
     throw new Error("PAGINATION_STALLED");
 }
 
-export function isLive(event: Event, now = Date.now()) {
-  return Date.parse(event.startTime) <= now && Date.parse(event.endTime) > now;
-}
+export { isEventLive as isLive } from '@packages/app-core/events/live';
 
 export function availableTickets(event: Event, now = Date.now()) {
   if (!(Date.parse(event.endTime) > now)) return [];

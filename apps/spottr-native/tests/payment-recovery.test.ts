@@ -50,6 +50,12 @@ function fixture() {
   return { disk, faults, kv, store };
 }
 
+test('a checkout persisted after initial hydration remains available for deferred background recovery',async()=>{
+  fixture();await restoreNativePayments(accountA,'token');
+  const entry=rememberNativePayment(session,eventId,'token');await persistNativePayment(entry,accountA);
+  assert.deepEqual(await restoreNativePayments(accountA,'token'),[entry]);
+});
+
 test('a killed process restores the same order for the same account with a new login token', async () => {
   const f = fixture();
   await restoreNativePayments(accountA, 'old-bearer');

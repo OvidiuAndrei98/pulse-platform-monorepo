@@ -1,3 +1,4 @@
+import { useLiveEvent } from '@/features/events/useLiveEvent';
 import { LiveIndicator } from "@/components/ui/LiveIndicator";
 import { Calendar } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -14,7 +15,8 @@ export function EventStatusBadge({
   className?: string;
 }) {
   const { t } = useTranslation();
-  if (event.isLive) {
+  const live=useLiveEvent(event);
+  if (live) {
     return (
       <span
         className={`spottr-live-badge relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-red-500/40 bg-red-500/20 font-semibold uppercase tracking-wide text-red-400 transform-gpu md:bg-red-500/15 [--live-badge-blur:0px] md:[--live-badge-blur:8px] ${

@@ -108,11 +108,12 @@ withBrowser(async browser => {
   await evaluate(`window.mapState=${JSON.stringify(state)};setMap({})`);
   await until(`pin('live')?.dataset.pinInView==='true' && pinAnimations('live').length===4`);
   await until(`pin('offscreen')?.dataset.pinInView==='false'`);
-  assert.equal(await evaluate(`pinAnimations('offscreen').length`), 0);
+  assert.ok(await evaluate(`pinAnimations('offscreen').every(animation=>animation.playState==='paused')`));
   assert.equal(await evaluate(`pin('future').dataset.selected`), 'true');
   assert.equal(await evaluate(`pin('future').querySelector('.spottr-ios-pin-aura')===null`), true);
   assert.equal(await evaluate(`pin('live').dataset.selected`), 'false');
   assert.equal(await evaluate(`getComputedStyle(pin('live'),'::after').content`), 'none');
+  assert.equal(await evaluate(`pin('live').querySelector('.spottr-map-live-badge').textContent`),'LIVE');
   const expectedPath = 'M10 4H21L27 10V20Q27 24 23 27L17 32Q16 33 15 32L9 27Q5 24 5 20V9Q5 4 10 4Z';
   const paint = await evaluate(`['body','aura'].map(part=>{const svg=pin('live').querySelector('.spottr-ios-pin-'+part),path=svg.querySelector('path');return [path.getAttribute('d'),path.getAttribute('fill'),path.getAttribute('stroke'),svg.getAttribute('viewBox')];})`);
   assert.deepEqual(paint, Array.from({ length: 2 }, () => [expectedPath, '#FF0050', null, '0 0 32 36']));
@@ -128,7 +129,7 @@ withBrowser(async browser => {
   const read = ms => evaluate(`readPin('live',${ms})`);
   const start=await read(0), inside=await read(160), handoff=await read(240), overlap=await read(350), tail=await read(750), rest=await read(1500);
   assert.ok(Math.abs(start.size[0]-32.2)<.02 && Math.abs(start.size[1]-36.8)<.02);
-  assert.deepEqual(start.hit,[44,44]);
+  assert.deepEqual(start.hit,[64,80]);
   assert.equal(await evaluate(`getComputedStyle(pin('live')).overflow`),'visible');
   for (const sample of [inside,handoff,overlap,tail,rest]) {
     assert.deepEqual(sample.size,start.size); assert.deepEqual(sample.hit,start.hit); assert.deepEqual(sample.tip,start.tip);
@@ -171,7 +172,7 @@ withBrowser(async browser => {
   assert.ok(selected.aura>.3 && selected.glow>.2);
   assert.ok(selected.size.every((value,i)=>Math.abs(value/start.size[i]-1.15)<.003));
   assert.deepEqual(selected.size,selectedRest.size);
-  assert.deepEqual(selected.hit,[48,48]);
+  assert.deepEqual(selected.hit,[64,80]);
   // MapLibre rounds marker placement to whole pixels after pan/zoom.
   assert.ok(Math.hypot(selected.tip[0]-start.tip[0],selected.tip[1]-start.tip[1])<.04,'Tip remains fixed during selection');
   const point = await evaluate(`mapMessages.filter(msg=>msg.type==='point').at(-1).point`);
@@ -186,7 +187,7 @@ withBrowser(async browser => {
   await evaluate(`setMap({selected:'live'})`);
   await until(`pin('live').dataset.selected==='true'`);
   await evaluate(`setMap({reducedMotion:false,pinMotionActive:false})`);
-  await until(`pinAnimations('live').length===0&&readPin('live',0).aura===0`);
+  await until(`pinAnimations('live').every(animation=>animation.playState==='paused')&&readPin('live',0).aura===0`);
   await evaluate(`setMap({pinMotionActive:true,zoom:12})`);
   await until(`!pin('live')&&!!document.querySelector('.spottr-map-cluster')`);
   await evaluate(`setMap({zoom:18})`);
@@ -225,7 +226,9 @@ withBrowser(async browser => {
   assert.ok(peakFrame.side[1]-earlyFrame.side[1]>20, 'The off-center pixel lights up as the glow spreads');
   // At 1x DPR the one-point border can fall across two antialiased pixels.
   assert.ok(idleSelected.outline-withoutOutline.outline>150, 'The warm outline paints at actual map size');
-  assert.deepEqual(idleSelected.outside,withoutOutline.outside,'The outline does not extend outside the path');
+  // The permanent idle glow adds a compositing layer; allow one channel level
+  // of GPU rounding while still rejecting any visible outline outside the mask.
+  assert.ok(idleSelected.outside.every((value,i)=>Math.abs(value-withoutOutline.outside[i])<=1),'The outline does not extend outside the path');
   assert.ok(waveSelected.outline>=idleSelected.outline-3,'The warm outline remains visible during the wave');
   assert.ok(waveSelected.outside[0]>idleSelected.outside[0]+10,'The exterior wave is visible after the inside glow');
   console.log('Center pixel at the same zoom:', baseFrame.rgb, '→', peakFrame.rgb);

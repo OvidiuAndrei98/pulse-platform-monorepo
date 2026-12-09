@@ -1346,7 +1346,8 @@ export const resources = {
         attendeesGoing: "{{count}} going",
         interestedCount: "{{count}} interested",
       },
-      eventMap: { list: "List", map: "Map", loading: "Loading map...", loadFailed: "The map couldn't be loaded.", eventsUnavailable: "Events couldn't be loaded.", cluster_one: "{{count}} nearby event", cluster_other: "{{count}} nearby events", showEvents:"Show events", hideEvents:"Hide events", resultCount_one:"{{count}} event", resultCount_other:"{{count}} events" },
+      eventMap: {
+        clusterLive: "{{count}} events, {{liveCount}} live", list: "List", map: "Map", loading: "Loading map...", loadFailed: "The map couldn't be loaded.", eventsUnavailable: "Events couldn't be loaded.", cluster_one: "{{count}} nearby event", cluster_other: "{{count}} nearby events", showEvents:"Show events", hideEvents:"Hide events", resultCount_one:"{{count}} event", resultCount_other:"{{count}} events" },
       lineup: {
         aria: "Lineup",
         title: "The lineup",
@@ -1659,6 +1660,7 @@ export const resources = {
         backToEvents: "Back to events",
       },
       checkoutResult: {
+        preparingTitle: "Preparing your tickets", preparingHint: "Your payment succeeded. We are preparing the tickets for this order.", sheetSuccessHintPlural: "Your tickets are ready. Show their QR codes at the entrance.", viewPurchasedTickets: "View tickets",
         sheetSuccessHint: "Your ticket is ready. Show the QR code at the entrance.",
         ticketUnavailableTitle: "Ticket unavailable",
         ticketUnavailableHint: "This ticket is no longer available here. Open My tickets to check its current status.",
@@ -3141,7 +3143,8 @@ export const resources = {
         attendeesGoing: "{{count}} merg",
         interestedCount: "{{count}} interesati",
       },
-      eventMap: { list: "Lista", map: "Harta", loading: "Se incarca harta...", loadFailed: "Nu am putut încărca harta.", eventsUnavailable: "Nu am putut încărca evenimentele.", cluster_one: "{{count}} eveniment apropiat", cluster_other: "{{count}} evenimente apropiate", showEvents:"Arată evenimentele", hideEvents:"Ascunde evenimentele", resultCount_one:"{{count}} eveniment", resultCount_few:"{{count}} evenimente", resultCount_other:"{{count}} evenimente" },
+      eventMap: {
+        clusterLive: "{{count}} evenimente, {{liveCount}} live", list: "Lista", map: "Harta", loading: "Se incarca harta...", loadFailed: "Nu am putut încărca harta.", eventsUnavailable: "Nu am putut încărca evenimentele.", cluster_one: "{{count}} eveniment apropiat", cluster_other: "{{count}} evenimente apropiate", showEvents:"Arată evenimentele", hideEvents:"Ascunde evenimentele", resultCount_one:"{{count}} eveniment", resultCount_few:"{{count}} evenimente", resultCount_other:"{{count}} evenimente" },
       lineup: {
         aria: "Lineup",
         title: "Lineup",
@@ -3457,6 +3460,7 @@ export const resources = {
         backToEvents: "Inapoi la evenimente",
       },
       checkoutResult: {
+        preparingTitle: "Preg?tim biletele", preparingHint: "Plata a reu?it. Preg?tim biletele acestei comenzi.", sheetSuccessHintPlural: "Biletele tale sunt preg?tite. Arat? codurile QR la intrare.", viewPurchasedTickets: "Vezi biletele",
         sheetSuccessHint: "Biletul tău este pregătit. Arată codul QR la intrare.",
         ticketUnavailableTitle: "Bilet indisponibil",
         ticketUnavailableHint: "Acest bilet nu mai este disponibil aici. Deschide Biletele mele pentru a verifica starea actuală.",

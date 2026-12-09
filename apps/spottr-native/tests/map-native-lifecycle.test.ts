@@ -12,14 +12,14 @@ import * as pinRules from '../src/map/liveEventPin';
 // before it returns a promise, just like MapLibre's findNodeHandle(ref).
 function mount(project: (coordinate: number[]) => Promise<number[]>, options: { ios?: boolean } = {}) {
   const slots: any[] = [], effects: (() => void)[] = [], points: any[] = [];
-  const checks = new Set<() => void>(), cameraStops: any[] = [];
+  const checks = new Set<() => void>(), cameraStops: any[] = [], groups: string[][] = [];
   let cursor = 0, tree: any;
   let motionChanged: (value: boolean) => void = () => {};
   let pinVisible = true;
   const native = { project }, camera = { easeTo() {}, flyTo(stop: unknown) { cameraStops.push(stop); }, async setStop(stop: unknown) { cameraStops.push(stop); } };
   const props: any = { events: [{id:'a',latitude:44,longitude:26}, {id:'b',latitude:45,longitude:27}],
     center:{latitude:44,longitude:26}, zoom:18, location:null, selected:'a',
-    onSelect() {}, onViewport() {}, onSelectedPoint:(point: any)=>points.push(point) };
+    onClusterSelect:(ids:string[])=>groups.push(ids), onSelect() {}, onViewport() {}, onSelectedPoint:(point: any)=>points.push(point) };
   function hookMemo(factory:()=>unknown, deps: unknown[]) {
     const i=cursor++, old=slots[i];
     if(!old||deps.some((value,n)=>!Object.is(value,old.deps[n]))) slots[i]={value:factory(),deps};
@@ -45,7 +45,7 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
     '../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},
     '../ui/Text':{Text:'Text'},'../ui/common':{Feedback:'Feedback'},'../ui/theme':{colors:{}},
     '../data/events':{isLive:(event: {live?:boolean})=>!!event.live},
-    './IosEventPin':{IosEventPin:'IosEventPin'},'./liveEventPin':pinRules,'./useIosMapPinVisibility':{useIosMapPinVisibility:()=>pinVisible},
+    './MapCluster':{MapCluster:'MapCluster'},'./IosEventPin':{IosEventPin:'IosEventPin'},'./liveEventPin':pinRules,'./useIosMapPinVisibility':{useIosMapPinVisibility:()=>pinVisible},
   };
   const module={exports:{} as any};
   const code=transformSync(readFileSync(new URL('../src/map/EventMapNative.tsx',import.meta.url),'utf8'),{loader:'tsx',format:'cjs',jsx:'transform'}).code;
@@ -62,13 +62,23 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
   const retry=()=>{elements(tree).find(el=>el.type==='Feedback').props.retry();render();};
   const unmount=()=>{for(const slot of slots)if(typeof slot?.cleanup==='function')slot.cleanup();};
   render();
-  return{render,map,load,retry,unmount,points,cameraStops,runFocusChecks:()=>{for(const check of [...checks]){checks.delete(check);check();}},
+  return{render,map,load,retry,unmount,points,cameraStops,groups,runFocusChecks:()=>{for(const check of [...checks]){checks.delete(check);check();}},
     marker:(id:string)=>elements(tree).find(el=>el.type==='Marker'&&el.props.id===id)?.props,
     motion:(value:boolean)=>{motionChanged(value);render();},visibility:(value:boolean)=>{pinVisible=value;render();},
     hasLocalFailure:()=>elements(tree).some(el=>el.type==='Feedback')};
 }
 const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
 const latest=(points:any[])=>JSON.parse(JSON.stringify(points.at(-1)));
+
+test('native colocated clusters keep the original zoom and radial behavior with the new design',async()=>{
+  const ui=mount(async()=>[30,50],{ios:true});
+  ui.render({events:[{id:'a',latitude:44,longitude:26,live:true},{id:'b',latitude:44,longitude:26,live:false}]});
+  ui.load();await flush();ui.map().onRegionDidChange({nativeEvent:{zoom:12,center:[26,44]}});ui.render();
+  const cluster=ui.marker('cluster:a');assert.ok(cluster);assert.equal(cluster.children.props.count,2);assert.equal(cluster.children.props.liveCount,1);
+  cluster.onPress({stopPropagation(){}});assert.equal(ui.cameraStops.at(-1).zoom,18);
+  ui.map().onRegionDidChange({nativeEvent:{zoom:18,center:[26,44]}});ui.render();
+  assert.ok(ui.marker('a'));assert.ok(ui.marker('b'));assert.notDeepEqual(ui.marker('a').lngLat,ui.marker('b').lngLat);ui.unmount();
+});
 
 test('only LIVE iOS events pulse independently of selection, with a fixed tip offset', async()=>{
   const ui=mount(async()=>[30,50],{ios:true});
@@ -78,7 +88,7 @@ test('only LIVE iOS events pulse independently of selection, with a fixed tip of
   assert.deepEqual(JSON.parse(JSON.stringify(pin('a'))),{selected:true,live:false,reducedMotion:false,visible:true});
   assert.equal(pin('b').selected,false);assert.equal(pin('b').live,true);
   const coordinates=Array.from(ui.marker('b').lngLat),offset=Array.from(ui.marker('b').offset);
-  assert.deepEqual(offset,[0,pinRules.IOS_EVENT_PIN_OFFSET_Y]);
+  assert.deepEqual(offset,[0,pinRules.EVENT_MARKER_OFFSET_Y]);
   ui.render({selected:'b'});
   assert.equal(pin('b').selected,true);assert.equal(pin('b').live,true);
   assert.deepEqual(Array.from(ui.marker('b').lngLat),coordinates);

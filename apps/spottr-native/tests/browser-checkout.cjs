@@ -22,11 +22,12 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       await new Promise(resolve => setTimeout(resolve, 30));
       if (route.endsWith('/tickets/purchase')) { qa.purchase.push({ body, key: new Headers(options.headers).get('Idempotency-Key') }); await new Promise(resolve => setTimeout(resolve, 200)); return response(qa.paymentCode === 200 ? { orderId: id(8), sessionId: qa.invalidResponse ? null : qa.legacyResponse ? undefined : 'cs_test_qa', checkoutUrl: 'https://checkout.stripe.com/c/pay/cs_test_qa' } : { error: qa.paymentError }, qa.paymentCode); }
       if (route.endsWith('/tickets/book')) { qa.bookings.push(body); return response({ orderId: id(9), alreadyBooked: false }); }
-      if (route === '/checkout/reconcile') { qa.reconciliations.push(body); return response({ status: qa.confirmation }); }
+      if (route === '/checkout/reconcile') { qa.reconciliations.push(body); return response({ status: qa.confirmation, orderId: id(8) }); }
       if (route.endsWith('/promo-code/validate')) { qa.promoRequests.push(body.code); await new Promise(resolve => setTimeout(resolve, qa.promoDelay)); return response({ code: body.code, discountPercent: 15 }); }
       if (route === '/users/me/billing-details') { if (method === 'PUT') { qa.saved = body; qa.billingWrites.push(body); return response(body); } if (method === 'DELETE') qa.saved = null; return response({ details: qa.saved }); }
       if (route === '/auth/login') return response({ token: 'checkout-test-only' });
       if (route === '/users/me') return response(user);
+      if (route === '/users/me/tickets') return response(qa.confirmation==='completed'?[{id:id(70),orderId:id(8),eventId:id(1),validationHash:'a'.repeat(64),isValidated:false,ticketTypeName:'General access',eventTitle:'Checkout QA',locationName:'Test venue',startTime:'2099-10-08T18:00:00Z',endTime:'2099-10-09T02:00:00Z',priceRon:50}]:[]);
       if (route.endsWith('/rsvp')) { qa.rsvp.push({ method, body }); qa.status = method === 'DELETE' ? null : body.status; return response(social()); }
       if (route.endsWith('/social')) return response(social());
       if (route.endsWith('/updates')) return response([]);
@@ -42,6 +43,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await until(`document.body.innerText.toLowerCase().includes('checkout qa')`);
   await evaluate(`Array.from(document.querySelectorAll('[role=button]')).find(el=>el.getAttribute('aria-label')?.toLowerCase().includes('checkout qa')).click()`);
   await until(`document.querySelector('[data-testid="event-content"]')`);
+  await until(`document.querySelector('[data-testid="sheet-handle"]').getBoundingClientRect().top < innerHeight*.5`);
   // Compare settled geometry, not a frame from the opening spring on a busy CPU.
   await until(`(()=>{const y=document.querySelector('[data-testid="sheet-handle"]').getBoundingClientRect().top;const old=window.__sheetSettling;window.__sheetSettling={y,count:old&&Math.abs(old.y-y)<.1?old.count+1:0};return window.__sheetSettling.count>=4;})()`);
   const actionGeometry = await evaluate(`(()=>{const share=document.querySelector('[data-testid="event-share"]'),purchase=document.querySelector('[data-testid="event-continue"]'),a=share.getBoundingClientRect(),b=purchase.getBoundingClientRect();return{sameGroup:share.parentElement===purchase.parentElement,gap:b.left-a.right,alignment:Math.abs(a.top+a.height/2-b.top-b.height/2)};})()`);
@@ -50,6 +52,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.ok(actionGeometry.alignment < .5, 'Icon and capsule remain vertically centered');
   await evaluate(`window.__sheet=document.querySelector('[data-testid="event-sheet"]');window.__home=document.querySelector('[data-testid="home-list"]');window.__sheetTop=document.querySelector('[data-testid="sheet-handle"]').getBoundingClientRect().top;document.querySelector('[data-testid="event-content"]').scrollTop=220`);
   await click('event-continue'); await until(`document.querySelector('[data-testid="checkout-screen"]')`);
+  await delay(450);
   await click('checkout-close'); await until(`!document.querySelector('[data-testid="checkout-screen"]')`);
   await delay(700);
   assert.ok(await evaluate(`window.__sheet===document.querySelector('[data-testid="event-sheet"]') && window.__home===document.querySelector('[data-testid="home-list"]')`));
@@ -91,10 +94,12 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.equal(await evaluate('window.__qa.purchase.length'), 1, 'Continue payment reuses the same provider window and reservation');
   assert.equal(await evaluate('window.__qa.reconciliations[0].sessionId'), 'cs_test_qa', 'Legacy session IDs still require server-side confirmation');
   assert.equal(await evaluate(`!!document.querySelector('[data-testid="checkout-view-tickets"]')`), false);
-  await evaluate(`window.__qa.confirmation='completed'`); await click('checkout-recheck'); await until(`document.querySelector('[data-testid="checkout-view-tickets"]')`);
+  await evaluate(`window.__resultSheet=document.querySelector('[data-testid="purchase-success-sheet"]');window.__qa.confirmation='completed'`); await capture('checkout-expo-result-verifying'); await click('checkout-recheck'); await until(`document.querySelector('[data-testid="checkout-view-tickets"]')`);
   assert.equal(await evaluate(`!!document.querySelector('[data-testid="checkout-screen"]') || !!document.querySelector('[data-testid="checkout-return"]')`), false);
   assert.ok(await evaluate(`window.__sheet===document.querySelector('[data-testid="event-sheet"]') && window.__home===document.querySelector('[data-testid="home-list"]')`), 'Successful checkout retains the original event and Home');
   assert.equal(await evaluate(`document.querySelector('[data-testid="event-content"]').scrollTop`), 220, 'Payment completion retains event scroll');
+  assert.ok(await evaluate(`window.__resultSheet===document.querySelector('[data-testid="purchase-success-sheet"]')`),'Verification and success keep the identical sheet host');
+  await capture('checkout-expo-result-success');
   await click('checkout-success-dismiss'); await until(`!document.querySelector('[data-testid="purchase-success-sheet"]')`);
   assert.ok(await evaluate(`!!document.querySelector('[data-testid="event-continue"]')`));
   console.log('PASS quantity bounds, promo race, billing/sector validation, one payment intent and authoritative confirmation');
@@ -154,6 +159,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await click('checkout-return-to-event');
   await until(`document.querySelector('[data-testid="event-continue"]')`);
   console.log('PASS cancelled cold-start return opens its event, never a false payment success');
+  await evaluate(`Object.keys(localStorage).filter(key=>key.startsWith('spottr.checkout.presentation.v2.')).forEach(key=>localStorage.removeItem(key))`);
   await click('event-continue'); await until(`document.querySelector('[data-testid="checkout-screen"]')`);
   await click('checkout-next'); await input('billing-address', 'Strada Test 1'); await input('billing-city', 'Cluj'); await input('billing-county', 'Cluj');
   await click('checkout-next'); await until(`document.querySelector('[data-testid="checkout-next"]').textContent.includes('Pay')`);
@@ -165,7 +171,8 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   console.log('PASS completed hosted payment returns to confirmation while the provider tab stays open');
   for (const query of ['', '?eventId=' + id(1) + '&cancelled=1&sessionId=bad', '?eventId=' + id(1) + '&cancelled=1&sessionId=']) {
     await call('Page.navigate', { url: base + '/checkout/return' + query });
-    await until(`document.querySelector('[data-testid="checkout-return"]')?.textContent.includes('incomplete')`);
+    if(query)await until(`document.querySelector('[data-testid="checkout-return"]')?.textContent.includes('incomplete')`);
+    else await until(`document.querySelector('[data-testid="home-list"]') && !document.querySelector('[data-testid="purchase-success-sheet"]')`);
     assert.equal(await evaluate(`!!document.querySelector('[data-testid="checkout-view-tickets"]')`), false);
     assert.equal(await evaluate('window.__qa.reconciliations.length'), 0, 'Malformed callbacks never reach reconciliation');
   }

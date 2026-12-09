@@ -8,9 +8,10 @@ import {useDrawerViewport} from './useDrawerViewport';
 import {IconButton} from './ActionButton';
 
 // The browser owns the modal top layer, focus containment and background inertness.
-export function ModalFrame({open,onClose,label,children,placement='center',sheet=false,dismissible=true,className='',testId,initialFocusRef}:{open:boolean;onClose:()=>void;label:string;children:ReactNode;placement?:'center'|'side';sheet?:boolean;dismissible?:boolean;className?:string;testId?:string;initialFocusRef?:{current:HTMLElement|null}}){
+export function ModalFrame({open,onClose,label,children,placement='center',sheet=false,dismissible=true,className='',testId,initialFocusRef,onPresented}:{open:boolean;onClose:()=>void;label:string;children:ReactNode;placement?:'center'|'side';sheet?:boolean;dismissible?:boolean;className?:string;testId?:string;initialFocusRef?:{current:HTMLElement|null};onPresented?:()=>void}){
   const [mounted,setMounted]=useState(false),dialog=useRef<HTMLDialogElement|null>(null),closeRef=useRef(onClose),canClose=useRef(dismissible);
   closeRef.current=onClose;canClose.current=dismissible;
+  const presentedRef=useRef(onPresented);presentedRef.current=onPresented;
   const viewport=useDrawerViewport(open&&mounted,placement==='side'?'panel':'dialog');
   const bind=useCallback((node:HTMLDialogElement|null)=>{dialog.current=node;viewport(node);},[viewport]);
   useBackLayer(open,()=>{if(canClose.current)closeRef.current();else return false;});
@@ -20,6 +21,7 @@ export function ModalFrame({open,onClose,label,children,placement='center',sheet
     const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
     node.autofocus=true;
     if(!node.open)node.showModal();
+    presentedRef.current?.();
     (initialFocusRef?.current??node.querySelector<HTMLElement>('[data-dialog-initial-focus]')??node).focus({preventScroll:true});
     return()=>{if(node.open)node.close();if(previous?.isConnected)previous.focus({preventScroll:true});};
   },[open,mounted,placement,initialFocusRef]);

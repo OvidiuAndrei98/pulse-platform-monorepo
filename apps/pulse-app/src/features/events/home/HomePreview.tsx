@@ -1,5 +1,6 @@
 "use client";
 
+import { isEventLive } from '@packages/app-core/events/live';
 import { Bookmark, MapPin } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -88,7 +89,7 @@ function PreviewCard({ item, layout, active, user, now, favorite, onMetric }: {
     catch { setFailed(true); } finally { setSaving(false); }
   };
   const wide = layout === "wide";
-  const live = Date.parse(event.startTime) <= now && now < Date.parse(event.endTime);
+  const live = isEventLive(event,now);
   const date = formatEventDateShort(event.startTime) + " · " + formatEventTime(event.startTime);
   const distance = item.distanceKm == null ? null : new Intl.NumberFormat(i18n.language, {
     style: "unit", unit: item.distanceKm < 1 ? "meter" : "kilometer", unitDisplay: "short", maximumFractionDigits: item.distanceKm < 1 ? 0 : 1,

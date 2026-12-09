@@ -172,6 +172,7 @@ export default function MePage() {
                   {t("userProfile.memberSince", { year: 2026 })}
                 </div>
               </div>
+              {!isOrganizer && <ProfileConnectionQr compact />}
             </header>
 
             {!isOrganizer && validationEvents.length > 0 && (
@@ -196,7 +197,6 @@ export default function MePage() {
               </Link>
             )}
 
-            {!isOrganizer && <ProfileConnectionQr />}
             <WardrobeCard />
 
             {/* Securitatea pe Desktop */}

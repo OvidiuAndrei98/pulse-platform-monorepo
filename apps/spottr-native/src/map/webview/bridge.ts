@@ -1,6 +1,6 @@
 import { validCoordinate, type Coordinate, type Point } from '@packages/app-core/maps/geometry';
 
-export type WebMapEvent = Coordinate & { id: string; title: string; live: boolean };
+export type WebMapEvent = Coordinate & { id: string; title: string; live: boolean; startTime?:string; endTime?:string; status?:string };
 export type WebMapState = {
   events: WebMapEvent[];
   center: Coordinate;
@@ -13,7 +13,7 @@ export type WebMapState = {
   iosEventPins?: true;
   pinMotionActive?: boolean;
   label: string;
-  clusterLabel: string;
+  clusterLabel: string; clusterLiveLabel?: string; liveLabel?: string;
 };
 export type WebMapMessage =
   | { type: 'ready' }

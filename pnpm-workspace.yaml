@@ -34,7 +34,7 @@ packageExtensions:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-  'react-native-screens@4.30.1':
+  'react-native-screens@~4.31.0':
     peerDependencies:
       '@types/react': '*'
     peerDependenciesMeta:
@@ -56,26 +56,30 @@ allowBuilds:
 patchedDependencies:
   '@gorhom/bottom-sheet@5.2.14': patches/@gorhom__bottom-sheet@5.2.14.patch
 minimumReleaseAgeExclude:
-  - '@expo/cli@58.1.19'
+  - '@expo/cli@58.1.19 || 58.1.24'
   - '@expo/config-plugins@58.0.12'
   - '@expo/config@58.0.11'
   - '@expo/env@2.5.4'
   - '@expo/fingerprint@0.21.9'
   - '@expo/inline-modules@0.2.9'
   - '@expo/local-build-cache-provider@58.0.11'
-  - '@expo/log-box@58.0.15'
-  - '@expo/metro-config@58.0.21'
+  - '@expo/log-box@58.0.15 || 58.0.16'
+  - '@expo/metro-config@58.0.21 || 58.0.26'
   - '@expo/prebuild-config@58.0.19'
-  - '@expo/router-server@58.0.21'
-  - babel-preset-expo@58.0.24
+  - '@expo/router-server@58.0.21 || 58.0.26'
+  - babel-preset-expo@58.0.24 || 58.0.29
   - expo-asset@58.0.20
   - expo-constants@58.0.15
   - expo-modules-autolinking@58.0.17
   - expo-modules-core@58.0.30
   - expo-modules-jsi@58.0.22
-  - expo@58.0.23
-  - '@expo/ui@58.0.27'
+  - expo@58.0.23 || 58.1.2
+  - '@expo/ui@58.0.27 || 58.1.1'
   - expo-notifications@58.1.8
   - expo-sharing@58.0.22
   - expo-splash-screen@58.0.13
   - react-native-safe-area-context@5.11.1
+  - '@expo/metro-file-map@58.0.9'
+  - expo-file-system@58.0.17
+  - expo-secure-store@58.0.4
+  - expo-status-bar@58.0.6

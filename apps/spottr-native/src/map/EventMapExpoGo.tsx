@@ -46,14 +46,15 @@ export function EventMapExpoGo(props: EventMapProps) {
   }, []);
   const state = useMemo<WebMapState>(() => ({
     events: props.events.filter(event => validCoordinate(event as Coordinate)).map(event => ({
-      id: event.id, title: event.title, latitude: event.latitude!, longitude: event.longitude!, live: isLive(event),
+      id: event.id, title: event.title, latitude: event.latitude!, longitude: event.longitude!, live: isLive(event,props.now), startTime:event.startTime,endTime:event.endTime,status:event.status,
     })),
     center: props.center, zoom: props.zoom, selected: props.selected, location: props.location,
     attributionBottom: props.attributionBottom ?? 112, focus: props.focus ?? null, reducedMotion,
-    ...(Platform.OS === 'ios' ? { iosEventPins: true as const, pinMotionActive } : {}),
+    iosEventPins: true as const, pinMotionActive,
+    liveLabel:copy('common.liveNow'),clusterLiveLabel:copy('eventMap.clusterLive',{count:'{count}',liveCount:'{liveCount}'}),
     label: copy('eventMap.map'), clusterLabel: copy('eventMap.cluster', { count: '{count}' }),
   }), [props.events, props.center.latitude, props.center.longitude, props.zoom, props.selected, props.location,
-    props.attributionBottom, props.focus?.id, props.focus?.revision, reducedMotion, pinMotionActive, copy]);
+    props.attributionBottom, props.focus?.id, props.focus?.revision, reducedMotion, pinMotionActive, props.now, copy]);
   const serialized = JSON.stringify(state), message = useRef(serialized);
   message.current = serialized;
   useEffect(() => { if (ready.current) web.current?.postMessage(serialized); }, [serialized]);

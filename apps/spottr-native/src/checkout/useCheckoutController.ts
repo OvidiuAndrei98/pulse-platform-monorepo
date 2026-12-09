@@ -74,24 +74,23 @@ export function useCheckoutController({ route, navigation }: Props) {
   }, [eventId, token, user?.id, ready, controller]);
   const browser = useRef<ReturnType<typeof preparePaymentBrowser> | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; browser.current?.dispose(); }; }, []);
-  usePreventRemove(busy, () => {});
+  usePreventRemove(busy && !returned, () => {});
   useEffect(() => { navigation.setOptions({ gestureEnabled: !busy }); }, [busy, navigation]);
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [step]);
   useEffect(() => {
-    if (!returned || busy) return;
-    setReturned(null);
+    if (!returned) return;
     const entry = returned.nativeOrderId ? getNativePayment(returned.nativeOrderId, eventId, token) : undefined;
     // presentAndResolveNativePayment already verified this result with the API.
     // The SDK's successful UI outcome alone never reaches this branch.
     if (entry?.status === 'completed') {
       purchaseCompletion.confirm({ status: entry.status, orderId: entry.session.orderId }, eventId, token);
       for (const key of ['tickets', 'orders', 'event', 'event-social', 'event-friends', 'social-feed', 'notifications']) void queryClient.invalidateQueries({ queryKey: [key] });
-      haptic('success');
       returnToEvent(navigation, eventId);
       return;
     }
-    navigation.navigate('CheckoutReturn', { eventId, ...returned });
-  }, [returned, busy, navigation, eventId, token]);
+    purchaseCompletion.begin(eventId, token, returned);
+    returnToEvent(navigation, eventId);
+  }, [returned, navigation, eventId, token]);
   useEffect(() => {
     if (!user) return;
     let active = true;
@@ -105,7 +104,7 @@ export function useCheckoutController({ route, navigation }: Props) {
   }, [user?.id]);
   const totals = event ? checkoutTotals(event, quantities, promo.applied?.discountPercent) : null;
   const available = !!event && validPaidSelection(event, quantities, user?.id, now);
-  const blocked = busy || reservation.busy || !!outingRecovery || billingLoading || query.isFetching || query.isError || !available || promo.validating || !!(promo.code && !promo.applied);
+  const blocked = busy || !!returned || reservation.busy || !!outingRecovery || billingLoading || query.isFetching || query.isError || !available || promo.validating || !!(promo.code && !promo.applied);
   const fields = attempted ? getInvoiceFieldErrors(details) : {};
   const emailError = attempted ? checkoutEmailError(email) : null;
   const changeStep = (value: number) => { if (pending.current) return; Keyboard.dismiss(); if (value !== step) haptic("selection"); setStep(value); };

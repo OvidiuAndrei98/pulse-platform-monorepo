@@ -10,7 +10,7 @@ test('social empty and malformed responses cannot crash list rendering', () => {
   assert.deepEqual(parseFeed([null, activity({activityType:'unknown'}), activity({occurredAt:'bad'}), activity({eventStartTime:undefined}), activity({eventTitle:null})]), []);
 });
 test('friends are deduplicated by identity and optional malformed text is ignored', () => {
-  assert.deepEqual(parseFriends([{id:'a',username:'Old'}, {id:'a',username:'Alex',avatarUrl:null,bio:[]}, {id:'b',username:'Bea',bio:'Techno'}]), [{id:'a',username:'Alex',avatarUrl:undefined,bio:undefined},{id:'b',username:'Bea',avatarUrl:undefined,bio:'Techno'}]);
+  assert.deepEqual(parseFriends([{id:'a',username:'Old'}, {id:'a',username:'Alex',avatarUrl:null,bio:[]}, {id:'b',username:'Bea',bio:'Techno'}]), [{id:'a',username:'Alex',avatarUrl:undefined,bio:undefined,friendRequestId:undefined},{id:'b',username:'Bea',avatarUrl:undefined,bio:'Techno',friendRequestId:undefined}]);
 });
 test('original feed grouping chooses a ticket over RSVP without duplicating a friend', () => {
   const rows = parseFeed([activity(), activity({activityType:'friend_ticket',occurredAt:'2026-10-07T19:00:00Z'}), activity({actorId:'friend-b',actorUsername:'Bea'})]);

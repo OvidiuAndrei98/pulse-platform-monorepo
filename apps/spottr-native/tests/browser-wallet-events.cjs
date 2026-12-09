@@ -110,7 +110,7 @@ withBrowser(async ({call,evaluate,until,click,delay,capture,onCDPEvent})=>{
       const profile=()=>go('/users/me?qa=surfaces');
       const settingsPanel=native?el('profile-account-settings'):`${el('profile-account-heading')}?.nextElementSibling`;
       const supportPanel=native?el('profile-support-settings'):`${el('profile-support-heading')}?.nextElementSibling`;
-      const quick=native?el('profile-quick-connect'):`Array.from(document.querySelectorAll('button')).find(e=>e.getClientRects().length&&e.textContent.trim()==='My code')`;
+      const quick=el('profile-quick-connect');
       const quickSheet=native?el('quick-connect-sheet'):sheet('[data-connection-sheet]');
       await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
       await profile();await until(settingsPanel,60000);

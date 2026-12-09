@@ -119,6 +119,9 @@ export function mapCardPresentation(progress: number, cardWidth: number, cardHei
     coverScale,
     settleScale,
     artworkOpacity,
+    // The artwork makes the glass surface solid. Fade only the added cast
+    // shadow with that same material progression, including drag reversals.
+    shadowOpacity: smoothstep(.10, .90, artworkOpacity),
     detailsOpacity,
     // Text shares the artwork transform and multiplies its parent's opacity.
     detailsWithinArtwork: artworkOpacity > 0 ? Math.min(1, detailsOpacity / artworkOpacity) : 0,

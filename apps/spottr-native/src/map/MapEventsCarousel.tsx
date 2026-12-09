@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ViewInstance, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { cancelAnimation, runOnJS, runOnUI, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { cancelAnimation, runOnJS, runOnUI, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { carouselAxis, carouselCardTap, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_CARD_SETTLE_LIMIT, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
 import { continuousCornerPath } from '@packages/app-core/navigation/continuousCornerPath';
 import { attachMapCarouselPointer, type MapCarouselPointerCallbacks } from '@packages/browser-core/maps/carouselPointer';
@@ -12,10 +13,11 @@ import { TabBarSurfaceFallback } from '../navigation/TabBarSurfaceFallback';
 import { useReducedMotionPreference } from '../ui/useReducedMotionPreference';
 import { mapTraceEnvironment, nextMapTraceInstance, traceFlatMapSurface, traceMapTransitions, writeMapTrace } from './mapTransitionTrace';
 
-import { MapCarouselDetails, MapCarouselPhoto, MapCarouselPillLabel as PillLabel, styles, type MapCarouselProps } from './mapCarouselVisuals';
+import { MAP_CAROUSEL_SHADOW_SPACE, MapCarouselDetails, MapCarouselPhoto, MapCarouselPillLabel as PillLabel, styles, type MapCarouselProps } from './mapCarouselVisuals';
 
 const isWeb = Platform.OS === 'web';
 const AnimatedGlassSurface = Animated.createAnimatedComponent(GlassSurface);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 const continuous = Platform.OS === 'ios' && !Platform.isPad && !Platform.isTV;
 const webIPhone = isWeb && typeof navigator !== 'undefined' && isIPhoneBrowser(navigator.userAgent);
 const corner = continuous ? { borderCurve: 'continuous' as const } : undefined;
@@ -335,6 +337,7 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
     };
   });
   const materialCorners = useAnimatedStyle(() => ({ borderRadius: presentation.value.radius }));
+  const materialShadow = useAnimatedStyle(() => ({ borderRadius: presentation.value.radius, opacity: presentation.value.shadowOpacity }));
   const fallbackMaterial = useAnimatedStyle(() => {
     const { width, height, radius, artworkOpacity } = presentation.value;
     return {
@@ -351,8 +354,10 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   const cards = carouselRailWindow(events.length, clampCarousel(windowIndex, 0, last), activeIndex);
 
   const module = <View ref={root} collapsable={false} pointerEvents="box-none" testID="map-events-tray"
-      style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom, height: height + Math.ceil(height * MAP_CARD_SETTLE_LIMIT) }]}>
+      style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom: bottom - MAP_CAROUSEL_SHADOW_SPACE, height: height + Math.ceil(height * MAP_CARD_SETTLE_LIMIT) + 2 * MAP_CAROUSEL_SHADOW_SPACE }]}>
+      <View pointerEvents="box-none" testID="map-events-stage" style={styles.stage}>
       <Animated.View pointerEvents="none" aria-hidden style={[styles.materialFrame, corner, materialFrame]}>
+        <Animated.View testID="map-carousel-shadow" pointerEvents="none" aria-hidden style={[styles.shadow, corner, materialShadow]} />
         {nativeGlass ? <AnimatedGlassSurface testID="map-carousel-material" interactive={false} style={[StyleSheet.absoluteFill, materialCorners, corner]} />
           : <Animated.View testID="map-carousel-material" style={[styles.material, corner, solid || traceFlatMapSurface ? styles.solidMaterial : isWeb && webGlass, fallbackMaterial]}>
             {!solid && !traceFlatMapSurface && !isWeb && <TabBarSurfaceFallback style={StyleSheet.absoluteFill} />}
@@ -381,6 +386,7 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
         </Pressable>
       </Animated.View>
       {measureLabel}
+      </View>
     </View>;
   return isWeb ? module : <GestureDetector gesture={pan}>{module}</GestureDetector>;
 }
@@ -431,19 +437,19 @@ function MapCard({ event, index, selected, progress, presentation, position, foc
     borderRadius: bounds.value.borderRadius,
   }));
   const neighborShadow = useAnimatedStyle(() => ({
-    opacity: index === focal.value ? 0 : 1,
+    opacity: index === focal.value ? 0 : presentation.value.shadowOpacity,
     borderRadius: bounds.value.borderRadius,
   }));
   const a11y = selected && !collapsed;
   return <Animated.View pointerEvents="box-none" style={[styles.slot, { width: cardWidth, height, left: MAP_CARD_PADDING }, frame]}>
     <Animated.View pointerEvents="box-none" style={[styles.shell, corner, shell]}>
-      <Animated.View pointerEvents="none" style={[styles.shadow, corner, neighborShadow]} />
+      <Animated.View testID={`map-card-shadow-${event.id}`} pointerEvents="none" style={[styles.shadow, corner, neighborShadow]} />
       <Animated.View style={[styles.mask, corner, clip]} pointerEvents="box-none">
         <Animated.View pointerEvents="none" aria-hidden testID={`map-card-content-${event.id}`}
           style={[styles.content, { width: cardWidth, height }, content]}>
           <MapCarouselPhoto uri={event.bannerUrl} />
           <Animated.View testID={`map-card-copy-${event.id}`} style={[styles.copy, details]}>
-            <MapCarouselDetails title={event.title} date={date} location={location} />
+            <MapCarouselDetails event={event} title={event.title} date={date} location={location} />
           </Animated.View>
         </Animated.View>
         <Pressable testID={'map-event-card-' + event.id} focusable={a11y} tabIndex={a11y ? 0 : -1}
@@ -472,8 +478,21 @@ function MapCard({ event, index, selected, progress, presentation, position, foc
           onFocus={() => { setFocused(true); onKeyboardFocus(true); }} onBlur={() => { setFocused(false); onKeyboardFocus(false); }} onPress={onOpen}
           style={[styles.cardAction, pointerStyle, isWeb && focused && styles.focus]}>
         </Pressable>
-        <Animated.View pointerEvents="none" style={[styles.rim, corner, clip, rimOpacity]} />
+        <Animated.View pointerEvents="none" style={[styles.rim, corner, webIPhone && styles.vectorRim, rimOpacity]}>
+          {webIPhone && <IPhoneWebRim bounds={bounds} />}
+        </Animated.View>
       </Animated.View>
     </Animated.View>
   </Animated.View>;
+}
+
+/** CSS borders are circular even under a squircle clip. Use the same continuous
+ * geometry as the photo mask, inset half the existing 1px web stroke. */
+function IPhoneWebRim({ bounds }: { bounds: SharedValue<{ width: number; height: number; borderRadius: number }> }) {
+  const path = useAnimatedProps(() => ({
+    d: continuousCornerPath(bounds.value.width - 1, bounds.value.height - 1, bounds.value.borderRadius - .5),
+  }));
+  return <Svg width="100%" height="100%" pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
+    <AnimatedPath animatedProps={path} transform="translate(.5 .5)" fill="none" stroke="#ffffff35" strokeWidth={1} />
+  </Svg>;
 }

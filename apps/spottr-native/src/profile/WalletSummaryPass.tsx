@@ -35,7 +35,7 @@ export const WalletSummaryPass = React.memo(function WalletSummaryPass({group,no
       </Svg>
     </View>
     <View style={s.body}>
-      <View style={s.top}><Wordmark/>
+      <View style={s.top}><Wordmark width={93}/>
         {ready===count&&<Text style={s.ready}>{copy('wallet.ready')}</Text>}
       </View>
       <View style={s.info}>

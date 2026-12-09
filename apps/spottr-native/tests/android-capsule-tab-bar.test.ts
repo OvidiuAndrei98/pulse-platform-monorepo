@@ -11,7 +11,7 @@ import * as geometry from '../src/navigation/tabCapsuleGeometry';
 const elements = (node: any): any[] => Array.isArray(node) ? node.flatMap(elements)
   : React.isValidElement(node) ? [node, ...elements((node.props as any).children)] : [];
 
-function mount(activeIndex = 0, prevented = false, onSelectTab?: (name: string) => void, platform = 'android') {
+function mount(activeIndex = 0, prevented = false, onSelectTab?: (name: string) => void, platform = 'android', viewportWidth = 390) {
   const slots: any[] = [], effects: (() => void)[] = [], events: any[] = [], navigations: any[] = [];
   let cursor = 0, tree: any;
   const react = { ...React,
@@ -28,7 +28,7 @@ function mount(activeIndex = 0, prevented = false, onSelectTab?: (name: string) 
     navigation: { emit: (event: any) => { events.push(event); return { defaultPrevented: prevented }; }, navigate: (...args: any[]) => navigations.push(args) },
   };
   const deps: Record<string, any> = {
-    react, 'react-native': { View: 'View', Pressable: 'Pressable', Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390 }), StyleSheet: {
+    react, 'react-native': { View: 'View', Pressable: 'Pressable', Platform: { OS: platform }, useWindowDimensions: () => ({ width: viewportWidth }), StyleSheet: {
       create: (styles: any) => styles, absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
     } },
     '@packages/app-core/navigation/mainTabs': { MAIN_TAB_LABELS },
@@ -52,8 +52,18 @@ function mount(activeIndex = 0, prevented = false, onSelectTab?: (name: string) 
   };
 }
 
+test('Android limits the frame containing both the mask and surface at every viewport width', () => {
+  for (const width of [320, 390, 430, 600, 767, 768, 1000]) {
+    const ui = mount(0, false, undefined, 'android', width);
+    const frame = ui.tree().props.children[0];
+    assert.equal(frame.props.style?.width, '100%', 'The frame can fit screens narrower than the cap');
+    assert.equal(frame.props.style?.maxWidth, 360);
+    assert.equal(frame.props.children.type, 'Mask', 'The mask is constrained to the same width as the surface');
+  }
+});
+
 test('Android keeps the wide capsule, even icon spacing and separate touch cells at every position', () => {
-  for (const width of [280, 350, 390, 728]) for (let index = 0; index < 5; index++) {
+  for (const width of [280, 350, 360]) for (let index = 0; index < 5; index++) {
     const ui = mount(index); ui.measure(width);
     const bar = Object.assign({}, ...ui.find('tab-bar').props.style), indicator = Object.assign({}, ...ui.indicator().props.style);
     assert.equal(bar.height, 62); assert.equal(bar.padding, 4);

@@ -95,6 +95,26 @@ test('the cover fades in early and the pill label yields before the event detail
   }
 });
 
+test('the cast shadow follows surface opacity, stays absent on glass and clamps through overshoot', () => {
+  for (const reduced of [false, true]) {
+    let previous = 0;
+    for (let step = -10; step <= 120; step++) {
+      const { artworkOpacity, shadowOpacity } = mapCardPresentation(step / 100, 330, 160, 118, 44, reduced);
+      assert.ok(Number.isFinite(shadowOpacity) && shadowOpacity >= 0 && shadowOpacity <= 1, 'shadow alpha stays bounded');
+      if (artworkOpacity <= .1) assert.equal(shadowOpacity, 0, 'transparent glass casts no added card shadow');
+      if (artworkOpacity >= .9) assert.equal(shadowOpacity, 1, 'the solid card keeps its existing full shadow');
+      if (artworkOpacity > .2 && artworkOpacity < .8) assert.ok(shadowOpacity > 0 && shadowOpacity < 1, 'shadow already fades during the material transition');
+      assert.ok(shadowOpacity >= previous, 'shadow cannot pulse while opening');
+      previous = shadowOpacity;
+    }
+    const frame = (p: number) => mapCardPresentation(p, 330, 160, 118, 44, reduced).shadowOpacity;
+    const opening = [.1, .2, .3, .4, .5].map(frame);
+    assert.deepEqual([.5, .4, .3, .2, .1].map(frame).reverse(), opening, 'reversing uses the same visual values');
+    assert.equal(frame(0), 0);
+    assert.equal(frame(1.08), 1);
+  }
+});
+
 test('the uniformly scaled artwork covers both axes of the changing contour', () => {
   for (const [width, height, pillWidth, pillHeight] of [[500, 160, 120, 44], [330, 160, 118, 44], [485, 215, 108, 58]]) {
     for (const reduced of [false, true]) {

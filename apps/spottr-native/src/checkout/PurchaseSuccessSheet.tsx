@@ -1,7 +1,7 @@
 import { openAccountPage } from '../navigation/accountNavigation';
 import { AccentPressable } from '../ui/AccentPressable';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,13 +22,16 @@ import { acknowledgeNativePayment, getNativePayment } from './nativePayment';
 import { purchaseCompletion, ticketsForPurchase, type PurchaseCompletion } from './purchaseCompletion';
 import { verifyTicketDelivery } from './ticketDelivery';
 import {ActionButton as UIActionButton} from '../ui/ActionButton';
+import { CheckoutResultContent } from '../screens/CheckoutReturnScreen';
+import { resultPresentation } from './resultPresentation';
+import { haptic } from '../ui/haptics';
 
 /** Render inside the original event, after checkout leaves the native stack. */
 export function PurchaseSuccessHost({ eventId }: { eventId: string }) {
   const { controller } = useAuth('account'), focused = useIsFocused();
   const receipt = useSyncExternalStore(purchaseCompletion.subscribe, purchaseCompletion.getSnapshot, () => null);
   if (!focused || !receipt || receipt.eventId !== eventId || receipt.owner !== controller.getToken()) return null;
-  return <PurchaseSuccessSheet key={receipt.orderId ?? eventId} receipt={receipt} />;
+  return <PurchaseSuccessSheet key={eventId} receipt={receipt} />;
 }
 
 function PurchaseSuccessSheet({ receipt }: { receipt: PurchaseCompletion }) {
@@ -36,14 +39,42 @@ function PurchaseSuccessSheet({ receipt }: { receipt: PurchaseCompletion }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
   const safe = useSafeAreaInsets(), { height, fontScale } = useWindowDimensions();
   const [group, setGroup] = useState<UserTicket[] | null>(null);
-  const query = useTickets(!!user, !!group);
+  const query = useTickets(!!user && !receipt.verification, true);
+  const [presented, setPresented] = useState(false), [rendered, setRendered] = useState(false);
+  const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  const consumed = useRef(false), feedback = useRef(false), resultStatus = useRef('checking');
+  const currentTickets = ticketsForPurchase(query.data ?? [], receipt);
+  const final = !receipt.verification && (!user || currentTickets.length > 0);
   const [closing, setClosing] = useState(false), [loading, setLoading] = useState(false), [failed, setFailed] = useState(false);
   const action = useRef<'dismiss' | 'ticket' | 'all' | 'register'>('dismiss'), nextTickets = useRef<UserTicket[]>([]), busy = useRef(false), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const current = () => alive.current && controller.getToken() === receipt.owner && purchaseCompletion.getSnapshot() === receipt;
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => setForeground(state === 'active'));
+    return () => subscription.remove();
+  }, []);
+  useEffect(() => { setRendered(final); }, [final]);
+  useEffect(() => {
+    // A rendered success alone is insufficient: the real sheet must have reached
+    // its visible snap point, its event is focused, and Stripe has left the stack.
+    if (!final || !presented || !rendered || !foreground || closing || !current() || consumed.current) return;
+    consumed.current = true;
+    if (!feedback.current) { feedback.current = true; haptic('success'); }
+    void (async () => {
+      for (const identity of [receipt.orderId, receipt.sessionId].filter((id): id is string => !!id)) {
+        await resultPresentation.mark(user?.id ?? null, identity, 'seen');
+      }
+      const entry = receipt.orderId ? getNativePayment(receipt.orderId, receipt.eventId, receipt.owner) : undefined;
+      if (entry) await acknowledgeNativePayment(entry);
+    })().catch(() => { consumed.current = false; });
+  }, [final, presented, rendered, foreground, closing, receipt, user?.id]);
   const finish = () => {
     const entry = receipt.orderId ? getNativePayment(receipt.orderId, receipt.eventId, receipt.owner) : undefined;
-    if (entry) void acknowledgeNativePayment(entry).catch(() => undefined);
+    if (!final && !['failed','refunded','cancelled'].includes(resultStatus.current)) {
+      for (const identity of [receipt.orderId, receipt.sessionId].filter((id): id is string => !!id)) {
+        void resultPresentation.mark(user?.id ?? null, identity, 'deferred').catch(() => undefined);
+      }
+    } else if (consumed.current && entry) void acknowledgeNativePayment(entry).catch(() => undefined);
     purchaseCompletion.dismiss(receipt);
   };
   const close = () => {
@@ -57,6 +88,13 @@ function PurchaseSuccessSheet({ receipt }: { receipt: PurchaseCompletion }) {
     if (closing) return;
     action.current = destination; setClosing(true);
   };
+  useEffect(() => {
+    if (Platform.OS === 'web' || group) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      action.current = 'dismiss'; setClosing(true); return true;
+    });
+    return () => back.remove();
+  }, [group]);
   const openTicket = async () => {
     if (busy.current || closing) return;
     if (!user) { leave('register'); return; }
@@ -78,26 +116,31 @@ function PurchaseSuccessSheet({ receipt }: { receipt: PurchaseCompletion }) {
     } catch { if (current()) setFailed(true); }
     finally { busy.current = false; if (current()) setLoading(false); }
   };
-  const currentTickets = ticketsForPurchase(query.data ?? [], receipt);
   if (group?.length && currentTickets.length) return <TicketSheet tickets={currentTickets} initialId={group[0]!.id} onClose={finish} />;
   const unavailable = !!group;
   // Compact on ordinary phones; allow text to scroll at large accessibility
   // sizes or in landscape rather than clipping either action.
   const sheetHeight = Math.min(0.9, Math.max(440, Math.min(520, height * 0.59)) * Math.max(1, Math.min(fontScale, 1.5)) / height);
   return <View style={StyleSheet.absoluteFill} testID="purchase-success-overlay">
-    <AppSheet open embedded edgeToEdge closing={closing} onClose={close} height={sheetHeight} label={copy('common.close')} testID="purchase-success-sheet">
+    <AppSheet open embedded edgeToEdge closing={closing} onClose={close} onPresented={() => setPresented(true)} onDismissStart={() => {
+      setPresented(false);
+      if (!final && !['failed','refunded','cancelled'].includes(resultStatus.current)) {
+        for (const identity of [receipt.orderId, receipt.sessionId].filter((id): id is string => !!id)) void resultPresentation.mark(user?.id ?? null, identity, 'deferred').catch(() => undefined);
+      }
+    }} height={sheetHeight} label={copy('common.close')} testID="purchase-success-sheet">
+      {receipt.verification ? <CheckoutResultContent embedded onResult={status => { resultStatus.current = status; }} onDefer={finish} route={{ params: { eventId: receipt.eventId, ...receipt.verification } } as never} navigation={navigation as never} /> :
       <AppSheetScrollView style={s.surface} contentContainerStyle={[s.content, { paddingBottom: Math.max(22, safe.bottom + 16) }]} showsVerticalScrollIndicator={false}>
-        <Text accessibilityRole="header" style={s.title}>{copy(unavailable ? 'checkoutResult.ticketUnavailableTitle' : 'checkoutResult.completedTitle')}</Text>
-        <Text accessibilityLiveRegion="polite" style={s.hint}>{copy(unavailable ? 'checkoutResult.ticketUnavailableHint' : user ? 'checkoutResult.sheetSuccessHint' : 'checkoutResult.guestDelivery')}</Text>
-        <View style={s.check}>{unavailable ? <AlertCircle size={64} color={colors.accent} /> : <PaymentSuccessCheck green size={96} />}</View>
+        <Text accessibilityRole="header" style={s.title}>{copy(unavailable ? 'checkoutResult.ticketUnavailableTitle' : final ? 'checkoutResult.completedTitle' : 'checkoutResult.preparingTitle')}</Text>
+        <Text accessibilityLiveRegion="polite" style={s.hint}>{copy(unavailable ? 'checkoutResult.ticketUnavailableHint' : !final ? 'checkoutResult.preparingHint' : !user ? 'checkoutResult.guestDelivery' : currentTickets.length === 1 ? 'checkoutResult.sheetSuccessHint' : 'checkoutResult.sheetSuccessHintPlural')}</Text>
+        <View style={s.check}>{unavailable ? <AlertCircle size={64} color={colors.accent} /> : final ? <PaymentSuccessCheck green size={76} /> : <ActivityIndicator size="large" color={colors.accent} />}</View>
         {failed && <Text accessibilityRole="alert" style={s.error}>{copy('checkoutResult.ticketLoadFailed')}</Text>}
-        <UIActionButton testID="checkout-view-tickets" accessibilityRole="button" accessibilityState={{ busy: loading, disabled: loading || closing }} disabled={loading || closing} onPress={() => unavailable ? leave('all') : void openTicket()} style={s.primary}>
+        <UIActionButton testID={final ? 'checkout-view-tickets' : 'checkout-preparing-tickets'} accessibilityRole="button" accessibilityState={{ busy: loading || !final, disabled: loading || closing || !final }} disabled={loading || closing || !final} onPress={() => unavailable ? leave('all') : void openTicket()} style={s.primary}>
           {loading ? <ActivityIndicator size="small" color="white" /> : <Ticket size={18} color="white" />}
-          <Text style={s.primaryText}>{copy(unavailable ? 'checkoutResult.checkTickets' : loading ? 'common.loading' : !user ? 'auth.createAccount' : failed ? 'feedback.retry' : 'checkoutResult.viewPurchasedTicket')}</Text>
+          <Text style={s.primaryText}>{copy(unavailable ? 'checkoutResult.checkTickets' : !final || loading ? 'common.loading' : !user ? 'auth.createAccount' : failed ? 'feedback.retry' : currentTickets.length === 1 ? 'checkoutResult.viewPurchasedTicket' : 'checkoutResult.viewPurchasedTickets')}</Text>
         </UIActionButton>
         {failed && <Pressable testID="checkout-all-tickets" accessibilityRole="button" onPress={() => leave('all')} style={s.secondary}><Text style={s.secondaryText}>{copy('checkoutResult.checkTickets')}</Text></Pressable>}
         <Pressable testID="checkout-success-dismiss" accessibilityRole="button" onPress={() => leave('dismiss')} style={s.secondary}><Text style={s.secondaryText}>{copy('checkoutResult.backToEvent')}</Text></Pressable>
-      </AppSheetScrollView>
+      </AppSheetScrollView>}
     </AppSheet>
   </View>;
 }

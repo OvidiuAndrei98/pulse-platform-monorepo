@@ -5,6 +5,7 @@ import type { Map as LibreMap } from "maplibre-gl";
 import { useTranslation } from "react-i18next";
 import { carouselIndex, MAP_CARD_HEIGHT } from "@packages/app-core/events/map/carouselGestures";
 import type { Coordinates } from "@packages/app-core/events/types";
+import { useDashboardClock } from '@/features/events/useDashboardClock';
 import { zoomForDistance } from "@packages/app-core/maps/geometry";
 import type { Event } from "@/core/DataProvider";
 import { MapControls } from "@/features/events/map/MapControls";
@@ -51,6 +52,7 @@ export function EventsMapView({
   const mapEvents = useMemo(() => events.filter(event =>
     Number.isFinite(event.latitude) && Number.isFinite(event.longitude) &&
     Math.abs(event.latitude) <= 90 && Math.abs(event.longitude) <= 180), [events]);
+  const now=useDashboardClock(mapEvents);
   const selectedId = selectedIdProp !== undefined ? selectedIdProp : internalId;
   const setSelectedId = useCallback((id: string | null) => {
     if (onSelect) onSelect(id);
@@ -106,7 +108,7 @@ export function EventsMapView({
   const attributionBottom = mobile ? (mapEvents.length ? clearance : 102) : 0;
 
   return <div className={`relative w-full overflow-hidden bg-black ${mapSize}`}>
-    <VectorEventMap events={mapEvents} center={initial.center} zoom={initial.zoom}
+    <VectorEventMap events={mapEvents} now={now} center={initial.center} zoom={initial.zoom}
       selected={mobile ? activeId : selectedId} location={vectorLocation} focus={focus} attributionBottom={attributionBottom}
       onReady={setMap}
       onSelect={id => {
@@ -118,12 +120,12 @@ export function EventsMapView({
       onSelectedPoint={mobile ? () => {} : setPoint}
       onBounds={onBoundsEventsChange}
       onViewport={(center, zoom) => writeNavigationState(navKey, { center: [center.latitude, center.longitude], zoom })}
-      clusterLabel={count => t("eventMap.cluster", { count })} label={t("eventMap.map")}
+      eventLabel={(title,live)=>title+(live?", "+t("common.liveNow"):"")} clusterLabel={(count,liveCount=0)=>t(liveCount?"eventMap.clusterLive":"eventMap.cluster",{count,liveCount})} label={t("eventMap.map")}
       errorLabel={t("feedback.loadFailed")} retryLabel={t("common.retry")} />
     <MapControls onLocate={value => { handleLocation(value); setLocateRevision(value => value + 1); }}
       onZoomIn={() => map?.zoomIn()} onZoomOut={() => map?.zoomOut()} isFullView={isFullView} onToggleFullView={onToggleFullView} />
     {!mobile && selectedEvent && point && <SelectedEventPopup event={selectedEvent} position={point} onClose={() => setSelectedId(null)} onOpen={() => open(selectedEvent)} />}
-    {mobile && mapEvents.length > 0 && <MapEventsCarousel events={mapEvents} activeIndex={activeIndex} initiallyCollapsed={collapsed} pinRevision={pinRevision}
+    {mobile && mapEvents.length > 0 && <MapEventsCarousel events={mapEvents} now={now} activeIndex={activeIndex} initiallyCollapsed={collapsed} pinRevision={pinRevision}
       onCollapsed={setCollapsed} onOpen={open} onClearance={setClearance}
       onSelect={id => {
         if (id === activeId) return;

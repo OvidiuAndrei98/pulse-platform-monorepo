@@ -1,3 +1,5 @@
+import { isEventLive } from '@packages/app-core/events/live';
+import { useDashboardClock } from '@/features/events/useDashboardClock';
 import Image from "next/image";
 import { Clock, MapPin } from "lucide-react";
 import { Event } from "@/core/DataProvider";
@@ -21,6 +23,7 @@ export function EventMapSidebar({
   onOpen: (event: Event) => void;
 }) {
   const { t } = useTranslation();
+  const now=useDashboardClock(events);
   return (
     <aside className="hidden lg:block">
       <div data-nav-scroll="events-map-list" className="h-[calc(100dvh-200px)] space-y-2.5 overflow-y-auto pr-1">
@@ -85,7 +88,7 @@ export function EventMapSidebar({
                   </span>
 
                   {/* Badge Live Status */}
-                  {event.isLive && (
+                  {isEventLive(event,now) && (
                     <EventStatusBadge
                       event={event}
                       compact

@@ -3,7 +3,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { colors } from './theme';
 import { Image } from 'expo-image';
 
-export function Wordmark() { return <Image accessibilityLabel="SPOTTR" source={require('../../assets/spottr-logo-desktop.svg')} style={{ width: 120, height: 20 }} contentFit="contain" draggable={false} />; }
+export function Wordmark({ width = 120 }: { width?: number }) { return <Image accessibilityLabel="SPOTTR" source={require('../../assets/spottr-logo-desktop.svg')} style={{ width, height: width / 6 }} contentFit="contain" draggable={false} />; }
 
 export function Logo({ size = 34 }: { size?: number }) {
   return <Svg width={size} height={size * 318 / 333} viewBox="0 0 333 318" accessibilityLabel="Spottr">

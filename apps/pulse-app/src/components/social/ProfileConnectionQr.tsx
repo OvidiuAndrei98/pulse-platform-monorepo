@@ -116,7 +116,18 @@ export function ProfileConnectionQr({compact=false}:{compact?:boolean}={}) {
 
   return (
     <section className={compact?'contents':'rounded-[26px] border border-white/10 bg-white/[0.03] p-4'}>
-      {compact&&<button type="button" aria-label={t('qr.quickConnect')} onClick={openSheet} className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#19191c] text-white"><QrCode className="h-5 w-5"/></button>}
+      {compact && (
+        <button
+          type="button"
+          data-testid="profile-quick-connect"
+          aria-label={t("qr.quickConnect")}
+          title={t("qr.showOrScan")}
+          onClick={openSheet}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-primary transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <QrCode className="h-5 w-5" aria-hidden="true" />
+        </button>
+      )}
       {/* Layout adaptativ vertical (flex-col) care trece pe orizontal doar pe ecrane mari (xl:flex-row) */}
       {!compact&&<div className="flex flex-col items-start gap-4 xl:flex-row xl:items-center xl:justify-between">
         {/* Container Iconita + Text */}

@@ -330,7 +330,7 @@ async function run() {
       console.log('PASS ticket height, animated dismissal, short/full drag, scroll and tab indicator at '+height+'px');
       continue;
     }
-    const openCode = async () => {await evaluate(`${button('My code')}.click()`);await until("document.querySelector('[role=dialog] img')");};
+    const openCode = async () => {await evaluate(`document.querySelector('[data-testid="profile-quick-connect"]').click()`);await until("document.querySelector('[role=dialog] img')");};
     await openCode();
     await delay(550);
     const connectionFits = `(() => {
@@ -430,7 +430,7 @@ async function run() {
     for (const [width, height] of [[667,375],[844,390],[1280,800]]) {
       await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<768});
       await delay(200);
-      await evaluate(`${button('My code')}.click()`);
+      await evaluate(`document.querySelector('[data-testid="profile-quick-connect"]').click()`);
       await until("document.querySelector('[data-connection-sheet] img')");
       await delay(500);
       for (const mode of ['code','scan']) {

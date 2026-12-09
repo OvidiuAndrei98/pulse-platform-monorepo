@@ -57,6 +57,7 @@ async function main() {
   await call('Emulation.setTouchEmulationEnabled', { enabled: true });
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = window.fetch.bind(window);
+    localStorage.setItem('spottr.home.city.v1', 'Bucuresti');
     window.__unexpectedLinks = [];
     window.open = url => { window.__unexpectedLinks.push(String(url)); return null; };
     window.__sheetInput = [];
@@ -76,7 +77,7 @@ async function main() {
       if (!url.pathname.includes('/api/v1/')) { if (url.origin === location.origin) return original(input, init); throw new Error('Unexpected external request'); }
       if (init?.method && init.method !== 'GET') throw new Error('Gesture QA must not issue mutations');
       const data = url.pathname.endsWith('/promotions/active') || url.pathname.endsWith('/updates') ? [] : url.pathname.endsWith('/events') ? [event, surface, interaction] : url.pathname.endsWith('/social') ? { goingCount: 2, interestedCount: 1 } : url.pathname.includes('/profiles/') ? { id: uuid(2), username: 'Organizer', role: 'organizer', relationship: 'none', followersCount: 0, ticketsSold: 0 } : url.pathname.includes('/users/') ? { id: uuid(2), username: 'Organizer' } : url.pathname.endsWith(uuid(4)) ? interaction : url.pathname.endsWith(uuid(3)) ? surface : event;
-      return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json', 'X-Spottr-Home-City': url.searchParams.get('homeCity') || 'Bucuresti' } });
     };
   }.toString()})();` });
   await call('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
@@ -269,8 +270,8 @@ async function main() {
     title: `Array.from(document.querySelectorAll('[data-testid="event-content"] [dir="auto"]')).find(el=>el.textContent==='Gesture surface event')`,
     description: `Array.from(document.querySelectorAll('[data-testid="event-content"] [dir="auto"]')).find(el=>el.textContent==='Short surface description.')`,
     organizer: `Array.from(document.querySelectorAll('[data-testid="event-content"] [role="button"]')).find(el=>el.textContent.includes('Organized by'))`,
-    tier: `document.querySelector('[data-testid="event-content"] [role="radio"]')`,
-    footer: `Array.from(document.querySelectorAll('[data-testid="event-sheet"] [role="button"]')).find(el=>el.textContent.includes('Continue'))`,
+    tier: `document.querySelector('[data-testid="event-ticket-general-plus"]')`,
+    footer: `document.querySelector('[data-testid="event-continue"]')`,
   };
   for (const origin of ['Explore', 'Home']) {
     await evaluate(`document.querySelector('[data-testid="tab-${origin}"]').click()`);
@@ -302,9 +303,9 @@ async function main() {
   eventTitle = 'Gesture interaction event';
   const interactionTargets = {
     organizer: `Array.from(document.querySelectorAll('[data-testid="event-content"] [role="button"]')).find(el=>el.textContent.includes('Organized by'))`,
-    general: `Array.from(document.querySelectorAll('[data-testid="event-content"] [role="radio"]')).find(el=>el.textContent.includes('General access'))`,
-    vip: `Array.from(document.querySelectorAll('[data-testid="event-content"] [role="radio"]')).find(el=>el.textContent.includes('VIP access'))`,
-    footer: `Array.from(document.querySelectorAll('[data-testid="event-sheet"] [role="button"]')).find(el=>el.textContent.includes('Continue'))`,
+    general: `document.querySelector('[data-testid="event-ticket-general-plus"]')`,
+    vip: `document.querySelector('[data-testid="event-ticket-vip-plus"]')`,
+    footer: `document.querySelector('[data-testid="event-continue"]')`,
   };
   const pointFor = selector => evaluate(`{const r=(${selector}).getBoundingClientRect();({x:r.left+r.width/2,y:r.top+r.height/2})}`);
   const activate = async (selector, input) => {
@@ -344,15 +345,19 @@ async function main() {
   await until(eventButton());
   await open(false);
   const generalTotal = await evaluate(`(${interactionTargets.footer}).textContent`);
-  const selectedTier = selector => `getComputedStyle(${selector}).borderTopColor==='rgb(255, 0, 68)'`;
+  const tierQuantity = name => `Number(document.querySelector('[data-testid="event-ticket-${name}-quantity"]').textContent)`;
+  const chooseTier = async (name, input) => {
+    const other = name === 'general' ? 'vip' : 'general';
+    if (await evaluate(tierQuantity(other))) await activate(`document.querySelector('[data-testid="event-ticket-${other}-minus"]')`, input);
+    if (!await evaluate(tierQuantity(name))) await activate(interactionTargets[name], input);
+    await until(`${tierQuantity(name)}===1 && ${tierQuantity(other)}===0`);
+  };
   for (const input of ['mouse', 'touch', 'keyboard']) {
     await assertOrganizer(interactionTargets.organizer, input);
-    await activate(interactionTargets.vip, input);
-    await until(selectedTier(interactionTargets.vip));
-    assert.equal(await evaluate(selectedTier(interactionTargets.general)), false);
+    await chooseTier('vip', input);
+    assert.equal(await evaluate(tierQuantity('general')), 0);
     assert.notEqual(await evaluate(`(${interactionTargets.footer}).textContent`), generalTotal, 'Choosing VIP must update the purchase total');
-    await activate(interactionTargets.general, input);
-    await until(selectedTier(interactionTargets.general));
+    await chooseTier('general', input);
     assert.equal(await evaluate(`(${interactionTargets.footer}).textContent`), generalTotal);
     await activate(interactionTargets.footer, input);
     await until(`document.querySelector('[data-testid="checkout-screen"]')`);
@@ -389,10 +394,8 @@ async function main() {
     // No animation wait: the next intentional pointer or keyboard action must work.
     await assertOrganizer(interactionTargets.organizer, input);
     await settled();
-    await activate(interactionTargets.vip, input);
-    await until(selectedTier(interactionTargets.vip));
-    await activate(interactionTargets.general, input);
-    await until(selectedTier(interactionTargets.general));
+    await chooseTier('vip', input);
+    await chooseTier('general', input);
     console.log(`PASS immediate ${input} activation after a short drag`);
   }
   await evaluate(`document.querySelector('[data-testid="sheet-handle"]').click()`);

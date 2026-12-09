@@ -4,6 +4,8 @@ import * as Location from 'expo-location';
 import { Clock, LocateFixed, Minus, Plus, X } from 'lucide-react-native';
 import { EventMap } from './EventMap';
 import { DEFAULT_CENTER, validCoordinate, zoomForDistance, type Coordinate, type Point } from '@packages/app-core/maps/geometry';
+import { useEventClock } from '../data/useEventClock';
+import { nextLiveBoundary } from '@packages/app-core/events/live';
 import { isLive, type Event } from '../data/events';
 import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
@@ -33,6 +35,7 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
   const dimensions = useWindowDimensions(), [width, setWidth] = useState(dimensions.width);
   const [collapsed,setCollapsed]=useState(false);
   const mapEvents = useMemo(() => events.filter(event => validCoordinate(event as Coordinate)), [events]);
+  const now=useEventClock(undefined,nextLiveBoundary(mapEvents,Date.now()));
   const carousel = Platform.OS !== 'web' || dimensions.width < 768;
   const previousIndex = useRef(0);
   const activeIndex = carouselIndex(mapEvents, selected, previousIndex.current);
@@ -101,7 +104,7 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
   };
   const event = events.find(row => row.id === selected), previewWidth = Math.min(width - 32, width >= 768 ? 320 : 304);
   return <View testID="events-map-panel" onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ flex: 1, overflow: 'hidden', backgroundColor: '#030604' }}>
-    <EventMap key={mapAttempt} onErrorChange={setMapFailed} events={mapEvents} center={camera.center} zoom={camera.zoom} location={location} selected={carousel ? activeId : selected}
+    <EventMap key={mapAttempt} onErrorChange={setMapFailed} events={mapEvents} now={now} center={camera.center} zoom={camera.zoom} location={location} selected={carousel ? activeId : selected}
       onSelect={id => {
         if (carousel && !id) return;
         if (id && !mapEvents.some(event => event.id === id)) return;
@@ -138,7 +141,7 @@ export function EventsMapPanel({ events, cityCenter, distance, onOpen, loading, 
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: 4 }}><Clock size={14} color="#a1a1aa" /><Text style={{ color: '#a1a1aa', fontSize: 12 }}>{formatEventTime(event.startTime, language)}</Text></View>
           <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
             <Text style={s.badge}>{event.category || copy('events.generalCategory')}</Text>
-            {isLive(event) && <Text style={[s.badge, { color: '#f87171', backgroundColor: '#00000099', borderColor: '#ef44444d' }]}>● {copy('common.liveNow').toUpperCase()}</Text>}
+            {isLive(event,now) && <Text style={[s.badge, { color: '#f87171', backgroundColor: '#00000099', borderColor: '#ef44444d' }]}>● {copy('common.liveNow').toUpperCase()}</Text>}
           </View>
         </View>
       </View>

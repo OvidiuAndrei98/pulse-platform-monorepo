@@ -3,8 +3,10 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronUp, Layers } from 'lucide-react-native';
-import { MAP_CARD_HEIGHT } from '@packages/app-core/events/map/carouselGestures';
+import { MAP_CARD_HEIGHT, MAP_CARD_SETTLE_LIMIT } from '@packages/app-core/events/map/carouselGestures';
 import type { Event } from '../data/events';
+import { useEventClock } from '../data/useEventClock';
+import { isLive } from '../data/events';
 import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
 import { EventImage } from '../ui/common';
@@ -28,6 +30,12 @@ export function mapCarouselHeight(fontScale: number) {
   return MAP_CARD_HEIGHT + Math.ceil(Math.max(0, fontScale - 1) * 112);
 }
 
+const shadowBlur = 14, shadowY = 4;
+// Three Gaussian sigmas, including the offset and the opening settle scale.
+// Only the drawing viewport grows; the stage keeps its old map coordinates.
+export const MAP_CAROUSEL_SHADOW_SPACE = Math.ceil((shadowBlur * 1.5 + Math.abs(shadowY)) * (1 + MAP_CARD_SETTLE_LIMIT));
+const cardShadow = `0 ${shadowY}px ${shadowBlur}px rgba(0,0,0,0.288)`;
+
 export function MapCarouselPillLabel({ label }: { label: string }) {
   return <View style={styles.label}>
     <Layers size={16} color="#e2e2e7" />
@@ -50,21 +58,24 @@ export const MapCarouselPhoto = memo(function MapCarouselPhoto({ uri, avoidWorkl
   </>;
 });
 
-export function MapCarouselDetails({ title, date, location }: { title: string; date: string; location?: string | null }) {
+export function MapCarouselDetails({ title, date, location, event }: { title: string; date: string; location?: string | null;event?:Event }) {
+  const now=useEventClock(event);
   return <>
     <Text numberOfLines={2} style={styles.title}>{title}</Text>
-    <Text numberOfLines={1} style={styles.date}>{date}</Text>
+    <Text numberOfLines={2} style={styles.date}>{event&&isLive(event,now)&&<Text testID="map-card-live" style={{color:"#fff",fontWeight:"600"}}>{'LIVE NOW \u00b7 '}</Text>}{date}</Text>
     {!!location && <Text numberOfLines={1} style={styles.location}>{location}</Text>}
   </>;
 }
 
 export const styles = StyleSheet.create({
   tray: { position: 'absolute', overflow: 'hidden' },
+  stage: { position: 'absolute', left: 0, right: 0, top: MAP_CAROUSEL_SHADOW_SPACE, bottom: MAP_CAROUSEL_SHADOW_SPACE, overflow: 'visible' },
   slot: { position: 'absolute', bottom: 0, alignItems: 'center', justifyContent: 'flex-end' },
   shell: { position: 'absolute', bottom: 0, transformOrigin: 'center bottom' },
-  shadow: { ...StyleSheet.absoluteFill, boxShadow: '0 4px 14px #0008' },
+  shadow: { ...StyleSheet.absoluteFill, boxShadow: cardShadow },
+  castShadow: { boxShadow: cardShadow },
   mask: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
-  materialFrame: { position: 'absolute', bottom: 0, transformOrigin: 'center bottom', boxShadow: '0 4px 14px #0008' },
+  materialFrame: { position: 'absolute', bottom: 0, transformOrigin: 'center bottom' },
   material: { ...StyleSheet.absoluteFill, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
   solidMaterial: { backgroundColor: '#1c1c1e' },
   content: { position: 'absolute', alignSelf: 'center', bottom: 0, transformOrigin: 'center bottom', backgroundColor: '#242429' },
@@ -72,7 +83,10 @@ export const styles = StyleSheet.create({
   title: { fontSize: 20, fontWeight: '700', color: '#fff' },
   date: { fontSize: 14, fontWeight: '500', color: '#f0f0f3' },
   location: { fontSize: 13, color: '#d3d3d9' },
-  rim: { ...StyleSheet.absoluteFill, borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff35' },
+  // Clipping selects RN's CALayer border renderer, which honors cornerCurve.
+  // The visible-overflow border renderer builds a circular CG contour instead.
+  rim: { ...StyleSheet.absoluteFill, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff35' },
+  vectorRim: { borderWidth: 0, overflow: 'visible' },
   cardAction: { ...StyleSheet.absoluteFill },
   toggle: { position: 'absolute', bottom: 0, zIndex: 2 },
   togglePress: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 24 },

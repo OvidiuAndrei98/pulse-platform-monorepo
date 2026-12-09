@@ -7,6 +7,7 @@ export type StoredNativePayment = {
   eventId: string;
   accountId: string | null;
   cancelRequested: boolean;
+  presentationVersion?: 2;
 };
 export type PaymentRecoveryStorage = {
   load(accountId: string | null): Promise<StoredNativePayment[]>;
@@ -52,6 +53,7 @@ export function createPaymentRecoveryStore(storage: SecureKeyValue, apiOrigin: s
     // Explicit allowlist excludes bearer tokens, billing details and unknown API fields.
     const { mode, paymentIntentId, paymentIntentClientSecret, stripeAccountId, publishableKey, expiresAt } = parsed;
     return { accountId, eventId: row.eventId!, cancelRequested: row.cancelRequested,
+      ...(row.presentationVersion === 2 ? { presentationVersion: 2 as const } : {}),
       session: { mode, orderId, paymentIntentId, paymentIntentClientSecret, stripeAccountId, publishableKey, expiresAt } };
   }
   return {

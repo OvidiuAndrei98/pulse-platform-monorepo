@@ -1,8 +1,11 @@
 import { Map as LibreMap, Marker, AttributionControl, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
 import { clusterEvents, clusterZoom, radialPositions, validCoordinate, type Coordinate, type Point } from '@packages/app-core/maps/geometry';
+import { isEventLive, nextLiveBoundary } from '@packages/app-core/events/live';
+import { EVENT_MARKER_OFFSET_Y, CLUSTER_MARKER_OFFSET_Y } from '@packages/app-core/maps/eventPin';
+import { installMapMarkerStyles, observeMapMarkerMotion, updateMapMarker } from './markers';
 import darkStyle from '@packages/app-core/events/map/openFreeMapDark.json';
 
-export type MapEvent = { id: string; title: string; latitude?: number | null; longitude?: number | null; startTime?: string; endTime?: string; isLive?: boolean };
+export type MapEvent = { id: string; title: string; latitude?: number | null; longitude?: number | null; startTime?: string; endTime?: string; isLive?: boolean; status?: string };
 export type MapFocus = { id: string; revision: number };
 export type VectorEventMapProps = {
   events: readonly MapEvent[]; center: Coordinate; zoom: number; selected: string | null;
@@ -10,25 +13,17 @@ export type VectorEventMapProps = {
   onSelect: (id: string | null) => void; onViewport: (center: Coordinate, zoom: number) => void;
   onSelectedPoint: (point: Point | null) => void; onBounds?: (ids: string[]) => void;
   onReady?: (map: LibreMap | null) => void; label: string; errorLabel: string; retryLabel: string;
-  clusterLabel: (count: number) => string;
+  now?: number;
+  eventLabel?: (title: string, live: boolean) => string;
+  clusterLabel: (count: number, liveCount?: number) => string;
 };
-
-// Only a constant SVG is constructed. Event names are assigned through DOM
-// attributes, never HTML, and never appear in provider requests.
-function pinIcon() {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>';
-  return svg;
-}
-
 
 /** DOM lifecycle only. React, translation and navigation remain in the platform adapter. */
 export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEventMapProps, setFailed: (failed:boolean) => void) {
   const latest = { get current() { return getProps(); } };
     let disposed = false;
     const markers = new Map<string, Marker>();
-    setFailed(false);
+    setFailed(false); installMapMarkerStyles();
     setWorkerUrl(new URL('/maplibre-worker.mjs', window.location.href).href);
     let map: LibreMap;
     try {
@@ -40,6 +35,8 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
       setFailed(true); node.replaceChildren(); return;
     }
 
+    const motion = observeMapMarkerMotion(node);
+    let liveTimer: ReturnType<typeof setTimeout> | undefined;
     map.addControl(new AttributionControl({ compact: false }), 'bottom-right');
     latest.current.onReady?.(map);
     let selectedCoordinate: Coordinate | undefined;
@@ -58,48 +55,48 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
       const p = latest.current, keep = new Set<string>(), level = map.getZoom();
       const events = p.events.filter(event => validCoordinate(event as Coordinate));
       selectedCoordinate = undefined;
-      const marker = (key: string, coordinate: Coordinate, title: string, selected: boolean, count?: number, live = false, radial = false) => {
+      const now = Date.now();
+      const marker = (key: string, coordinate: Coordinate, title: string, selected: boolean, count?: number, liveCount = 0) => {
         keep.add(key);
         let item = markers.get(key);
         if (!item) {
           const button = document.createElement('button'); button.type = 'button';
-          button.className = count ? 'spottr-map-cluster' : 'spottr-map-pin';
-          if (count) button.textContent = String(count); else button.append(pinIcon());
-          item = new Marker({ element: button, anchor: 'center' }).setLngLat([coordinate.longitude, coordinate.latitude]).addTo(map);
-          markers.set(key, item);
+          updateMapMarker(button,{count,liveCount,selected,label:title});
+          item = new Marker({element:button,anchor:'center',offset:[0,count?CLUSTER_MARKER_OFFSET_Y:EVENT_MARKER_OFFSET_Y],pitchAlignment:'viewport',rotationAlignment:'viewport'})
+            .setLngLat([coordinate.longitude,coordinate.latitude]).addTo(map);
+          markers.set(key,item); motion.observe(button);
         }
         const button = item.getElement() as HTMLButtonElement;
-        button.setAttribute('aria-label', title); button.title = title;
-        button.setAttribute('aria-pressed', String(selected)); button.dataset.selected = String(selected);
-        button.dataset.live = String(live); button.dataset.radial = String(radial);
-        button.dataset.testid = count ? 'map-cluster-'+count : 'map-pin-'+key;
-        button.style.zIndex = selected ? '10' : '1';
-        item.setLngLat([coordinate.longitude, coordinate.latitude]);
+        updateMapMarker(button,{count,liveCount,selected,label:title});
+        button.dataset.testid=count?'map-cluster-'+count:'map-pin-'+key;
+        button.style.zIndex=selected?'10':'1';item.setLngLat([coordinate.longitude,coordinate.latitude]);
         return button;
       };
-      // MapLibre uses a 512px world tile; the shared geometry uses 256px.
-      for (const cluster of clusterEvents(events, level + 1)) {
-        if (cluster.events.length > 1 && level <= 17) {
-          const button = marker('cluster:'+cluster.events.map(e => e.id).sort().join(','), cluster, p.clusterLabel(cluster.events.length), false, cluster.events.length);
-          button.onclick = event => { event.stopPropagation(); map.flyTo({ center: [cluster.longitude, cluster.latitude], zoom: clusterZoom(cluster, level), duration: 450 }); };
+      for (const cluster of clusterEvents(events,level+1)) {
+        if(cluster.events.length>1&&level<=17){
+          const count=cluster.events.length,liveCount=cluster.events.filter(event=>isEventLive(event,now)).length;
+          const button=marker('cluster:'+cluster.events.map(event=>event.id).sort().join(','),cluster,p.clusterLabel(count,liveCount),false,count,liveCount);
+          button.onclick=click=>{click.stopPropagation();map.flyTo({center:[cluster.longitude,cluster.latitude],zoom:clusterZoom(cluster,level),duration:window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:450});};
           continue;
         }
-        const rows = cluster.events.length === 1 ? [{ event: cluster.events[0]!, coordinate: cluster }] : radialPositions(cluster, level + 1);
-        for (const { event, coordinate } of rows) {
-          const selected = event.id === p.selected;
-          if (selected) selectedCoordinate = coordinate;
-          const live = event.isLive === true || (Date.parse(event.startTime ?? '') <= Date.now() && Date.parse(event.endTime ?? '') > Date.now());
-          const button = marker(event.id, coordinate, event.title, selected, undefined, live, rows.length > 1);
-          button.onclick = click => { click.stopPropagation(); latest.current.onSelect(event.id); };
+        const rows=cluster.events.length===1?[{event:cluster.events[0]!,coordinate:cluster}]:radialPositions(cluster,level+1);
+        for(const {event,coordinate} of rows){
+          const selected=event.id===p.selected,live=isEventLive(event,now);
+          if(selected)selectedCoordinate=coordinate;
+          const button=marker(event.id,coordinate,p.eventLabel?.(event.title,live)??event.title+(live?', live':''),selected,undefined,Number(live));
+          button.dataset.radial=String(rows.length>1);
+          button.onclick=click=>{click.stopPropagation();latest.current.onSelect(event.id);};
         }
       }
+      if(liveTimer)clearTimeout(liveTimer);
+      if(!document.hidden)liveTimer=setTimeout(render,Math.max(1,nextLiveBoundary(events,Date.now())-Date.now()+1));
       if (validCoordinate(p.location)) {
         const key = 'user-location'; keep.add(key);
         let marker = markers.get(key);
         if (!marker) { const dot = document.createElement('span'); dot.className='spottr-map-location'; dot.setAttribute('aria-hidden','true'); marker=new Marker({element:dot}).setLngLat([p.location.longitude,p.location.latitude]).addTo(map); markers.set(key,marker); }
         marker.setLngLat([p.location.longitude,p.location.latitude]);
       }
-      for (const [id, marker] of markers) if (!keep.has(id)) { marker.remove(); markers.delete(id); }
+      for (const [id, marker] of markers) if (!keep.has(id)) { motion.unobserve(marker.getElement()); marker.remove(); markers.delete(id); }
       move();
       const center=map.getCenter();
       p.onViewport({latitude:center.lat,longitude:center.lng},level);
@@ -131,15 +128,17 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
     // MapLibre already observes its container when trackResize is enabled.
     // A second synchronous observer can resize the same subtree during delivery.
     map.on('error',failed); map.on('sourcedata',recovered); map.on('load',loaded); map.on('move',move); map.on('moveend',render); map.on('resize',move); map.on('click',dismiss);
+    const wake = () => { if (!document.hidden) render(); else if(liveTimer)clearTimeout(liveTimer); };
+    document.addEventListener('visibilitychange',wake);
     render();
     const dispose = () => {
-      disposed=true; if(errorTimer)clearTimeout(errorTimer);
+      disposed=true; motion.dispose();document.removeEventListener('visibilitychange',wake);if(liveTimer)clearTimeout(liveTimer); if(errorTimer)clearTimeout(errorTimer);
       markers.forEach(marker => marker.remove()); markers.clear(); map.remove();
       latest.current.onReady?.(null);
     };
 
   return { render, focus, dispose,
-    viewport(center:Coordinate,zoom:number) { map.flyTo({center:[center.longitude,center.latitude],zoom,duration:250}); },
+    viewport(center:Coordinate,zoom:number) { map.flyTo({center:[center.longitude,center.latitude],zoom,duration:window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:250}); },
     attribution(bottom:number) { const position=node.querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');if(position)position.style.bottom=String(bottom)+'px'; },
   };
 }

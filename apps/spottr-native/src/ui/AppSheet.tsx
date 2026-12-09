@@ -10,7 +10,7 @@ import { drawerDesign, drawerShadeColors, type SheetSurfaceVariant } from '@pack
 import { SheetScrollProvider, sheetGestureHandlersHook, useSheetScrollSurface } from './SheetScrollBridge';
 import { colors } from './theme';
 
-type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; dragFromHandleOnly?: boolean; closeFromHandle?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: Omit<ViewStyle, 'backgroundColor'>; surfaceVariant?: SheetSurfaceVariant; maxSurfaceWidth?: number }>;
+type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; onPresented?: () => void; onDismissStart?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; dragFromHandleOnly?: boolean; closeFromHandle?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: Omit<ViewStyle, 'backgroundColor'>; surfaceVariant?: SheetSurfaceVariant; maxSurfaceWidth?: number }>;
 const FooterContext = createContext<React.ReactNode>(null);
 // Stable component identity keeps the footer mounted when ticket/RSVP data changes.
 function SheetFooter(props: BottomSheetFooterProps) {
@@ -29,7 +29,7 @@ export function AppSheet({ open, onRequestClose, embedded = false, ...props }: P
     <GestureHandlerRootView style={props.maxSurfaceWidth ? s.fullRoot : s.root}>{content}</GestureHandlerRootView>
   </Modal>;
 }
-function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, dragFromHandleOnly = false, closeFromHandle = true, label, testID, footer, children, surfaceStyle, surfaceVariant = 'profile', maxSurfaceWidth }: Omit<Props, 'open'>) {
+function SheetContent({ onPresented, onDismissStart, closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, dragFromHandleOnly = false, closeFromHandle = true, label, testID, footer, children, surfaceStyle, surfaceVariant = 'profile', maxSurfaceWidth }: Omit<Props, 'open'>) {
   const ref = useRef<BottomSheet>(null), viewport = useWindowDimensions(), safe = useSafeAreaInsets();
   const backgroundColor = surfaceVariant === 'event-details' ? colors.bg : colors.profilePanel;
   const surface = useMemo(() => ({ ...surfaceStyle, backgroundColor }), [surfaceStyle, backgroundColor]);
@@ -54,7 +54,8 @@ function SheetContent({ closing, dismissible = true, height = 0.9, onClose, edge
       footerComponent={footer && !contentSized ? SheetFooter : undefined}
       enableContentPanningGesture={!dragFromHandleOnly} keyboardBehavior="interactive" keyboardBlurBehavior="restore" enableBlurKeyboardOnGesture
       android_keyboardInputMode="adjustResize" onClose={onClose}
-      onChange={index => { if (closing && index >= 0) ref.current?.forceClose(); }}
+      onAnimate={(_from, to) => { if (to === -1) onDismissStart?.(); }}
+      onChange={index => { if (closing && index >= 0) ref.current?.forceClose(); else if (index >= 0) onPresented?.(); }}
       backdropComponent={backdrop}
       style={maxSurfaceWidth ? { width: '100%', maxWidth: maxSurfaceWidth, alignSelf: 'center' } : undefined}
       backgroundStyle={[s.surface, surface]} handleComponent={null}>

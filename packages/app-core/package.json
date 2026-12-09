@@ -4,6 +4,9 @@
   "private": true,
   "sideEffects": false,
   "exports": {
+    "./events/live": "./src/events/live.ts",
+    "./maps/eventPin": "./src/maps/eventPin.ts",
+    "./checkout/presentation": "./src/checkout/presentation.ts",
     "./navigation/mainTabs": "./src/navigation/mainTabs.ts",
     "./navigation/continuousCornerPath": "./src/navigation/continuousCornerPath.ts",
     "./feed/model": "./src/feed/model.ts",

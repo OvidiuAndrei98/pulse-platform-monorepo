@@ -57,10 +57,10 @@ test('the diffuse LIVE light visibly spreads during the peak, reaches the edge a
   }
 });
 
-test('115% artwork preserves the original hitbox, visible tip and room inside the SVG filter', () => {
+test('115% artwork keeps a stable badge hitbox, visible tip and room inside the SVG filter', () => {
   assert.ok(Math.abs(IOS_EVENT_PIN_WIDTH / 28 - 1.15) < 1e-10);
   assert.ok(Math.abs(IOS_EVENT_PIN_HEIGHT / 32 - 1.15) < 1e-10);
-  assert.deepEqual([IOS_EVENT_PIN_HIT_SIZE, IOS_EVENT_PIN_SELECTED_HIT_SIZE], [44, 48]);
+  assert.deepEqual([IOS_EVENT_PIN_HIT_SIZE, IOS_EVENT_PIN_SELECTED_HIT_SIZE], [64, 64]);
   // Quadratic Bézier Q16 33 15 32 reaches its maximum halfway through.
   const tip = .25 * 32 + .5 * 33 + .25 * 32;
   const units = IOS_EVENT_PIN_WIDTH / 32;

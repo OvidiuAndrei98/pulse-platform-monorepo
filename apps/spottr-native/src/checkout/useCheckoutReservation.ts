@@ -10,7 +10,6 @@ import {WEB_URL} from '../config';
 import {ApiError} from '../data/http';
 import {returnToEvent} from '../navigation/returnToEvent';
 import {purchaseCompletion} from './purchaseCompletion';
-import {haptic} from '../ui/haptics';
 import {parseRecoveredCheckout} from './recoverCheckout';
 import {preparePaymentBrowser,paymentReturnOrigin} from './paymentBrowser';
 import {openNativePaymentSheet} from './paymentSheet';
@@ -26,7 +25,7 @@ export function useCheckoutReservation(eventId:string){
  const completed=(orderId:string,token:string|null)=>{
   purchaseCompletion.confirm({status:'completed',orderId},eventId,token);
   for(const key of ['tickets','orders','event','event-social','event-friends','social-feed','notifications'])void queryClient.invalidateQueries({queryKey:[key]});
-  haptic('success');returnToEvent(navigation,eventId);
+  returnToEvent(navigation,eventId);
  };
  const resume=async(orderId:string)=>{
   if(!alive.current||pending.current||!user||!isEventId(orderId)||!isEventId(eventId))return;

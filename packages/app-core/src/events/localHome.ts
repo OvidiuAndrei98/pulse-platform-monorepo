@@ -1,6 +1,7 @@
 import { getTicketAvailability } from '../checkout/ticketAvailability';
 import { eventDistanceKm, otherMusic, primaryMusic } from './discoveryFilters';
 import { canonicalHomeCity } from './homeCity';
+import { isEventLive } from './live';
 import { promotionOrder } from './promotions';
 
 export { canonicalHomeCity, resolveHomePosition } from './homeCity';
@@ -75,9 +76,9 @@ export function homeSectionEvents<E extends HomeEvent>(
   const rows = events.filter(event => visible(event, now)).map(event => ({
     event, start: Date.parse(event.startTime),
     distance: kind === 'nearby' && coords ? eventDistanceKm(event, coords) : Infinity,
-  })).filter(({ start, distance }) => {
+  })).filter(({ event, start, distance }) => {
     switch (kind) {
-      case 'live': return start <= now;
+      case 'live': return isEventLive(event,now);
       case 'tonight': return start > now && start < midnight;
       case 'nearby': return distance <= 25;
       case 'upcoming': return start > now;

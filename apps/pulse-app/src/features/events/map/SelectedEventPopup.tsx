@@ -1,3 +1,4 @@
+import { useLiveEvent } from '@/features/events/useLiveEvent';
 import Image from "next/image";
 import { Clock, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +20,7 @@ export function SelectedEventPopup({
   onOpen,
 }: SelectedEventPopupProps) {
   const { t } = useTranslation();
+  const live=useLiveEvent(event);
   return (
     <div className="event-preview-popup absolute z-[2] -translate-x-1/2" style={{left:`clamp(172px, ${position.x}px, calc(100% - 172px))`,top:Math.max(12,position.y-200)}}>
       {/* Container Glassmorphic Optimizat cu transform-gpu */}
@@ -66,7 +68,7 @@ export function SelectedEventPopup({
                 {event.category || t("events.generalCategory")}
               </span>
 
-              {event.isLive && (
+              {live && (
                 <EventStatusBadge
                   event={event}
                   compact

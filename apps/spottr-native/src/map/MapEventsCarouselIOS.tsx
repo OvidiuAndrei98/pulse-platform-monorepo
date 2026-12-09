@@ -9,7 +9,7 @@ import { usePreferences } from '../usePreferences';
 import { GlassSurface, supportsLiquidGlass } from '../ui/GlassSurface';
 import { TabBarSurfaceFallback } from '../navigation/TabBarSurfaceFallback';
 import { createMapCarouselResponder, type MapCarouselDisplay, type MapCarouselMotionValue } from './mapCarouselResponder';
-import { MapCarouselDetails, MapCarouselPhoto, MapCarouselPillLabel, styles, type MapCarouselProps } from './mapCarouselVisuals';
+import { MAP_CAROUSEL_SHADOW_SPACE, MapCarouselDetails, MapCarouselPhoto, MapCarouselPillLabel, styles, type MapCarouselProps } from './mapCarouselVisuals';
 import { mapTraceEnvironment, nextMapTraceInstance, traceFlatMapSurface, traceMapTransitions, writeMapTrace } from './mapTransitionTrace';
 
 const curved = { borderCurve: 'continuous' } as const;
@@ -148,6 +148,7 @@ export function MapEventsCarouselIOS(props: MapCarouselProps) {
       left: blend(p => (viewport - p.width) / 2),
       coverScale: blend(p => p.coverScale), neighborScale: blend(p => p.scale), settleScale: blend(p => p.settleScale),
       artOpacity: blend(p => p.artworkOpacity), detailsOpacity: blend(p => p.detailsWithinArtwork),
+      shadowOpacity: blend(p => p.shadowOpacity),
       pillOpacity: blend(p => p.pillOpacity), reveal,
     };
   }, [cardWidth, height, morph, pillHeight, pillWidth, reduced, viewport]);
@@ -158,8 +159,11 @@ export function MapEventsCarouselIOS(props: MapCarouselProps) {
   const indices = carouselRailWindow(events.length, display.windowIndex, display.destination);
   const flat = solid || traceFlatMapSurface;
   return <View {...responder.panHandlers} collapsable={false} pointerEvents="box-none" testID="map-events-tray"
-    style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom, height: height + Math.ceil(height * MAP_CARD_SETTLE_LIMIT) }]}>
+    style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom: bottom - MAP_CAROUSEL_SHADOW_SPACE, height: height + Math.ceil(height * MAP_CARD_SETTLE_LIMIT) + 2 * MAP_CAROUSEL_SHADOW_SPACE }]}>
+    <View pointerEvents="box-none" testID="map-events-stage" style={styles.stage}>
     <Animated.View pointerEvents="none" style={[styles.materialFrame, curved, frame]}>
+      <Animated.View testID="map-carousel-shadow" pointerEvents="none"
+        style={[styles.shadow, curved, { borderRadius: geometry.bounds.borderRadius, opacity: geometry.shadowOpacity }]} />
       {supportsLiquidGlass && !flat ? <AnimatedGlass testID="map-carousel-material" interactive={false}
         style={[StyleSheet.absoluteFill, curved, { borderRadius: geometry.bounds.borderRadius }]} />
         : <Animated.View testID="map-carousel-material"
@@ -173,7 +177,9 @@ export function MapEventsCarouselIOS(props: MapCarouselProps) {
         const event = events[index];
         if (!event) return null;
         const side = Math.sign(index - display.focal);
-        const bounds = side === 0 ? geometry.bounds : geometry.neighbor;
+        // Only the focal card changes aspect. Neighbors are uniformly scaled:
+        // keep their photo/mask layout fixed instead of resizing it every frame.
+        const bounds = side === 0 ? geometry.bounds : { width: cardWidth, height, borderRadius: 21 };
         const date = formatDate(event.startTime, language, true, { timeSeparator: ' · ' });
         const location = event.locationName || event.city;
         const accessible = index === activeIndex && !display.collapsed;
@@ -182,15 +188,17 @@ export function MapEventsCarouselIOS(props: MapCarouselProps) {
         return <Animated.View key={event.id} pointerEvents="box-none" style={[
           styles.slot, { width: cardWidth, height, left: MAP_CARD_PADDING, opacity: side === 0 ? 1 : geometry.reveal, transform: [{ translateX }] },
         ]}>
-          <Animated.View pointerEvents="box-none" style={[styles.shell, curved, bounds, side === 0 && { transform: [{ scale: geometry.settleScale }] }]}>
-            {side !== 0 && <Animated.View pointerEvents="none" style={[styles.shadow, curved, { borderRadius: bounds.borderRadius }]} />}
+          {side !== 0 && <Animated.View testID={`map-card-shadow-${event.id}`} pointerEvents="none"
+            style={[styles.shell, styles.castShadow, curved, geometry.neighbor, { opacity: geometry.shadowOpacity }]} />}
+          <Animated.View pointerEvents="box-none" style={[styles.shell, curved, bounds,
+            { transform: [{ scale: side === 0 ? geometry.settleScale : geometry.neighborScale }] }]}>
             <Animated.View pointerEvents="box-none" style={[styles.mask, curved, { borderRadius: bounds.borderRadius }]}>
               <Animated.View pointerEvents="none" accessibilityElementsHidden testID={`map-card-content-${event.id}`}
-                style={[styles.content, { width: cardWidth, height, opacity: geometry.artOpacity,
-                  transform: [{ scale: side === 0 ? geometry.coverScale : geometry.neighborScale }] }]}>
+                style={[styles.content, { width: cardWidth, height, opacity: geometry.artOpacity },
+                  side === 0 && { transform: [{ scale: geometry.coverScale }] }]}>
                 <MapCarouselPhoto uri={event.bannerUrl} avoidWorklets reduced={reduced} />
                 <Animated.View testID={`map-card-copy-${event.id}`} style={[styles.copy, { opacity: geometry.detailsOpacity }]}>
-                  <MapCarouselDetails title={event.title} date={date} location={location} />
+                  <MapCarouselDetails event={event} title={event.title} date={date} location={location} />
                 </Animated.View>
               </Animated.View>
               <Pressable testID={`map-event-card-${event.id}`} accessibilityRole="button" accessible={accessible}
@@ -226,6 +234,7 @@ export function MapEventsCarouselIOS(props: MapCarouselProps) {
     <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
       onLayout={e => { const measured = Math.ceil(e.nativeEvent.layout.width); if (measured > 0) setLabelWidth(measured); }} style={styles.measure}>
       <MapCarouselPillLabel label={count} />
+    </View>
     </View>
   </View>;
 }

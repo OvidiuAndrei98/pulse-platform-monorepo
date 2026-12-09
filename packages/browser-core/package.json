@@ -6,6 +6,8 @@
     "**/*.css"
   ],
   "exports": {
+    "./maps/markers": "./src/maps/markers.ts",
+    "./maps/eventPin": "./src/maps/eventPin.ts",
     "./maps/vectorMap": "./src/maps/vectorMap.ts",
     "./maps/carouselPointer": "./src/maps/carouselPointer.ts",
     "./maps/style.css": "./src/maps/vectorMap.css",
