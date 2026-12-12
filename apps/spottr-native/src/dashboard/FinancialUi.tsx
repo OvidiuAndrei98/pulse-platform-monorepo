@@ -6,10 +6,17 @@ import { dColors } from "./common";
 
 export function StudioMetrics({ items }: { items: Metric[] }) {
   const { width, fontScale } = useWindowDimensions();
-  const wide = width >= 820 && fontScale < 1.3;
+  const wide = width >= 1024 && fontScale < 1.3;
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-      {items.map(({ label, value, hint }) => (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        columnGap: 12,
+        rowGap: 16,
+      }}
+    >
+      {items.map(({ label, value, hint }, index) => (
         <View
           key={label}
           style={[
@@ -17,7 +24,9 @@ export function StudioMetrics({ items }: { items: Metric[] }) {
             {
               flexBasis: wide
                 ? "22%"
-                : fontScale > 1.35 || width < 350
+                : fontScale > 1.3 ||
+                    width < 350 ||
+                    (items.length % 2 === 1 && index === items.length - 1)
                   ? "100%"
                   : "45%",
               flexGrow: 1,
@@ -36,11 +45,7 @@ export function StudioMetrics({ items }: { items: Metric[] }) {
           >
             {value}
           </Text>
-          {hint && (
-            <Text style={[fin.muted, { fontSize: 13, lineHeight: 18 }]}>
-              {hint}
-            </Text>
-          )}
+          {hint && <Text style={fin.caption}>{hint}</Text>}
         </View>
       ))}
     </View>
@@ -101,6 +106,7 @@ export const fin = StyleSheet.create({
     fontWeight: "600",
   },
   muted: { color: dColors.muted, fontSize: 14, lineHeight: 20 },
+  caption: { color: dColors.muted, fontSize: 13, lineHeight: 18 },
   tab: {
     minHeight: 44,
     paddingHorizontal: 14,

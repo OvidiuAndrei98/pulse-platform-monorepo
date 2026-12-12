@@ -1,21 +1,30 @@
-import { AccentPressable } from '../ui/AccentPressable';
-import { ActionIcon } from '../ui/ActionIcon';
-﻿import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
+  type ScrollViewInstance,
+  StyleSheet,
   View,
   useWindowDimensions,
 } from "react-native";
-import { ArrowRight, Check, ChevronDown, Copy, MapPin, Music2, Tags, Trash2 } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  ArrowRight,
+  ChevronDown,
+  Copy,
+  MapPin,
+  Plus,
+  Trash2,
+} from "lucide-react-native";
+import { GroupBack } from "../groups/GroupBack";
+import { ActionButton } from "../ui/ActionButton";
+import { FormScrollView, KeyboardFooter } from "../ui/KeyboardForms";
+import { DashboardDropdown } from "./DashboardDropdown";
+import { useStudioBackStep } from "./StudioBack";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
 import { categories } from "../data/events";
-import {
-  eventCities,
-  eventVibes,
-} from "@packages/app-core/events/constants";
+import { eventCities, eventVibes } from "@packages/app-core/events/constants";
 import { Confirm, Field, dashboardApi, dColors, useAction } from "./common";
 import {
   draftFromEvent,
@@ -67,8 +76,15 @@ export function EventEditor({
 }) {
   const { copy, language } = usePreferences(),
     action = useAction(),
-    { width } = useWindowDimensions(),
+    { width, fontScale } = useWindowDimensions(),
     wide = width >= 640;
+  const safe = useSafeAreaInsets();
+  const wizard = useRef<ScrollViewInstance>(null);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const toTop = () => {
+    if (event) onNavigate?.();
+    else wizard.current?.scrollTo({ y: 0, animated: true });
+  };
   const [draft, setDraft] = useState<EventDraft>(() =>
     event
       ? draftFromEvent(event)
@@ -131,7 +147,7 @@ export function EventEditor({
       }
     }
     setValidationFailed(true);
-    onNavigate?.();
+    toTop();
   };
   const go = (next: number) => {
     if (busy) return;
@@ -144,8 +160,15 @@ export function EventEditor({
     }
     setValidationFailed(false);
     setStep(next);
-    onNavigate?.();
+    toTop();
   };
+  useStudioBackStep(
+    busy || (!event && step > 0)
+      ? () => {
+          if (!busy) go(step - 1);
+        }
+      : undefined,
+  );
   const save = () => {
     if (readOnly || busy) return;
     if (Object.keys(allErrors).length) {
@@ -160,7 +183,8 @@ export function EventEditor({
         try {
           return await dashboardApi.saveEvent(draft, event?.id);
         } catch (error) {
-          const issue = error instanceof ApiError && inventoryErrorKey(error.code);
+          const issue =
+            error instanceof ApiError && inventoryErrorKey(error.code);
           if (issue) {
             setInventoryError(issue);
             setSection("tickets");
@@ -187,20 +211,16 @@ export function EventEditor({
     />
   );
   const basics = (
-    <View style={e.section}>
-      <EditorHeading
-        title={copy("eventEditor.basicsTitle")}
-        hint={copy("eventEditor.basicsHint")}
-      />
+    <View style={styles.basics}>
       <Field
         testID="editor-title"
-        label={copy("eventForm.title")}
+        label={copy("eventEditor.name")}
         placeholder={copy("eventForm.titlePlaceholder")}
         value={draft.title}
         onChange={(value) => change("title", value)}
         disabled={disabled}
         error={errorText("title")}
-        inputStyle={e.input}
+        inputStyle={styles.field}
       />
       <EditorBanner
         value={draft.bannerUrl}
@@ -209,26 +229,26 @@ export function EventEditor({
         onBusy={setBannerBusy}
         error={errorText("bannerUrl")}
       />
-      <EditorGrid>
-        <EditorSelect
+      <EditorGrid gap={12} always={width >= 52 + 296 * fontScale}>
+        <DashboardDropdown
           testID="editor-category"
           label={copy("eventForm.category")}
           value={draft.category}
           onChange={(v) => change("category", v)}
           options={categories.map((v) => ({ value: v, label: v }))}
-          placeholder={copy("eventForm.categoryPlaceholder")}
-          icon={Tags}
+          placeholder={copy("eventEditor.select")}
+          triggerStyle={styles.select}
           disabled={disabled}
           error={errorText("category")}
         />
-        <EditorSelect
+        <DashboardDropdown
           testID="editor-vibe"
-          label={copy("filters.vibe")}
+          label={copy("eventEditor.atmosphere")}
           value={draft.vibe}
           onChange={(v) => change("vibe", v)}
           options={eventVibes.map((v) => ({ value: v, label: v }))}
-          placeholder={copy("eventForm.vibePlaceholder")}
-          icon={Music2}
+          placeholder={copy("eventEditor.select")}
+          triggerStyle={styles.select}
           disabled={disabled}
           error={errorText("vibe")}
         />
@@ -242,7 +262,7 @@ export function EventEditor({
         multiline
         disabled={disabled}
         error={errorText("description")}
-        inputStyle={[e.input, { minHeight: 126 }]}
+        inputStyle={[styles.field, { minHeight: 120 }]}
       />
     </View>
   );
@@ -358,42 +378,25 @@ export function EventEditor({
         date("publishAt", "eventForm.publishAt", "eventForm.choosePublishTime")}
     </View>
   );
-  return (
+  const form = (
     <View testID="event-editor">
-      {onBack && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onBack}
-          disabled={busy}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            alignSelf: "flex-start",
-          }}
-        >
-          <ActionIcon name="back" size={14} color={dColors.muted} />
-          <Text style={e.small}>{copy("dashboardNav.backToEvents")}</Text>
-        </Pressable>
-      )}
-      <Text
-        accessibilityRole="header"
-        style={{
-          fontSize: width >= 768 ? 30 : 24,
-          lineHeight: width >= 768 ? 36 : 32,
-          color: dColors.text,
-          fontWeight: "600",
-          letterSpacing: -0.75,
-          marginTop: 16,
-        }}
-      >
-        {copy(event ? "eventForm.editEvent" : "eventForm.createEvent")}
-      </Text>
-      {!event && (
-        <Text style={[e.hint, { marginTop: 8 }]}>
-          {copy("eventEditor.createHint")}
-        </Text>
-      )}
+      <View style={styles.heading}>
+        {onBack && <GroupBack testID="editor-close" onPress={onBack} />}
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text accessibilityRole="header" style={styles.title}>
+            {copy(event ? "eventForm.editEvent" : "organizerEvents.newEvent")}
+          </Text>
+          {!event && (
+            <Text
+              style={styles.subtitle}
+              testID="editor-progress"
+              accessibilityLiveRegion="polite"
+            >
+              {copy("checkout.stepOf", { step: step + 1, total: 3 })}
+            </Text>
+          )}
+        </View>
+      </View>
       {readOnly && (
         <View
           style={{
@@ -425,13 +428,7 @@ export function EventEditor({
       <View
         testID="editor-navigation"
         accessibilityLabel={copy("eventEditor.navigation")}
-        style={{
-          marginTop: 28,
-          borderBottomWidth: 1,
-          borderBottomColor: "#ffffff1a",
-          flexDirection: "row",
-          gap: 8,
-        }}
+        style={[styles.navigation, event && styles.tabs]}
       >
         {event
           ? (["details", "lineup", "tickets", "admin"] as const).map(
@@ -473,7 +470,7 @@ export function EventEditor({
                 </Pressable>
               ),
             )
-          : (["about", "whenWhere", "access"] as const).map((label, i) => (
+          : (["details", "datePlace", "entry"] as const).map((label, i) => (
               <Pressable
                 key={label}
                 testID={`editor-step-${i}`}
@@ -484,51 +481,22 @@ export function EventEditor({
                 }}
                 disabled={i > step || busy}
                 onPress={() => go(i)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  flexDirection: wide ? "row" : "column",
-                  alignItems: wide ? "center" : "flex-start",
-                  gap: wide ? 12 : 8,
-                  paddingHorizontal: 4,
-                  paddingBottom: 16,
-                  borderBottomWidth: 2,
-                  borderBottomColor: step === i ? colors.accent : "transparent",
-                  opacity: i > step ? 0.5 : 1,
-                }}
+                style={styles.step}
               >
-                <View
-                  style={{
-                    height: 24,
-                    width: 24,
-                    borderRadius: 12,
-                    backgroundColor: step === i ? colors.accent : "#ffffff0d",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  {i < step ? (
-                    <Check size={14} color={dColors.muted} />
-                  ) : (
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: i === step ? "white" : dColors.muted,
-                      }}
-                    >
-                      {i + 1}
-                    </Text>
-                  )}
-                </View>
                 <Text
-                  style={{
-                    fontSize: wide ? 14 : 12,
-                    fontWeight: "500",
-                    color: i === step ? dColors.text : dColors.muted,
-                  }}
+                  style={[
+                    styles.stepLabel,
+                    step === i && { color: dColors.text },
+                  ]}
                 >
                   {copy(`eventEditor.${label}`)}
                 </Text>
+                <View
+                  style={[
+                    styles.track,
+                    i <= step && { backgroundColor: colors.accent },
+                  ]}
+                />
               </Pressable>
             ))}
       </View>
@@ -541,53 +509,26 @@ export function EventEditor({
           {copy("eventEditor.fixErrors")}
         </Text>
       )}
-      <View style={{ paddingTop: 32 }}>
+      <View style={{ paddingTop: 16 }}>
         {(event ? section === "details" : step === 0) && basics}
         {(event ? section === "details" : step === 1) && (
           <View style={event ? e.divider : undefined}>{schedule}</View>
         )}
         {(event ? section === "lineup" : step === 0) && (
-          <View
-            style={
-              !event
-                ? {
-                    marginTop: 32,
-                    borderTopWidth: 1,
-                    borderTopColor: "#ffffff1a",
-                    paddingTop: 24,
-                  }
-                : undefined
-            }
-          >
+          <View style={!event && { marginTop: 16 }}>
             {!event && (
-              <Pressable
+              <ActionButton
                 testID="editor-lineup-toggle"
-                accessibilityRole="button"
+                title={copy("eventEditor.addLineup")}
+                tone="secondary"
+                icon={
+                  lineupOpen ? <ChevronDown size={18} /> : <Plus size={18} />
+                }
                 accessibilityState={{ expanded: lineupOpen }}
                 disabled={busy}
                 onPress={() => setLineupOpen(!lineupOpen)}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  paddingVertical: 8,
-                }}
-              >
-                <View style={{ gap: 4 }}>
-                  <Text style={[e.text, { fontWeight: "600" }]}>
-                    {copy("eventEditor.addLineup")}
-                  </Text>
-                  <Text style={e.small}>{copy("eventEditor.optional")}</Text>
-                </View>
-                <ChevronDown
-                  size={16}
-                  color={dColors.text}
-                  style={{
-                    transform: [{ rotate: lineupOpen ? "180deg" : "0deg" }],
-                  }}
-                />
-              </Pressable>
+                style={{ minHeight: 48 }}
+              />
             )}
             {(event || lineupOpen) && (
               <View style={!event ? { paddingTop: 20 } : undefined}>
@@ -658,87 +599,34 @@ export function EventEditor({
         )}
       </View>
       {inventoryError ? (
-        <Text accessibilityLiveRegion="polite" style={e.error}>{copy(inventoryError)}</Text>
-      ) : action.feedback}
-      {(!readOnly || onUseAsTemplate) && (!event || section !== "admin") && (
-        <View
-          style={{
-            marginTop: 32,
-            borderTopWidth: 1,
-            borderTopColor: "#ffffff1a",
-            paddingTop: 24,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            {!event && step > 0 && (
-              <Pressable
-                testID="editor-back"
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => go(step - 1)}
-                style={e.ghost}
-              >
-                <ActionIcon name="back" size={16} color={dColors.muted} />
-                <Text
-                  style={[e.text, { color: dColors.muted, fontWeight: "500" }]}
-                >
-                  {copy("common.back")}
-                </Text>
-              </Pressable>
+        <Text accessibilityLiveRegion="polite" style={e.error}>
+          {copy(inventoryError)}
+        </Text>
+      ) : (
+        action.feedback
+      )}
+      {event && (!readOnly || onUseAsTemplate) && section !== "admin" && (
+        <View style={styles.editActions}>
+          {!readOnly && wide && (
+            <Text style={[e.small, { flex: 1 }]}>
+              {copy(dirty ? "eventEditor.unsaved" : "eventEditor.editHint")}
+            </Text>
+          )}
+          <ActionButton
+            testID="editor-submit"
+            disabled={busy}
+            busy={action.busy}
+            onPress={readOnly ? onUseAsTemplate : save}
+            style={!wide || readOnly ? { flex: 1 } : undefined}
+            icon={readOnly ? <Copy size={16} /> : undefined}
+            title={copy(
+              action.busy
+                ? "eventEditor.saving"
+                : readOnly
+                  ? "eventForm.useAsTemplate"
+                  : "eventForm.saveChanges",
             )}
-            {event && !readOnly && wide && (
-              <Text style={[e.small, { flex: 1 }]}>
-                {copy(dirty ? "eventEditor.unsaved" : "eventEditor.editHint")}
-              </Text>
-            )}
-            <AccentPressable fallback={Pressable}
-              testID={!event && step < 2 ? "editor-next" : "editor-submit"}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy || nextBlocked }}
-              disabled={busy || nextBlocked}
-              onPress={() =>
-                readOnly
-                  ? onUseAsTemplate?.()
-                  : !event && step < 2
-                    ? go(step + 1)
-                    : save()
-              }
-              style={{
-                marginLeft: "auto",
-                flex: wide && !readOnly ? undefined : 1,
-                height: 44,
-                borderRadius: 99,
-                paddingHorizontal: 24,
-                backgroundColor: colors.accent,
-                flexDirection: "row",
-                justifyContent: "center",
-                alignItems: "center",
-                gap: 8,
-                opacity: busy || nextBlocked ? 0.6 : 1,
-              }}
-            >
-              {action.busy && <ActivityIndicator size="small" color="white" />}
-              {readOnly && <Copy size={16} color="white" />}
-              <Text style={{ fontSize: 14, fontWeight: "600", color: "white" }}>
-                {copy(
-                  action.busy
-                    ? "eventEditor.saving"
-                    : readOnly
-                      ? "eventForm.useAsTemplate"
-                      : !event && step < 2
-                        ? "common.next"
-                        : event
-                          ? "eventForm.saveChanges"
-                          : draft.status === "published"
-                            ? "eventEditor.publish"
-                            : draft.status === "scheduled"
-                              ? "eventEditor.schedule"
-                              : "eventEditor.saveDraft",
-                )}
-              </Text>
-              {!event && step < 2 && <ArrowRight size={16} color="white" />}
-            </AccentPressable>
-          </View>
+          />
         </View>
       )}
       {confirm && (
@@ -758,4 +646,125 @@ export function EventEditor({
       )}
     </View>
   );
+  if (event) return form;
+  const pageWidth = { paddingHorizontal: wide ? 32 : 20 };
+  const submitLabel =
+    draft.status === "published"
+      ? "eventEditor.publish"
+      : draft.status === "scheduled"
+        ? "eventEditor.schedule"
+        : "eventEditor.saveDraft";
+  return (
+    <>
+      <FormScrollView
+        ref={wizard}
+        bottomOffset={footerHeight + 16}
+        testID="dashboard-content"
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingTop: width >= 1024 ? 32 : 16,
+          paddingBottom: 20,
+        }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View testID="dashboard-page" style={[styles.content, pageWidth]}>
+          {form}
+        </View>
+      </FormScrollView>
+      <KeyboardFooter>
+        <View
+          onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
+          style={[styles.footer, { paddingBottom: Math.max(safe.bottom, 16) }]}
+        >
+          <View style={[styles.content, pageWidth, styles.actions]}>
+            {onBack && (
+              <ActionButton
+                testID={step > 0 ? "editor-back" : "editor-cancel"}
+                tone="ghost"
+                disabled={busy}
+                title={copy(step > 0 ? "common.back" : "eventEditor.cancel")}
+                onPress={() => (step > 0 ? go(step - 1) : onBack())}
+                style={{ flex: 1, paddingHorizontal: 4 }}
+              />
+            )}
+            <ActionButton
+              testID={step < 2 ? "editor-next" : "editor-submit"}
+              busy={action.busy}
+              disabled={busy || nextBlocked}
+              title={copy(
+                action.busy
+                  ? "eventEditor.saving"
+                  : step < 2
+                    ? "eventEditor.continue"
+                    : submitLabel,
+              )}
+              icon={step < 2 ? <ArrowRight size={18} /> : undefined}
+              onPress={() => (step < 2 ? go(step + 1) : save())}
+              style={{ flex: 2, minHeight: 48, paddingHorizontal: 8 }}
+            />
+          </View>
+        </View>
+      </KeyboardFooter>
+    </>
+  );
 }
+
+const styles = StyleSheet.create({
+  content: { width: "100%", maxWidth: 768, alignSelf: "center" },
+  heading: { flexDirection: "row", alignItems: "center", gap: 12 },
+  title: {
+    color: dColors.text,
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: "700",
+    letterSpacing: -0.6,
+  },
+  subtitle: { color: dColors.muted, fontSize: 14, lineHeight: 20 },
+  navigation: { marginTop: 4, flexDirection: "row", gap: 12 },
+  tabs: {
+    marginTop: 24,
+    gap: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  step: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    justifyContent: "space-between",
+    paddingTop: 12,
+    gap: 8,
+  },
+  stepLabel: {
+    color: dColors.muted,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  track: { height: 4, borderRadius: 2, backgroundColor: colors.raised },
+  basics: { gap: 16 },
+  field: {
+    minHeight: 48,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+  select: { minHeight: 48, borderRadius: 12, paddingHorizontal: 16 },
+  editActions: {
+    marginTop: 32,
+    paddingTop: 24,
+    borderTopWidth: 1,
+    borderColor: colors.line,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  footer: {
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderColor: colors.line,
+    paddingTop: 12,
+  },
+  actions: { flexDirection: "row", alignItems: "center", gap: 12 },
+});

@@ -27,18 +27,19 @@ export default function DashboardPurchasesPage() {
   const { user } = useDataProvider();
   const [tab, setTab] = useState<PurchaseTab>("tickets");
   const [ticketId, setTicketId] = useState<string>();
-  const { data: { tickets, orders }, pending: loading, error, retry } = useClientQuery(
-    user ? `purchases:${user.properties.id}` : null,
-    async () => {
-      const [nextTickets, nextOrders] = await Promise.all([
-        ApiClient.instance.get("/users/me/tickets") as Promise<UserTicket[]>,
-        ApiClient.instance.get("/users/me/orders") as Promise<UserOrder[]>,
-      ]);
-      return { tickets: nextTickets ?? [], orders: (nextOrders ?? []).filter(isVisibleTransaction) };
-    },
-    { tickets: [] as UserTicket[], orders: [] as UserOrder[] }, 10000,
+  const ticketsQuery = useClientQuery<UserTicket[]>(
+    user && tab === "tickets" ? `purchases:tickets:${user.properties.id}` : null,
+    async () => (await ApiClient.instance.get("/users/me/tickets")) ?? [],
+    [], 10_000,
   );
-
+  const ordersQuery = useClientQuery<UserOrder[]>(
+    user && tab === "orders" ? `purchases:orders:${user.properties.id}` : null,
+    async () => ((await ApiClient.instance.get("/users/me/orders")) ?? []).filter(isVisibleTransaction),
+    [], 10_000,
+  );
+  const { pending: loading, error, retry } = tab === "tickets" ? ticketsQuery : ordersQuery;
+  const tickets = ticketsQuery.data;
+  const orders = ordersQuery.data;
   const openTicket = tickets.find(item => item.id === ticketId);
   return (
     <main className="text-foreground pb-[max(32px,var(--native-safe-bottom))]">

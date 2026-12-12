@@ -178,7 +178,7 @@ export function DashboardDropdown({
             fontSize: variant === 'billing' && viewport.width < 640 ? 16 : 14,
             color: options.some((o) => o.value === value)
               ? "#f7faf2"
-              : "#9ca89e80",
+              : colors.muted,
             flex: 1,
           }}
         >

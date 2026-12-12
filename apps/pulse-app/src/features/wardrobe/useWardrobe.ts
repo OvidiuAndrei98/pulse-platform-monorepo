@@ -5,6 +5,7 @@ import { apiRoot } from "@/core/apiRoot";
 import { apiFetch } from "@/lib/native/apiFetch";
 import { WardrobeStore, type Request } from "@packages/app-core/wardrobe/model";
 import { operatorAccount } from '@packages/app-core/wardrobe/flow';
+import { wardrobeInterval } from "@packages/app-core/dashboard/polling";
 
 export function useWardrobe(staff = false, interval = 5000) {
   const { user, getToken } = useDataProvider();
@@ -49,20 +50,26 @@ export function useWardrobe(staff = false, interval = 5000) {
   useEffect(() => {
     if (!id) return;
     const refresh = () => {
-      if (document.visibilityState !== "hidden") void store.refresh(staff);
+      if (!document.hidden && navigator.onLine) void store.refresh(staff);
     };
     refresh();
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") void store.refresh(staff, { background: true });
-    }, interval);
+    window.addEventListener("online", refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      clearInterval(timer);
+      window.removeEventListener("online", refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [id, store, staff, interval]);
+  }, [id, store, staff]);
+  const delay = wardrobeInterval(staff, state.eventId, interval);
+  useEffect(() => {
+    if (!id) return;
+    const timer = setInterval(() => {
+      if (!document.hidden && navigator.onLine) void store.refresh(staff, { background: true });
+    }, delay);
+    return () => clearInterval(timer);
+  }, [id, store, staff, delay]);
   // Session-specific instances cannot publish into the next account's state.
   return { store, state, user };
 }

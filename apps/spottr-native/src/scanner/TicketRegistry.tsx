@@ -9,15 +9,20 @@ import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
 import { Feedback, webListScrollProps } from "../ui/common";
 import { scannerApi } from "./runtime";
-import type { RegistryPage } from "./data";
+import { useQueryClient } from "@tanstack/react-query";
+import { registryProblem, scannerTotalsKey, type RegistryPage } from "./data";
 
 export function TicketRegistry({
   eventId,
+  userId,
+  onTotals,
   token,
   active,
   query,
 }: {
   eventId: string;
+  userId: string;
+  onTotals: (value: Pick<RegistryPage, "totalScanned" | "totalTickets"> | null) => void;
   token: string;
   active: boolean;
   query: string;
@@ -28,7 +33,8 @@ export function TicketRegistry({
 
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState<RegistryPage>();
-  const [failed, setFailed] = useState(false);
+  const client = useQueryClient();
+  const [failure, setFailure] = useState<ReturnType<typeof registryProblem>>();
   const [cursor, setCursor] = useState<string>();
   const previousQuery = useRef(query);
   const loading = useRef(false);
@@ -50,20 +56,23 @@ export function TicketRegistry({
     }
     const controller = new AbortController();
     loading.current = true;
-    setFailed(false);
+    setFailure(undefined);
     const timer = setTimeout(
       async () => {
         try {
           const response = await scannerApi.registry(eventId, token, query.trim(), cursor, controller.signal);
-          if (!controller.signal.aborted)
-            setPage((previous) =>
-              cursor && previous
-                ? { ...response, tickets: [...previous.tickets, ...response.tickets] }
-                : response,
-            );
-        } catch {
+          if (controller.signal.aborted) return;
+          const { totalScanned, totalTickets } = response;
+          client.setQueryData(scannerTotalsKey(userId, eventId), { totalScanned, totalTickets });
+          onTotals({ totalScanned, totalTickets });
+          setPage((previous) => cursor && previous
+            ? { ...response, tickets: [...previous.tickets, ...response.tickets] }
+            : response);
+        } catch (error) {
           if (!controller.signal.aborted) {
-            setFailed(true);
+            const problem = registryProblem(error, language === "ro");
+            if (problem.denied) onTotals(null);
+            setFailure(problem);
             setPage(undefined);
           }
         } finally {
@@ -76,15 +85,15 @@ export function TicketRegistry({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [eventId, token, query, cursor, active, retry]);
+  }, [client, userId, eventId, token, query, cursor, active, retry, language, onTotals]);
 
   if (!active) return <Feedback title={copy("validation.historyOffline")} />;
   return (
     <View style={{ flex: 1, paddingHorizontal: 20 }}>
-      {failed ? (
+      {failure ? (
         <Feedback
-          title={copy("feedback.loadFailed")}
-          retry={() => {
+          title={failure.title}
+          retry={failure.denied ? undefined : () => {
             setCursor(undefined);
             setRetry((n) => n + 1);
           }}
@@ -107,7 +116,9 @@ export function TicketRegistry({
               </Text>
             </View>
           }
-          ListEmptyComponent={<Text style={s.muted}>{labels.empty}</Text>}
+          ListEmptyComponent={<Text style={s.muted}>{page.totalTickets === 0
+            ? language === "ro" ? "Niciun bilet eligibil pentru această ediție." : "No eligible tickets for this event."
+            : labels.empty}</Text>}
           ListFooterComponent={
             page.nextCursor ? (
               <Pressable

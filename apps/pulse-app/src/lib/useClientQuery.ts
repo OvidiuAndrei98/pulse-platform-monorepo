@@ -30,11 +30,20 @@ export function useClientQuery<T>(key: string | null, load: () => Promise<T>, in
         if (active && !background) setState((old) => ({ ...old, pending: false, error }));
       } finally { busy = false; }
     };
-    void fetchData();
-    const refresh = () => { if (document.visibilityState === 'visible') void fetchData(true); };
+    // fetchData checks active before sending, including a Strict Mode replay.
+    queueMicrotask(() => { void fetchData(); });
+    const refresh = () => { if (document.visibilityState === 'visible' && navigator.onLine) void fetchData(true); };
     const timer = refreshIntervalMs > 0 ? setInterval(refresh, refreshIntervalMs) : undefined;
-    if (timer) document.addEventListener('visibilitychange', refresh);
-    return () => { active = false; clearInterval(timer); if (timer) document.removeEventListener('visibilitychange', refresh); };
+    if (timer) {
+      document.addEventListener('visibilitychange', refresh);
+      window.addEventListener('online', refresh);
+    }
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+    };
   }, [key, attempt, refreshIntervalMs]);
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
   return {

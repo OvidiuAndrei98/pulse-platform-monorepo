@@ -14,7 +14,6 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useDashboardPolling } from './useDashboardPolling';
 import {
   AlertTriangle,
   Check,
@@ -39,16 +38,13 @@ const colors = dColors;
 export function useDashboardQuery<T>(
   path: string,
   enabled = true,
-  interval?: number,
 ) {
   const { user } = useAuth('account');
-  const query = useQuery({
+  return useQuery({
     queryKey: ["dashboard", user?.id, path],
     enabled: !!user && enabled,
     queryFn: ({ signal }) => accountApi<T>(path, { signal }),
   });
-  useDashboardPolling(query.refetch, !!user && enabled, interval);
-  return query;
 }
 /** A synchronous lock prevents duplicate taps; no completion updates a later session. */
 export function useAction() {

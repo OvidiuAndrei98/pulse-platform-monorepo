@@ -15,7 +15,7 @@ import type { OrganizerProfile } from "../dashboard/data";
 
 import { AdmissionGate, admitTicket, type Admission, type ScanSource } from "./admission";
 import { getScannerConnection, watchScannerConnection } from './connection';
-import { isConnectivityError, mergeValidationEvents, uuid, type ValidationEvent } from "./data";
+import { isConnectivityError, mergeValidationEvents, scannerTotalsKey, uuid, type ValidationEvent } from "./data";
 import { scannerApi, offlineScanner } from "./runtime";
 import type { OfflineState } from "./offline";
 
@@ -25,10 +25,12 @@ export function useScannerController({
   route,
   eventId,
   embedded = false,
+  visible = true,
 }: {
   route?: { params?: { eventId?: string } };
   eventId?: string;
   embedded?: boolean;
+  visible?: boolean;
 }) {
 
   const { width } = useWindowDimensions();
@@ -37,7 +39,7 @@ export function useScannerController({
     { copy, language } = usePreferences(),
     navigation = useNavigation<any>(),
     insets = useSafeAreaInsets(),
-    focused = useIsFocused();
+    focused = useIsFocused() && visible;
   const [foreground, setForeground] = useState(
       AppState.currentState === "active",
     ),
@@ -68,7 +70,9 @@ export function useScannerController({
   const organizer = user?.role === "organizer" || user?.role === "admin";
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [connected, setConnected] = useState<boolean | null>(null);
-  useEffect(() => watchScannerConnection(setConnected), []);
+  useEffect(() => {
+    if (focused && foreground) return watchScannerConnection(setConnected);
+  }, [focused, foreground]);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (value) =>
       setForeground(value === "active"),
@@ -92,7 +96,9 @@ export function useScannerController({
   const events = useQuery({
     queryKey: ["scanner-events", userId],
     enabled: !!userId && !!token && focused && foreground,
-    refetchInterval: focused && foreground ? 15000 : false,
+    staleTime: 0,
+    refetchOnWindowFocus: false, // Re-enabling the focused screen already reads once.
+    refetchInterval: focused && foreground && connected !== false ? 15000 : false,
     retry: false,
     networkMode: 'always', // The query itself reads the durable local fallback.
     queryFn: async ({ signal }) => {
@@ -123,8 +129,15 @@ export function useScannerController({
       }
     },
   });
+  const previousConnection = useRef<boolean | null>(null);
   useEffect(() => {
-    if (userId && token && focused && foreground && connected !== null) void events.refetch();
+    const previous = previousConnection.current;
+    previousConnection.current = connected;
+    // The enabled query performs the initial connection check itself.
+    if (userId && token && focused && foreground && connected !== null &&
+        previous !== connected && (previous !== null || connected === false || events.data?.offline)) {
+      void events.refetch({ cancelRefetch: false });
+    }
   }, [connected, focused, foreground, userId, token]);
   useEffect(() => {
     if (!events.data) return;
@@ -139,9 +152,7 @@ export function useScannerController({
     const connection = await getScannerConnection();
     if (revision.current !== version) return;
     setConnected(connection);
-    if (connection === connected || connection === null) {
-      await events.refetch({ cancelRefetch: false });
-    }
+    await events.refetch({ cancelRefetch: false });
   };
   const visibleTab = canManage ? tab : "scan";
   useEffect(() => {
@@ -169,13 +180,14 @@ export function useScannerController({
     void refreshLocal();
   }, [refreshLocal]);
   const totals = useQuery({
-    queryKey: ["scanner-totals", userId, selected],
+    queryKey: scannerTotalsKey(userId, selected),
+    staleTime: 5000,
+    refetchOnWindowFocus: false,
     refetchInterval: focused && foreground ? 30000 : false,
     enabled: !!token && !!event && !offline && !events.isError && focused && foreground,
     retry: false,
     queryFn: async ({signal}) => {
-      const { totalScanned, totalTickets } = await scannerApi.registry(selected, token!, "", undefined, signal, 1);
-      return {totalScanned, totalTickets};
+      return scannerApi.totals(selected, token!, signal);
     },
   });
   const synchronize = useCallback(async () => {
@@ -184,6 +196,13 @@ export function useScannerController({
       scannerApi.sync(selected, body, token),
     );
   }, [userId, selected, token]);
+  // An admission can finish before the first read. Refetching that pending
+  // query alone would reuse the response from before the admission.
+  const refreshAdmissions = useCallback(async () => {
+    const filter = { queryKey: scannerTotalsKey(userId, selected), exact: true };
+    await queryClient.cancelQueries(filter);
+    await queryClient.invalidateQueries(filter);
+  }, [queryClient, selected, userId]);
   const action = useCallback(
     async (task: () => Promise<void>) => {
       if (workLock.current || busy) return;
@@ -213,7 +232,7 @@ export function useScannerController({
     [busy, copy, refreshLocal],
   );
   useEffect(() => {
-    if (!event || offline || events.isError || !token) return;
+    if (!focused || !foreground || !event || offline || events.isError || !token) return;
     const version = revision.current;
     void synchronize()
       .then((results) => {
@@ -231,7 +250,7 @@ export function useScannerController({
             ),
           );
 
-          void totals.refetch();
+          void refreshAdmissions();
         }
         return refreshLocal();
       })
@@ -293,7 +312,7 @@ export function useScannerController({
           void refreshLocal();
           if (result.status === 'valid' || result.status === 'already_validated') {
 
-            void totals.refetch();
+            void refreshAdmissions();
           }
         }
       })
@@ -352,7 +371,7 @@ export function useScannerController({
   // prepared offline scanner inaccessible to staff or organizers.
   const profile = useQuery({
     queryKey: ["dashboard", userId, `/dashboard/organizer/profile/${userId}`],
-    enabled: !!userId && !!token && organizer && !offline,
+    enabled: !!userId && !!token && organizer && !offline && focused && foreground,
     retry: false,
     queryFn: async ({ signal }) => {
       try {
@@ -369,7 +388,7 @@ export function useScannerController({
     },
   });
 const removeOfflinePackage = () => { void action(async () => { if(await offlineScanner.remove(userId!,selected))setNotice(copy("validation.offlineRemoved")); }); };
-const syncOfflinePackage = () => { void action(async () => {const results=await synchronize(),count=results.filter(row=>row.status!=="accepted").length;setNotice(copy(count?"validation.offlineSyncConflicts":"validation.offlineSyncComplete",{count}));void totals.refetch();});};
+const syncOfflinePackage = () => { void action(async () => {const results=await synchronize(),count=results.filter(row=>row.status!=="accepted").length;setNotice(copy(count?"validation.offlineSyncConflicts":"validation.offlineSyncComplete",{count}));void refreshAdmissions();});};
   return {
     removeOfflinePackage,
     reconnect,

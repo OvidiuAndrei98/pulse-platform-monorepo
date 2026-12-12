@@ -12,21 +12,73 @@ import {
 } from "react-native";
 import { CameraView, type useCameraPermissions } from "expo-camera";
 import { LinearGradient } from "expo-linear-gradient";
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIsFocused } from "@react-navigation/native";
 import { ArrowLeft, Pencil, ScanLine, Users, Vibrate, Volume2, VolumeX, X } from "lucide-react-native";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import { usePreferences } from "../usePreferences";
+import { AccentPressable } from "../ui/AccentPressable";
+import { AccentPressableFallback } from "../ui/AccentPressableFallback";
 import { Button } from "../ui/common";
 import { FormInput } from "../ui/FormInput";
+import { GlassButtonGroup } from "../ui/GlassButtonGroup";
+import { GlassInputSurface } from "../ui/GlassInputSurface";
+import { GlassPressable } from "../ui/GlassPressable";
+import { GlassPressableFallback } from "../ui/GlassPressableFallback";
+import { GlassSurface } from "../ui/GlassSurface";
 import { Logo } from "../ui/Logo";
 import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
+import { useReducedMotionPreference } from "../ui/useReducedMotionPreference";
+import { useReducedTransparencyPreference } from "../ui/useReducedTransparencyPreference";
 import type { GateStatus } from "./GateToolbar";
 import type { ScanSource } from "./admission";
 import type { useGateExperience } from "./useGateExperience";
 import { scannerFrameSize } from "./cameraFrame";
 import { registerCameraReturn } from "./scannerCameraReturn";
+
+const COLUMN_PADDING = 20;
+const SWEEP_INSET_PERCENT = 12;
+
+function ScanLineSweep() {
+  const reduced = useReducedMotionPreference();
+  const progress = useSharedValue(reduced ? 0.5 : 0);
+  useEffect(() => {
+    if (reduced) {
+      progress.value = 0.5;
+      return;
+    }
+    progress.value = 0;
+    progress.value = withRepeat(
+      withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.sin), reduceMotion: ReduceMotion.Never }),
+      -1,
+      true,
+      undefined,
+      ReduceMotion.Never,
+    );
+    return () => cancelAnimation(progress);
+  }, [progress, reduced]);
+  // Translate a frame-sized layer. Its percentage follows the actual square
+  // during keyboard transitions without measuring it or restarting the loop.
+  const motion = useAnimatedStyle(() => {
+    const position = SWEEP_INSET_PERCENT + (100 - 2 * SWEEP_INSET_PERCENT) * progress.value;
+    return { transform: [{ translateY: `${position}%` as const }] };
+  });
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, motion]}>
+      <View testID="scanner-scan-line" style={[s.laser, s.sweep]} />
+    </Animated.View>
+  );
+}
 
 type Props = {
   camera: boolean;
@@ -85,9 +137,12 @@ export function ScannerGateDialogs(props: Props) {
     labels = scannerLabels(ro);
   const insets = useSafeAreaInsets(),
     focused = useIsFocused(),
-    { height } = useWindowDimensions();
+    { height, width } = useWindowDimensions();
+  const reducedTransparency = useReducedTransparencyPreference();
+  const IconButton = reducedTransparency ? GlassPressableFallback : GlassPressable;
+  const LabelButton = reducedTransparency ? AccentPressableFallback : AccentPressable;
+  const EventBadge = reducedTransparency ? View : GlassSurface;
   const [code, setCode] = useState(""),
-    [size, setSize] = useState(0),
     [returnToCamera, setReturnToCamera] = useState(false);
   const scanning = useRef(false);
   const liveSubmit = useRef<((value: string) => void) | undefined>(undefined);
@@ -114,7 +169,7 @@ export function ScannerGateDialogs(props: Props) {
   useEffect(() => {
     if (!visible || (!busy && !cooling)) scanning.current = false;
   }, [visible, busy, cooling]);
-  const safe = { paddingTop: Math.max(24, insets.top + 8), paddingBottom: Math.max(28, insets.bottom) };
+  const safe = { paddingTop: Math.max(24, insets.top + 8), paddingBottom: Math.max(20, insets.bottom) };
   const title = eventTitle || copy("validation.scanTab");
   const submit = (value: string, source: ScanSource) => {
     if (!active || !value.trim()) return;
@@ -149,6 +204,7 @@ export function ScannerGateDialogs(props: Props) {
   };
   const hasCameraStatus = temporary || offline || !!gateStatus?.pending;
   const compact = height < 580;
+  const frameHeight = Math.min(scannerFrameSize(width - 2 * COLUMN_PADDING, height), height * 0.42);
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.screen}>
@@ -178,14 +234,14 @@ export function ScannerGateDialogs(props: Props) {
                 </Text>
                 <Text style={[s.strong, { fontSize: 20 }]}>{title}</Text>
               </View>
-              <Pressable
+              <IconButton
                 accessibilityRole="button"
                 accessibilityLabel={copy("common.close")}
                 onPress={close}
                 style={s.round}
               >
                 <X size={20} color="white" />
-              </Pressable>
+              </IconButton>
             </View>
             <View style={{ flexGrow: 1, justifyContent: "center", gap: 20 }}>
               <Text style={{ fontSize: 24, textAlign: "center", color: "white" }}>
@@ -229,8 +285,9 @@ export function ScannerGateDialogs(props: Props) {
                 }
                 onPress={allowCamera}
               />
-              <Pressable
+              <LabelButton
                 accessibilityRole="button"
+                glassColor={colors.profilePanel}
                 onPress={() => {
                   setManual(true);
                   setCamera(false);
@@ -239,21 +296,21 @@ export function ScannerGateDialogs(props: Props) {
               >
                 <Pencil size={18} color="white" />
                 <Text style={s.strong}>{copy("validation.enterCodeManually")}</Text>
-              </Pressable>
+              </LabelButton>
             </View>
           </ScrollView>
         ) : (
           <View style={[s.column, safe, { flex: 1 }]}>
-            <View style={[s.row, { justifyContent: "space-between" }]}>
-              <Pressable
+            <GlassButtonGroup style={[s.row, { justifyContent: "space-between" }]}>
+              <IconButton
                 accessibilityRole="button"
                 accessibilityLabel={copy("common.close")}
                 onPress={close}
                 style={s.round}
               >
                 <ArrowLeft size={20} color="white" />
-              </Pressable>
-              <View style={s.badge}>
+              </IconButton>
+              <EventBadge style={s.badge} interactive={false}>
                 <Logo size={18} />
                 <Text
                   testID="scanner-gate-event"
@@ -262,9 +319,9 @@ export function ScannerGateDialogs(props: Props) {
                 >
                   {title}
                 </Text>
-              </View>
+              </EventBadge>
               {onHistory && !temporary ? (
-                <Pressable
+                <IconButton
                   accessibilityRole="button"
                   accessibilityLabel={labels.entries}
                   onPress={() => {
@@ -274,58 +331,47 @@ export function ScannerGateDialogs(props: Props) {
                   style={s.round}
                 >
                   <Users size={19} color="white" />
-                </Pressable>
+                </IconButton>
               ) : (
-                <View style={{ width: 44 }} />
+                <View style={{ width: 46 }} />
               )}
-            </View>
+            </GlassButtonGroup>
             <View
               style={{
                 flex: 1,
                 minHeight: 0,
                 justifyContent: "center",
                 alignItems: "center",
-                gap: compact ? 8 : 28,
-                paddingBottom: compact || hasFeedback ? 0 : height * (offline ? 0.094 : 0.119),
+                overflow: "hidden",
+                paddingVertical: 10,
               }}
             >
+              {/* Only distribute spare height. The keyboard can take it all before the square shrinks. */}
+              <View style={{ flex: 1 }} />
               {liveCamera ? (
                 <View
                   testID="scanner-camera-viewport"
                   pointerEvents="none"
                   style={{
                     width: "100%",
-                    aspectRatio: 1 / 0.76,
+                    height: frameHeight,
                     flexShrink: 1,
                     alignItems: "center",
                     justifyContent: "center",
-                    maxHeight: Math.min(340, height * 0.42),
                   }}
-                  onLayout={({ nativeEvent: { layout } }) =>
-                    setSize(Math.min(scannerFrameSize(layout.width, layout.width), layout.height))
-                  }
                 >
-                  <View testID="scanner-camera-frame" style={{ height: size, width: size }}>
+                  <View testID="scanner-camera-frame" style={s.frame}>
                     {[s.topLeft, s.topRight, s.bottomLeft, s.bottomRight].map((style, i) => (
-                      <View
-                        key={i}
-                        style={[
-                          s.corner,
-                          style,
-                          { height: Math.min(40, size / 3), width: Math.min(40, size / 3) },
-                        ]}
-                      />
+                      <View key={i} style={[s.corner, style]} />
                     ))}
-                    {size > 80 && (
-                      <View style={[s.laser, { left: 20, right: 20, top: Math.min(32, size * 0.14) }]} />
-                    )}
+                    {active && !busy && !cooling && !code && <ScanLineSweep />}
                   </View>
                 </View>
               ) : manual && !compact ? (
                 <ScanLine size={60} color={colors.accent} />
               ) : null}
               {!compact && (
-                <Text style={[s.strong, { textAlign: "center" }]}>
+                <Text style={[s.strong, s.instruction]}>
                   {manual
                     ? copy("validation.enterCodeManually")
                     : ro
@@ -333,6 +379,7 @@ export function ScannerGateDialogs(props: Props) {
                       : "Scan the ticket or invitation"}
                 </Text>
               )}
+              <View style={{ flex: compact || hasFeedback ? 1 : offline ? 1.8 : 2 }} />
             </View>
             {(busy || hasFeedback) && (
               <ScrollView
@@ -360,7 +407,7 @@ export function ScannerGateDialogs(props: Props) {
               </Text>
             )}
             {manual && offline && allowShortCode && <Text style={s.warn}>{labels.onlineOnly}</Text>}
-            <View style={s.form}>
+            <GlassInputSurface style={s.form} tintColor="rgba(0,0,0,0.28)">
               <FormInput
                 testID="scanner-code-input"
                 variant="bare"
@@ -383,8 +430,11 @@ export function ScannerGateDialogs(props: Props) {
                 onSubmitEditing={() => submit(code, "manual")}
                 style={{ height: 48, minWidth: 0, flex: 1, fontSize: 16, color: "white" }}
               />
-              <Pressable
+              <LabelButton
                 testID="scanner-validate"
+                nativePressEffect={false}
+                fallback={Pressable}
+                glassColor={canVerify ? colors.action : colors.raised}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: !canVerify }}
                 disabled={!canVerify}
@@ -392,9 +442,9 @@ export function ScannerGateDialogs(props: Props) {
                 style={[s.submit, canVerify && { backgroundColor: colors.action }]}
               >
                 <Text style={[s.strong, { fontSize: 14 }]}>{ro ? "Verifică" : "Verify"}</Text>
-              </Pressable>
-            </View>
-            <View style={[s.row, { justifyContent: "center", gap: 7, paddingTop: 6, flexWrap: "wrap" }]}>
+              </LabelButton>
+            </GlassInputSurface>
+            <GlassButtonGroup style={[s.row, { justifyContent: "center", gap: 7, paddingTop: 6, flexWrap: "wrap" }]}>
               <View
                 style={{
                   width: 7,
@@ -423,7 +473,7 @@ export function ScannerGateDialogs(props: Props) {
                   disabled = name === "sound" && !experience.soundAvailable;
                 const Icon = name === "vibration" ? Vibrate : on ? Volume2 : VolumeX;
                 return (
-                  <Pressable
+                  <IconButton
                     key={name}
                     testID={"scanner-" + name}
                     accessibilityRole="switch"
@@ -433,15 +483,14 @@ export function ScannerGateDialogs(props: Props) {
                     aria-checked={on}
                     accessibilityState={{ checked: on, disabled }}
                     disabled={disabled}
-                    hitSlop={4}
                     onPress={() => experience.toggle(name)}
-                    style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}
+                    style={[s.round, s.toggle]}
                   >
-                    <Icon size={16} color={on && !disabled ? "white" : colors.muted} />
-                  </Pressable>
+                    <Icon size={18} color={on && !disabled ? "white" : colors.muted} />
+                  </IconButton>
                 );
               })}
-            </View>
+            </GlassButtonGroup>
           </View>
         )}
       </KeyboardAvoidingView>
@@ -451,7 +500,7 @@ export function ScannerGateDialogs(props: Props) {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "black" },
-  column: { paddingHorizontal: 20, width: "100%", maxWidth: 540, alignSelf: "center" },
+  column: { paddingHorizontal: COLUMN_PADDING, width: "100%", maxWidth: 540, alignSelf: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   round: {
     width: 46,
@@ -463,6 +512,7 @@ const s = StyleSheet.create({
     borderColor: "#ffffff1a",
     backgroundColor: "#101012c9",
   },
+  toggle: { width: 44, height: 44, borderRadius: 22 },
   badge: {
     paddingHorizontal: 22,
     minHeight: 42,
@@ -476,6 +526,13 @@ const s = StyleSheet.create({
     gap: 10,
   },
   strong: { color: "white", fontSize: 16, fontWeight: "700" },
+  instruction: {
+    textAlign: "center",
+    marginTop: 28,
+    textShadowColor: "#000",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 5,
+  },
   muted: { fontSize: 14, color: colors.muted, textAlign: "center" },
   warn: { fontSize: 13, color: "#fde68a", textAlign: "center", marginBottom: 8 },
   permission: {
@@ -520,7 +577,16 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   laser: { height: 2, position: "absolute", backgroundColor: colors.accent },
-  corner: { position: "absolute", borderColor: colors.accent },
+  sweep: { left: "7.5%", right: "7.5%", top: -1, boxShadow: `0 0 7px 1px ${colors.accent}` },
+  frame: { height: "100%", aspectRatio: 1, overflow: "hidden" },
+  corner: {
+    position: "absolute",
+    borderColor: colors.accent,
+    width: "33%",
+    height: "33%",
+    maxWidth: 40,
+    maxHeight: 40,
+  },
   topLeft: { top: 0, left: 0, borderTopWidth: 4, borderLeftWidth: 4, borderTopLeftRadius: 26 },
   topRight: { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 26 },
   bottomLeft: { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 26 },

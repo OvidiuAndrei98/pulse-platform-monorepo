@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import {checkoutTotals} from '@packages/app-core/checkout/totals';
+import * as financialStudio from '@packages/app-core/dashboard/financialStudio';
+import * as polling from '@packages/app-core/dashboard/polling';
+import { createPromotionCheckoutGuard } from '@packages/app-core/promotions/checkout';
+import * as eventConstants from '@packages/app-core/events/constants';
+import * as editorModel from '../src/dashboard/editorModel';
+import { emptyEvent, draftFromEvent } from '../src/dashboard/data';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -18,8 +24,8 @@ const flatten = (style: any): any => Array.isArray(style) ? Object.assign({}, ..
 function loadUI(relative: string, overrides: Record<string, any> = {}, platform = 'ios'): any {
   const cache = new Map();
   const colors = { text: '#fff', muted: '#aaa', accent: '#ff0044' };
-  const fakeReact = { ...React, useEffect() {}, useCallback: (f: any) => f, useMemo: (f: any) => f(), useRef: (value: any) => ({ current: value }), useState: (initial: any) => [typeof initial === 'function' ? initial() : initial, () => {}] };
-  const rn = { View: 'View', Pressable: 'Pressable', ScrollView: 'ScrollView', Modal: 'Modal', Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390, height: 844 }), StyleSheet: { create: (s: any) => s, flatten } };
+  const fakeReact = { ...React, useEffect() {}, useLayoutEffect() {}, useCallback: (f: any) => f, useMemo: (f: any) => f(), useRef: (value: any) => ({ current: value }), useState: (initial: any) => [typeof initial === 'function' ? initial() : initial, () => {}] };
+  const rn = { View: 'View', Pressable: 'Pressable', ScrollView: 'ScrollView', Modal: 'Modal', Platform: { OS: platform }, useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), StyleSheet: { create: (s: any) => s, flatten } };
   const deps: Record<string, any> = {
     react: { __esModule: true, default: fakeReact, ...fakeReact },
     'react-native': rn,
@@ -32,6 +38,11 @@ function loadUI(relative: string, overrides: Record<string, any> = {}, platform 
     './common': { dColors: colors, useAction: () => ({}), useDashboardQuery: (path: string) => ({ data: path.endsWith('/plans') ? [{ id: 'one_day', placement: 'home_banner', amountRon: 50 }] : [] }), Action: 'Action', Field: 'Field', Select: 'Select', Confirm: 'Confirm' },
     './managementData': { invoiceStats: () => ({ issued: 0, inProgress: 0, attention: 0 }), financeSummary: () => ({ customerTotal: 0, platformFee: 0, tickets: 0 }) },
     './useOrganizerFlow': { useOrganizerFlow: () => ({}) },
+    './useDashboardPolling': { useDashboardPolling() {} },
+    './StudioBack': { useStudioBackStep() {} },
+    '@packages/app-core/dashboard/polling': polling,
+    '@packages/app-core/dashboard/financialStudio': financialStudio,
+    '@packages/app-core/promotions/checkout': { createPromotionCheckoutGuard },
     './usePromotionBilling': { usePromotionBilling: () => ({ details: {}, saved: { address: 'Test street', city: 'Test city' }, source: 'saved' }) },
     '@packages/app-core/promotions/promotionBilling': { isPromotionBucharestAddress: () => false },
     ...overrides,
@@ -43,7 +54,7 @@ function loadUI(relative: string, overrides: Record<string, any> = {}, platform 
     const output = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 } }).outputText;
     runInNewContext(output, { exports, require: (name: string) => {
       if (deps[name]) return deps[name];
-      if (name === './managementUi' || name === './FinanceSummary') return load(resolve(file, '..', name + '.tsx'));
+      if (name === './managementUi' || name === './FinanceSummary' || name === './FinancialUi') return load(resolve(file, '..', name + '.tsx'));
       return {};
     }, console });
     return exports;
@@ -208,8 +219,62 @@ test('native finance metric cards remain compact at small and large phone height
   }
 });
 
+test('new events and templates keep one compact progress row and actions outside keyboard-aware scrolling', () => {
+  const { EventEditor } = loadUI('dashboard/EventEditor.tsx', {
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 34 }) },
+    '@packages/app-core/events/constants': eventConstants,
+    './data': { emptyEvent, draftFromEvent },
+    './editorModel': editorModel,
+    './EditorControls': { EditorGrid: 'EditorGrid', e: {} },
+    '../data/events': { categories: ['TECHNO'] },
+    '../ui/theme': { colors: themeColors },
+    '../ui/KeyboardForms': { FormScrollView: 'FormScrollView', KeyboardFooter: 'KeyboardFooter' },
+    '../ui/ActionButton': { ActionButton: 'ActionButton' },
+  });
+  for (const template of [undefined, { ...emptyEvent(), title: 'After hours', status: 'completed' }]) {
+    const tree = elements(EventEditor({ template, onBack() {} }));
+    const scroll = tree.find(el => el.type === 'FormScrollView');
+    const footer = tree.find(el => el.type === 'KeyboardFooter');
+    assert.ok(scroll && footer);
+    const fields = elements(scroll);
+    assert.equal(fields.find(el => el.props.testID === 'editor-title')?.props.value, template?.title ?? '');
+    assert.equal(fields.filter(el => el.props.testID === 'editor-progress').length, 1);
+    assert.equal(fields.filter(el => /^editor-step-/.test(el.props.testID)).length, 3);
+    assert.equal(fields.some(el => el.props.testID === 'editor-next'), false);
+    assert.equal(elements(footer).filter(el => el.props.testID === 'editor-next').length, 1);
+    assert.equal(flatten(footer.props.children.props.style).paddingBottom, 34);
+  }
+});
+
+test('mobile promotion CTR fills its row below the two counts', () => {
+  const { StudioMetrics } = loadUI('dashboard/FinancialUi.tsx');
+  const items = financialStudio.campaignMetrics([{ impressionsCount: 36830, clicksCount: 1904 }], 'ro');
+  const tree = StudioMetrics({ items });
+  const row = flatten(tree.props.style);
+  const root = Yoga.Node.create();
+  root.setWidth(350);
+  root.setFlexDirection(row.flexDirection === 'row' ? Yoga.FLEX_DIRECTION_ROW : Yoga.FLEX_DIRECTION_COLUMN);
+  root.setFlexWrap(row.flexWrap === 'wrap' ? Yoga.WRAP_WRAP : Yoga.WRAP_NO_WRAP);
+  root.setGap(Yoga.GUTTER_COLUMN, row.columnGap);
+  root.setGap(Yoga.GUTTER_ROW, row.rowGap);
+  const cards = React.Children.toArray(tree.props.children).map((child: any, i) => {
+    const node = Yoga.Node.create();
+    apply(node, child.props.style);
+    root.insertChild(node, i);
+    return node;
+  });
+  root.calculateLayout(350, undefined, Yoga.DIRECTION_LTR);
+  const rects = cards.map(node => node.getComputedLayout());
+  root.freeRecursive();
+  assert.equal(rects.length, 3);
+  assert.equal(rects[0]!.top, rects[1]!.top);
+  assert.equal(rects[0]!.width, rects[1]!.width);
+  assert.equal(rects[2]!.width, 350);
+  assert.ok(rects[2]!.top > rects[0]!.top);
+});
+
 test('all promotion choices and organizer profile panels size to content on native', () => {
-  const promo = loadUI('dashboard/Promotions.tsx').Promotions({ events: [], profile: { verificationStatus: 'approved' } });
+  const promo = loadUI('dashboard/Promotions.tsx').Promotions({ initialCreate: true, events: [], profile: { verificationStatus: 'approved' } });
   const profile = loadUI('dashboard/DashboardAccount.tsx').DashboardProfile({});
   for (const [name, tree, minimum] of [['promotions', promo, 5], ['profile', profile, 3]] as const) {
     const cards = elements(tree).filter(el => el.type?.name === 'Grid').flatMap(el => React.Children.toArray(el.props.children) as any[]);

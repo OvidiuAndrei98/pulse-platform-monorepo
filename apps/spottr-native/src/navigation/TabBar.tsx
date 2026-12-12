@@ -24,7 +24,7 @@ export function TabBar(props: NativeTabBarProps) {
   return <CustomTabBar {...props} />;
 }
 
-function CustomTabBar({ state, navigation, artwork, insets, activeIndex = state.index, onSelectTab, indicatorMotion }: Parameters<typeof TabBar>[0]) {
+function CustomTabBar({ state, navigation, artwork, insets, activeIndex = state.index, onSelectTab, indicatorMotion, darkenBackdrop }: Parameters<typeof TabBar>[0]) {
   const { copy } = usePreferences('copy');
   const { width: viewportWidth } = useWindowDimensions();
   const desktopPreview = Platform.OS === "web" && viewportWidth >= 768;
@@ -49,6 +49,7 @@ function CustomTabBar({ state, navigation, artwork, insets, activeIndex = state.
     <View pointerEvents="box-none" style={[s.position, usesLiquidGlass && { bottom: Math.max(insets.bottom, 20) }]}>
       <TabBarSurface
         testID="tab-bar"
+        darkenBackdrop={darkenBackdrop}
         style={[s.bar, Platform.OS === "web" && webGlass]}
       >
         <View style={s.items} onLayout={(event) => { const nextWidth = event.nativeEvent.layout.width; if (!nextWidth) return; setWidth(nextWidth); indicatorMotion?.measure(nextWidth / state.routes.length); }}>

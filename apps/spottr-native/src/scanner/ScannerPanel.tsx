@@ -1,6 +1,7 @@
 import { offlineEntrySummary, scannerLabels, scannerOutcome } from "@packages/app-core/tickets/scanner";
 import { ChevronRight, Clock, Pencil, QrCode, Users, User, Check, X, TriangleAlert, ScanBarcode } from "lucide-react-native";
 import { ScannerGateDialogs } from "./ScannerGateDialogs";
+import { registryProblem } from "./data";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -31,7 +32,7 @@ export function ScannerPanel({
   gateStatus,
   onPrepare,
   canPrepare = false,
-  totals, offlineSummary, onClearResult, onHistory, onManage, showOffline,
+  totals, totalsError, onRetryTotals, offlineSummary, onClearResult, onHistory, onManage, showOffline,
   children,
 }: React.PropsWithChildren<{
   active: boolean;
@@ -45,6 +46,8 @@ export function ScannerPanel({
   onPrepare?: PrepareScanner;
   canPrepare?: boolean;
   totals?: { totalScanned: number; totalTickets: number };
+  totalsError?: unknown;
+  onRetryTotals?: () => void;
   offlineSummary?: {
     confirmed?: { totalScanned: number; totalTickets: number };
     onReconnect: () => Promise<void>;
@@ -96,6 +99,7 @@ export function ScannerPanel({
   const Icon = outcome.icon === "check" ? Check : outcome.icon === "error" ? X : TriangleAlert;
   const wide = !!onHistory && width >= 1024;
   const resultPage = !!onHistory && !!result && !camera;
+  const problem = totalsError ? registryProblem(totalsError, ro, true) : undefined;
   const resultKey: Record<Admission["status"], string> = {
     valid: "scanner.validTicket",
     invalid: "validation.invalidTicket",
@@ -162,14 +166,21 @@ export function ScannerPanel({
       <View style={[{flexGrow:1},wide && !resultPage && {flexDirection:"row",gap:40}]}>
       <View style={resultPage ? {flexGrow:1} : wide ? {flex:1.15} : undefined}>
       {!resultPage && <>
-      {onHistory && gateStatus?.connection !== "offline" && <View style={{gap:10,paddingTop:8,paddingBottom:24,alignItems:"center"}}>
+      {onHistory && gateStatus?.connection !== "offline" && <View style={{gap:10,minHeight:125,justifyContent:"center",paddingTop:8,paddingBottom:24,alignItems:"center"}}>
+        {problem ? <>
+          <Text style={s.muted} accessibilityLiveRegion="polite">{problem.title}</Text>
+          {!problem.denied && <Pressable testID="scanner-retry-totals" accessibilityRole="button" onPress={onRetryTotals} style={{minHeight:44,justifyContent:"center",paddingHorizontal:16}}>
+            <Text style={s.heading}>{ro ? "Reîncearcă" : "Try again"}</Text>
+          </Pressable>}
+        </> : !totals ? <ActivityIndicator color={colors.accent} accessibilityLabel={ro ? "Se încarcă totalurile" : "Loading totals"}/> : <>
         <Text testID="scanner-progress" style={{fontWeight:"500",fontSize:24,color:colors.muted}}>
-          <Text style={{fontSize:40,color:colors.text,fontWeight:"700"}}>{totals?.totalScanned ?? "–"}</Text> / {totals?.totalTickets ?? "–"}
+          <Text style={{fontSize:40,color:colors.text,fontWeight:"700"}}>{totals.totalScanned}</Text> / {totals.totalTickets}
         </Text>
         <Text style={s.muted}>{labels.count}</Text>
         <View style={{height:5,width:"100%",backgroundColor:"#ffffff1a",borderRadius:3}}>
           <View style={{height:5,borderRadius:3,backgroundColor:colors.accent,width:totals?.totalTickets ? (100 * totals.totalScanned / totals.totalTickets + "%") as `${number}%` : 0}}/>
         </View>
+        </>}
       </View>}
       {offlineSummary && <View style={{gap:12,marginBottom:16}}>
         <Text style={s.muted} accessibilityLiveRegion="polite">

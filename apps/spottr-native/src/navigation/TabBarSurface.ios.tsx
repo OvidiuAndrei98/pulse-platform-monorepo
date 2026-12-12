@@ -14,8 +14,8 @@ const NativeGlassView = glass?.isLiquidGlassAvailable() && glass.isGlassEffectAP
 
 export const usesLiquidGlass = NativeGlassView !== null;
 
-export function TabBarSurface({ style, ...props }: ViewProps) {
-  if (!NativeGlassView) return <TabBarSurfaceFallback {...props} style={style} />;
+export function TabBarSurface({ style, darkenBackdrop, ...props }: ViewProps & {darkenBackdrop?: boolean}) {
+  if (!NativeGlassView) return <TabBarSurfaceFallback {...props} darkenBackdrop={darkenBackdrop} style={style} />;
   // UIKit supplies the outer bar's pressed bounce. The selection is a separate
   // animated capsule, so its brief expansion does not turn into a liquid lens.
   return (
@@ -23,6 +23,7 @@ export function TabBarSurface({ style, ...props }: ViewProps) {
       {...props}
       style={[style, styles.glass]}
       {...liquidGlassAppearance}
+      tintColor={darkenBackdrop ? "rgba(0,0,0,0.38)" : liquidGlassAppearance.tintColor}
       isInteractive
     />
   );

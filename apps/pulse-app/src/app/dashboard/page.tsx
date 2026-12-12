@@ -29,6 +29,7 @@ import {
 import { dashboardEventCapabilities, dashboardEventGroups, studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
 import { useDashboardClock } from "@/features/events/useDashboardClock";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import { overviewInterval } from "@packages/app-core/dashboard/polling";
 import { ActionButton, ActionLink } from '@/components/ui/ActionButton';
 import { RequestError } from '@/components/ui/RequestFeedback';
 import { ThemedSelect } from "@/features/events/form/ThemedSelect";
@@ -43,10 +44,11 @@ export default function OrganizerDashboard() {
     User.useOrganizerEvents(user);
   useStudioScroll(user?.properties.id, "overview", !!events.length);
   const now = useDashboardClock(events);
+  const interval = overviewInterval(events, now);
   useEffect(() => {
     if (!user) return;
-    return startVisiblePolling(refreshEvents, 15_000);
-  }, [user, refreshEvents]);
+    return startVisiblePolling(refreshEvents, interval);
+  }, [user, refreshEvents, interval]);
   useEffect(() => {
     const action = new URLSearchParams(window.location.search).get("stripe");
     if (action)

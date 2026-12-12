@@ -30,7 +30,7 @@ const money = (value: number) =>
 
 export function Finance() {
   const { copy, language } = usePreferences(),
-    { width } = useWindowDimensions(),
+    { width, fontScale = 1 } = useWindowDimensions(),
     desktop = width >= 768;
   const labels = studioCopy(language);
   const [expanded, setExpanded] = useState<string>();
@@ -74,43 +74,48 @@ export function Finance() {
   ];
   return (
     <View style={{ gap: 20 }} testID="dashboard-finance">
-      <View
-        style={{
-          flexDirection: width >= 640 ? "row" : "column",
-          justifyContent: "space-between",
-          alignItems: width >= 640 ? "flex-end" : "stretch",
-          gap: 16,
-        }}
-      >
-        <View style={{ flex: width >= 640 ? 1 : undefined, gap: 4 }}>
+      {(width >= 1024 || stripeReady) && (
+        <View
+          style={{
+            flexDirection: width >= 640 ? "row" : "column",
+            justifyContent: "space-between",
+            alignItems: width >= 640 ? "flex-end" : "stretch",
+            gap: 16,
+          }}
+        >
           {width >= 1024 && (
-            <Text style={p.title}>{copy("finance.title")}</Text>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={p.title}>{copy("finance.title")}</Text>
+              <Text style={fin.muted}>{labels.finance}</Text>
+            </View>
           )}
-          <Text style={fin.muted}>{labels.finance}</Text>
+          {stripeReady && (
+            <SmallButton
+              title={labels.stripe}
+              icon={ExternalLink}
+              disabled={action.busy}
+              style={{
+                minHeight: 48,
+                borderRadius: 999,
+                backgroundColor: "#1c1c1e",
+              }}
+              onPress={() =>
+                void action.run(
+                  () =>
+                    accountApi<{ url: string }>(
+                      "/dashboard/stripe/login-link",
+                      {
+                        method: "POST",
+                      },
+                    ),
+                  undefined,
+                  (value) => void link.open(value.url),
+                )
+              }
+            />
+          )}
         </View>
-        {stripeReady && (
-          <SmallButton
-            title={labels.stripe}
-            icon={ExternalLink}
-            disabled={action.busy}
-            style={{
-              minHeight: 48,
-              borderRadius: 999,
-              backgroundColor: "#1c1c1e",
-            }}
-            onPress={() =>
-              void action.run(
-                () =>
-                  accountApi<{ url: string }>("/dashboard/stripe/login-link", {
-                    method: "POST",
-                  }),
-                undefined,
-                (value) => void link.open(value.url),
-              )
-            }
-          />
-        )}
-      </View>
+      )}
       {sales.isPending ? (
         <Loading />
       ) : sales.isError ? (
@@ -121,7 +126,12 @@ export function Finance() {
       ) : (
         <>
           <View style={{ gap: 16 }}>
-            <Grid columns={2} lg={4} gap={12} testID="finance-metrics">
+            <Grid
+              columns={width < 350 || fontScale > 1.2 ? 1 : 2}
+              lg={4}
+              gap={12}
+              testID="finance-metrics"
+            >
               {[
                 {
                   key: "grossRevenue",
@@ -146,18 +156,28 @@ export function Finance() {
               ].map(({ key, value, hint }) => (
                 <View
                   key={key}
-                  style={[fin.panel, { borderRadius: 16, gap: 6 }]}
+                  style={[
+                    fin.panel,
+                    { borderRadius: 16, gap: 6 },
+                    width < 380 && { paddingHorizontal: 12 },
+                  ]}
                 >
-                  <Text style={fin.muted}>{copy("finance." + key)}</Text>
+                  <Text style={width < 380 ? fin.caption : fin.muted}>
+                    {copy("finance." + key)}
+                  </Text>
                   <Text
                     testID={"finance-" + key}
-                    style={[fin.heading, { fontVariant: ["tabular-nums"] }]}
+                    style={[
+                      fin.heading,
+                      { fontVariant: ["tabular-nums"] },
+                      width >= 350 &&
+                        width < 440 &&
+                        fontScale <= 1.2 && { fontSize: width < 380 ? 16 : 18 },
+                    ]}
                   >
-                    {value}
+                    {value.replace(/\sRON$/, " RON")}
                   </Text>
-                  <Text style={[fin.muted, { fontSize: 13, lineHeight: 18 }]}>
-                    {hint}
-                  </Text>
+                  <Text style={fin.caption}>{hint}</Text>
                 </View>
               ))}
             </Grid>
@@ -295,7 +315,7 @@ export function Finance() {
                             gap: 5,
                           }}
                         >
-                          <Text style={[p.tiny, { fontSize: 10 }]}>
+                          <Text style={fin.caption}>
                             {copy("refundAttention." + key)}
                           </Text>
                           <Text
@@ -472,7 +492,7 @@ export function Finance() {
                       }
                     >
                       {!desktop && (
-                        <Text style={p.tiny}>
+                        <Text style={fin.caption}>
                           {copy("finance." + headers[index + 1])}
                         </Text>
                       )}

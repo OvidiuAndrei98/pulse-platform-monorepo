@@ -14,14 +14,41 @@ export type HistoryScan = components['schemas']['ValidationScanHistoryItem'];
 export type ScanHistoryPage = components['schemas']['ValidationScanHistoryResponse'];
 export type RegistryPage = components['schemas']['TicketRegistryResponse'];
 
-export function parseRegistry(value: unknown): RegistryPage {
-  const row = record(value);
-  const { totalTickets, totalScanned, tickets } = row;
+export const scannerTotalsKey = (userId?: string, eventId?: string) =>
+  ['scanner-totals', userId, eventId] as const;
+
+export function registryProblem(error: unknown, ro: boolean, totals = false) {
+  const status = error instanceof ApiError ? error.status : undefined;
+  if (status === 401 || status === 403)
+    return { denied: true, title: ro ? "Nu ai acces la registrul acestei ediții." : "You don’t have access to this event’s ticket list." };
+  if (status === 429)
+    return { denied: false, title: ro ? "Prea multe cereri. Reîncearcă într-un minut." : "Too many requests. Try again in a minute." };
+  if (isConnectivityError(error))
+    return { denied: false, title: ro ? "Verifică conexiunea la internet." : "Check your internet connection." };
+  if (status === 404 || status === 405 || status === 501 ||
+      error instanceof ApiError && error.code === 'INVALID_RESPONSE' ||
+      error instanceof Error && error.message.startsWith('INVALID_SCANNER_'))
+    return { denied: false, title: totals
+      ? ro ? "Totaluri indisponibile." : "Totals unavailable."
+      : ro ? "Registrul nu este disponibil pentru această ediție." : "The ticket list is unavailable for this event." };
+  return { denied: false, title: totals
+    ? ro ? "Nu am putut încărca totalurile." : "Couldn't load totals."
+    : ro ? "Nu am putut încărca biletele." : "Couldn't load tickets." };
+}
+
+function parseTotals(row: Record<string, unknown>) {
+  const { totalTickets, totalScanned } = row;
   if (typeof totalTickets !== 'number' || typeof totalScanned !== 'number'
     || !Number.isSafeInteger(totalTickets) || !Number.isSafeInteger(totalScanned)
-    || totalTickets < totalScanned || totalScanned < 0 || !Array.isArray(tickets) || tickets.length > 100)
+    || totalTickets < totalScanned || totalScanned < 0)
     throw new Error('INVALID_SCANNER_RESPONSE');
-  return { totalTickets, totalScanned, nextCursor: row.nextCursor ? id(row.nextCursor) : undefined,
+  return { totalTickets, totalScanned };
+}
+export function parseRegistry(value: unknown): RegistryPage {
+  const row = record(value);
+  const { tickets } = row;
+  if (!Array.isArray(tickets) || tickets.length > 100) throw new Error('INVALID_SCANNER_RESPONSE');
+  return { ...parseTotals(row), nextCursor: row.nextCursor ? id(row.nextCursor) : undefined,
     tickets: tickets.map(item => {
       const ticket = record(item);
       return { ticketId: id(ticket.ticketId), holder: string(ticket.holder), ticketType: string(ticket.ticketType),
@@ -94,8 +121,14 @@ export function createScannerApi(request: ReturnType<typeof createHttp>) {
     events: (token: string, signal?: AbortSignal) => observeOperation('scanner_events', async () => { const rows = await request<unknown>('/dashboard/ticket-validation/events', { token, signal }); if (rows === null) return []; if (!Array.isArray(rows)) throw new Error('INVALID_SCANNER_RESPONSE'); return rows.map(parseEvent); }),
     validate: (eventId: string, hash: string, token: string) => observeOperation('scanner_validate', async () => parseValidation(await request(path(eventId) + '/tickets/validate', { method: 'POST', body: { validationHash: ticketCode(hash) }, token }))),
     validateManual: (eventId: string, code: string, token: string) => observeOperation('scanner_validate', async () => parseValidation(await request(path(eventId) + '/tickets/validate-code', { method: 'POST', body: { code }, token }))),
+    totals: (eventId: string, token: string, signal?: AbortSignal) => observeOperation('scanner_events', async () => {
+      // Older API builds ignore the query flag. Keep the one-row fallback.
+      return parseTotals(record(await request(path(eventId) + '/tickets/search?totalsOnly=true', {
+        method: 'POST', body: { limit: 1 }, token, signal,
+      })));
+    }),
     registry: async (eventId: string, token: string, query = '', cursor?: string, signal?: AbortSignal, limit = 30) =>
-      parseRegistry(await request(path(eventId) + '/tickets/search', { method: 'POST', body: { query, cursor, limit }, token, signal })),
+      observeOperation('scanner_events', async () => parseRegistry(await request(path(eventId) + '/tickets/search', { method: 'POST', body: { query, cursor, limit }, token, signal }))),
     snapshot: (eventId: string, token: string) => observeOperation('scanner_prepare', async () => parseSnapshot(await request(path(eventId) + '/offline-snapshot', { method: 'POST', token }), eventId)),
     sync: (eventId: string, body: SyncBatch, token: string) => request<{ results: SyncResult[] }>(path(eventId) + '/offline-sync', { method: 'POST', token, body }),
     history: async (eventId: string, token: string) => {

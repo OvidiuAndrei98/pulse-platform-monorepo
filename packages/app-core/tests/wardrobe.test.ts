@@ -441,6 +441,31 @@ test("customer approval includes the exact live pickup id, never a staff return 
   ]);
 });
 
+test("desk selection uses the fresh authorized row, fetching details only when off-page", async () => {
+  const paths: string[] = [];
+  const updated = { ...receipt, pickupApproved: true, revision: 2 };
+  let visible = true;
+  const store = new WardrobeStore((async path => {
+    paths.push(path);
+    if (path.includes("?")) return { ...overview(), deposits: visible ? [updated] : [] };
+    if (path.includes("/deposits/")) return { deposit: { ...updated, revision: 3 } };
+    return fallback(path);
+  }) as Request, { personal: false, autoSelectFirst: false });
+  await store.refresh(true);
+  await store.change({eventId: receipt.eventId});
+  assert.equal(paths.filter(path => path === "/wardrobe/events").length, 1);
+  store.select(receipt);
+  paths.length = 0;
+  await store.refresh(true, { background: true });
+  assert.equal(store.snapshot().selected, updated);
+  assert.equal(paths.length, 1);
+  visible = false;
+  await store.refresh(true, { background: true });
+  assert.equal(paths.at(-1), `/wardrobe/events/${receipt.eventId}/deposits/${receipt.id}`);
+  assert.equal(store.snapshot().selected?.revision, 3);
+  store.dispose();
+});
+
 test("retention removes an expired selection without blocking fresh history", async () => {
   let removed = false;
   let selectedReads = 0;
@@ -591,7 +616,7 @@ test("changing the event clears its hidden search while preserving the unclaimed
   assert.equal(store.snapshot().history, false);
   assert.equal(
     paths.at(-1),
-    `/wardrobe/events/${id(8)}?q=&history=false&unclaimed=true&before=`,
+    `/wardrobe/events/${id(8)}?q=&history=false&unclaimed=true&before=&includeAudit=false`,
   );
 
   // A caller can intentionally open another event with an explicit filter.
@@ -599,7 +624,7 @@ test("changing the event clears its hidden search while preserving the unclaimed
   assert.equal(store.snapshot().search, "Other guest");
   assert.equal(
     paths.at(-1),
-    `/wardrobe/events/${id(1)}?q=Other%20guest&history=false&unclaimed=true&before=`,
+    `/wardrobe/events/${id(1)}?q=Other%20guest&history=false&unclaimed=true&before=&includeAudit=false`,
   );
 
   await store.change({ unclaimed: false, history: true, search: "" });

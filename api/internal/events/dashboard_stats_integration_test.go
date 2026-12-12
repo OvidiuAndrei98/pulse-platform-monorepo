@@ -35,6 +35,9 @@ func TestDashboardTicketStatsCountIssuedSalesAndEarlyScans(t *testing.T) {
 		if len(rows) != 1 {
 			t.Fatalf("expected one owned event, got %d", len(rows))
 		}
+		if rows[0].TicketHolderCount != row.TicketHolderCount || rows[0].GoingCount != row.GoingCount {
+			t.Fatal("overview and event detail disagree on distinct holders or attendance")
+		}
 		for _, response := range []EventResponse{MapFromDBGetEventWithStats(row), MapFromDBListEventsWithStats(rows[0])} {
 			if response.Stats.TotalTicketsSold == nil || *response.Stats.TotalTicketsSold != sold || response.Stats.TotalTicketsScanned == nil || *response.Stats.TotalTicketsScanned != scanned {
 				t.Fatalf("wanted %d sold/%d scanned, got %+v", sold, scanned, response.Stats)

@@ -6,8 +6,8 @@ import { ApiError } from './http';
 import { observeOperation } from '../diagnostics/handled';
 import { isVisibleTransaction } from '@packages/app-core/checkout/orderHistory';
 
-export function useOrders() {
-  const { user } = useAuth('account'), focused = useIsFocused();
+export function useOrders(visible = true) {
+  const { user } = useAuth('account'), focused = useIsFocused() && visible;
   return useQuery<components['schemas']['UserOrderResponse'][]>({
     queryKey: ['orders', user?.id],
     enabled: !!user && focused,

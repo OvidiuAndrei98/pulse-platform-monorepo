@@ -43,6 +43,7 @@
     "./promotions/promotionBilling": "./src/promotions/promotionBilling.ts",
     "./promotions/checkout": "./src/promotions/checkout.ts",
     "./dashboard/financialStudio": "./src/dashboard/financialStudio.ts",
+    "./dashboard/polling": "./src/dashboard/polling.ts",
     "./promotions/promotionDates": "./src/promotions/promotionDates.ts",
     "./diagnostics/context": "./src/diagnostics/context.ts",
     "./events/map/openFreeMapDark.json": "./src/events/map/openFreeMapDark.json",

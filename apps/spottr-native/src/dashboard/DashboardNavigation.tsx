@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import {
-  ArrowLeft, ArrowUpRight, Calendar, LayoutDashboard, LogOut, Megaphone,
+  ArrowUpRight, Calendar, LayoutDashboard, LogOut, Megaphone,
   ChevronRight, ScanLine, Plus, QrCode, ReceiptText, ShieldCheck, Shirt, Ticket, User, WalletCards,
   type LucideIcon,
 } from "lucide-react-native";
@@ -10,6 +10,8 @@ import {
   type OrganizerDestination,
 } from "@packages/app-core/navigation/organizerWorkspace";
 import { usePreferences } from "../usePreferences";
+import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { GroupBack } from "../groups/GroupBack";
 import { ActionButton } from "../ui/ActionButton";
 import { useTabBarMotion } from "../navigation/MainTabBar";
 import { TabBar } from "../navigation/TabBar";
@@ -20,12 +22,14 @@ import { Logo } from "../ui/Logo";
 import { Text } from "../ui/Text";
 import { colors, tokens } from "../ui/theme";
 
-export type DashboardSection = Exclude<OrganizerDestination, "scanner">
-  | "studio" | "new" | "edit" | "event" | "company" | "agreement" | "stripe-info";
+import type { DashboardSection } from "./studioNavigation";
+export type { DashboardSection } from "./studioNavigation";
 
 type NavProps = {
   section: DashboardSection | "scanner";
-  onNavigate(section: string): void;
+  onNavigate(section: string): boolean | void;
+  canGoBack?: boolean;
+  creatingPromotion?: boolean;
   validator?: boolean;
   onAdmin?(): void;
   onBack(): void;
@@ -86,7 +90,7 @@ export function DashboardSidebar(props: NavProps) {
 const dockIcons = { events: Calendar, scanner: ScanLine, wardrobe: Shirt };
 const studioRoutes = studioTabs.map(name => ({ name, key: "studio-" + name }));
 
-export function StudioDock({ section, onNavigate }: NavProps) {
+export const StudioDock = React.memo(function StudioDock({ section, onNavigate }: Pick<NavProps, 'section' | 'onNavigate'>) {
   const { copy } = usePreferences("copy");
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -100,30 +104,30 @@ export function StudioDock({ section, onNavigate }: NavProps) {
   const { user } = useAuth("account");
   const { motion, select } = useTabBarMotion(index, user?.id ?? "", name => {
     if (!focused || typing) return false;
-    onNavigate(name);
-    return true;
+    return onNavigate(name) !== false;
   });
+  const artwork = useMemo(() => studioTabs.map(id => {
+    const Icon = id === "overview" || id === "studio" ? undefined : dockIcons[id];
+    return {
+      testID: "dashboard-nav-" + id,
+      label: id === "studio" ? "Studio" : copy("dashboardNav." + organizerDestinations[id].label),
+      icon: Icon && <Icon size={26} strokeWidth={2} color="white" />,
+    };
+  }), [copy]);
+  const state = useMemo(() => ({ index, routes: studioRoutes }), [index]);
   if (typing) return null;
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="studio-dock">
-    <TabBar state={{ index, routes: studioRoutes }} insets={insets} interactionEnabled={focused}
-      indicatorMotion={motion} onSelectTab={select}
-      artwork={studioTabs.map(id => {
-        const Icon = id === "overview" || id === "studio" ? undefined : dockIcons[id];
-        return {
-          testID: "dashboard-nav-" + id,
-          label: id === "studio" ? "Studio" : copy("dashboardNav." + organizerDestinations[id].label),
-          icon: Icon && <Icon size={26} strokeWidth={2} color="white" />,
-        };
-      })} />
+    <TabBar state={state} insets={insets} interactionEnabled={focused} darkenBackdrop
+      indicatorMotion={motion} onSelectTab={select} artwork={artwork} />
   </View>;
-}
+});
 
 export function StudioHub(props: NavProps) {
   const { copy } = usePreferences("copy");
   const { user } = useAuth("account");
   const name = user?.username || copy("dashboardNav.organizer");
   return <>
-    <Text style={{ color: colors.text, fontSize: 28, fontWeight: "700" }}>Studio</Text>
+    <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 28, lineHeight:34, fontWeight: "700" }}>Studio</Text>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
       <View style={styles.initials}><Text style={styles.headerTitle}>{name.slice(0, 2).toUpperCase()}</Text></View>
       <View style={{ flex: 1, gap: 4 }}><Text style={styles.headerTitle}>{name}</Text>
@@ -149,13 +153,17 @@ export function StudioHub(props: NavProps) {
   </>;
 }
 
-export function DashboardHeader({ section, onBack, validator, onNavigate }: NavProps) {
-  const { copy } = usePreferences("copy");
+export function DashboardHeader({ section, onBack, validator, onNavigate, creatingPromotion, canGoBack = true }: NavProps) {
+  const { copy, language } = usePreferences();
+  const financial = studioCopy(language);
+  const subtitle = section === "finance" ? financial.finance : section === "promotions" && !creatingPromotion ? financial.subtitle : undefined;
   const label = section in organizerDestinations ? organizerDestinations[section as OrganizerDestination].label : "company";
   return <View testID="dashboard-header" style={styles.header}>
-    <ActionButton tone="secondary" accessibilityLabel={copy("common.back")}
-      onPress={onBack} style={{ width: 44, paddingHorizontal: 8 }} icon={<ArrowLeft size={19} />} />
-    <Text style={styles.headerTitle}>{copy("dashboardNav." + label)}</Text>
+    {canGoBack && <GroupBack onPress={onBack}/>}
+    <View style={{flex:1,gap:2}}>
+      <Text accessibilityRole="header" style={[styles.headerTitle,{fontSize:24,lineHeight:30}]}>{creatingPromotion ? financial.create : copy("dashboardNav." + label)}</Text>
+      {!!subtitle && <Text style={styles.label}>{subtitle}</Text>}
+    </View>
     {validator && <ActionButton tone="secondary" accessibilityLabel={copy("dashboardNav.profile")}
       icon={<User size={18}/>} onPress={() => onNavigate("profile")} />}
   </View>;
@@ -167,7 +175,7 @@ const styles = StyleSheet.create({
   hubBody: { flex: 1, paddingVertical: 16, minHeight: 76, justifyContent: "center", gap: 4, borderColor: colors.line },
   initials: { width: 56, height: 56, backgroundColor: colors.profilePanel, borderRadius: 28, alignItems:"center", justifyContent:"center" },
   sidebar: { width: ORGANIZER_SIDEBAR_WIDTH, backgroundColor: colors.surface, borderRightWidth: 1, borderColor: colors.line },
-  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, paddingHorizontal: 20, minHeight: 64, borderBottomWidth: 1, borderColor: colors.line },
+  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 16, paddingBottom: 8, paddingHorizontal: 20, minHeight: 64 },
   headerTitle: { flexShrink: 1, color: colors.text, fontSize: 18, fontWeight: "700" },
   brand: { color: colors.text, fontSize: 21, fontWeight: "700", letterSpacing: 0.6 },
   workspaceTitle: { color: colors.muted, fontSize: 13, fontWeight: "600" },

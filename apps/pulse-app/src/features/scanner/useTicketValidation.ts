@@ -62,8 +62,9 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   const [preparingOffline, setPreparingOffline] = useState(false);
   const [checkingConnection, setCheckingConnection] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
-  const [totals, setTotals] = useState<{ totalScanned: number; totalTickets: number }>();
+  const [totals, setTotals] = useState<{ eventId: string; userId: string; totalScanned: number; totalTickets: number }>();
   const totalsRequest = useRef(0);
+  const totalsInFlight = useRef<{ event: string; again: boolean } | null>(null);
   const admissionBusy = useRef(false);
   const [scanHistoryOpen, setScanHistoryOpen] = useState(false);
   const selectedEventIdRef = useRef(selectedEventId);
@@ -81,16 +82,31 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     if (!selectedEvent?.canManage) setActiveTab("scan");
   }, [selectedEvent?.canManage]);
 
-  const refreshTotals = async (eventId = selectedEventId) => {
+  const refreshTotals = async (eventId = selectedEventId, afterWrite = false) => {
+    if (!eventId || !user || eventId !== selectedEventIdRef.current || !navigator.onLine || document.hidden) return;
+    const current = totalsInFlight.current;
+    if (current?.event === eventId) {
+      // A scan committed during a read needs one fresh snapshot after it.
+      current.again ||= afterWrite;
+      return;
+    }
     const revision = ++totalsRequest.current;
-    if (!eventId || !navigator.onLine) return;
+    const request = { event: eventId, again: false };
+    totalsInFlight.current = request;
     try {
       const { totalScanned, totalTickets } = await ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/search", {
-        params: { path: { id: eventId } }, body: { limit: 1 },
+        params: { path: { id: eventId }, query: { totalsOnly: true } }, body: { limit: 1 },
       });
-      if (revision === totalsRequest.current && eventId === selectedEventIdRef.current) setTotals({ totalScanned, totalTickets });
+      if (revision === totalsRequest.current && eventId === selectedEventIdRef.current) {
+        setTotals({ eventId, userId: user.properties.id, totalScanned, totalTickets });
+      }
     } catch {
       if (revision === totalsRequest.current) setTotals(undefined);
+    } finally {
+      if (totalsInFlight.current === request) {
+        totalsInFlight.current = null;
+        if (request.again && eventId === selectedEventIdRef.current) void refreshTotals(eventId);
+      }
     }
   };
 
@@ -152,7 +168,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       )) as OfflineSyncResponse);
       if (selectedEventIdRef.current !== eventId) return;
       await refreshOfflineState(eventId);
-      await refreshTotals(eventId);
+      await refreshTotals(eventId, true);
       const conflicts = results.filter(
         (item) => item.status !== "accepted",
       ).length;
@@ -320,7 +336,8 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       }
     }
 
-    void load();
+    // Let an immediately superseded mount release its effects before dispatch.
+    queueMicrotask(() => { if (!cancelled) void load(); });
     return () => {
       cancelled = true;
     };
@@ -344,25 +361,33 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   }, [selectedEventId, user?.properties.id]);
 
   useEffect(() => {
-    if (!selectedEventId || !isOnline) return;
-    void refreshTotals();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshTotals();
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [selectedEventId, user?.properties.id, isOnline]);
+    if (!selectedEvent?.id || !isOnline) return;
+    const refresh = () => { void refreshTotals(); };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      totalsRequest.current++;
+      totalsInFlight.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [selectedEvent?.id, user?.properties.id, isOnline]);
 
   useEffect(() => {
+    let active = true;
     const goOnline = () => {
+      if (!active) return;
       void refreshConnectionStatus().then((connected) => {
-        if (connected) void syncOfflineScans();
+        if (active && connected) void syncOfflineScans();
       });
     };
-    goOnline();
+    queueMicrotask(goOnline);
     const goOffline = () => setIsOnline(false);
     window.addEventListener("online", goOnline);
     window.addEventListener("offline", goOffline);
     return () => {
+      active = false;
       window.removeEventListener("online", goOnline);
       window.removeEventListener("offline", goOffline);
     };
@@ -433,7 +458,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       if (selectedEventIdRef.current !== selectedEventId) return;
       setResult(response);
       setValidationHash("");
-      void refreshTotals(selectedEventId);
+      void refreshTotals(selectedEventId, true);
       if (user && offlineSnapshot && response.ticketId)
         await rememberOnlineValidation(user.properties.id, selectedEventId, response.ticketId);
     } catch (scanError) {
@@ -598,7 +623,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     revokeScannerAccess,
     savingStaff,
     scanHistoryOpen,
-    totals,
+    totals: totals && totals.eventId === selectedEventId && totals.userId === user?.properties.id ? totals : undefined,
     clearResult: () => { setResult(undefined); setError(""); setValidationHash(""); },
     scannerAccessLoading,
     scannerAccesses,

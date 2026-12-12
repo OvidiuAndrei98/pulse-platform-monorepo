@@ -9,7 +9,9 @@ function mount(enabled = true, interval: number | undefined = 15000) {
   let effect: (() => (() => void) | undefined) | undefined, cleanup: (() => void) | undefined;
   let foreground = true, calls = 0, renders = 0;
   const timers = new Map<number, () => void>(), options: unknown[] = [];
-  const refetch = async (value: unknown) => { calls++; options.push(value); };
+  let now = 0, failed = false;
+  const document = { hidden: false }, navigator = { onLine: true };
+  const refetch = async (value: unknown) => { calls++; options.push(value); return { isError: failed }; };
   const deps: Record<string, unknown> = {
     react: { useCallback: (callback: unknown) => callback },
     '@react-navigation/native': { useFocusEffect: (callback: typeof effect) => { effect = callback; } },
@@ -20,13 +22,14 @@ function mount(enabled = true, interval: number | undefined = 15000) {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText, { exports, require: (name: string) => { assert.ok(name in deps, name); return deps[name]; },
     setInterval: (callback: () => void, delay: number) => { assert.equal(delay, 15000); timers.set(1, callback); return 1; },
-    clearInterval: (id: number) => timers.delete(id),
+    clearInterval: (id: number) => timers.delete(id), document, navigator, Date: { now: () => now },
   });
   const render = (active = enabled, delay = interval) => { cleanup?.(); renders++; exports.useDashboardPolling(refetch, active, delay); };
   render();
   return { timers, options, calls: () => calls, renders: () => renders, render,
     focus() { cleanup = effect?.(); }, blur() { cleanup?.(); cleanup = undefined; },
-    tick() { for (const callback of timers.values()) callback(); },
+    document, navigator, fail(value: boolean) { failed = value; },
+    tick() { now += interval; for (const callback of timers.values()) callback(); },
     background(value: boolean) { foreground = !value; },
   };
 }
@@ -48,6 +51,29 @@ test('polling pauses in the background and cannot outlive its enabled workspace'
   ui.render(false); ui.focus(); ui.tick(); assert.equal(ui.calls(), 1); assert.equal(ui.timers.size, 0);
   ui.render(true); ui.focus(); assert.equal(ui.timers.size, 1);
   ui.blur(); assert.equal(ui.timers.size, 0);
+});
+
+test('slow calls join, hidden or offline screens pause, failures back off then recover', async () => {
+  const ui = mount();
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  ui.focus();
+  ui.document.hidden = true; ui.tick();
+  ui.document.hidden = false; ui.navigator.onLine = false; ui.tick();
+  assert.equal(ui.calls(), 0);
+  ui.navigator.onLine = true;
+  ui.tick(); ui.tick();
+  assert.equal(ui.calls(), 1);
+  await settle();
+  ui.fail(true);
+  ui.tick(); await settle();
+  ui.tick(); assert.equal(ui.calls(), 2);
+  ui.tick(); await settle();
+  ui.fail(false);
+  ui.tick(); ui.tick(); ui.tick();
+  assert.equal(ui.calls(), 3);
+  ui.tick(); await settle();
+  ui.tick(); assert.equal(ui.calls(), 5);
+  ui.blur();
 });
 
 test('queries without periodic refresh do not install an interval', () => {

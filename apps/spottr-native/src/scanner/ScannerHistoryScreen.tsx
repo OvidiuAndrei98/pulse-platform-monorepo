@@ -3,10 +3,10 @@ import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import { TicketRegistry } from "./TicketRegistry";
 import { ActionIcon } from "../ui/ActionIcon";
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, View } from "react-native";
+import { ActivityIndicator, AppState, FlatList, StyleSheet, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FormInput } from "../ui/FormInput";
 import { hasCameraReturn, requestCameraReturn } from "./scannerCameraReturn";
@@ -21,7 +21,7 @@ import { MotionPressable as Pressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
 import { scannerApi } from "./runtime";
-import { isConnectivityError, uuid, type HistoryScan, type ScanScope } from "./data";
+import { isConnectivityError, scannerTotalsKey, uuid, type HistoryScan, type ScanScope } from "./data";
 import { watchScannerConnection } from "./connection";
 
 function ScanRow({ scan }: { scan: HistoryScan }) {
@@ -73,21 +73,32 @@ export function ScannerHistoryScreen({
   route,
   navigation,
 }: NativeStackScreenProps<RootParamList, "ScannerHistory">) {
-  const { eventId, eventTitle, totals, startTime } = route.params;
+  const { eventId, eventTitle, startTime } = route.params;
   const [query, setQuery] = useState("");
   const { user, controller } = useAuth("account"),
     { copy, language } = usePreferences();
   const labels = scannerLabels(language === "ro");
   const [section, setSection] = useState<"history" | "tickets">("history");
+  const client = useQueryClient();
+  const [rosterTotals, setRosterTotals] = useState<typeof route.params.totals | null>();
+  const totals = rosterTotals === null ? undefined :
+    rosterTotals ?? client.getQueryData<typeof route.params.totals>(scannerTotalsKey(user?.id, eventId)) ?? route.params.totals;
   const token = controller.getToken(),
     insets = useSafeAreaInsets(),
     focused = useIsFocused();
   const [scope, setScope] = useState<ScanScope>("all");
   const [connected, setConnected] = useState<boolean | null>(null);
-  useEffect(() => watchScannerConnection(setConnected), []);
+  const [foreground, setForeground] = useState(AppState.currentState === "active");
+  useEffect(() => {
+    const app = AppState.addEventListener("change", state => setForeground(state === "active"));
+    return () => app.remove();
+  }, []);
+  const active = focused && foreground;
+  useEffect(() => { if (active) return watchScannerConnection(setConnected); }, [active]);
   const history = useInfiniteQuery({
     queryKey: ["scanner-history", user?.id, eventId, scope],
-    enabled: !!user && !!token && uuid.test(eventId) && focused && connected !== false,
+    enabled: !!user && !!token && uuid.test(eventId) && active && section === "history" && connected !== false,
+    refetchOnWindowFocus: false,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => scannerApi.historyPage(eventId, token!, scope, pageParam, signal),
     getNextPageParam: (page) => page.nextCursor,
@@ -95,9 +106,15 @@ export function ScannerHistoryScreen({
     staleTime: 0,
   });
   // Do not show stale private data after the server revokes event access.
-  const forbidden = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status);
+  const forbidden = history.error instanceof ApiError && [401, 403].includes(history.error.status);
+  const missingHistory = history.error instanceof ApiError && history.error.status === 404;
+  useEffect(() => {
+    if (!forbidden && rosterTotals !== null) return;
+    void client.resetQueries({ queryKey: scannerTotalsKey(user?.id, eventId), exact: true });
+    client.removeQueries({ queryKey: ["scanner-history", user?.id, eventId], type: "inactive" });
+  }, [client, user?.id, eventId, forbidden, rosterTotals]);
   const offline = connected === false || isConnectivityError(history.error);
-  const pages = forbidden ? undefined : history.data?.pages;
+  const pages = forbidden || missingHistory ? undefined : history.data?.pages;
   const scans = useMemo(() => {
     const seen = new Set<string>();
     return (pages ?? [])
@@ -171,7 +188,7 @@ export function ScannerHistoryScreen({
                   const label = value === "history" ? labels.scanned : labels.all;
                   const count =
                     value === "history"
-                      ? scope === "all"
+                      ? scope === "all" && section === "history"
                         ? (total ?? totals?.totalScanned)
                         : totals?.totalScanned
                       : totals?.totalTickets;
@@ -230,7 +247,9 @@ export function ScannerHistoryScreen({
             eventId={eventId}
             query={query}
             token={token}
-            active={focused && connected !== false}
+            active={active && connected !== false}
+            userId={user.id}
+            onTotals={setRosterTotals}
           />
         ) : (
           <>
@@ -314,7 +333,7 @@ export function ScannerHistoryScreen({
                     <View style={s.emptyIcon}>
                       <History size={25} color={colors.accent} />
                     </View>
-                    <Text style={s.emptyTitle}>{copy("validation.noScansYet")}</Text>
+                    <Text style={s.emptyTitle}>{copy(scope === "all" ? "validation.noTeamScansYet" : "validation.noScansYet")}</Text>
                     <Text style={[s.muted, { textAlign: "center" }]}>
                       {copy(scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
                     </Text>

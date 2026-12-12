@@ -1,6 +1,7 @@
 import React from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
-import { ImagePlus, Trash2 } from "lucide-react-native";
+import { Pressable, View } from "react-native";
+import { ImagePlus, Plus, Trash2 } from "lucide-react-native";
+import { ActionButton } from "../ui/ActionButton";
 import { LinearGradient } from "expo-linear-gradient";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
@@ -41,17 +42,13 @@ export function EditorBanner({
   };
   return (
     <View style={{ gap: 6 }}>
-      <Text style={[e.text, { fontWeight: "500" }]}>
-        {copy("eventForm.image")}
-      </Text>
       <View
         style={{
           overflow: "hidden",
           borderRadius: 16,
           borderWidth: 1,
-          borderStyle: "dashed",
-          borderColor: "#ffffff26",
-          backgroundColor: "#ffffff05",
+          borderColor: colors.line,
+          backgroundColor: colors.surface,
         }}
       >
         {value ? (
@@ -75,7 +72,7 @@ export function EditorBanner({
                 disabled={disabled || upload.busy}
                 onPress={() => void pick()}
                 style={{
-                  height: 36,
+                  minHeight: 44,
                   justifyContent: "center",
                   borderRadius: 8,
                   borderWidth: 1,
@@ -84,7 +81,7 @@ export function EditorBanner({
                   paddingHorizontal: 12,
                 }}
               >
-                <Text style={[e.small, { color: "white", fontWeight: "600" }]}>
+                <Text style={[e.text, { color: "white", fontWeight: "600" }]}>
                   {copy("media.replaceImage")}
                 </Text>
               </Pressable>
@@ -94,8 +91,8 @@ export function EditorBanner({
                 disabled={disabled || upload.busy}
                 onPress={() => onChange("")}
                 style={{
-                  width: 36,
-                  height: 36,
+                  width: 44,
+                  height: 44,
                   alignItems: "center",
                   justifyContent: "center",
                   borderRadius: 8,
@@ -109,33 +106,36 @@ export function EditorBanner({
             </View>
           </View>
         ) : (
-          <Pressable
-            testID="editor-banner-upload"
-            accessibilityRole="button"
-            disabled={disabled || upload.busy}
-            onPress={() => void pick()}
+          <View
             style={{
-              minHeight: 144,
+              flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
               gap: 8,
-              paddingVertical: 24,
-              paddingHorizontal: 16,
-              opacity: disabled ? 0.5 : 1,
+              padding: 16,
             }}
           >
-            {upload.busy ? (
-              <ActivityIndicator color={colors.accent} />
-            ) : (
-              <ImagePlus size={24} color={colors.accent} />
-            )}
-            <Text style={[e.text, { fontWeight: "600" }]}>
-              {copy(
-                upload.busy ? "media.uploadingImage" : "media.addEventImage",
-              )}
-            </Text>
-            <Text style={e.small}>{copy("media.supportedImages")}</Text>
-          </Pressable>
+            <ImagePlus size={18} color={colors.muted} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={[e.text, { fontWeight: "600" }]}>
+                {copy("eventEditor.poster")}
+              </Text>
+              <Text style={[e.small, { fontSize: 13, lineHeight: 18 }]}>
+                {copy("eventEditor.posterFormats")}
+              </Text>
+            </View>
+            <ActionButton
+              testID="editor-banner-upload"
+              accessibilityLabel={copy("media.addEventImage")}
+              accessibilityHint={copy("media.supportedImages")}
+              tone="secondary"
+              disabled={disabled || upload.busy}
+              icon={upload.busy ? undefined : <Plus size={18} />}
+              busy={upload.busy}
+              title={upload.busy ? undefined : copy("eventEditor.addPoster")}
+              onPress={() => void pick()}
+              style={{ paddingHorizontal: 14, maxWidth: "48%" }}
+            />
+          </View>
         )}
       </View>
       {upload.feedback}

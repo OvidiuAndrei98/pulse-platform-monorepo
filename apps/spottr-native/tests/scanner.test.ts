@@ -6,7 +6,7 @@ import { createOfflineScanner, serialLock, type ScannerStorage } from '../src/sc
 import { AdmissionGate, admitTicket, SCAN_COOLDOWN_MS, SAME_QR_CLEAR_MS } from '../src/scanner/admission';
 import { scannerFrameSize } from '../src/scanner/cameraFrame';
 import { manualEntryCode, walletDisplayCode } from '@packages/app-core/tickets/wallet';
-import { parseRegistry } from '../src/scanner/data';
+import { parseRegistry, registryProblem, scannerTotalsKey } from '../src/scanner/data';
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const hash = (value: number) => value.toString(16).padStart(64, '0');
@@ -43,6 +43,36 @@ test('manual credential is online only, displayed in short groups and never pers
   assert.equal((await admitTicket({...options,offline:false})).status,'valid');
   assert.equal((await store.scan(user,eventId,hash(1))).status,'duplicate');
   assert.ok(!JSON.stringify([...memory.values()]).includes(code));
+});
+
+test('eligible counts are isolated by account and edition, including a confirmed zero', async () => {
+  assert.notDeepEqual(scannerTotalsKey(user, eventId), scannerTotalsKey(id(3), eventId));
+  assert.notDeepEqual(scannerTotalsKey(user, eventId), scannerTotalsKey(user, id(3)));
+  const counts = { totalScanned: 0, totalTickets: 0 };
+  let response: unknown = counts;
+  const requests: {url: string; method?: string; body: unknown}[] = [];
+  const api = createScannerApi(createHttp('https://mock/api/v1', async (input, init) => {
+    requests.push({url: String(input), method: init?.method, body: JSON.parse(String(init?.body))});
+    return Response.json(response);
+  }));
+  assert.deepEqual(await api.totals(eventId, 'fixture'), counts);
+  const base = 'https://mock/api/v1/dashboard/ticket-validation/events/' + eventId + '/tickets/search';
+  assert.deepEqual(requests[0], {url: base + '?totalsOnly=true', method: 'POST', body: {limit: 1}});
+  await assert.rejects(api.registry(eventId, 'fixture'), /INVALID_SCANNER_RESPONSE/);
+  response = {...counts, tickets: []};
+  assert.deepEqual((await api.registry(eventId, 'fixture', 'Alex')).tickets, []);
+  assert.deepEqual(requests.at(-1), {url: base, method: 'POST', body: {query: 'Alex', limit: 30}});
+  response = {totalScanned: 2, totalTickets: 1};
+  await assert.rejects(api.totals(eventId, 'fixture'), /INVALID_SCANNER_RESPONSE/);
+});
+
+test('registry distinguishes denied, unavailable, offline and failed reads', () => {
+  for (const ro of [true, false]) {
+    const problems = [403, 404, 0, 503].map(status => registryProblem(new ApiError(status, 'TEST'), ro));
+    assert.deepEqual(problems.map(p => p.denied), [true, false, false, false]);
+    assert.equal(new Set(problems.map(p => p.title)).size, 4);
+    assert.notEqual(registryProblem(new ApiError(404, 'TEST'), ro, true).title, problems[1]?.title);
+  }
 });
 
 test('roster rejects invalid totals and drops any unexpected credential fields', () => {

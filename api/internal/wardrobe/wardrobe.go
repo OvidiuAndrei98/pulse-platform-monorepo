@@ -92,17 +92,30 @@ type deposit struct {
 	PickupExpires, PickupApproved      *time.Time
 }
 
+type eventLock int
+
+const (
+	writeEvent eventLock = iota
+	readEvent
+)
+
 // The event row serializes allocations, staff changes and all custody changes.
 // This keeps retries and simultaneous scanners consistent, with DB uniqueness
 // as a second line of defence. No client decides that a place is free.
-func (h *Handler) permission(ctx context.Context, tx pgx.Tx, event, actor string) (access, error) {
+func (h *Handler) permission(ctx context.Context, tx pgx.Tx, event, actor string, mode eventLock) (access, error) {
 	var a access
 	// Acquire the event lock before reading staff membership. A single SELECT
 	// that checks staff and waits for this lock can retain the old statement
 	// snapshot after a concurrent revocation/demotion commits: staff updates do
 	// not modify the event tuple, so PostgreSQL would not recheck that predicate.
 	var locked string
-	err := tx.QueryRow(ctx, `SELECT id::text FROM events WHERE id=$1::uuid FOR UPDATE`, event).Scan(&locked)
+	lock := `SELECT id::text FROM events WHERE id=$1::uuid FOR UPDATE`
+	if mode == readEvent {
+		// Desk refreshes can run concurrently. They still wait for all writes,
+		// including staff changes, before taking the membership snapshot.
+		lock = `SELECT id::text FROM events WHERE id=$1::uuid FOR SHARE`
+	}
+	err := tx.QueryRow(ctx, lock, event).Scan(&locked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, fault{403, "WARDROBE_ACCESS_DENIED"}
 	}
@@ -184,15 +197,11 @@ func (h *Handler) getDeposit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	if _, err = h.permission(ctx, tx, event, actor); err != nil {
+	if _, err = h.permission(ctx, tx, event, actor, readEvent); err != nil {
 		respond(w, nil, err)
 		return
 	}
-	if _, err = readDeposit(ctx, tx, event, id); err != nil {
-		respond(w, nil, err)
-		return
-	}
-	result, err := depositResult(ctx, tx, id)
+	result, err := depositResult(ctx, tx, event, id)
 	respond(w, result, err)
 }
 
@@ -236,7 +245,8 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
  ORDER BY has_items DESC,(e.end_time>now()) DESC,e.start_time DESC LIMIT 200)
  SELECT jsonb_build_object('id',e.id,'title',e.title,'canManage',e.organizer_id=$1::uuid,
  'startTime',e.start_time,'endTime',e.end_time,'status',e.status,'location',COALESCE(e.location_name,''),
- 'bannerUrl',COALESCE(e.banner_url,''),'occupiedCount',stock.occupied,'storedItems',stock.items)
+ 'bannerUrl',COALESCE(e.banner_url,''),'occupiedCount',stock.occupied,'storedItems',stock.items,
+ 'configured',e.has_items OR EXISTS(SELECT 1 FROM wardrobe_zones z WHERE z.event_id=e.id))
  FROM visible e CROSS JOIN LATERAL (
  SELECT count(*) AS occupied,
  coalesce(sum((d.remaining->>'coat')::int+(d.remaining->>'bag')::int+(d.remaining->>'backpack')::int)
@@ -278,7 +288,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	a, err := h.permission(ctx, tx, event, actor)
+	a, err := h.permission(ctx, tx, event, actor, readEvent)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -348,8 +358,13 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	audit, err := jsonRows(ctx, tx, `SELECT jsonb_build_object('id',a.id::text,'action',a.action,'actor',coalesce(u.username,''),'depositId',a.deposit_id,'details',a.details,'at',a.created_at)
+	// Existing clients expect the log by default. The operations desk only
+	// needs the current state; its History tab requests the full response.
+	audit := []json.RawMessage{}
+	if r.URL.Query().Get("includeAudit") != "false" {
+		audit, err = jsonRows(ctx, tx, `SELECT jsonb_build_object('id',a.id::text,'action',a.action,'actor',coalesce(u.username,''),'depositId',a.deposit_id,'details',a.details,'at',a.created_at)
  FROM wardrobe_audit a LEFT JOIN users u ON u.id=a.actor_id WHERE a.event_id=$1::uuid ORDER BY a.id DESC LIMIT 50`, event)
+	}
 	respond(w, map[string]any{"eventId": event, "title": a.Title, "canManage": a.Manage, "canRecover": a.Recover, "accepting": a.Accepting, "eventEnded": eventEnded, "unclaimedCount": unclaimedCount, "unclaimedItems": unclaimedItems, "storedItems": storedItems, "zones": zones, "staff": staff, "deposits": deposits, "nextCursor": next, "audit": audit}, err)
 }
 func audit(ctx context.Context, tx pgx.Tx, event, actor, id, action string, details any) error {
@@ -431,7 +446,7 @@ func (h *Handler) command(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	a, err := h.permission(ctx, tx, event, actor)
+	a, err := h.permission(ctx, tx, event, actor, writeEvent)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -554,11 +569,14 @@ func (h *Handler) execute(ctx context.Context, tx pgx.Tx, event, actor string, a
 	if err = audit(ctx, tx, event, actor, d.ID, c.Action, details); err != nil {
 		return nil, err
 	}
-	return depositResult(ctx, tx, d.ID)
+	return depositResult(ctx, tx, event, d.ID)
 }
-func depositResult(ctx context.Context, tx pgx.Tx, id string) (any, error) {
+func depositResult(ctx context.Context, tx pgx.Tx, event, id string) (any, error) {
 	var raw json.RawMessage
-	err := tx.QueryRow(ctx, `SELECT `+depositJSON+depositJoins+`WHERE d.id=$1::uuid`, id).Scan(&raw)
+	err := tx.QueryRow(ctx, `SELECT `+depositJSON+depositJoins+`WHERE d.id=$1::uuid AND d.event_id=$2::uuid`, id, event).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fault{404, "WARDROBE_NOT_FOUND"}
+	}
 	return map[string]any{"deposit": raw}, err
 }
 func (h *Handler) reserve(ctx context.Context, tx pgx.Tx, event, actor, customer string, a access, c Command) (any, error) {
@@ -578,7 +596,7 @@ func (h *Handler) reserve(ctx context.Context, tx pgx.Tx, event, actor, customer
 		if hash != previous {
 			return nil, conflict("WARDROBE_REQUEST_REUSED")
 		}
-		return depositResult(ctx, tx, existing)
+		return depositResult(ctx, tx, event, existing)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
@@ -586,7 +604,7 @@ func (h *Handler) reserve(ctx context.Context, tx pgx.Tx, event, actor, customer
 	if !c.Additional {
 		err = tx.QueryRow(ctx, `SELECT id::text FROM wardrobe_deposits WHERE event_id=$1::uuid AND user_id=$2::uuid AND status IN ('reserved','stored') ORDER BY created_at DESC LIMIT 1`, event, customer).Scan(&existing)
 		if err == nil {
-			return depositResult(ctx, tx, existing)
+			return depositResult(ctx, tx, event, existing)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
@@ -609,7 +627,7 @@ func (h *Handler) reserve(ctx context.Context, tx pgx.Tx, event, actor, customer
 	if err = audit(ctx, tx, event, actor, id, "reserve", map[string]any{"items": c.Items}); err != nil {
 		return nil, err
 	}
-	return depositResult(ctx, tx, id)
+	return depositResult(ctx, tx, event, id)
 }
 func (h *Handler) configure(ctx context.Context, tx pgx.Tx, event, actor string, c Command) (any, error) {
 	if c.Action != "remove-staff" {

@@ -289,7 +289,7 @@ function NativeProfileNavigator() {
       }}
     >
       <Profile.Screen name="ProfileHome" component={StableProfileScreen} />
-      <Profile.Screen name="Dashboard" component={ProfileDashboardRoute} />
+      <Profile.Screen name="Dashboard" component={ProfileDashboardRoute} options={{ gestureEnabled: false }} />
       <Profile.Screen name="Admin" component={ProfileAdminRoute} />
     </Profile.Navigator>
   );
@@ -567,6 +567,7 @@ function ScannerDashboardRoute({
   return (
     <View style={{ flex: 1 }}>
       <DashboardScreen
+        standaloneScanner
         initialSection="scanner"
         initialEventId={route.params?.eventId}
         onClose={() => navigation.popTo("Tabs", { screen: "Home" })}
@@ -846,7 +847,7 @@ const MainNavigationScreens = React.memo(function MainNavigationScreens() {
       <Root.Screen
         name="Dashboard"
         component={DashboardRoute}
-        options={{ animation: "none" }}
+        options={{ animation: "none", gestureEnabled: false }}
       />
       <Root.Screen
         name="Scanner"

@@ -124,17 +124,8 @@ SELECT
         WHERE event_id = e.id
     ) AS total_check_ins,
     -- Inventory also includes unpaid reservations; dashboard sales use issued tickets.
-    (SELECT COUNT(*)::bigint FROM tickets t
-     JOIN orders o ON o.id = t.order_id
-     JOIN ticket_types tier ON tier.id = t.ticket_type_id
-     WHERE tier.event_id = e.id AND o.event_id = e.id AND o.status = 'completed'
-    ) AS total_tickets_sold,
-    (SELECT COUNT(*)::bigint FROM tickets t
-     JOIN orders o ON o.id = t.order_id
-     JOIN ticket_types tier ON tier.id = t.ticket_type_id
-     WHERE tier.event_id = e.id AND o.event_id = e.id AND o.status = 'completed'
-       AND t.is_validated = TRUE
-    ) AS total_tickets_scanned,
+    issued.sold::bigint AS total_tickets_sold,
+    issued.scanned::bigint AS total_tickets_scanned,
     COALESCE((
         SELECT SUM(oi.quantity::bigint * oi.unit_price_ron::bigint)
         FROM order_items oi
@@ -148,8 +139,8 @@ SELECT
         JOIN ticket_types ticket_type ON ticket_type.id = t.ticket_type_id
         WHERE ticket_type.event_id = e.id AND o.status = 'completed' AND t.user_id = r.user_id
     ))
-      + (SELECT COUNT(DISTINCT t.user_id)::bigint FROM tickets t JOIN orders o ON o.id = t.order_id JOIN ticket_types ticket_type ON ticket_type.id = t.ticket_type_id WHERE ticket_type.event_id = e.id AND o.status = 'completed' AND t.user_id IS NOT NULL) AS going_count,
-    (SELECT COUNT(DISTINCT t.user_id)::bigint FROM tickets t JOIN orders o ON o.id = t.order_id JOIN ticket_types ticket_type ON ticket_type.id = t.ticket_type_id WHERE ticket_type.event_id = e.id AND o.status = 'completed' AND t.user_id IS NOT NULL) AS ticket_holder_count,
+      + issued.holders AS going_count,
+    issued.holders::bigint AS ticket_holder_count,
     COALESCE(
         jsonb_agg(
             jsonb_build_object(
@@ -185,9 +176,20 @@ SELECT
         '[]'::json
     ) AS lineup
 FROM events e
+-- One pass per event, before aggregating the ticket types. Keep the existing
+-- holder definition (tier ownership) and require order ownership for sales.
+CROSS JOIN LATERAL (
+    SELECT COUNT(*) FILTER (WHERE o.event_id = e.id) AS sold,
+           COUNT(*) FILTER (WHERE o.event_id = e.id AND t.is_validated) AS scanned,
+           COUNT(DISTINCT t.user_id) AS holders
+    FROM ticket_types tier
+    JOIN tickets t ON t.ticket_type_id = tier.id
+    JOIN orders o ON o.id = t.order_id
+    WHERE tier.event_id = e.id AND o.status = 'completed'
+) issued
 LEFT JOIN ticket_types tt ON tt.event_id = e.id
 WHERE e.organizer_id = $1
-GROUP BY e.id
+GROUP BY e.id, issued.sold, issued.scanned, issued.holders
 ORDER BY e.start_time DESC;
 
 -- name: CreateEvent :one

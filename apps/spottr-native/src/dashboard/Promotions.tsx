@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
 import { getRandomBytes } from "expo-crypto";
 import { ArrowLeft, Plus, CalendarDays, Megaphone } from "lucide-react-native";
@@ -42,11 +42,15 @@ import {
   validatePromotionBillingDetails,
 } from "@packages/app-core/promotions/promotionBilling";
 import { usePromotionBilling } from "./usePromotionBilling";
+import { useStudioBackStep } from "./StudioBack";
+import { campaignInterval } from "@packages/app-core/dashboard/polling";
+import { useDashboardPolling } from "./useDashboardPolling";
 import { dColors as colors } from "./common";
 export function Promotions({
   events,
   initialEventId,
   initialCreate,
+  onExitCreate,
   onEditingChange,
   profile,
   profileLoading,
@@ -57,6 +61,7 @@ export function Promotions({
   events: DashboardEvent[];
   initialEventId?: string;
   initialCreate?: boolean;
+  onExitCreate?(): void;
   onEditingChange?(editing: boolean): void;
   profile?: OrganizerProfile;
   profileLoading: boolean;
@@ -69,8 +74,6 @@ export function Promotions({
     plans = useDashboardQuery<Plan[] | null>("/dashboard/promotions/plans"),
     campaigns = useDashboardQuery<Campaign[] | null>(
       "/dashboard/promotions",
-      true,
-      15000,
     ),
     action = useOrganizerFlow(),
     link = useOpenLink();
@@ -78,6 +81,7 @@ export function Promotions({
     null,
   );
   const [prepareCheckout] = useState(createPromotionCheckoutGuard);
+  useDashboardPolling(campaigns.refetch, !!user, campaignInterval(campaigns.data));
   const [creating, setCreating] = useState(
     Boolean(initialCreate || initialEventId),
   );
@@ -89,7 +93,7 @@ export function Promotions({
       ? action.expected.campaignId
       : undefined;
   const labels = studioCopy(language);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onEditingChange?.(creating);
     return () => onEditingChange?.(false);
   }, [creating, onEditingChange]);
@@ -104,8 +108,9 @@ export function Promotions({
     if (!currentAction || action.busy) return;
     setCreating(false);
     setDetailId(currentAction);
-    void campaigns.refetch();
-  }, [action.busy, currentAction]);
+    // A successful reconciliation already invalidates and awaits these queries.
+    if (action.error) void campaigns.refetch({ cancelRefetch: false });
+  }, [action.busy, action.error, currentAction, campaigns.refetch]);
   const [placement, setPlacement] = useState<"home_banner" | "feed">(
       "home_banner",
     ),
@@ -262,15 +267,20 @@ export function Promotions({
       ? { ...selected, status: action.status }
       : selected;
   const filtered = filterCampaigns(campaigns.data ?? [], filter, search);
-  const back = (
+  const closeCampaign = () => {
+    if (action.busy) return;
+    if (creating && onExitCreate && !currentAction) return onExitCreate();
+    setCreating(false);
+    setDetailId(undefined);
+    setCheckoutMessage(undefined);
+  };
+  useStudioBackStep(creating || detailId || action.busy ? closeCampaign : undefined);
+  const localHeader = width >= 1024 && !onExitCreate;
+  const back = localHeader && (
     <Pressable
       accessibilityRole="button"
       disabled={action.busy}
-      onPress={() => {
-        setCreating(false);
-        setDetailId(undefined);
-        setCheckoutMessage(undefined);
-      }}
+      onPress={closeCampaign}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -289,6 +299,12 @@ export function Promotions({
       retry={() => void campaigns.refetch()}
     />
   );
+  const metrics = (rows: Campaign[], totals = true) =>
+    campaignMetrics(rows, locale, totals).map((metric) =>
+      metric.label === "CTR"
+        ? { ...metric, label: copy("promotions.clickRate") }
+        : metric,
+    );
   if (detailId)
     return (
       <View testID="dashboard-promotions" style={{ gap: 16 }}>
@@ -318,9 +334,7 @@ export function Promotions({
                 {copy("promotions.paymentAwaiting")}
               </Text>
             ) : (
-              <StudioMetrics
-                items={campaignMetrics([campaign], locale, false)}
-              />
+              <StudioMetrics items={metrics([campaign], false)} />
             )}
 
             <View style={[fin.panel, { paddingVertical: 0 }]}>
@@ -415,12 +429,14 @@ export function Promotions({
     );
   if (!creating)
     return (
-      <View testID="dashboard-promotions" style={{ gap: 24 }}>
+      <View testID="dashboard-promotions" style={{ gap: 16 }}>
         <View style={{ gap: 16 }}>
           {width >= 1024 && (
-            <Text style={p.title}>{copy("promotions.title")}</Text>
+            <View style={{ gap: 4 }}>
+              <Text style={p.title}>{copy("promotions.title")}</Text>
+              <Text style={fin.muted}>{labels.subtitle}</Text>
+            </View>
           )}
-          <Text style={fin.muted}>{labels.subtitle}</Text>
           <Action
             title={labels.create}
             icon={Plus}
@@ -433,7 +449,7 @@ export function Promotions({
           <Loading />
         ) : campaigns.data?.length ? (
           <>
-            <StudioMetrics items={campaignMetrics(campaigns.data, locale)} />
+            <StudioMetrics items={metrics(campaigns.data)} />
             <View style={{ gap: 16 }}>
               <Text style={fin.heading}>{labels.campaigns}</Text>
               <StudioTabs
@@ -442,14 +458,13 @@ export function Promotions({
                 onChange={setFilter}
               />
               <Field
-                label={labels.search}
-                hideLabel
+                label={copy("promotions.searchLabel")}
                 placeholder={labels.search}
                 value={search}
                 onChange={setSearch}
                 inputStyle={{
                   minHeight: 48,
-                  borderRadius: 16,
+                  borderRadius: 12,
                   backgroundColor: "#121214",
                 }}
               />
@@ -507,7 +522,7 @@ export function Promotions({
   return (
     <View testID="dashboard-promotions" style={{ gap: 20 }}>
       {back}
-      <Text style={p.title}>{labels.create}</Text>
+      {localHeader && <Text style={p.title}>{labels.create}</Text>}
       <View style={{ gap: 20 }}>
         {plans.isPending ? (
           <Loading />

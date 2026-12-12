@@ -2270,6 +2270,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "totalsOnly",
+            "in": "query",
+            "required": false,
+            "description": "Return authorized event totals with an empty ticket list, without searching holders.",
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -6088,6 +6098,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "includeAudit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             },
             "explode": false
           }
@@ -13055,6 +13074,9 @@
           },
           "bannerUrl": {
             "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
           },
           "occupiedCount": {
             "type": "integer",

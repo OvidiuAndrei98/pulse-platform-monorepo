@@ -3,13 +3,14 @@ import { AppState, Platform } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { operatorAccount } from '@packages/app-core/wardrobe/flow';
+import { wardrobeInterval } from "@packages/app-core/dashboard/polling";
 import {
   WardrobeStore,
   type Request,
 } from "@packages/app-core/wardrobe/model";
-export function useWardrobe(staff = false, interval = 5000) {
+export function useWardrobe(staff = false, interval = 5000, visible = true) {
   const auth = useAuth('account'),
-    focused = useIsFocused();
+    focused = useIsFocused() && visible;
   const [foreground, setForeground] = useState(
     AppState.currentState === "active",
   );
@@ -39,16 +40,27 @@ export function useWardrobe(staff = false, interval = 5000) {
   useEffect(() => {
     if (!id || !focused || !foreground) return;
     void store.refresh(staff);
-    const timer = setInterval(() => void store.refresh(staff, { background: true }), interval);
+  }, [id, focused, foreground, staff, store]);
+  const delay = wardrobeInterval(staff, state.eventId, interval);
+  useEffect(() => {
+    if (!id || !focused || !foreground) return;
+    const timer = setInterval(() => {
+      if (Platform.OS === "web" && (document.hidden || !navigator.onLine)) return;
+      void store.refresh(staff, { background: true });
+    }, delay);
     return () => clearInterval(timer);
-  }, [id, focused, foreground, staff, store, interval]);
+  }, [id, focused, foreground, staff, store, delay]);
   useEffect(() => {
     if (Platform.OS !== 'web' || !id || !focused || !foreground) return;
     const refresh = () => {
-      if (document.visibilityState !== 'hidden') void store.refresh(staff);
+      if (!document.hidden && navigator.onLine) void store.refresh(staff);
     };
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
   }, [id, focused, foreground, staff, store]);
   return { store, state, user: auth.user, active: focused && foreground };
 }

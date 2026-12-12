@@ -35,6 +35,7 @@ import { Input as UIInput } from "@/components/ui/Field";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import { invoicesPending } from "@packages/app-core/dashboard/polling";
 
 const defaultSettings: InvoicingSettingsPayload = {
   provider: "oblio",
@@ -88,6 +89,7 @@ function InvoicingAccount() {
       setInvoiceStatus("ready");
     } catch {
       if (generation === invoiceLoad.current) setInvoiceStatus("error");
+      return false;
     }
   }, [user]);
 
@@ -142,12 +144,7 @@ function InvoicingAccount() {
   useEffect(() => {
     void loadInvoices();
   }, [loadInvoices]);
-  const pendingInvoices = invoices.some(
-    (invoice) =>
-      ["pending", "processing", "dispatching"].includes(invoice.status) ||
-      invoice.refundStatus === "pending" ||
-      invoice.refundStatus === "processing",
-  );
+  const pendingInvoices = invoicesPending(invoices);
   useEffect(() => {
     if (!pendingInvoices) return;
     return startVisiblePolling(loadInvoices, 10_000);

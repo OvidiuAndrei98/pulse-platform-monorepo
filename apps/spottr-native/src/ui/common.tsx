@@ -24,7 +24,7 @@ export function webListScrollProps(loadMore: () => void, threshold = 0.6) {
 }
 
 const AnimatedImage = Animated.createAnimatedComponent(Image);
-export function EventImage({ uri, style, onLoad, fadeIn = true, fallback = 'party' }: { uri?: string; style?: React.ComponentProps<typeof Image>['style']; onLoad?: () => void; fadeIn?: boolean; fallback?:'party'|'neutral' }) {
+export function EventImage({ uri, style, onLoad, onError, fadeIn = true, fallback = 'party' }: { uri?: string; style?: React.ComponentProps<typeof Image>['style']; onLoad?: () => void; onError?: () => void; fadeIn?: boolean; fallback?:'party'|'neutral' }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const sourceUri = uri && uri !== failedUri ? uri : undefined;
   const reduceMotion = useReducedMotion(), animate = fadeIn && !reduceMotion;
@@ -36,7 +36,7 @@ export function EventImage({ uri, style, onLoad, fadeIn = true, fallback = 'part
   return <AnimatedImage testID="event-artwork" source={sourceUri ? { uri: sourceUri } : require('../../assets/party-event.webp')}
     style={[style, motion]} contentFit="cover" cachePolicy="memory-disk" draggable={false} recyclingKey={sourceUri || 'fallback'}
     onLoad={() => { opacity.value = withTiming(1, { duration: animate ? 220 : 0 }); onLoad?.(); }}
-    onError={() => setFailedUri(uri ?? null)} />;
+    onError={() => { setFailedUri(uri ?? null); onError?.(); }} />;
 }
 
 export function Button({ title, onPress, secondary = false, disabled = false }: { title: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {

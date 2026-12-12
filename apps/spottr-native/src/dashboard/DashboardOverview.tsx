@@ -6,6 +6,8 @@ import {
   Megaphone,
   Plus,
   CalendarDays,
+  Check,
+  ChevronDown,
   ChevronRight,
 } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -20,6 +22,8 @@ import { Logo } from "../ui/Logo";
 import { GlassPressable } from "../ui/GlassPressable";
 import { Grid } from "./managementUi";
 import { DashboardDropdown } from "./DashboardDropdown";
+import { GroupActionSheet } from "../groups/GroupActionSheet";
+import { OperationThumbnail } from "./OperationEventPicker";
 import { ORGANIZER_DESKTOP_MIN_WIDTH } from '@packages/app-core/navigation/organizerWorkspace';
 import {
   dashboardTicketCounts,
@@ -35,6 +39,7 @@ import {
 } from "@packages/app-core/events/dashboardEvents";
 
 const styles = StyleSheet.create({
+  liveLabel: { color: colors.accent, fontSize: 13, lineHeight:18, fontWeight:"700", textTransform:"uppercase" },
   circle: { width:44, height:44, alignItems:"center", justifyContent:"center", backgroundColor:colors.profilePanel, borderRadius:22, borderWidth:1, borderColor:colors.line },
   hero: { flexDirection: "row", borderRadius: 20, borderCurve: "continuous", overflow: "hidden", backgroundColor: colors.surface },
   heroContent: { flex: 1, justifyContent: "space-between", gap: 16 },
@@ -80,6 +85,7 @@ export function DashboardTitle({
   );
 }
 export function DashboardOverview({
+  selectedLiveId, onSelectLive,
   events,
   loading,
   error,
@@ -92,6 +98,8 @@ export function DashboardOverview({
   onCompany, onProfile, onOperation,
 }: {
   events: DashboardEvent[];
+  selectedLiveId?: string;
+  onSelectLive(id: string): void;
   loading: boolean;
   error: boolean;
   onRetry(): void;
@@ -109,7 +117,8 @@ export function DashboardOverview({
     wide = width >= 640;
   const desktop = width >= ORGANIZER_DESKTOP_MIN_WIDTH;
   const { user } = useAuth("account");
-  const [selectedLiveId, setSelectedLiveId] = useState<string>();
+  const [picker, setPicker] = useState<"open" | "closing">();
+  const [failedPoster, setFailedPoster] = useState<string>();
   const current = Date.now();
   const deadline = events.reduce((next, event) => {
     const start = Date.parse(event.startTime), end = Date.parse(event.endTime);
@@ -119,9 +128,12 @@ export function DashboardOverview({
   const { upcoming, past: recent } = dashboardEventGroups(events, now);
   const liveEvents = events.filter(event => isDashboardEventLive(event, now));
   const featured = liveEvents.find(event => event.id === selectedLiveId) ?? selectDashboardEvent(events, now);
+  const poster = featured?.bannerUrl && featured.bannerUrl !== failedPoster ? featured.bannerUrl : undefined;
   const live = featured ? isDashboardEventLive(featured, now) : false;
   const counts = dashboardTicketCounts(featured ?? {});
   const liveCount = liveEvents.length;
+  const few = language === "ro" && liveCount > 1 && liveCount % 100 > 0 && liveCount % 100 < 20;
+  const liveLabel = copy(few ? "dashboardNav.liveCount_few" : "dashboardNav.liveCount", { count: liveCount });
   const empty = !error && !loading && !events.length;
   const hasCounts = counts.sold !== undefined || counts.scanned !== undefined;
   const today = new Date(now).toLocaleDateString(language, { weekday:"long", day:"numeric", month:"long" });
@@ -246,16 +258,38 @@ export function DashboardOverview({
         </View>
         <View style={{ gap: 4, marginTop: -4 }}>
           <Text style={{ color: colors.text, fontSize: 20, fontWeight: "700" }}>{name}</Text>
-          <Text style={{ color: colors.accent, fontSize: 13, fontWeight: "600", textTransform: "uppercase" }}>
-            {liveCount ? copy("dashboardNav.liveCount", {count: liveCount}) : today}
-          </Text>
+          {liveCount > 1 ? <Pressable testID="dashboard-live-picker" accessibilityRole="button"
+            accessibilityState={{expanded:picker === "open"}} accessibilityLabel={liveLabel}
+            style={{alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:6,minHeight:32,marginVertical:-5}}
+            hitSlop={6} onPress={() => setPicker("open")}>
+            <Text style={styles.liveLabel}>{liveLabel}</Text>
+            <ChevronDown size={16} color={colors.accent}/>
+          </Pressable> : <Text style={styles.liveLabel}>{liveCount ? liveLabel : today}</Text>}
         </View>
       </>}
-      {liveCount > 1 && featured && (
+      {picker && <GroupActionSheet title={liveLabel} closing={picker === "closing" || liveCount < 2}
+        onDismiss={() => setPicker(undefined)} onRequestClose={() => setPicker("closing")}
+        contentEstimate={liveCount*80} testID="dashboard-live-sheet">
+        {liveEvents.map(item => {
+          const current = item.id === featured?.id;
+          return <Pressable key={item.id} testID={"dashboard-live-"+item.id} accessibilityRole="button"
+            accessibilityState={{selected:current}} disabled={picker !== "open"}
+            style={{minHeight:64,flexDirection:"row",gap:12,alignItems:"center"}}
+            onPress={() => { onSelectLive(item.id); setPicker("closing"); }}>
+            <OperationThumbnail uri={item.bannerUrl} icon={CalendarDays}/>
+            <View style={{flex:1,gap:3}}>
+              <Text style={styles.rowTitle}>{item.title}</Text>
+              <Text style={styles.heroMetadata}>{[formatDate(item.startTime,language,true),item.locationName].filter(Boolean).join(" · ")}</Text>
+            </View>
+            {current && <Check size={20} color={colors.accent}/>}
+          </Pressable>;
+        })}
+      </GroupActionSheet>}
+      {desktop && liveCount > 1 && featured && (
         <DashboardDropdown testID="dashboard-live-picker" hideLabel
-          label={copy("dashboardNav.liveCount", {count: liveCount})}
+          label={liveLabel}
           placeholder={copy("dashboard.liveEvent")}
-          value={featured.id} onChange={setSelectedLiveId}
+          value={featured.id} onChange={onSelectLive}
           options={liveEvents.map(event => ({ value:event.id, label:[event.title, event.locationName, formatDate(event.startTime, language, true)].filter(Boolean).join(" · ") }))} />
       )}
       {loading && !events.length ? (
@@ -266,17 +300,17 @@ export function DashboardOverview({
         <Pressable testID="dashboard-featured-event" accessibilityRole="button"
           onPress={() => onEvent(featured.id)}
           style={[styles.hero, {
-            minHeight: desktop ? 286 : wide ? 280 : 282,
+            minHeight: !poster ? undefined : desktop ? 286 : wide ? 280 : 282,
             paddingHorizontal: desktop ? 32 : wide ? 25 : 20,
             paddingVertical: desktop ? 28 : wide ? 25 : 20,
           }]}>
-          {featured.bannerUrl && <View pointerEvents="none" style={[StyleSheet.absoluteFill, Platform.OS === "web"
+          {poster && <View pointerEvents="none" style={[StyleSheet.absoluteFill, Platform.OS === "web"
             ? ({ filter: "saturate(.6) brightness(.77)" } as object) : { opacity: 0.77 }]}>
-            <EventImage uri={featured.bannerUrl} fallback="neutral" style={StyleSheet.absoluteFill} />
+            <EventImage uri={poster} onError={() => setFailedPoster(poster)} fallback="neutral" style={StyleSheet.absoluteFill} />
           </View>}
-          <LinearGradient pointerEvents="none" colors={desktop ? ["#00000000", "#00000000", "#00000044", "#00000088"] : ["#00000000", "#07070b26", "#08080be8", "#040406"]}
-            locations={[0, 0.3, 0.73, 1]} style={StyleSheet.absoluteFill} />
-          {desktop && <LinearGradient pointerEvents="none" colors={["#0d0d0f", "#0d0d0ffa", "#0d0d0fc7", "#0d0d0f26", "#0d0d0f26"]}
+          {poster && <LinearGradient pointerEvents="none" colors={desktop ? ["#00000000", "#00000000", "#00000044", "#00000088"] : ["#00000000", "#07070b26", "#08080be8", "#040406"]}
+            locations={[0, 0.3, 0.73, 1]} style={StyleSheet.absoluteFill} />}
+          {poster && desktop && <LinearGradient pointerEvents="none" colors={["#0d0d0f", "#0d0d0ffa", "#0d0d0fc7", "#0d0d0f26", "#0d0d0f26"]}
             locations={[0, 0.2, 0.42, 0.74, 1]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }}
             style={StyleSheet.absoluteFill} />}
           <View style={[styles.heroContent, wide && { maxWidth: Math.min((width - (desktop ? 304 : 64)) * 0.7, 510) }]}>
@@ -298,12 +332,12 @@ export function DashboardOverview({
             {hasCounts && (
               <View style={[styles.heroCounts, { marginRight: wide ? 0 : 54, maxWidth: desktop ? 330 : 240 }]}>
                 {(["sold", "scanned"] as const).map(key => (
-                  counts[key] === undefined ? null : <View key={key} style={{minWidth: width >= 365 ? 88 : 62, maxWidth: "100%"}} testID={`dashboard-featured-${key}`}>
-                    <Text style={{ color: colors.text, fontSize: desktop ? 23 : 22, lineHeight: 28, fontVariant: ["tabular-nums"] }}>
+                  counts[key] === undefined ? null : <View key={key} style={{flexGrow:1,flexBasis:fontScale > 1.4 ? "100%" : 0,minWidth:0}} testID={`dashboard-featured-${key}`}>
+                    <Text style={{ color: colors.text, fontSize: desktop ? 23 : 24, lineHeight: 28, fontVariant: ["tabular-nums"] }}>
                       {counts[key].toLocaleString(language)}
                     </Text>
                     <Text style={styles.heroCountLabel}>
-                      {copy(key === "sold" ? "dashboard.ticketsSold" : "dashboard.ticketsScanned")}
+                      {key === "sold" ? language === "ro" ? "Bilete vândute" : "Tickets sold" : language === "ro" ? "Intrări scanate" : "Entries scanned"}
                     </Text>
                   </View>
                 ))}

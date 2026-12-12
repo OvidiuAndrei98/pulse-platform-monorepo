@@ -37,7 +37,7 @@ export type Deposit = {
   pickupExpiresAt: string | null;
   pickupApproved: boolean | null;
 };
-export type WardrobeEvent = { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; bannerUrl?:string; occupiedCount?:number; storedItems?:number };
+export type WardrobeEvent = { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; bannerUrl?:string; configured?:boolean; occupiedCount?:number; storedItems?:number };
 export type Mine = { deposits: Deposit[]; staffAccess: boolean };
 export type Overview = {
   eventId: string;
@@ -266,7 +266,7 @@ export class WardrobeStore {
     this.epoch++;
     this.lifetime.abort();
   };
-  refresh(staff = false, options: { background?: boolean } = {}): Promise<void> {
+  refresh(staff = false, options: { background?: boolean; reuseCatalog?: boolean } = {}): Promise<void> {
     if ((!staff && this.options.personal === false) || this.state.busy || this.disposed)
       return Promise.resolve();
     if (this.reading) {
@@ -298,7 +298,7 @@ export class WardrobeStore {
     const epoch = this.epoch;
     const task = Promise.resolve().then(() => {
       if (epoch !== this.epoch || this.disposed) return;
-      return this.readRefresh(staff, epoch);
+      return this.readRefresh(staff, epoch, options.reuseCatalog);
     });
     this.readTask = task;
     if (this.readForeground) this.set({ loading: true });
@@ -308,25 +308,30 @@ export class WardrobeStore {
     void task.then(clearTask, clearTask);
     return task;
   }
-  private async readRefresh(staff: boolean, epoch: number) {
+  private async readRefresh(staff: boolean, epoch: number, reuseCatalog = false) {
     try {
-      if (this.options.personal !== false) {
+      if (this.options.personal !== false && (!staff || this.readForeground)) {
         const mine = await this.request<Mine>("/wardrobe/mine");
         if (epoch !== this.epoch || this.disposed) return;
         this.set({ mine });
       }
       if (staff) {
-        const events = await this.request<WardrobeEvent[]>("/wardrobe/events");
-        if (epoch !== this.epoch || this.disposed) return;
-        this.set({ events });
-        if (!this.state.eventId && events[0] && this.options.autoSelectFirst !== false)
-          this.set({ eventId: events[0].id });
+        // The authorized desk response checks access on every read. Avoid
+        // aggregating occupancy across the whole catalog on each desk tick.
+        const listed = reuseCatalog && this.state.events.some(row => row.id === this.state.eventId);
+        if (!this.state.eventId || (this.readForeground && !listed)) {
+          const events = await this.request<WardrobeEvent[]>("/wardrobe/events");
+          if (epoch !== this.epoch || this.disposed) return;
+          this.set({ events });
+          if (!this.state.eventId && events[0] && this.options.autoSelectFirst !== false)
+            this.set({ eventId: events[0].id });
+        }
         if (this.state.eventId) {
           const { eventId, search, history, unclaimed, cursor, selected } =
             this.state;
           const page = (before: string) =>
             this.request<Overview>(
-              `/wardrobe/events/${eventId}?q=${encodeURIComponent(search)}&history=${history}&unclaimed=${unclaimed}&before=${before}`,
+              `/wardrobe/events/${eventId}?q=${encodeURIComponent(search)}&history=${history}&unclaimed=${unclaimed}&before=${before}${history ? "" : "&includeAudit=false"}`,
             );
           let currentCursor = cursor;
           let overview = await page(cursor);
@@ -339,8 +344,12 @@ export class WardrobeStore {
             currentCursor = "";
             if (epoch !== this.epoch || this.disposed) return;
           }
-          let refreshedSelected: Deposit | undefined;
-          if (selected) {
+          // Both endpoints use the same authorized deposit projection. A fresh
+          // row is enough. An off-page, returned or expired deposit needs a GET.
+          let refreshedSelected = selected && overview.deposits.find(
+            row => row.id === selected.id && row.eventId === eventId,
+          );
+          if (selected && !refreshedSelected) {
             try {
               const result = await this.request<{ deposit: Deposit }>(
                 `/wardrobe/events/${eventId}/deposits/${selected.id}`,
@@ -419,7 +428,7 @@ export class WardrobeStore {
       cursor: patch.cursor ?? "",
       error: null,
     });
-    await this.refresh(true);
+    await this.refresh(true, { reuseCatalog: true });
   }
   select = (selected?: Deposit) => {
     if (this.state.busy) return;

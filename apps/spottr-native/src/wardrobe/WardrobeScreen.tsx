@@ -1,7 +1,6 @@
 import { ActionIcon } from '../ui/ActionIcon';
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Image,
   Modal,
   AccessibilityInfo,
   Platform,
@@ -19,17 +18,22 @@ import { LinearGradient } from "expo-linear-gradient";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import QRCode from "react-native-qrcode-svg";
 import { randomUUID } from "expo-crypto";
-import { CalendarDays, ChevronRight, RefreshCw, Shirt, ScanBarcode, QrCode, UserRound, Check, Search, PackageOpen, Clock, CirclePlus } from "lucide-react-native";
+import { ChevronRight, RefreshCw, Shirt, ScanBarcode, QrCode, UserRound, Check, Search, PackageOpen, Clock, CirclePlus, X } from "lucide-react-native";
 import { Text } from "../ui/Text";
 import { FormInput } from "../ui/FormInput";
 import { FormScrollView } from "../ui/KeyboardForms";
 import { IconButton } from "../ui/common";
 import { colors } from "../ui/theme";
 import { DashboardDropdown } from "../dashboard/DashboardDropdown";
+import { useStudioBackStep } from "../dashboard/StudioBack";
+import { withEventPosters, OperationThumbnail } from "../dashboard/OperationEventPicker";
+import { WardrobeEventList } from "./WardrobeEventList";
+import { GroupBack } from "../groups/GroupBack";
+import { GroupGlassButton } from "../groups/GroupGlassControls";
 import { Action } from "../dashboard/common";
 import { usePreferences } from "../usePreferences";
 import { useAuth } from '../auth/AuthProvider';
-import { operatorAccount, filterWardrobeEvents, wardrobeEventPhase, wardrobeEventPhaseLabel, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
+import { operatorAccount, wardrobeEventPhase, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
 import { WardrobeTabs } from "./WardrobeTabs";
 import { useWardrobe } from "./useWardrobe";
 import { WardrobeSetup } from "./WardrobeSetup";
@@ -139,19 +143,25 @@ function Counters({
 export function WardrobeScreen({
   route,
   embedded = false,
+  visible = true,
+  onExit,
   initialEventId,
+  archive,
   onWorkspaceBusyChange,
   onEventSelectedChange,
 }: {
   route?: { params?: { staff?: boolean } };
   embedded?: boolean;
+  visible?: boolean;
+  onExit?: () => void;
   initialEventId?: string;
+  archive?: readonly { id: string; bannerUrl?: string }[];
   onEventSelectedChange?: (selected: boolean) => void;
   onWorkspaceBusyChange?: (busy: boolean) => void;
 }) {
   const {user:sessionUser}=useAuth('account'),operatorOnly=operatorAccount(sessionUser?.role);
   const [staffChoice, setStaff] = useState(embedded || !!route?.params?.staff),staff=operatorOnly||staffChoice;
-  const { store, state, user, active } = useWardrobe(staff),
+  const { store, state, user, active } = useWardrobe(staff, 5000, visible),
     { language, copy } = usePreferences(),
     navigation = useNavigation<any>(),
     safe = useSafeAreaInsets(),
@@ -175,7 +185,8 @@ export function WardrobeScreen({
       if (!(error instanceof Error && error.name === "AbortError")) setManualRequest(message);
     }
   };
-  const event = state.events.find(row => row.id === state.eventId);
+  const catalog = React.useMemo(() => withEventPosters(state.events, archive), [state.events,archive]);
+  const event = catalog.find(row => row.id === state.eventId);
   const { handover } = state;
   const [addingZone, setAddingZone] = useState(false);
   const [zoneDraft, setZoneDraft] = useState<Zone>();
@@ -198,7 +209,7 @@ export function WardrobeScreen({
   const { countdown, locked, expired, declined } = deskStatus(d, o);
   const totals = occupiedPlaces(o?.zones ?? []);
   const [, tick] = useState(0);
-  const runningTimer = !!countdown && !expired;
+  const runningTimer = active && !!countdown && !expired;
   useEffect(() => {
     if (!runningTimer) return;
     const timer = setInterval(() => tick(n => n + 1), 1000);
@@ -327,12 +338,7 @@ export function WardrobeScreen({
   };
   useEffect(()=>{if(task==='setup'&&!canManage){setTask('receive');setTab('operations');}},[task,canManage]);
   const nextClient = () => beginTask('receive');
-  const [eventView, setEventView] = useState<"active" | "past">("active");
   const [eventSearch, setEventSearch] = useState("");
-  const eventResults = filterWardrobeEvents(state.events, eventView, eventSearch);
-  const featured = eventView === "active" && !eventSearch.trim()
-    ? eventResults.find(row => wardrobeEventPhase(row) === "live") : undefined;
-  const otherEvents = eventResults.filter(row => row.id !== featured?.id);
   const searchDeposits = () => { setPickupLookup(null); void store.change({ search }); };
   const [entry, setEntry] = useState<{ id: string; view: ReturnType<typeof wardrobeInitialView> }>();
   const [setupNotice, setSetupNotice] = useState("");
@@ -382,16 +388,22 @@ export function WardrobeScreen({
     void store.change({ eventId: initialEventId, history: false, unclaimed: false, search: "" });
   }, [initialEventId, staff, state.eventId, state.busy, state.events, store]);
   const leaveEvent=()=>{if(!busy&&!locked)void store.change({eventId:'',history:false,unclaimed:false,search:''});};
+  // Back follows the caller. The separate Change event action always opens the picker.
+  const backFromEvent = state.eventId && state.eventId !== initialEventId ? leaveEvent : onExit;
   useEffect(()=>{
-    if(!staff||!user)return;
+    if(!visible||!staff||!user)return;
     if(Platform.OS==='web'){const heading=document.getElementById(state.eventId?'wardrobe-event-heading':'wardrobe-events-heading');heading?.setAttribute('tabindex','-1');if(heading)heading.style.outline='none';heading?.focus({preventScroll:true});}
     else AccessibilityInfo.announceForAccessibility(state.eventId?(state.events.find(event=>event.id===state.eventId)?.title??c.title):(wardrobeText(ro).activeEvents));
-  },[state.eventId,staff,user?.id]);
-  const cover = (row: WardrobeEvent) => row.bannerUrl
-    ? <Image source={{ uri: row.bannerUrl }} resizeMode="cover" style={s.eventCover} />
-    : <View style={s.eventIcon}><CalendarDays color={colors.muted} size={22} /></View>;
-  const eventRow=(event:WardrobeEvent)=><Pressable key={event.id} accessibilityRole="button" accessibilityLabel={(wardrobeText(ro).openEventPrefix)+[event.title,wardrobeEventPhaseLabel(event,ro),wardrobeEventDescription(event,ro)].filter(Boolean).join(' · ')} testID={'wardrobe-event-'+event.id} disabled={busy} onPress={()=>enterEvent(event.id)} style={s.eventRow}>{cover(event)}<View style={{flex:1,minWidth:0,gap:6}}><Text style={s.eventRowTitle}>{event.title}</Text><Text style={s.small}>{wardrobeEventDescription(event,ro)}</Text>{wardrobeEventPhase(event)!=='other'&&<Text style={s.small}>{wardrobeEventPhaseLabel(event,ro)}</Text>}</View><ChevronRight size={19} color="#f7faf2"/></Pressable>;
-
+  },[visible,state.eventId,staff,user?.id]);
+  const stepBack = () => {
+    if (operationLocked) return;
+    if (camera) setCamera(false);
+    else if (advanced) setAdvanced(false);
+    else if (intakeStep > 0) setIntakeStep(step => step - 1);
+    else if (secondarySelected && entryView === "operations") beginTask("receive");
+    else backFromEvent?.();
+  };
+  useStudioBackStep(visible && entryView !== "setup" ? stepBack : undefined);
   const refreshControl = (
     <Pressable accessibilityRole="button" accessibilityLabel={c.refresh}
       accessibilityState={{ disabled: state.loading || busy }} disabled={state.loading || busy}
@@ -485,7 +497,7 @@ export function WardrobeScreen({
     const event = state.events.find(item => item.id === state.eventId);
     return <WardrobeSetup key={user.id + state.eventId} account={user.id} eventId={state.eventId}
       title={o.title} metadata={event ? wardrobeEventDescription(event, ro) : ""} embedded={embedded}
-      store={store} onExit={leaveEvent} onFinished={setupFinished} />;
+      store={store} onExit={leaveEvent} onBack={visible ? backFromEvent : undefined} onFinished={setupFinished} />;
   }
   const cameraSize = Math.max(
     120,
@@ -493,6 +505,12 @@ export function WardrobeScreen({
   );
   return (
     <View style={[s.root, { paddingTop: embedded ? 0 : safe.top }]}>
+      {embedded && !!state.eventId && (
+        <View style={[s.row, {paddingHorizontal:20,paddingTop:16,gap:12}]}>
+          <GroupBack onPress={stepBack} />
+          <Text style={{flex:1,color:colors.text,fontWeight:"700",fontSize:24,lineHeight:30}}>{c.title}</Text>
+        </View>
+      )}
       {!embedded && (
         <View style={[s.row, { paddingHorizontal: 20, paddingVertical: 12 }]}>
           <IconButton
@@ -515,7 +533,7 @@ export function WardrobeScreen({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1, paddingBottom: safe.bottom + (embedded && state.eventId ? 0 : 110) }}
       >
-        <View style={[s.page,{flexGrow:1}]}>
+        <View style={[s.page,{flexGrow:1},embedded && staff && !state.eventId && {paddingTop:16,gap:8}]}>
           {!staff&&<Text style={s.small}>{c.hint}</Text>}
           {!operatorOnly && (state.mine?.staffAccess || embedded) && (
             <View style={s.tabs}>
@@ -598,41 +616,16 @@ export function WardrobeScreen({
           ) : (
             <>
               {!state.eventId?<>
-                <View style={s.between}><Text nativeID="wardrobe-events-heading" accessibilityRole="header" style={s.title}>{copy("wardrobeSetup.chooseEvent")}</Text>{refreshControl}</View>
-                {featured && <View style={s.featured}>
-                  {featured.bannerUrl && <Image style={StyleSheet.absoluteFill} resizeMode="cover" source={{uri:featured.bannerUrl}} />}
-                  <LinearGradient style={StyleSheet.absoluteFill} colors={["#09080bf2","#0d0a1280"]} start={{x:0,y:.75}} end={{x:1,y:.3}}/>
-                  <View style={s.row}>
-                    <Text style={s.liveLabel}>{desk.live}</Text>
-                    <Text style={s.bold}>{wardrobeEventDescription(featured,ro)}</Text>
-                  </View>
-                  <Text style={s.title}>{featured.title}</Text>
-                  {featured.occupiedCount !== undefined && featured.storedItems !== undefined && <View style={s.row}>
-                    <Shirt size={18} color="white"/><Text style={s.bold}>{desk.items} · {featured.storedItems}   {desk.occupied} · {featured.occupiedCount}</Text>
-                  </View>}
-                  <Action icon={Shirt} title={desk.open} testID={'wardrobe-event-'+featured.id} onPress={()=>enterEvent(featured.id)} disabled={busy}/>
-                </View>}
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {(["active", "past"] as const).map(view => <Pressable key={view} onPress={() => setEventView(view)}
-                    accessibilityRole="button" accessibilityState={{ selected: view === eventView }}
-                    style={{ minHeight: 44, justifyContent: "center", borderRadius: 22, paddingHorizontal: 16,
-                      backgroundColor: view === eventView ? colors.raised : colors.surface }}>
-                    <Text style={s.bold}>{copy(view === "active" ? "wardrobeSetup.activeEvents" : "wardrobeSetup.pastEvents")}</Text>
-                  </Pressable>)}
-                </View>
-                <FormInput accessibilityLabel={desk.search} placeholder={desk.search}
-                  value={eventSearch} onChangeText={setEventSearch} />
-                {state.loading && !state.events.length && <Text accessibilityLiveRegion="polite" style={s.small}>{c.loading}</Text>}
-                {!!otherEvents.length && <View style={s.eventList}>{otherEvents.map(eventRow)}</View>}
-                {!state.loading && !state.error && !eventResults.length && <Text style={s.small}>
-                  {eventSearch ? copy("wardrobeSetup.noMatches") : eventView === "past" ? copy("wardrobeSetup.noPastEvents")
-                    : state.events.length ? wardrobeText(ro).noActiveEvents : c.noEvents}
-                </Text>}
+                {embedded && <Text nativeID="wardrobe-events-heading" accessibilityRole="header"
+                  style={{color:colors.text,fontSize:28,lineHeight:34,fontWeight:"700"}}>{c.title}</Text>}
+                <WardrobeEventList events={catalog} search={eventSearch} onSearch={setEventSearch}
+                  onSelect={enterEvent} onRefresh={()=>void store.refresh(staff)}
+                  loading={state.loading} error={!!state.error} busy={busy}/>
               </>:<>
                 <Pressable style={s.eventContext} accessibilityRole="button"
                   accessibilityLabel={copy("wardrobeSetup.changeEvent") + " · " + (overview?.title || event?.title || "")}
                   disabled={busy || locked} testID="wardrobe-back-events" onPress={leaveEvent}>
-                  {event && cover(event)}
+                  {event && <OperationThumbnail uri={event.bannerUrl} icon={Shirt}/>}
                   <View style={s.eventContextCopy}>
                     <Text nativeID="wardrobe-event-heading" accessibilityRole="header" style={s.bold}>{overview?.title || event?.title}</Text>
                     {event && <Text style={s.small}>{deskEventDate(event, ro)}</Text>}
@@ -1205,8 +1198,11 @@ export function WardrobeScreen({
           ]}
         >
           <View style={s.between}>
-            <Text style={s.heading}>{c.scan}</Text>
-            {button(c.close, () => setCamera(false), true)}
+            <Text style={[s.heading, { flexShrink: 1 }]}>{c.scan}</Text>
+            <GroupGlassButton testID="wardrobe-camera-close" accessibilityRole="button"
+              accessibilityLabel={c.close} onPress={() => setCamera(false)} style={s.cameraClose}>
+              <X size={20} color={colors.text} />
+            </GroupGlassButton>
           </View>
           <Text style={s.small}>{task==='pickup'?flow.pickupHint:flow.scanHint}</Text>
           {!permission?.granted ? (
@@ -1254,16 +1250,10 @@ export function WardrobeScreen({
   );
 }
 const s = StyleSheet.create({
-  featured:{borderRadius:22,borderCurve:"continuous",borderWidth:1,borderColor:colors.line,padding:20,overflow:"hidden",gap:14,justifyContent:"space-between",minHeight:240,backgroundColor:"#131315"},
-  liveLabel:{color:colors.accent,fontWeight:"600",fontSize:13,paddingVertical:6,paddingHorizontal:12,borderRadius:18,overflow:"hidden",backgroundColor:"#050508b3"},
+  cameraClose: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: colors.raised },
   operationBody:{flexGrow:1,gap:16},
   bottomActions:{marginTop:"auto",flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8},
   returnToDesk:{flexDirection:"row",alignItems:"center",gap:8,minHeight:44},
-  eventList:{overflow:'hidden',borderRadius:20,borderCurve:'continuous',backgroundColor:colors.profilePanel},
-  eventRow:{flexDirection:'row',alignItems:'center',gap:14,minHeight:76,paddingVertical:14,paddingHorizontal:16,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.line},
-  eventIcon:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:'#19191c'},
-  eventRowTitle:{fontSize:17,lineHeight:25,fontWeight:'600',color:'#f7faf2'},
-  eventCover:{width:46,height:46,borderRadius:12},
   desk:{gap:16},
   separator:{paddingTop:14,borderTopWidth:1,borderColor:colors.line},
   prompt:{minHeight:152,borderWidth:1,borderColor:colors.line,borderRadius:20,borderCurve:"continuous",justifyContent:"center",alignItems:"center",paddingVertical:16,paddingHorizontal:8,gap:12},

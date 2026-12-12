@@ -114,6 +114,18 @@ func registryHolder(name string) string {
 	return parts[0] + " " + string(initial) + "."
 }
 
+// Same eligibility as the roster, without fetching a holder, ordering a page,
+// or materializing a registry just to refresh the gate's two counters.
+const validationTotalsSQL = `SELECT count(*), count(validated_at) FROM (
+    SELECT t.validated_at
+    FROM tickets t JOIN ticket_types tt ON tt.id=t.ticket_type_id
+    JOIN orders o ON o.id=t.order_id
+    WHERE tt.event_id=$1 AND o.event_id=$1 AND o.status='completed'
+      AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
+    UNION ALL
+    SELECT i.validated_at FROM invitation_tickets i WHERE i.event_id=$1 AND i.revoked_at IS NULL
+  ) eligible`
+
 // Keep search in a POST body. Credentials are matched only by equality and
 // never returned to the scanner, included in a cursor, URL or error.
 func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +148,15 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
 		return
 	}
 	query := strings.TrimSpace(input.Query)
+	if r.URL.Query().Get("totalsOnly") == "true" {
+		result := ticketRegistryResponse{Tickets: []ticketRegistryItem{}}
+		if err := h.DB.QueryRow(r.Context(), validationTotalsSQL, event).Scan(&result.TotalTickets, &result.TotalScanned); err != nil {
+			router.RespondWithError(w, 503, "Totalurile nu au putut fi incarcate")
+			return
+		}
+		router.RespondWithJSON(w, http.StatusOK, result)
+		return
+	}
 	// The same snapshot provides progress even when the search has no hits.
 	// Cursor order does not change when a ticket is scanned or transferred.
 	rows, err := h.DB.Query(r.Context(), `

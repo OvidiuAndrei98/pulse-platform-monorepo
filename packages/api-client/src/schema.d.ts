@@ -4267,6 +4267,7 @@ export interface components {
             status?: string;
             location?: string;
             bannerUrl?: string;
+            configured?: boolean;
             /** Format: int64 */
             occupiedCount?: number;
             /** Format: int64 */
@@ -6128,7 +6129,10 @@ export interface operations {
     };
     TicketValidationOperations_searchValidationTickets: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Return authorized event totals with an empty ticket list, without searching holders. */
+                totalsOnly?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -8843,6 +8847,7 @@ export interface operations {
                 history?: boolean;
                 unclaimed?: boolean;
                 before?: string;
+                includeAudit?: boolean;
             };
             header?: never;
             path: {

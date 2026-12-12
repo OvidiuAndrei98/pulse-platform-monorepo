@@ -388,7 +388,7 @@ export function DateTimeField({
           numberOfLines={1}
           style={[
             e.text,
-            { flex: 1, color: value ? dColors.text : "#9ca89e66" },
+            { flex: 1, color: value ? dColors.text : colors.muted },
           ]}
         >
           {value

@@ -3,7 +3,7 @@ using TypeSpec.Http;
 namespace Pulse;
 
 model WardrobeItems { coat: int32; bag: int32; backpack: int32; }
-model WardrobeEvent { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; bannerUrl?:string; occupiedCount?:int64; storedItems?:int64; }
+model WardrobeEvent { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; bannerUrl?:string; configured?:boolean; occupiedCount?:int64; storedItems?:int64; }
 model WardrobeZone { id: string; name: string; @pattern("^[A-Z]{1,8}$") prefix: string; kind: "any" | "coat" | "bag"; capacity: int32; enabled: boolean; revision: int32; occupied: int32; }
 model WardrobeDeposit {
  id: string; eventId: string; eventTitle: string; userId: string | null; customerName: string;
@@ -33,7 +33,7 @@ model WardrobeCommandResult { deposit?: WardrobeDeposit; deposits?: WardrobeDepo
  @get @route("/mine") myWardrobe(): WardrobeMine | WardrobeError;
  @post @route("/mine/{depositId}/confirm") approveWardrobePickup(@path depositId: string, @body payload: { pickupId: string; approve: boolean; }): { ok: boolean; } | WardrobeError;
  @get @route("/events") wardrobeEvents(): WardrobeEvent[] | WardrobeError;
- @get @route("/events/{eventId}") wardrobeOverview(@path eventId: string, @query q?: string, @query history?: boolean, @query unclaimed?: boolean, @query before?: string): WardrobeOverview | WardrobeError;
+ @get @route("/events/{eventId}") wardrobeOverview(@path eventId: string, @query q?: string, @query history?: boolean, @query unclaimed?: boolean, @query before?: string, @query includeAudit?: boolean): WardrobeOverview | WardrobeError;
  @get @route("/events/{eventId}/deposits/{depositId}") wardrobeDeposit(@path eventId: string, @path depositId: string): { deposit: WardrobeDeposit; } | WardrobeError;
  @post @route("/events/{eventId}/commands") wardrobeCommand(@path eventId: string, @body payload: WardrobeCommand): WardrobeCommandResult | WardrobeError;
 }

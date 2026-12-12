@@ -1822,7 +1822,9 @@ interface TicketValidationOperations {
   @post
   @route("/events/{id}/tickets/search")
   @doc("Admission roster for the owner and assigned staff. Search by holder or exact code. No credentials in URLs or results.")
-  searchValidationTickets(@path id: string, @body payload: TicketRegistryRequest): TicketRegistryResponse | {
+  searchValidationTickets(@path id: string, @body payload: TicketRegistryRequest,
+    @doc("Return authorized event totals with an empty ticket list, without searching holders.")
+    @query totalsOnly?: boolean): TicketRegistryResponse | {
     @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
     @body response: ApiError;
   };

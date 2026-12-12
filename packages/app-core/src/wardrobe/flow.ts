@@ -25,7 +25,7 @@ export function wardrobeEventPhase(event:WardrobeEvent,now=Date.now()):'live'|'u
 export function wardrobeEventPhaseLabel(event:WardrobeEvent,ro:boolean):string {
   return resources[ro ? 'ro' : 'en'].translation.wardrobe.phases[wardrobeEventPhase(event)];
 }
-export function filterWardrobeEvents(events: WardrobeEvent[], view: "active" | "past", search: string, now = Date.now()) {
+export function filterWardrobeEvents(events: readonly WardrobeEvent[], view: "active" | "past", search: string, now = Date.now()) {
   const query = search.trim().toLocaleLowerCase();
   return events.filter(event => {
     const past = Date.parse(event.endTime ?? "") <= now || ["completed", "cancelled"].includes(event.status ?? "");

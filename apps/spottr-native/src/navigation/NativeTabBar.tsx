@@ -17,6 +17,7 @@ export type NativeTabBarProps = (BottomTabBarProps | ControlledTabs) & {
   indicatorMotion?: TabIndicatorMotion;
   /** A mounted but covered/hidden iOS navbar must not receive native gestures. */
   interactionEnabled?: boolean;
+  darkenBackdrop?: boolean;
 };
 
 // Metro selects explicit .android / .web / .ios adapters. Keep the generic

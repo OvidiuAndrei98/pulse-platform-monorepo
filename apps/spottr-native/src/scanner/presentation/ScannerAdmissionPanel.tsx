@@ -20,6 +20,8 @@ export function ScannerAdmissionPanel({model, conflicts, pending}: {model: Scann
                 key={scannerKey}
                 eventId={event.id}
                 totals={offline || model.totals.isError ? undefined : model.totals.data}
+                totalsError={model.totals.error ?? events.error}
+                onRetryTotals={() => events.isError ? void events.refetch({cancelRefetch:false}) : void model.totals.refetch({cancelRefetch:false})}
                 offlineSummary={offline ? {
                   confirmed: model.totals.isError ? undefined : model.totals.data,
                   onReconnect: model.reconnect,

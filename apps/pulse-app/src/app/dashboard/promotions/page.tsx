@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { campaignInterval } from "@packages/app-core/dashboard/polling";
+import { startVisiblePolling } from "@/lib/visiblePolling";
 import { useTranslation } from "react-i18next";
 import {
   type OrganizerProfile,
@@ -115,6 +117,7 @@ function OrganizerPromotions() {
         getToken() === token
       )
         setLoadError(true);
+      return false;
     }
   }, [user, token, getToken]);
   const [plans, setPlans] = useState<PromotionPlan[]>([]);
@@ -239,11 +242,11 @@ function OrganizerPromotions() {
     };
   }, [t, user, getToken, token, refreshCampaigns, retry]);
 
+  const interval = campaignInterval(campaigns);
   useEffect(() => {
-    if (!user) return;
-    const interval = window.setInterval(refreshCampaigns, 15_000);
-    return () => window.clearInterval(interval);
-  }, [user, refreshCampaigns]);
+    if (!user || loading) return;
+    return startVisiblePolling(refreshCampaigns, interval);
+  }, [user, loading, refreshCampaigns, interval]);
 
   const verifyPayment = useCallback(
     async (id: string) => {

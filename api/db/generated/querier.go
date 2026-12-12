@@ -185,6 +185,8 @@ type Querier interface {
 	ListBillingInvoiceItems(ctx context.Context, orderID pgtype.UUID) ([]ListBillingInvoiceItemsRow, error)
 	ListEventAttendees(ctx context.Context, eventID pgtype.UUID) ([]ListEventAttendeesRow, error)
 	ListEvents(ctx context.Context, arg ListEventsParams) ([]ListEventsRow, error)
+	// One pass per event, before aggregating the ticket types. Keep the existing
+	// holder definition (tier ownership) and require order ownership for sales.
 	ListEventsWithStats(ctx context.Context, organizerID pgtype.UUID) ([]ListEventsWithStatsRow, error)
 	ListExpiredPromotionCheckoutReservations(ctx context.Context, expiresBefore pgtype.Timestamptz) ([]ListExpiredPromotionCheckoutReservationsRow, error)
 	ListFriendEventActivity(ctx context.Context, arg ListFriendEventActivityParams) ([]ListFriendEventActivityRow, error)

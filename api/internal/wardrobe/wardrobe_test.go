@@ -125,6 +125,15 @@ func (f *fixture) get(t *testing.T, id string) receipt {
 	}
 	return decode(t, w)
 }
+func TestDeskDetailIsScopedToTheAuthorizedEvent(t *testing.T) {
+	desk, other := seed(t), seed(t)
+	d := other.cmd(t, other.staff, other.reserve(other.customer), 200)
+	w := desk.request(desk.staff, "GET", "/events/"+desk.event+"/deposits/"+d.ID, nil)
+	if w.Code != 404 || !strings.Contains(w.Body.String(), "WARDROBE_NOT_FOUND") {
+		t.Fatal("foreign deposit should look absent", w.Code)
+	}
+}
+
 func TestItemsAndProfileQR(t *testing.T) {
 	for _, bad := range []Items{{}, {Coat: -1, Bag: 2}, {Coat: 21}, {Coat: 10, Bag: 11}} {
 		if bad.valid() {
@@ -153,8 +162,16 @@ func TestItemsAndProfileQR(t *testing.T) {
 
 func TestEventListMetadataKeepsOwnershipAndStaffScope(t *testing.T) {
 	f := seed(t)
+	assertConfigured := func(w *httptest.ResponseRecorder, want bool) {
+		t.Helper()
+		var rows []struct{ Configured *bool }
+		if json.Unmarshal(w.Body.Bytes(), &rows) != nil || len(rows) != 1 || rows[0].Configured == nil || *rows[0].Configured != want {
+			t.Fatalf("unexpected setup state, expected configured=%t", want)
+		}
+	}
 	for _, actor := range []string{f.owner, f.staff} {
 		w := f.request(actor, "GET", "/events", nil)
+		assertConfigured(w, true)
 		if w.Code != 200 {
 			t.Fatal(w.Body.String())
 		}
@@ -169,6 +186,10 @@ func TestEventListMetadataKeepsOwnershipAndStaffScope(t *testing.T) {
 			t.Fatalf("unexpected scoped event metadata: %+v", rows)
 		}
 	}
+	if _, err := f.h.Pool.Exec(context.Background(), "DELETE FROM wardrobe_zones WHERE event_id=$1::uuid", f.event); err != nil {
+		t.Fatal(err)
+	}
+	assertConfigured(f.request(f.owner, "GET", "/events", nil), false)
 	w := f.request(f.customer, "GET", "/events", nil)
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
@@ -324,6 +345,10 @@ func TestCustodyApprovalPartialReturnAndIsolation(t *testing.T) {
 	if strings.Contains(w.Body.String(), other.ID) {
 		t.Fatal("other customer's deposit exposed")
 	}
+	w = f.request(f.owner, "GET", "/events/"+f.event+"?includeAudit=false", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"audit":[]`) || !strings.Contains(w.Body.String(), other.ID) {
+		t.Fatal("desk should keep the active reservation and skip the audit log", w.Body.String())
+	}
 	w = f.request(f.owner, "GET", "/events/"+f.event+"?history=true", nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "customer-confirm") || !strings.Contains(w.Body.String(), f.staff) {
 		t.Fatal("history/audit missing", w.Body.String())
@@ -418,6 +443,26 @@ func TestPickupExpiryAndMoveInvalidateApproval(t *testing.T) {
 		t.Fatal("move preserved stale approval", fmt.Sprint(d))
 	}
 	f.cmd(t, f.staff, Command{Action: "return", DepositID: d.ID, Revision: d.Revision, PickupID: old}, 409)
+}
+
+func TestDeskReadersShareEventLockButExcludeWriters(t *testing.T) {
+	f := seed(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for range 2 {
+		reader, err := f.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Rollback(context.Background())
+		if _, err = f.h.permission(ctx, reader, f.event, f.staff, readEvent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var available bool
+	if err := f.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE id=$1::uuid FOR UPDATE SKIP LOCKED)`, f.event).Scan(&available); err != nil || available {
+		t.Fatalf("exclusive lock during desk reads: %v, %v", available, err)
+	}
 }
 
 func TestQueuedCommandObservesCommittedStaffRevocationOrDemotion(t *testing.T) {

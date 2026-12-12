@@ -1,15 +1,17 @@
 import type { ScrollViewInstance } from 'react-native';
 import { FormScrollView } from "../ui/KeyboardForms";
-import React, { useRef, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import React, { useMemo, useReducer, useRef, useState } from "react";
+import { Platform, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import { StackActions, useNavigation, usePreventRemove } from '@react-navigation/native';
 import { useNavbarScroll } from "../navigation/useNavbarScroll";
 import { useDashboardPolling } from './useDashboardPolling';
+import { overviewInterval } from "@packages/app-core/dashboard/polling";
 import { ORGANIZER_CONTENT_WIDTH, ORGANIZER_DESKTOP_MIN_WIDTH } from "@packages/app-core/navigation/organizerWorkspace";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { ApiError } from "../data/http";
+import { useEventClock } from "../data/useEventClock";
 import { usePreferences } from "../usePreferences";
 import { Feedback, Loading } from "../ui/common";
 import { AppModal } from "../ui/AppModal";
@@ -24,6 +26,9 @@ import {
   StudioDock,
   type DashboardSection,
 } from "./DashboardNavigation";
+import { StudioBackBoundary, useStudioAction, useStudioBack } from "./StudioBack";
+import { StudioScenes } from "./StudioScenes";
+import { isStudioTab, studioPath, studioReducer, type StudioPage } from "./studioNavigation";
 import { DashboardOverview } from "./DashboardOverview";
 import { DashboardEvents } from "./DashboardEvents";
 import { DashboardProfile, DashboardPurchases } from "./DashboardAccount";
@@ -36,14 +41,17 @@ import {
   OrganizerAgreement,
   OrganizerStripeInformation,
 } from "./OrganizerDocuments";
-import { ScannerScreen } from "../scanner/ScannerScreen";
-import { WardrobeScreen } from "../wardrobe/WardrobeScreen";
+import { ScannerScreen as Scanner } from "../scanner/ScannerScreen";
+import { WardrobeScreen as Wardrobe } from "../wardrobe/WardrobeScreen";
 import { StripeAccountPanel } from "./StripeAccountPanel";
 import {
   dashboardEventCapabilities,
   parseDashboardEventFilter,
   type DashboardEventFilter,
 } from "@packages/app-core/events/dashboardEvents";
+
+const ScannerScreen = React.memo(Scanner);
+const WardrobeScreen = React.memo(Wardrobe);
 
 export type DashboardScreenProps = {
   onClose(): void;
@@ -54,6 +62,7 @@ export type DashboardScreenProps = {
   onOrders(): void;
   onProfileSettings(): void;
   onPublicProfile(): void;
+  standaloneScanner?: boolean;
   initialSection?: DashboardSection | "scanner";
   initialEventId?: string;
   initialEventFilter?: string;
@@ -81,35 +90,45 @@ export function DashboardScreen(props: DashboardScreenProps) {
   usePreventRemove(editorDirty || workspaceBusy, ({ data }) => {
     askToLeave(() => navigation.dispatch(data.action));
   });
-  const onAdmin = auth.user?.role === 'admin'
-    ? () => askToLeave(() => navigation.dispatch(StackActions.popTo('Admin'))) : undefined;
-  const [section, setSection] = useState<DashboardSection | "scanner">(
+  const openAdmin = useStudioAction(() => askToLeave(() => navigation.dispatch(StackActions.popTo("Admin"))));
+  const onAdmin = auth.user?.role === "admin" ? openAdmin : undefined;
+  const [path, dispatch] = useReducer(studioReducer, undefined, () => studioPath(
     props.organizerReturn === "promotion"
       ? "promotions"
       : props.organizerReturn === "connect"
         ? "finance"
         : (props.initialSection ?? (organizer ? "overview" : "scanner")),
-  );
+    desktop,
+  ));
+  const section = path[path.length - 1]!;
+  const parent = path[path.length - 2];
+  const setSection = (page: StudioPage) => dispatch({ type: "push", page });
   const [eventId, setEventId] = useState(props.initialEventId ?? ""),
     [template, setTemplate] = useState<DashboardEvent>();
-  const [operationEvent, setOperationEvent] = useState(props.initialEventId);
+  const [operationEvent, setOperationEvent] = useState(
+    section === "scanner" || section === "wardrobe" || section === "promotions" ? props.initialEventId : undefined,
+  );
   const [operationSelected, setOperationSelected] = useState(false);
   const [creatingPromotion, setCreatingPromotion] = useState(false);
-  const origin = useRef<"overview" | "events">("events");
-  const operationOrigin = useRef<"overview" | "event" | "studio">("overview");
   const offsets = useRef(new Map<string, number>());
   const restored = useRef<ScrollViewInstance | null>(null);
   const [eventFilter, setEventFilter] = useState<DashboardEventFilter>(() =>
     parseDashboardEventFilter(props.initialEventFilter),
   );
   const [eventSearch, setEventSearch] = useState("");
+  const [selectedLiveId, setSelectedLiveId] = useState<string>();
   const scroll = useRef<ScrollViewInstance>(null);
+  const eventList = useRef<ScrollViewInstance>(null);
+  const [eventLimit, setEventLimit] = useState(8);
   const events = useQuery({
     queryKey: ["dashboard", auth.user?.id, "/dashboard/events"],
     enabled: organizer,
     queryFn: ({ signal }) => dashboardApi.events(signal),
   });
-  useDashboardPolling(events.refetch, organizer && section === 'overview', 15_000);
+  // An unchanged query response need not trigger a render as doors approach.
+  const now = useEventClock();
+  useDashboardPolling(events.refetch, organizer && section === "overview",
+    overviewInterval(events.data ?? [], now));
   const profile = useQuery({
     queryKey: [
       "dashboard",
@@ -134,7 +153,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
     enabled: organizer && (section === "edit" || section === "event") && !!eventId,
     queryFn: ({ signal }) => dashboardApi.event(eventId, signal),
   });
-  const navigateTo = (value: string) => {
+  const navigateTo = (value: string, root = false) => {
     if (value === "public") {
       props.onClose();
       return;
@@ -151,132 +170,189 @@ export function DashboardScreen(props: DashboardScreenProps) {
     setTemplate(undefined);
     setOperationSelected(false);
     setCreatingPromotion(false);
-    operationOrigin.current = value === "promotions" ? "studio" : "overview";
-    if (value === "scanner" || value === "wardrobe" || value === "promotions") setOperationEvent(undefined);
+    setOperationEvent(undefined);
     if (value === "events") {
       offsets.current.delete("events");
+      eventList.current?.scrollTo({ y: 0, animated: false });
       setEventFilter("all");
       setEventSearch("");
     }
-    setSection(value as DashboardSection | "scanner");
+    const page = value as StudioPage;
+    if (root) dispatch({ type: "root", page, desktop });
+    else setSection(page);
   };
-  const go = (value: string) => {
+  const go = useStudioAction((value: string, root: boolean = false) => {
+    if (workspaceBusy) return false;
     if (value === section) {
-      scroll.current?.scrollTo({ y: 0, animated: true });
-    } else askToLeave(() => navigateTo(value));
-  };
+      // A quick A → B → A can arrive before B commits. Queue A as well.
+      if (root) dispatch({ type: "root", page: section, desktop });
+      (section === "events" ? eventList : scroll).current?.scrollTo({ y: 0, animated: true });
+    } else askToLeave(() => navigateTo(value, root));
+    return !editorDirty;
+  });
+  const selectTab = useStudioAction((value: string) => go(value, true));
   const finishEdit = () => {
     setEditorDirty(false);
     // Drop a direct editor URL so reopening the page cannot replay the form.
     if (props.onExitEditorLink) props.onExitEditorLink();
-    else navigateTo("events");
+    else navigateTo("events", true);
   };
-  const openEvent = (id: string) => {
+  const openEvent = useStudioAction((id: string) => {
     offsets.current.delete("event" + id);
-    origin.current = section === "overview" ? "overview" : "events";
     setEventId(id);
     setSection("event");
-  };
+  });
   const openOperation = (value: "scanner" | "wardrobe" | "promotions") => {
-    operationOrigin.current = "event";
     setOperationEvent(eventId);
     setCreatingPromotion(value === "promotions");
     setSection(value);
   };
-  const openTemplate = (value: DashboardEvent) => {
+  const openTemplate = useStudioAction((value: DashboardEvent) => {
     setTemplate(value);
     setSection("new");
-  };
-  const publicDocument = section === "agreement" || section === "stripe-info";
-  const actualSection = publicDocument
-    ? section
-    : organizer
-      ? section
-      : "scanner";
-  const documentPage =
-    actualSection === "agreement" || actualSection === "stripe-info";
-  const back = () => askToLeave(() => {
-    if (actualSection === "event") setSection(origin.current);
-    else if (actualSection === "scanner" || actualSection === "wardrobe" || actualSection === "promotions") {
-      if (!organizer) return props.onClose();
-      setOperationSelected(false);
-      setSection(operationOrigin.current);
-    } else if (actualSection === "edit" || actualSection === "new") {
-      setEditorDirty(false);
-      if (props.onExitEditorLink) props.onExitEditorLink();
-      else setSection("events");
-    }
-    else if (!organizer || actualSection === "overview") props.onClose();
-    else if (actualSection === "company") navigateTo("profile");
-    else if (["finance", "invoicing", "profile", "purchases"].includes(actualSection)) navigateTo(desktop ? "overview" : "studio");
-    else navigateTo("overview");
   });
-  const operating = actualSection === "scanner" || actualSection === "wardrobe" || actualSection === "promotions";
-  const dock = organizer && !desktop && !documentPage && !(operating && operationSelected)
-    && !["new", "edit", "event"].includes(actualSection);
+  const publicDocument = section === "agreement" || section === "stripe-info";
+  const current = publicDocument || organizer ? section : "scanner";
+  const studio = organizer && !props.standaloneScanner;
+  const pop = useStudioAction(() => askToLeave(() => {
+    if (!studio) return props.onClose();
+    if (!parent && !operationEvent) return;
+    if (section === "edit" || section === "new") {
+      setEditorDirty(false);
+      if (props.onExitEditorLink && parent === "events") return props.onExitEditorLink();
+    }
+    setOperationSelected(false);
+    setOperationEvent(undefined);
+    setCreatingPromotion(false);
+    dispatch({ type: "back" });
+  }));
+  const backState = useStudioBack(studio, pop);
+  const { back } = backState;
+  const operating = current === "scanner" || current === "wardrobe" || current === "promotions";
+  const dock = organizer && !desktop && !publicDocument && !(operating && operationSelected)
+    && !["new", "edit", "event"].includes(current);
   const navbarScroll = useNavbarScroll(dock);
+  // Switching tabs changes only their positions. Keep the heavy render trees
+  // stable until their data changes, with navigation bound to the latest state.
+  const hub = useMemo(() => <StudioHub section="studio" onNavigate={go} onAdmin={onAdmin} onBack={back} />,
+    [go, onAdmin, back]);
+  const overview = useMemo(() => (
+    <DashboardOverview
+      selectedLiveId={selectedLiveId}
+      onSelectLive={setSelectedLiveId}
+      onTemplate={openTemplate}
+      events={events.data ?? []}
+      loading={events.isPending}
+      error={events.isError && !events.data}
+      onRetry={() => {
+        void events.refetch();
+        void profile.refetch();
+      }}
+      onEvent={openEvent}
+      onNew={() => go("new")}
+      onPromotions={() => {
+        setOperationEvent(undefined);
+        setCreatingPromotion(true);
+        setSection("promotions");
+      }}
+      onOperation={(value, id) => {
+        setOperationEvent(id);
+        setSection(value);
+      }}
+      onCompany={() => go("company")}
+      onProfile={() => go("profile")}
+      onEvents={(filter) => {
+        offsets.current.delete("events");
+        setEventFilter(filter);
+        setEventSearch("");
+        setSection("events");
+      }}
+    />
+  ), [events.data, events.isPending, events.isError, events.refetch, profile.refetch, go, openEvent, openTemplate, selectedLiveId]);
+  const eventCards = useMemo(() => (
+    <DashboardEvents
+      limit={Platform.OS === "ios" ? eventLimit : undefined}
+      filter={eventFilter}
+      onFilterChange={setEventFilter}
+      q={eventSearch}
+      setQ={setEventSearch}
+      events={events.data ?? []}
+      loading={events.isPending}
+      error={events.isError && !events.data}
+      retry={() => void events.refetch()}
+      onEvent={openEvent}
+      onNew={() => go("new")}
+    />
+  ), [eventFilter, eventSearch, eventLimit, events.data, events.isPending, events.isError, events.refetch, go, openEvent]);
   if (!auth.ready || (!auth.user && !publicDocument))
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <Loading />
       </View>
     );
-  const screenKey = actualSection === "edit" || actualSection === "event" ? actualSection + eventId : actualSection;
-  const showHeader = !documentPage && !["overview","studio","events","event","edit","new","scanner"].includes(actualSection);
-  const navProps = { section: actualSection, onNavigate: go, onAdmin, onBack: back, validator: !organizer };
-  return (
-    <View
-      testID="organizer-dashboard"
-      style={{
-        flex: 1,
-        backgroundColor: colors.bg,
-        paddingTop: safe.top,
-        flexDirection: desktop ? "row" : "column",
-      }}
-    >
-      {desktop && !documentPage && (
-        <DashboardSidebar
-          onAdmin={onAdmin}
-          section={actualSection}
-          onNavigate={go}
-          onBack={back}
-          validator={!organizer}
-        />
-      )}
+  const renderPage = (actualSection: StudioPage, visible = true) => {
+    const documentPage = actualSection === "agreement" || actualSection === "stripe-info";
+    const screenKey = actualSection === "edit" || actualSection === "event" ? actualSection + eventId : actualSection;
+    const showHeader = !documentPage && !["overview","studio","events","event","edit","new","scanner","wardrobe"].includes(actualSection);
+    return (
       <View style={{ flex: 1, minWidth: 0 }}>
-        {showHeader && (!desktop || (operating && operationOrigin.current === "event")) && (
+        {showHeader && (!desktop || (operating && parent === "event")) && (
           <DashboardHeader
             onAdmin={onAdmin}
             section={actualSection}
+            creatingPromotion={actualSection === "promotions" && operationSelected}
+            canGoBack={!studio || !!parent || (visible && operationSelected)}
             onNavigate={go}
             onBack={back}
             validator={!organizer}
           />
         )}
         {actualSection === "scanner" ? (
-          <ScannerScreen embedded eventId={operationEvent} onExit={back}
+          <ScannerScreen key={operationEvent} embedded visible={visible} eventId={operationEvent} onExit={pop}
             archive={organizer ? events.data : undefined}
             onProfile={organizer ? undefined : () => go("profile")}
-            onWorkspaceBusyChange={setWorkspaceBusy} onEventSelectedChange={setOperationSelected} />
+            onWorkspaceBusyChange={visible ? setWorkspaceBusy : undefined}
+            onEventSelectedChange={visible ? setOperationSelected : undefined} />
         ) : actualSection === "wardrobe" ? (
-          <WardrobeScreen embedded initialEventId={operationEvent} onWorkspaceBusyChange={setWorkspaceBusy} onEventSelectedChange={setOperationSelected} />
+          <WardrobeScreen key={operationEvent} embedded visible={visible} onExit={pop} initialEventId={operationEvent}
+            archive={organizer ? events.data : undefined}
+            onWorkspaceBusyChange={visible ? setWorkspaceBusy : undefined}
+            onEventSelectedChange={visible ? setOperationSelected : undefined} />
+        ) : actualSection === "new" ? (
+          <EventEditor
+            key={template?.id ?? "new"}
+            template={template}
+            onSaved={finishEdit}
+            onDeleted={finishEdit}
+            onBack={back}
+            onDirtyChange={setEditorDirty}
+          />
         ) : (
           <FormScrollView
-            ref={scroll}
+            ref={actualSection === "events" ? eventList : visible ? scroll : undefined}
             testID="dashboard-content"
             key={screenKey}
             onContentSizeChange={() => {
-              const view = scroll.current;
+              if (!visible) return;
+              const ref = actualSection === "events" ? eventList : scroll;
+              const view = ref.current;
               if (!view || restored.current === view) return;
               if ((actualSection === "overview" || actualSection === "events") && !events.data) return;
               if (actualSection === "event" && !selected.data) return;
               restored.current = view;
               const y = offsets.current.get(screenKey);
-              if (y) requestAnimationFrame(() => { if (view === scroll.current) view.scrollTo({ y, animated: false }); });
+              if (y) requestAnimationFrame(() => { if (view === ref.current) view.scrollTo({ y, animated: false }); });
             }}
             {...navbarScroll}
             onScroll={event => {
+              if (!visible) return;
               navbarScroll.onScroll(event);
+              if (actualSection === "events" && Platform.OS === "ios" && eventLimit < (events.data?.length ?? 0)) {
+                const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+                if (contentSize.height - contentOffset.y < layoutMeasurement.height * 2.5) {
+                  setEventLimit(eventLimit + 8);
+                }
+              }
               offsets.current.set(screenKey, event.nativeEvent.contentOffset.y);
             }}
             keyboardShouldPersistTaps="handled"
@@ -289,7 +365,6 @@ export function DashboardScreen(props: DashboardScreenProps) {
               style={{
                 width: "100%",
                 maxWidth:
-                  actualSection === "new" ||
                   actualSection === "edit" ||
                   documentPage
                     ? 768
@@ -304,63 +379,8 @@ export function DashboardScreen(props: DashboardScreenProps) {
                 gap: actualSection === "overview" ? 16 : 20,
               }}
             >
-              {actualSection === "studio" ? <StudioHub {...navProps} /> : actualSection === "overview" ? (
-                <DashboardOverview
-                  onTemplate={openTemplate}
-                  events={events.data ?? []}
-                  loading={events.isPending}
-                  error={events.isError && !events.data}
-                  onRetry={() => {
-                    void events.refetch();
-                    void profile.refetch();
-                  }}
-                  onEvent={openEvent}
-                  onNew={() => go("new")}
-                  onPromotions={() => {
-                    setOperationEvent(undefined);
-                    setCreatingPromotion(true);
-                    operationOrigin.current = "overview";
-                    setSection("promotions");
-                  }}
-                  onOperation={(value, id) => {
-                    operationOrigin.current = "overview";
-                    setOperationEvent(id);
-                    setSection(value);
-                  }}
-                  onCompany={() => go("company")}
-                  onProfile={() => go("profile")}
-                  onEvents={(filter) => {
-                    setEventFilter(filter);
-                    setEventSearch("");
-                    setSection("events");
-                  }}
-                />
-              ) : actualSection === "events" ? (
-                <DashboardEvents
-                  filter={eventFilter}
-                  onFilterChange={setEventFilter}
-                  q={eventSearch}
-                  setQ={setEventSearch}
-                  events={events.data ?? []}
-                  loading={events.isPending}
-                  error={events.isError && !events.data}
-                  retry={() => void events.refetch()}
-                  onEvent={openEvent}
-                  onNew={() => go("new")}
-                />
-              ) : actualSection === "new" ? (
-                <EventEditor
-                  key={template?.id ?? "new"}
-                  template={template}
-                  onSaved={finishEdit}
-                  onDeleted={finishEdit}
-                  onBack={back}
-                  onDirtyChange={setEditorDirty}
-                  onNavigate={() =>
-                    scroll.current?.scrollTo({ y: 0, animated: true })
-                  }
-                />
-              ) : actualSection === "edit" || actualSection === "event" ? (
+              {actualSection === "studio" ? hub : actualSection === "overview" ? overview
+                : actualSection === "events" ? eventCards : actualSection === "edit" || actualSection === "event" ? (
                 !eventId ? (
                   <>
                     <Feedback title={copy("dashboardNav.missingEvent")} />
@@ -380,7 +400,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
                   <DashboardEventSummary
                     event={selected.data}
                     onBack={back}
-                    fromDashboard={origin.current === "overview"}
+                    fromDashboard={parent === "overview"}
                     onEdit={() => setSection("edit")}
                     onTemplate={() => openTemplate(selected.data)}
                     onScanner={() => openOperation("scanner")}
@@ -424,6 +444,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
                   events={events.data ?? []}
                   initialEventId={operationEvent}
                   initialCreate={creatingPromotion}
+                  onExitCreate={creatingPromotion ? pop : undefined}
                   onEditingChange={setOperationSelected}
                   profile={profile.data ?? undefined}
                   profileLoading={profile.isPending}
@@ -477,7 +498,32 @@ export function DashboardScreen(props: DashboardScreenProps) {
           </FormScrollView>
         )}
       </View>
-      {dock && <StudioDock {...navProps} />}
+    );
+  };
+  return (
+    <StudioBackBoundary enabled={studio} {...backState}>
+    <View collapsable={false}
+      testID="organizer-dashboard"
+      style={{
+        flex: 1,
+        backgroundColor: colors.bg,
+        paddingTop: safe.top,
+        flexDirection: desktop ? "row" : "column",
+      }}
+    >
+      {desktop && !publicDocument && (
+        <DashboardSidebar
+          onAdmin={onAdmin}
+          section={current}
+          onNavigate={selectTab}
+          onBack={back}
+          validator={!organizer}
+        />
+      )}
+      {Platform.OS === "ios" && studio && !desktop && !parent && isStudioTab(current) && !operationEvent
+        ? <StudioScenes key={auth.user?.id} active={current} width={width}>{renderPage}</StudioScenes>
+        : renderPage(current)}
+      {dock && <StudioDock section={current} onNavigate={selectTab} />}
       <AppModal open={!!exitAction} title={copy("dashboardNav.unsavedTitle")} onClose={() => setExitAction(undefined)}
         footer={<>
           <ActionButton tone="secondary" title={copy("dashboardNav.keepEditing")} onPress={() => setExitAction(undefined)} />
@@ -490,5 +536,6 @@ export function DashboardScreen(props: DashboardScreenProps) {
         <Text style={{ color: colors.muted }}>{copy("dashboardNav.unsavedHint")}</Text>
       </AppModal>
     </View>
+    </StudioBackBoundary>
   );
 }

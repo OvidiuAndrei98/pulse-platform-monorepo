@@ -24,11 +24,14 @@ export function ValidationEventPicker({ model }: { model: TicketValidationWorksp
   useEffect(() => {
     if (!id || !isOnline) return;
     let ignore = false;
-    void ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/search", {
-      params: { path: { id } }, body: { limit: 1 },
-    }).then(({ totalScanned, totalTickets }) => {
-      if (!ignore) setTotals({ id, totalScanned, totalTickets });
-    }).catch(() => { if (!ignore) setTotals(undefined); });
+    queueMicrotask(() => {
+      if (ignore) return;
+      void ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/search", {
+        params: { path: { id }, query: { totalsOnly: true } }, body: { limit: 1 },
+      }).then(({ totalScanned, totalTickets }) => {
+        if (!ignore) setTotals({ id, totalScanned, totalTickets });
+      }).catch(() => { if (!ignore) setTotals(undefined); });
+    });
     return () => { ignore = true; };
   }, [id, isOnline]);
 

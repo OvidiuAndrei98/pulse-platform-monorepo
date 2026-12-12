@@ -58,7 +58,7 @@ function resistedPosition(value: number, limit: number) {
 }
 
 /** One glass navbar for Expo Go and installed builds; gestures stay on the UI thread. */
-export function FixedCapsuleTabBar({ state, navigation, artwork, insets, activeIndex = state.index, onSelectTab, indicatorMotion, interactionEnabled = true }: NativeTabBarProps) {
+export function FixedCapsuleTabBar({ state, navigation, artwork, insets, activeIndex = state.index, onSelectTab, indicatorMotion, interactionEnabled = true, darkenBackdrop }: NativeTabBarProps) {
   const { copy } = usePreferences('copy');
   const reducedMotion = useReducedMotionPreference();
   const [width, measure] = useState(0);
@@ -283,7 +283,7 @@ export function FixedCapsuleTabBar({ state, navigation, artwork, insets, activeI
       }}>
         <Animated.View testID="tab-compact-motion" style={compactMotion}>
           <Animated.View testID="tab-bar-motion" style={[barSize, barMotion]}>
-            <TabBarSurface testID="tab-bar" style={s.bar}>
+            <TabBarSurface testID="tab-bar" style={s.bar} darkenBackdrop={darkenBackdrop}>
               <Animated.View testID="tab-track" collapsable={false} style={[s.track, { width: itemWidth > 0 ? geometry.trackWidth : '100%' }, trackMotion]}>
                 {itemWidth > 0 && <FixedTabIndicator motion={motion} blobWidth={geometry.blobWidth} left={geometry.blobLeft} />}
                 {/* Account changes reset the Profile screen's route key, not

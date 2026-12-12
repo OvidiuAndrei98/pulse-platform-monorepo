@@ -1,4 +1,5 @@
 import { AppModal } from '../ui/AppModal';
+import { useIsFocused } from '@react-navigation/native';
 import { ActionButton } from '../ui/ActionButton';
 import { AccentPressable } from '../ui/AccentPressable';
 import { GlassSurface } from '../ui/GlassSurface';
@@ -473,8 +474,9 @@ export function DashboardPurchases() {
   const [orderId, setOrderId] = useState<string>();
   const { copy, language } = usePreferences();
   const { width } = useWindowDimensions();
-  const tickets = useTickets(true, !!ticket);
-  const orders = useOrders();
+  const focused = useIsFocused();
+  const tickets = useTickets(focused && tab === "tickets", !!ticket);
+  const orders = useOrders(tab === "orders");
   const query = tab === "tickets" ? tickets : orders;
   const order = orders.data?.find(item => item.id === orderId);
   const detail = order && personalOrderSummary(order);

@@ -9,6 +9,8 @@ import {
 } from "lucide-react-native";
 import { Grid, SmallButton, SectionTitle, Status, p } from "./managementUi";
 import { invoiceStats } from "./managementData";
+import { invoicesPending } from "@packages/app-core/dashboard/polling";
+import { useDashboardPolling } from "./useDashboardPolling";
 import {
   invoiceSelection,
   invoiceSelectionIssue,
@@ -51,14 +53,11 @@ export function Invoicing() {
     labels = studioCopy(language),
     query = useDashboardQuery<S["InvoicingSettingsResponse"]>(
       "/dashboard/invoicing/settings",
-      true,
-      10000,
     ),
     invoices = useDashboardQuery<S["BillingInvoiceResponse"][] | null>(
       "/dashboard/invoicing/invoices",
-      true,
-      10000,
     );
+  useDashboardPolling(invoices.refetch, true, invoicesPending(invoices.data) ? 10_000 : 60_000);
   const [settings, setSettings] = useState<InvoiceSettings>(defaults),
     [options, setOptions] = useState<S["InvoicingProviderOptionsResponse"]>(),
     [disconnect, setDisconnect] = useState(false),

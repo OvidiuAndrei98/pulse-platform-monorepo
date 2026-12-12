@@ -111,6 +111,69 @@ func TestTicketRegistryIntegration(t *testing.T) {
 		handler(w, r.WithContext(context.WithValue(requestCtx, chi.RouteCtxKey, route)))
 		return w
 	}
+	totals := func(actor string, status, tickets, scanned int) {
+		t.Helper()
+		w := call(func(w http.ResponseWriter, r *http.Request) {
+			r.URL.RawQuery = "totalsOnly=true"
+			h.HandleSearchValidationTickets(w, r)
+		}, actor, event, map[string]any{"limit": 1})
+		if w.Code != status || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected totals response: %d", w.Code)
+		}
+		if status == 200 {
+			var body ticketRegistryResponse
+			if json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Tickets == nil || len(body.Tickets) != 0 ||
+				body.NextCursor != "" || body.TotalTickets != tickets || body.TotalScanned != scanned {
+				t.Fatal("wrong counters or unexpected roster data")
+			}
+		}
+	}
+	totals(owner, 200, 3, 0)
+	totals(holder, 403, 0, 0)
+	t.Run("one admission on the same edition", func(t *testing.T) {
+		read := func(query string, totalsOnly bool, want, scanned int) ticketRegistryResponse {
+			t.Helper()
+			limit := 30
+			if totalsOnly {
+				limit = 1
+			}
+			w := call(func(w http.ResponseWriter, r *http.Request) {
+				if totalsOnly {
+					r.URL.RawQuery = "totalsOnly=true"
+				}
+				h.HandleSearchValidationTickets(w, r)
+			}, owner, other, map[string]any{"limit": limit, "query": query})
+			var body ticketRegistryResponse
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Tickets == nil ||
+				body.TotalTickets != want || body.TotalScanned != scanned || totalsOnly && len(body.Tickets) != 0 {
+				t.Fatalf("registry mismatch (status %d, totalsOnly %t)", w.Code, totalsOnly)
+			}
+			return body
+		}
+		read("", true, 0, 0)
+		if len(read("", false, 0, 0).Tickets) != 0 {
+			t.Fatal("wrong edition returned")
+		}
+		tierID := one(`INSERT INTO ticket_types(event_id,name,price_ron,capacity,tickets_sold,start_sales,end_sales) VALUES($1,'General',50,10,1,now(),now()+interval '1 day') RETURNING id::text`, other)
+		orderID := one(`INSERT INTO orders(user_id,event_id,email,status,total_amount) VALUES($1,$2,'test@example.invalid','completed',50) RETURNING id::text`, holder, other)
+		defer pool.Exec(ctx, `DELETE FROM orders WHERE id=$1`, orderID)
+		id := one(`INSERT INTO tickets(order_id,ticket_type_id,user_id,validation_hash) VALUES($1,$2,$3,md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text)) RETURNING id::text`, orderID, tierID, holder)
+		read("", true, 1, 0)
+		for _, query := range []string{"", "HOLDER", codeFor(id)} {
+			page := read(query, false, 1, 0)
+			if len(page.Tickets) != 1 || page.Tickets[0].TicketID != id || page.Tickets[0].ValidatedAt != "" {
+				t.Fatal("single admission missing from roster")
+			}
+		}
+		if w := call(h.HandleValidateManualTicket, owner, other, map[string]any{"code": codeFor(id)}); w.Code != 200 {
+			t.Fatalf("admission failed: %d", w.Code)
+		}
+		read("", true, 1, 1)
+		if page := read("", false, 1, 1); len(page.Tickets) != 1 || page.Tickets[0].ValidatedAt == "" {
+			t.Fatal("confirmed admission absent from roster")
+		}
+	})
+	totals(owner, 200, 3, 0)
 	search := func(query, cursor string) ticketRegistryResponse {
 		t.Helper()
 		w := call(h.HandleSearchValidationTickets, staff, event, map[string]any{"query": query, "limit": 2, "cursor": cursor})
@@ -184,15 +247,19 @@ func TestTicketRegistryIntegration(t *testing.T) {
 			t.Fatal("invitation attributed to wrong scanner")
 		}
 	}
+	totals(staff, 200, 4, 2)
 	run(`DELETE FROM event_validation_staff WHERE event_id=$1 AND user_id=$2`, event, staff)
+	totals(staff, 403, 0, 0)
 	if manual(staff, event, refund).Code != 403 || call(h.HandleSearchValidationTickets, staff, event, map[string]any{}).Code != 403 {
 		t.Fatal("access retained after removal")
 	}
 	run(`UPDATE orders SET stripe_refund_needs_attention=true WHERE id=$1`, order)
+	totals(owner, 200, 1, 1)
 	if manual(owner, event, refund).Code != 404 {
 		t.Fatal("refund hold admitted")
 	}
 	run(`UPDATE orders SET status='refunded', stripe_refund_needs_attention=false WHERE id=$1`, order)
+	totals(owner, 200, 1, 1)
 	if manual(owner, event, refund).Code != 404 {
 		t.Fatal("refunded ticket admitted")
 	}
