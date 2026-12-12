@@ -100,7 +100,7 @@ withBrowser(async browser => {
   const center = { latitude: 44.4323, longitude: 26.1063 };
   const events = [
     { ...center, id: 'live', title: 'LIVE preview', live: true },
-    { ...center, id: 'future', title: 'Future at the same venue', live: false },
+    { ...center, longitude: 26.10665, id: 'future', title: 'Future at the nearby venue', live: false },
     { latitude: 44.46, longitude: 26.18, id: 'offscreen', title: 'LIVE offscreen', live: true },
   ];
   const state = { events, center, zoom: 18, selected: 'future', location: null, focus: null,
@@ -129,7 +129,7 @@ withBrowser(async browser => {
   const read = ms => evaluate(`readPin('live',${ms})`);
   const start=await read(0), inside=await read(160), handoff=await read(240), overlap=await read(350), tail=await read(750), rest=await read(1500);
   assert.ok(Math.abs(start.size[0]-32.2)<.02 && Math.abs(start.size[1]-36.8)<.02);
-  assert.deepEqual(start.hit,[64,80]);
+  assert.deepEqual(start.hit,[44,44]);
   assert.equal(await evaluate(`getComputedStyle(pin('live')).overflow`),'visible');
   for (const sample of [inside,handoff,overlap,tail,rest]) {
     assert.deepEqual(sample.size,start.size); assert.deepEqual(sample.hit,start.hit); assert.deepEqual(sample.tip,start.tip);
@@ -172,7 +172,7 @@ withBrowser(async browser => {
   assert.ok(selected.aura>.3 && selected.glow>.2);
   assert.ok(selected.size.every((value,i)=>Math.abs(value/start.size[i]-1.15)<.003));
   assert.deepEqual(selected.size,selectedRest.size);
-  assert.deepEqual(selected.hit,[64,80]);
+  assert.deepEqual(selected.hit,[44,44]);
   // MapLibre rounds marker placement to whole pixels after pan/zoom.
   assert.ok(Math.hypot(selected.tip[0]-start.tip[0],selected.tip[1]-start.tip[1])<.04,'Tip remains fixed during selection');
   const point = await evaluate(`mapMessages.filter(msg=>msg.type==='point').at(-1).point`);
@@ -191,7 +191,7 @@ withBrowser(async browser => {
   await evaluate(`setMap({pinMotionActive:true,zoom:12})`);
   await until(`!pin('live')&&!!document.querySelector('.spottr-map-cluster')`);
   await evaluate(`setMap({zoom:18})`);
-  await until(`pin('live')&&pinAnimations('live').length===4`);
+  await until(`pin('live') && pinAnimations('live').length===4 && Math.abs(Number(document.querySelector('#map').dataset.zoom)-18)<.001 && getComputedStyle(pin('live')).opacity==='1' && !document.querySelector('button[aria-hidden=true]')`);
   const sampleFrame = async (ms, name) => {
     const { center, size } = await read(ms);
     const { data } = await call('Page.captureScreenshot', { format: 'png' });
@@ -235,5 +235,8 @@ withBrowser(async browser => {
   console.log('Off-center pixel at the same zoom:', earlyFrame.side, '→', peakFrame.side);
   assert.deepEqual(errors, []);
   if (process.env.SPOTTR_PIN_RECORDING) await record(browser, process.env.SPOTTR_PIN_RECORDING);
+  await call('Page.navigate',{url:'about:blank'});
+  await until(`location.href==='about:blank' && document.readyState==='complete'`);
+  await call('Page.close');
   console.log('PASS iOS WebView map in Chromium: radial travel, static clipped outline, pinned geometry, touch bounds, Reduce Motion, visibility and clusters');
 }).catch(error => { console.error(error); process.exitCode = 1; });

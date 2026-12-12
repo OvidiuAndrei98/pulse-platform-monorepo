@@ -5,12 +5,24 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import { ActionButton as UIActionButton } from '@/components/ui/ActionButton';
 import { Input as UIInput } from '@/components/ui/Field';
 
-import type { TicketValidationWorkspaceModel } from "../useTicketValidation";
+import type { useOrganizerCompany } from "../useOrganizerCompany";
+import { RequestError } from "@/components/ui/RequestFeedback";
+import { ORGANIZER_AGREEMENT_VERSION } from "../useTicketValidation.contracts";
 
-export function ValidationCompanySetup({model}: {model: Pick<TicketValidationWorkspaceModel, "agreementAccepted" | "companyName" | "cui" | "error" | "notice" | "profile" | "retryCompanyVerification" | "setAgreementAccepted" | "setCompanyName" | "setCui" | "submitCompany" | "submittingProfile" | "t">}) {
+export function ValidationCompanySetup({ model }: { model: ReturnType<typeof useOrganizerCompany> }) {
  const { agreementAccepted, companyName, cui, error, notice, profile, retryCompanyVerification, setAgreementAccepted, setCompanyName, setCui, submitCompany, submittingProfile, t }=model;
 
- return (<section className="rounded-xl border border-amber-400/25 bg-amber-400/[0.04] p-5 sm:p-6">
+ if (model.profileLoading) return <div aria-busy="true" className="min-h-48 rounded-2xl bg-[var(--ui-surface)]" />;
+ if (model.profileReadError) return <RequestError onRetry={retryCompanyVerification} />;
+ if (profile?.verificationStatus === "approved") return <section className="space-y-4 rounded-2xl bg-[var(--ui-surface)] p-5">
+   <h1 className="text-xl font-semibold">{t("validation.companyVerification")}</h1>
+   <div><p className="font-semibold">{profile.companyName}</p>
+   <p className="text-sm text-muted-foreground">{t("validation.verifiedCompany", { cui: profile.cui })}</p></div>
+   {profile.organizerAgreementVersion !== ORGANIZER_AGREEMENT_VERSION &&
+     <a className="inline-flex min-h-11 items-center text-sm underline" href="/organizers/agreement">{t("validation.agreementLink")}</a>}
+ </section>;
+
+ return (<section className="rounded-2xl bg-[var(--ui-surface)] p-5 sm:p-6">
             <div className="flex items-start gap-3">
               <ShieldCheck className="mt-0.5 h-5 w-5 text-amber-300" />
               <div>
@@ -25,7 +37,7 @@ export function ValidationCompanySetup({model}: {model: Pick<TicketValidationWor
             {profile?.verificationStatus === "pending" ? (
               <div className="mt-5 flex flex-col gap-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-amber-200">
-                  {t("validation.companyPending")}
+                  {profile.companyName} · {t("validation.companyPending")}
                 </p>
                 <button
                   type="button"
@@ -37,10 +49,12 @@ export function ValidationCompanySetup({model}: {model: Pick<TicketValidationWor
               </div>
             ) : (
               <form onSubmit={submitCompany} className="mt-6 space-y-3">
-                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
+                {profile?.verificationStatus === "rejected" && <p className="text-sm text-amber-200">{t("organizerProfile.companyRejected")}</p>}
+                <div className="grid gap-3 sm:grid-cols-2">
                   <UIInput
                     value={cui}
                     onChange={(event) => setCui(event.target.value)}
+                    aria-label={t("validation.cui")}
                     placeholder={t("validation.cui")}
                     required
                     className="h-11"
@@ -48,6 +62,7 @@ export function ValidationCompanySetup({model}: {model: Pick<TicketValidationWor
                   <UIInput
                     value={companyName}
                     onChange={(event) => setCompanyName(event.target.value)}
+                    aria-label={t("validation.companyName")}
                     placeholder={t("validation.companyName")}
                     required
                     className="h-11"
@@ -55,7 +70,7 @@ export function ValidationCompanySetup({model}: {model: Pick<TicketValidationWor
                   <UIActionButton
                     type="submit"
                     disabled={submittingProfile || !agreementAccepted}
-                    className="inline-flex h-11 items-center justify-center gap-2 px-4 text-sm font-semibold disabled:opacity-50"
+                    className="inline-flex h-11 items-center justify-center gap-2 px-4 text-sm font-semibold disabled:opacity-50 sm:col-span-2"
                   >
                     {submittingProfile && (
                       <Loader2 className="h-4 w-4 animate-spin" />

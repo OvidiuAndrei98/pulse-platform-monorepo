@@ -11,10 +11,11 @@ import { useParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { ApiError } from "@packages/api-client/client";
-import { OrganizerUpdatesManager } from "../../components/OrganizerUpdatesManager";
-import { InvitationManager } from "../../components/InvitationManager";
-import { PromoCodeManager } from "../../components/PromoCodeManager";
-import { EventCancellationManager } from "../../components/EventCancellationManager";
+import { EventManagementActions } from "../../components/EventManagementActions";
+import { RequestError } from "@/components/ui/RequestFeedback";
+import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
+import { prepareEventTemplate } from "../eventTemplate";
+import { inventoryErrorKey } from "@packages/app-core/events/ticketInventory";
 
 export default function EditEventPage() {
   const { t } = useTranslation();
@@ -23,48 +24,45 @@ export default function EditEventPage() {
   const [event, setEvent] = useState<Event>();
   const [loading, setLoading] = useState(true);
   const params = useParams<{ eventId?: string }>();
-  const [queryEventId, setQueryEventId] = useState("");
-  const eventId = params?.eventId ?? queryEventId;
+  const [queryEventId, setQueryEventId] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const eventId = params?.eventId && params.eventId !== "mobile" ? params.eventId : queryEventId;
 
   useEffect(() => {
-    setQueryEventId(
-      new URLSearchParams(window.location.search).get("eventId") ?? "",
-    );
+    setQueryEventId(new URLSearchParams(location.search).get("eventId") ?? "");
   }, []);
 
   useEffect(() => {
     if (!user || !eventId) return;
-    const fetchEvent = async () => {
-      try {
-        const fetchedEvent = await user.handleGetOrganizerEvent(eventId);
-        if (fetchedEvent) {
-          setEvent(fetchedEvent);
-        }
-      } catch (error) {
-        console.error("Eroare la încărcarea evenimentului:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchEvent();
-  }, [eventId, user]);
+    let active = true;
+    setLoading(true);
+    setEvent(undefined);
+    void user.handleGetOrganizerEvent(eventId).then(
+      data => { if (active) setEvent(data); },
+      () => undefined,
+    ).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [eventId, user, attempt]);
 
   const handleSave = async (data: UpdateEventPayload) => {
     try {
-      if (!user) return;
+      if (!user || !eventId) return;
       await user.handleUpdateEvent(eventId, data);
       toast.success(t("eventForm.eventSaved"));
       router.push("/dashboard/events");
     } catch (error) {
-      toast.error(t("eventForm.eventSaveFailed"));
-      console.error("Eroare la salvarea evenimentului:", error);
+      const code = error instanceof ApiError
+        ? (error.data as { code?: string } | undefined)?.code
+        : undefined;
+      const issue = inventoryErrorKey(code);
+      toast.error(t(issue ?? "eventForm.eventSaveFailed"));
+      if (!issue) console.error("Eroare la salvarea evenimentului:", error);
     }
   };
 
   const handleDelete = async () => {
     try {
-      if (!user) return;
+      if (!user || !eventId) return;
       await user.handleDeleteEvent(eventId);
       toast.success(t("eventForm.eventDeleted"));
       router.push("/dashboard/events");
@@ -80,42 +78,12 @@ export default function EditEventPage() {
 
   const useAsTemplate = () => {
     if (!event) return;
-    const duration = Math.max(
-      60 * 60 * 1000,
-      new Date(event.endTime).getTime() - new Date(event.startTime).getTime(),
-    );
-    const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    const end = new Date(start.getTime() + duration);
-    sessionStorage.setItem(
-      "pulse:event-template",
-      JSON.stringify({
-        ...event,
-        id: undefined,
-        status: "draft",
-        publishAt: undefined,
-        startTime: start.toISOString(),
-        endTime: end.toISOString(),
-        stats: undefined,
-        ticketTypes: event.ticketTypes.map(
-          ({ id: _id, ticketsSold: _sold, ...ticket }) => ({
-            ...ticket,
-            startSales: new Date().toISOString(),
-            endSales: start.toISOString(),
-          }),
-        ),
-        lineup: event.lineup.map(({ id: _id, ...artist }) => artist),
-      }),
-    );
+    prepareEventTemplate(event);
     router.push("/dashboard/events/new?template=1");
   };
-
-  const completed =
-    event?.status === "completed" ||
-    Boolean(event && new Date(event.endTime).getTime() <= Date.now());
-  const cancellationLocked = Boolean(
-    event &&
-    ["cancel_pending", "refunding", "cancelled"].includes(event.status),
-  );
+  const capabilities = event && dashboardEventCapabilities(event, Date.now());
+  const completed = !!capabilities?.past;
+  const cancellationLocked = !!capabilities?.cancellationPending || !!capabilities?.cancelled;
   const initialValues = useMemo<
     ComponentProps<typeof EventForm>["initialValues"]
   >(
@@ -135,14 +103,14 @@ export default function EditEventPage() {
   );
 
   return (
-    <div className="relative bg-background pb-[calc(8rem+var(--native-safe-bottom,0px))] text-foreground antialiased">
+    <div className="relative bg-background pb-[max(32px,var(--native-safe-bottom))] text-foreground antialiased">
       <div className="app-page-spacing mx-auto max-w-3xl">
         <Link
           href="/dashboard/events"
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />{" "}
-          {t("dashboardNav.backToDashboard")}
+          {t("dashboardNav.backToEvents")}
         </Link>
 
         <div className="mt-4 flex items-center justify-between gap-3">
@@ -151,7 +119,9 @@ export default function EditEventPage() {
           </h1>
         </div>
 
-        {loading ? (
+        {eventId === "" ? (
+          <p role="alert" className="mt-6">{t("dashboardNav.missingEvent")}</p>
+        ) : loading ? (
           <div className="mt-6 h-[34rem] animate-pulse rounded-lg bg-white/[0.03]" />
         ) : event ? (
           <>
@@ -178,49 +148,16 @@ export default function EditEventPage() {
                 completed || cancellationLocked ? undefined : handleDelete
               }
               onUseAsTemplate={
-                event.status === "cancelled" || completed
+                capabilities?.canUseTemplate
                   ? useAsTemplate
                   : undefined
               }
-              administration={
-                <>
-                  {!event.externalTicketUrl && (
-                    <>
-                      <InvitationManager
-                        event={event}
-                        readOnly={completed || cancellationLocked}
-                      />
-                      <PromoCodeManager
-                        event={event}
-                        readOnly={completed || cancellationLocked}
-                      />
-                    </>
-                  )}
-                  {!completed && !cancellationLocked && (
-                    <OrganizerUpdatesManager
-                      eventId={event.id}
-                      status={event.status}
-                      endTime={event.endTime}
-                    />
-                  )}
-                  <EventCancellationManager
-                    event={event}
-                    onRequested={() =>
-                      setEvent((current) =>
-                        current
-                          ? { ...current, status: "cancel_pending" }
-                          : current,
-                      )
-                    }
-                  />
-                </>
-              }
+              administration={<EventManagementActions event={event} readOnly={completed || cancellationLocked}
+                onRequested={() => setEvent(current => current ? { ...current, status: "cancel_pending" } : current)} />}
             />
           </>
         ) : (
-          <p className="mt-6 text-sm text-muted-foreground">
-            {t("eventForm.loadFailed")}
-          </p>
+          <RequestError className="mt-6" message={t("eventForm.loadFailed")} onRetry={() => setAttempt(value => value + 1)} />
         )}
       </div>
     </div>

@@ -160,6 +160,10 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	hasPaidTickets := false
 	for _, ticketType := range req.TicketTypes {
+		if !validTicketFields(ticketType.Name, ticketType.Capacity) {
+			router.RespondWithError(w, http.StatusBadRequest, "Numele sau capacitatea tipului de bilet este invalidă")
+			return
+		}
 		if ticketType.PriceRon < 0 {
 			router.RespondWithError(w, http.StatusBadRequest, "Pretul biletului nu poate fi negativ")
 			return
@@ -369,6 +373,10 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	hasPaidTickets := false
 	for _, ticketType := range req.TicketTypes {
+		if !validTicketFields(ticketType.Name, ticketType.Capacity) {
+			router.RespondWithError(w, http.StatusBadRequest, "Numele sau capacitatea tipului de bilet este invalidă")
+			return
+		}
 		if ticketType.PriceRon < 0 {
 			router.RespondWithError(w, http.StatusBadRequest, "Pretul biletului nu poate fi negativ")
 			return
@@ -450,9 +458,12 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if hasSpottrTicketingArtifacts {
-			router.RespondWithError(w, http.StatusConflict, "Un eveniment care are deja tipuri de bilete, comenzi, invitatii sau coduri promo Spottr nu poate fi mutat pe vanzare externa")
+			respondTicketConflict(w, "TICKET_EXTERNAL_LOCKED", "Un eveniment care are deja tipuri de bilete, comenzi, invitatii sau coduri promo Spottr nu poate fi mutat pe vanzare externa")
 			return
 		}
+	}
+	if !prepareTicketEdit(w, r.Context(), tx, currentEvent, req) {
+		return
 	}
 	currentBannerAsset, err := currentEventBannerAsset(r.Context(), qtx, eventUUID)
 	if err != nil {
@@ -566,6 +577,12 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Return the exact edited snapshot, including IDs assigned to new types.
+	updated, err := qtx.GetEventWithStats(r.Context(), eventUUID)
+	if err != nil {
+		router.RespondWithError(w, http.StatusInternalServerError, "Evenimentul editat nu a putut fi reîncărcat")
+		return
+	}
 	// 6. Commit Tranzacție
 	if err := tx.Commit(r.Context()); err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Eroare la finalizarea tranzactiei")
@@ -577,7 +594,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	router.RespondWithJSON(w, http.StatusOK, event)
+	router.RespondWithJSON(w, http.StatusOK, MapFromDBGetEventWithStats(updated))
 }
 
 // HandleDeleteEvent - Ștergere eveniment

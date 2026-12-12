@@ -1,10 +1,19 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import type { TabIndicatorMotion } from './useTabIndicator';
 
-export type NativeTabBarProps = BottomTabBarProps & {
+type SelectTab = (name: string, gestureId?: number) => boolean | void;
+type ControlledTabs = {
+  state: Pick<BottomTabBarProps["state"], "routes" | "index">;
+  insets: BottomTabBarProps["insets"];
+  navigation?: never;
+  onSelectTab: SelectTab;
+};
+
+export type NativeTabBarProps = (BottomTabBarProps | ControlledTabs) & {
+  artwork?: readonly { testID: string; label: string; icon?: ReactNode }[];
   activeIndex?: number;
-  onSelectTab?: (name: string, gestureId?: number) => boolean | void;
+  onSelectTab?: SelectTab;
   indicatorMotion?: TabIndicatorMotion;
   /** A mounted but covered/hidden iOS navbar must not receive native gestures. */
   interactionEnabled?: boolean;

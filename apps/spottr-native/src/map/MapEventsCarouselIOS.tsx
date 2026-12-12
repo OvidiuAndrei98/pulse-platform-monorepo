@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, PanResponder, Pressable, StyleSheet, View, useWindowDimensions, type ViewInstance } from 'react-native';
 import {
-  carouselNeighborReveal, carouselRailWindow, clampCarousel, mapCardPresentation,
+  createCarouselCatalogue, carouselNeighborReveal, carouselRailWindow, clampCarousel, mapCardPresentation,
   MAP_CARD_GAP, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_CARD_SETTLE_LIMIT, MAP_PILL_HEIGHT,
 } from '@packages/app-core/events/map/carouselGestures';
 import { formatDate } from '../data/events';
@@ -58,7 +58,7 @@ function createTrack(initial: number): MapCarouselMotionValue & {
 }
 
 export function MapEventsCarouselIOS(props: MapCarouselProps) {
-  const { events, activeIndex, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision } = props;
+  const { events: incoming, activeIndex: requested, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision } = props;
   const { copy, language } = usePreferences('copy');
   const { reduced, solid } = useSystemMotion();
   const { fontScale } = useWindowDimensions();
@@ -69,7 +69,11 @@ export function MapEventsCarouselIOS(props: MapCarouselProps) {
   const pillWidth = Math.min(cardWidth, labelWidth);
   const pillHeight = Math.max(MAP_PILL_HEIGHT, 22 + 20 * fontScale);
   const travel = Math.max(72, height - pillHeight);
-  const count = copy('eventMap.resultCount', { count: events.length });
+  const [catalogue] = useState(() => createCarouselCatalogue<MapCarouselProps['events'][number]>());
+  const [, refreshCatalogue] = useState(0);
+  const motion = useRef<() => boolean>(() => false);
+  const {events, activeIndex} = catalogue.read(incoming, requested, pinRevision, props.filterKey, motion.current);
+  const count = copy('eventMap.resultCount', { count: props.generalCount ?? events.length });
   const ids = useMemo(() => events.map(event => event.id), [events]);
   const setup = { ids, activeIndex, pinRevision, stride, travel, reduced };
   const latest = useRef(props);
@@ -81,9 +85,12 @@ export function MapEventsCarouselIOS(props: MapCarouselProps) {
   const [rail] = useState(() => createTrack(activeIndex));
   const [controller] = useState(() => createMapCarouselResponder(setup, initiallyCollapsed, morph, rail, {
     display: setDisplay,
+    idle: () => { if (catalogue.pending) refreshCatalogue(v => v + 1); },
     collapse: value => latest.current.onCollapsed(value),
+    closed: revision => latest.current.onClosed?.(revision),
     select: id => latest.current.onSelect(id, true),
   }));
+  motion.current = controller.moving;
   const [traceInstance] = useState(nextMapTraceInstance);
   const accepted = useRef<{ axis: 'horizontal' | 'vertical'; dx: number; dy: number } | null>(null);
   const toggle = useRef<ViewInstance>(null);

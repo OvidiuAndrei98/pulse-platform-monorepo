@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clusterEvents, clusterZoom, radialPositions, project, unproject, validCoordinate, zoomForDistance } from '@packages/app-core/maps/geometry';
+import { project, unproject, validCoordinate, zoomForDistance } from '@packages/app-core/maps/geometry';
+import { layoutMarkers, localMapEvents, mapSites, selectMapGroup } from '@packages/app-core/maps/discoveryMarkers';
 import { normalizeEvent } from '../src/data/events';
 import { googleLoginUrl, readGoogleToken, GOOGLE_RETURN } from '../src/auth/google';
 import { nativePath } from '../src/navigation/links';
 import { parseEventSocial } from '../src/data/api';
 
-test('map excludes missing coordinates, clusters colocated events and keeps zero coordinates', () => {
+test('map excludes missing coordinates and gives each eligible event at zero coordinates its own pin', () => {
   const row = (id: number, latitude: unknown, longitude: unknown) => normalizeEvent({ id: `00000000-0000-0000-0000-${String(id).padStart(12, '0')}`, latitude, longitude })!;
   const events = [row(1, 0, 0), row(2, 0, 0), row(3, null, 0), row(4, 91, 0), row(5, 44.4, 26.1)];
-  const before = JSON.stringify(events), clusters = clusterEvents(events, 12);
-  assert.deepEqual(clusters.map(c => c.events.length), [2, 1]); assert.equal(JSON.stringify(events), before);
+  const before = JSON.stringify(events), {markers:clusters} = layoutMarkers(mapSites(events), site => project(site,20), 20, new Map(), ()=>false);
+  const pair=clusters.filter(marker=>marker.events[0]!.latitude===0 && marker.events[0]!.longitude===0);
+  assert.equal(pair.length,2);
+  assert.ok(pair.every(marker=>marker.events.length===1 && marker.longitude !== 0));
+  assert.equal(clusters.length,3);
+  assert.equal(JSON.stringify(events), before);
   assert.equal(validCoordinate({ latitude: 0, longitude: 0 }), true); assert.equal(validCoordinate({ latitude: NaN, longitude: 0 }), false);
   for (const latitude of [-90, 0, 90]) assert.ok(Number.isFinite(project({ latitude, longitude: 0 }, 20).y));
   assert.ok(zoomForDistance(1) > zoomForDistance(50));
@@ -36,27 +41,34 @@ test('original email, dashboard and event links preserve typed parameters', () =
   assert.equal(nativePath('/reset-password?token=a%2Bb'), 'login?token=a%2Bb&mode=reset');
   assert.equal(nativePath('/dashboard/ticket-validation'), 'ticket-validation');
   assert.equal(nativePath('/dashboard/events/new'), 'dashboard/new');
-  assert.equal(nativePath('/dashboard/events/abc'), 'dashboard/edit?eventId=abc');
+  assert.equal(nativePath('/dashboard/events/abc'), 'dashboard/event?eventId=abc');
+  assert.equal(nativePath('/dashboard/events/abc/edit'), 'dashboard/edit?eventId=abc');
+  assert.equal(nativePath('/dashboard/events/edit?eventId=abc'), 'dashboard/edit?eventId=abc');
   assert.equal(nativePath('/events/abc/group'), 'events/abc/group');
   assert.equal(nativePath('/scan?token=a_b'), 'scan?token=a_b');
   assert.equal(nativePath('/organizers/agreement'), 'dashboard/agreement');
   assert.equal(nativePath('/organizers/stripe-connect'), 'dashboard/stripe-info');
-  assert.equal(nativePath('/dashboard/events/mobile?dashboardEventId=abc'), 'dashboard/edit?dashboardEventId=abc&eventId=abc');
+  assert.equal(nativePath('/dashboard/events/mobile?dashboardEventId=abc'), 'dashboard/event?dashboardEventId=abc&eventId=abc');
   assert.equal(nativePath('/organizer/return?flow=connect&status=refresh'), 'dashboard/overview?organizerReturn=connect&returnStatus=refresh');
   assert.equal(nativePath('/organizer/return?flow=promotion&status=complete&campaignId=invalid'), 'dashboard');
 });
 
-test('overlapping map events spread into the original rings without changing their coordinates', () => {
-  const events = Array.from({ length: 25 }, (_, i) => normalizeEvent({ id: `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`, latitude: 44.43, longitude: 26.1 })!);
-  const cluster = clusterEvents(events, 18)[0]!, before = JSON.stringify(events), positions = radialPositions(cluster, 18);
-  assert.equal(positions.length, 25); assert.equal(new Set(positions.map(p => JSON.stringify(p.coordinate))).size, 25);
-  assert.equal(clusterZoom(cluster, 12), 18); assert.equal(JSON.stringify(events), before);
-  const center = project(cluster, 18);
-  for (const [i, row] of positions.entries()) {
-    const p = project(row.coordinate, 18);
-    assert.ok(Math.abs(Math.hypot(p.x - center.x, p.y - center.y) - (i < 8 ? 38 : i < 20 ? 68 : 102)) < .001);
-    assert.ok(validCoordinate(row.coordinate));
-  }
+test('native normalization preserves real place IDs and all colocated choices at maximum zoom', () => {
+  const events = Array.from({ length: 25 }, (_, i) => normalizeEvent({
+    id: `00000000-0000-0000-0000-${String(i).padStart(12, '0')}`,
+    latitude: 44.43, longitude: 26.1, googlePlaceId: i % 2 ? 'place-A' : 'place-B',
+  })!);
+  const before = JSON.stringify(events);
+  const sites = mapSites(events);
+  assert.equal(sites.length, 25);
+  assert.equal(sites[0]!.localEvents.length, 25);
+  assert.deepEqual(new Set(sites.map(site => site.events[0]!.googlePlaceId)), new Set(['place-A', 'place-B']));
+  const [group] = layoutMarkers(sites, () => ({x:60,y:70}),20,new Map(),()=>false).markers;
+  assert.equal(group!.events.length,25);
+  assert.equal(group!.expansion, null);
+  const selected = selectMapGroup(events, group!.events.map(e => e.id), 'city',Date.now())!;
+  assert.equal(localMapEvents(events, selected, 'city').length, 25);
+  assert.equal(JSON.stringify(events), before);
   const roundTrip = unproject(project({ latitude: 44.43, longitude: 26.1 }, 18), 18);
   assert.ok(Math.abs(roundTrip.latitude - 44.43) < .000001);
 });

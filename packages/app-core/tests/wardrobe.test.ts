@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { deskCountdown, deskStatus, occupiedPlaces, wardrobeTaskGroups } from "@packages/app-core/wardrobe/flow";
 import {
   WardrobeStore,
   wardrobeError,
@@ -77,6 +78,48 @@ const deferred = <T>() => {
   });
   return { promise, resolve };
 };
+
+test("the desk unlocks at the actual deadline and distinguishes a refusal from expiry", () => {
+  const end = Date.parse(receipt.reservedUntil);
+  assert.equal(deskCountdown(receipt.reservedUntil, end - 119900), "2:00");
+  assert.equal(deskStatus(receipt, overview(), end - 1).locked, true);
+  assert.equal(deskStatus(receipt, overview(), end).locked, false);
+  const stored: Deposit = { ...receipt, status: "stored" };
+  const state = overview();
+  state.audit.push({ id: "1", action: "customer-confirm", actor: "Guest", at: receipt.createdAt,
+    depositId: receipt.id, details: { approved: false } });
+  assert.equal(deskStatus(stored, state).declined, true);
+  const expired = deskStatus({ ...stored, pickupExpiresAt: receipt.reservedUntil }, state, end + 100);
+  assert.equal(expired.expired, true);
+  assert.equal(expired.declined, false);
+  assert.deepEqual(occupiedPlaces([zone, { ...zone, enabled: false, occupied: 1 }]), { occupied: 1, capacity: 200, fraction: .005 });
+  assert.deepEqual(wardrobeTaskGroups(false, false).primary, ["receive", "pickup", "stored"]);
+  assert.deepEqual(wardrobeTaskGroups(true, false).primary, ["unclaimed", "pickup"]);
+  assert.equal(wardrobeTaskGroups(true, false).secondary.includes("setup"), false);
+});
+
+for (const action of ["return", "recover"] as const) {
+  test(action + " receipt uses only confirmed quantities and new search keeps the current event", async () => {
+    const stored: Deposit = { ...receipt, status: "stored", remaining: { coat: 1, bag: 1, backpack: 0 } };
+    const after: Deposit = { ...receipt, status: "stored", revision: receipt.revision + 1 };
+    const store = new WardrobeStore((async (path) =>
+      path.endsWith("/commands") ? { deposit: after } : fallback(path)) as Request);
+    await store.change({ eventId: receipt.eventId, search: "Guest", unclaimed: true });
+    store.select(stored);
+    await store.command({ action, depositId: receipt.id, revision: stored.revision });
+    await store.refresh(true, { background: true });
+    assert.deepEqual(store.snapshot().handover?.items, { coat: 0, bag: 1, backpack: 0 });
+    assert.equal(store.snapshot().selected, undefined);
+    await store.change({ search: "", history: false, unclaimed: false });
+    const state = store.snapshot();
+    assert.equal(state.handover, undefined);
+    assert.equal(state.selected, undefined);
+    assert.equal(state.search, "");
+    assert.equal(state.eventId, receipt.eventId);
+    assert.equal(state.unclaimed, false);
+    store.dispose();
+  });
+}
 
 test('background reads update shared custody without loading flashes or changing filters',async()=>{
   let hold:ReturnType<typeof deferred<Overview>>|undefined;

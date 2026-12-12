@@ -54,6 +54,7 @@ type TicketTypesResponse struct {
 }
 
 type TicketValidationResponse struct {
+	Holder      string `json:"holder,omitempty"`
 	Status      string `json:"status"`
 	TicketID    string `json:"ticketId"`
 	TicketType  string `json:"ticketType"`
@@ -92,6 +93,7 @@ type UserTicketResponse struct {
 	OrderID                string   `json:"orderId,omitempty"`
 	EventID                string   `json:"eventId"`
 	ValidationHash         string   `json:"validationHash"`
+	ManualCode             string   `json:"manualCode,omitempty"`
 	IsValidated            bool     `json:"isValidated"`
 	ValidatedAt            string   `json:"validatedAt,omitempty"`
 	TicketTypeName         string   `json:"ticketTypeName"`
@@ -141,6 +143,7 @@ type OrderTicketRecipient struct {
 }
 
 type ValidationEventResponse struct {
+	BannerURL    string `json:"bannerUrl,omitempty"`
 	ID           string `json:"id"`
 	Title        string `json:"title"`
 	StartTime    string `json:"startTime"`
@@ -159,6 +162,7 @@ type ValidationStaffResponse struct {
 
 func MapValidationEvent(event db.ListValidationEventsRow) ValidationEventResponse {
 	return ValidationEventResponse{
+		BannerURL:    event.BannerUrl,
 		ID:           common.UUIDToString(event.ID),
 		Title:        event.Title,
 		StartTime:    common.TimestampToString(event.StartTime),
@@ -246,6 +250,7 @@ func MapUserTicket(ticket db.GetUserTicketsRow) UserTicketResponse {
 		OrderID:                common.UUIDToString(ticket.OrderID),
 		EventID:                common.UUIDToString(ticket.EventID),
 		ValidationHash:         ticket.ValidationHash,
+		ManualCode:             ticket.ManualCode,
 		IsValidated:            ticket.IsValidated,
 		ValidatedAt:            common.TimestampToString(ticket.ValidatedAt),
 		TicketTypeName:         ticket.TicketTypeName,

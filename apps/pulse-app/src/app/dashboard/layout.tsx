@@ -1,6 +1,6 @@
 import { Metadata } from "next";
-import { OrganizerSidebar } from "./components/DashboardSidebar";
-import { OrganizerHeader } from "./components/DashboardSliderMenu";
+import "./studio.css";
+import { OrganizerHeader, OrganizerSidebar } from "./components/DashboardSidebar";
 import { DashboardAccessGuard } from "./components/DashboardAccessGuard";
 import { resources } from "@packages/app-core/i18n/resources";
 
@@ -16,9 +16,9 @@ export default function OrganizerLayout({
 }) {
   return (
     <DashboardAccessGuard>
-      <div className="min-h-screen ">
+      <div className="min-h-dvh bg-black">
         <OrganizerSidebar />
-        <div className="md:pb-0 md:pl-60">
+        <div className="studio-content min-w-0 lg:pl-60">
           <OrganizerHeader />
           {children}
         </div>

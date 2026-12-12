@@ -39,7 +39,7 @@ import type { HomeShortcut, RootParamList, TabsParamList } from "../navigation/t
 import { canonicalHomeCity, homeSectionEvents } from '@packages/app-core/events/localHome';
 import { getEventDateRange } from "@packages/app-core/events/dateFilters";
 import { useDebouncedDiscoverySearch } from './useDebouncedDiscoverySearch';
-import { activeDiscoveryStart, discoveryFilterCount, discoveryLocationQuery, eventMatchesSearch, eventWithinDistance, resetDiscoveryFilters } from '@packages/app-core/events/discoveryFilters';
+import { mapFilterKey, activeDiscoveryStart, discoveryFilterCount, discoveryLocationQuery, eventMatchesSearch, eventWithinDistance, resetDiscoveryFilters } from '@packages/app-core/events/discoveryFilters';
 import { DiscoveryToolbar } from './DiscoveryToolbar';
 import { DiscoveryScenes } from './DiscoveryScenes';
 import { DiscoveryKeyboardArea } from './DiscoveryKeyboardArea';
@@ -55,6 +55,8 @@ import { MorphVisibility } from './MorphVisibility';
 import { dateRibbonControlsOpacity, type DateRibbonSource } from '@packages/app-core/events/dateRibbon';
 import { useReducedMotionPreference } from '../ui/useReducedMotionPreference';
 import { initialDiscoveryControlsState } from './discoveryControlsMotion';
+
+const noMapEvents: Event[] = [];
 
 /** Focus changes fetch eligibility without rebuilding the glass search header. */
 function DiscoveryActivity({ query, view, shortcut }: { query: EventFilters; view: string; shortcut?: HomeShortcut }) {
@@ -163,6 +165,7 @@ export function DiscoveryScreen() {
   const localCatalog = useLocalCatalog(shortcut?.city ?? null, user?.id, false);
   const localPromotions = useLocalPromotions(shortcut?.city ?? null, user?.id, false);
   const events = shortcut ? localCatalog : manualEvents;
+  const mapPagesPending = !shortcut && !!manualEvents.hasNextPage;
   const nextPageError = !shortcut && manualEvents.isFetchNextPageError;
   const retry = () => { void (nextPageError ? manualEvents.fetchNextPage() : events.refetch()); };
   const pagination = useRef({ view, loadMore });
@@ -186,6 +189,17 @@ export function DiscoveryScreen() {
       .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime) || a.id.localeCompare(b.id));
     return homeSectionEvents(scoped, shortcut.kind, center, now, !!user);
   }, [shortcut, localCatalog.data, eventItems, center, filters, now, user]);
+  const mapScope=mapFilterKey(filters,search,shortcut);
+  const catalogueScope=JSON.stringify([mapScope,center,user?.id]);
+  const lastCompleteMap=useRef<{scope:string;events:Event[]} | null>(null);
+  const cataloguePending=mapPagesPending || events.isPending;
+  const visibleMapEvents=cataloguePending
+    ? (lastCompleteMap.current?.scope===catalogueScope ? lastCompleteMap.current.events : noMapEvents)
+    : mapEvents;
+  useEffect(()=>{
+    if (!cataloguePending && events.data) lastCompleteMap.current={scope:catalogueScope,events:mapEvents};
+    else if(lastCompleteMap.current?.scope!==catalogueScope)lastCompleteMap.current=null;
+  },[cataloguePending,catalogueScope,events.data,mapEvents]);
   const displayed = useMemo(() => {
     if (shortcut) {
       const ids = new Set(mapEvents.map(event => event.id));
@@ -241,7 +255,7 @@ export function DiscoveryScreen() {
         </Pressable>}
       </View>
       <DiscoveryScenes view={view}
-        map={<EventsMapPanel events={mapEvents} toolbarHeight={toolbarHeight + (shortcut ? 32 : 0)} onLocationChange={updateLocation} distance={filters.distance || 15} cityCenter={cityCenter ? { latitude: cityCenter[0], longitude: cityCenter[1] } : null} onOpen={event => { seedEvent(event); navigation.navigate('Event', { id: event.id }); }} loading={events.isFetching} error={events.isError} retry={retry} />}
+        map={<EventsMapPanel filterKey={mapScope} events={visibleMapEvents} toolbarHeight={toolbarHeight + (shortcut ? 32 : 0)} onLocationChange={updateLocation} distance={filters.distance || 15} cityCenter={cityCenter ? { latitude: cityCenter[0], longitude: cityCenter[1] } : null} onOpen={event => { seedEvent(event); navigation.navigate('Event', { id: event.id }); }} loading={events.isPending || events.isFetching || (mapPagesPending && !nextPageError)} error={events.isError} retry={retry} />}
         list={<FlatList
         ref={list}
         {...navbarScroll}

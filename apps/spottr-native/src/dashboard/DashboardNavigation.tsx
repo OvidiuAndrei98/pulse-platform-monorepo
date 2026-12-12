@@ -1,526 +1,180 @@
-import type { ScrollViewInstance } from 'react-native';
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import {
-  Animated,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-  useWindowDimensions,
-} from "react-native";
-import {
-  Calendar,
-  ChevronRight,
-  LayoutDashboard,
-  LogOut,
-  Megaphone,
-  Plus,
-  QrCode,
-  Shirt,
-  ShieldCheck,
-  ReceiptText,
-  Ticket,
-  User,
-  WalletCards,
+  ArrowLeft, ArrowUpRight, Calendar, LayoutDashboard, LogOut, Megaphone,
+  ChevronRight, ScanLine, Plus, QrCode, ReceiptText, ShieldCheck, Shirt, Ticket, User, WalletCards,
   type LucideIcon,
 } from "lucide-react-native";
+import {
+  studioGroups, studioTabs, studioTabFor, ORGANIZER_SIDEBAR_WIDTH, organizerDestinations, organizerNavigation,
+  type OrganizerDestination,
+} from "@packages/app-core/navigation/organizerWorkspace";
 import { usePreferences } from "../usePreferences";
-import { Text } from "../ui/Text";
-import {useReducedMotionPreference} from "../ui/useReducedMotionPreference";
+import { ActionButton } from "../ui/ActionButton";
+import { useTabBarMotion } from "../navigation/MainTabBar";
+import { TabBar } from "../navigation/TabBar";
+import { useIsFocused } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAuth } from "../auth/AuthProvider";
 import { Logo } from "../ui/Logo";
-import { dColors as colors } from "./common";
+import { Text } from "../ui/Text";
+import { colors, tokens } from "../ui/theme";
 
-export type DashboardSection =
-  | "wardrobe"
-  | "overview"
-  | "events"
-  | "new"
-  | "finance"
-  | "invoicing"
-  | "profile"
-  | "purchases"
-  | "promotions"
-  | "edit"
-  | "company"
-  | "agreement"
-  | "stripe-info";
-export const dashboardTabs = [
-  ["overview", "dashboard", LayoutDashboard],
-  ["scanner", "ticketValidation", QrCode],
-  ["wardrobe", "wardrobe", Shirt],
-  ["events", "events", Calendar],
-  ["promotions", "promotions", Megaphone],
-  ["new", "newEvent", Plus],
-  ["finance", "finance", WalletCards],
-  ["invoicing", "invoicing", ReceiptText],
-  ["profile", "profile", User],
-  ["purchases", "purchases", Ticket],
-  ["logout", "logout", LogOut],
-] as const;
+export type DashboardSection = Exclude<OrganizerDestination, "scanner">
+  | "studio" | "new" | "edit" | "event" | "company" | "agreement" | "stripe-info";
+
 type NavProps = {
   section: DashboardSection | "scanner";
   onNavigate(section: string): void;
   validator?: boolean;
   onAdmin?(): void;
+  onBack(): void;
 };
-const activeSection = (section: NavProps["section"]) =>
-  section === "edit"
-    ? "events"
-    : section === "company"
-      ? "scanner"
-      : section === "agreement" || section === "stripe-info"
-        ? "overview"
-        : section;
 
-function AdminShortcut({ onPress }: { onPress(): void }) {
-  const { copy } = usePreferences('copy');
-  return <Pressable testID="dashboard-open-admin" accessibilityRole="button" onPress={onPress}
-    style={{ minHeight: 36, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6,
-      borderRadius: 12, borderWidth: 1, borderColor: '#ffffff1a' }}>
-    <ShieldCheck size={15} color={colors.accent} />
-    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>{copy('dashboardNav.administration')}</Text>
-  </Pressable>;
-}
+const icons = {
+  overview: LayoutDashboard, events: Calendar, promotions: Megaphone,
+  scanner: QrCode, wardrobe: Shirt, finance: WalletCards,
+  invoicing: ReceiptText, profile: User, purchases: Ticket,
+};
 
-export function DashboardSidebar({ section, onNavigate, validator, onAdmin }: NavProps) {
-  const { copy } = usePreferences('copy');
-  const ids = validator
-    ? ["profile", "scanner"]
-    : [
-        "overview",
-        "profile",
-        "scanner",
-        "wardrobe",
-        "finance",
-        "invoicing",
-        "purchases",
-        "events",
-        "promotions",
-      ];
-  return (
-    <View
-      testID="dashboard-sidebar"
-      style={{
-        width: 240,
-        borderRightWidth: 1,
-        borderColor: "#ffffff1a",
-        backgroundColor: "#00000066",
-      }}
-    >
-      <ScrollView
-        contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
-      >
-        <View
-          style={{
-            paddingTop: 16,
-            paddingBottom: 16,
-            paddingRight: 16,
-            paddingLeft: 8,
-            gap: 12,
-          }}
-        >
-          <View style={{ paddingLeft: 8, gap: 4 }}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-            >
-              <Logo size={16} />
-              <Text
-                style={{
-                  fontSize: 10,
-                  fontWeight: "700",
-                  letterSpacing: 2.4,
-                  color: colors.accent,
-                }}
-              >
-                SPOTTR
-              </Text>
-            </View>
-            <Text
-              style={{
-                fontSize: 18,
-                fontWeight: "700",
-                letterSpacing: -0.45,
-                color: colors.text,
-              }}
-            >
-              {copy(
-                validator
-                  ? "dashboardNav.ticketValidation"
-                  : "dashboardNav.organizer",
-              )}
-            </Text>
-          </View>
-          {onAdmin && <AdminShortcut onPress={onAdmin} />}
-          <View>
-            {ids.map((id) => {
-              const tab = dashboardTabs.find((t) => t[0] === id)!;
-              const Icon = tab[2],
-                selected = activeSection(section) === id;
-              return (
-                <Pressable
-                  key={id}
-                  testID={`dashboard-nav-${id}`}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  onPress={() => onNavigate(id)}
-                  style={{
-                    height: 44,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 12,
-                    paddingHorizontal: 8,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: selected ? "#ff004433" : "transparent",
-                    backgroundColor: selected ? "#ff004426" : "transparent",
-                  }}
-                >
-                  <Icon
-                    size={16}
-                    color={selected ? colors.accent : colors.muted}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color: selected ? colors.accent : colors.muted,
-                    }}
-                  >
-                    {copy(`dashboardNav.${tab[1]}`)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-            {!validator && (
-              <Pressable
-                testID="dashboard-nav-new"
-                accessibilityRole="button"
-                onPress={() => onNavigate("new")}
-                style={{
-                  marginTop: 12,
-                  height: 44,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                  paddingHorizontal: 14,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: "#ff00444d",
-                  backgroundColor: "#ff00441a",
-                }}
-              >
-                <Plus size={16} strokeWidth={2.5} color={colors.accent} />
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "700",
-                    color: colors.accent,
-                  }}
-                >
-                  {copy("dashboardNav.newEvent")}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-        <View style={{ padding: 16, gap: 12 }}>
-          <Pressable
-            testID="dashboard-nav-logout"
-            accessibilityRole="button"
-            onPress={() => onNavigate("logout")}
-            style={{
-              height: 40,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-              paddingHorizontal: 14,
-              borderRadius: 12,
-            }}
-          >
-            <LogOut size={16} color={colors.muted} />
-            <Text
-              style={{ fontSize: 12, fontWeight: "600", color: colors.muted }}
-            >
-              {copy("dashboardNav.logout")}
-            </Text>
-          </Pressable>
-          <Text style={{ fontSize: 10, fontWeight: "500", color: "#9ca89e99" }}>
-            © {new Date().getFullYear()} SPOTTR.{" "}
-            {copy("dashboardNav.copyright")}
-          </Text>
-        </View>
-      </ScrollView>
+function WorkspaceMenu({ section, onNavigate, validator, onAdmin, utilitiesOnly }: NavProps & { utilitiesOnly?: boolean }) {
+  const { copy } = usePreferences("copy");
+  const selected = section === "edit" || section === "event" || section === "new" ? "events"
+    : section === "company" ? "profile" : section;
+  const item = (id: string, label: string, Icon: LucideIcon, onPress = () => onNavigate(id)) => {
+    const active = selected === id;
+    return <Pressable key={id} testID={`dashboard-nav-${id}`} accessibilityRole="button"
+      accessibilityState={active ? { selected: true } : undefined} onPress={onPress}
+      style={({ pressed }) => [styles.row, (active || pressed) && styles.selected]}>
+      <Icon size={18} color={active ? colors.accent : colors.muted} />
+      <Text style={[styles.label, active && { color: colors.text, fontWeight: "600" }]}>{label}</Text>
+    </Pressable>;
+  };
+  const destination = (id: OrganizerDestination) => item(id, copy(`dashboardNav.${organizerDestinations[id].label}`), icons[id]);
+
+  return <View style={styles.menu}>
+    {utilitiesOnly ? null : validator ? <View>{destination("scanner")}{destination("profile")}</View> : <>
+      <ActionButton testID="dashboard-nav-new" onPress={() => onNavigate("new")} icon={<Plus size={18} />}>
+        <Text>{copy("dashboardNav.newEvent")}</Text>
+      </ActionButton>
+      {organizerNavigation.map(group => <View key={group.label}>
+        <Text style={styles.groupTitle}>{copy(`dashboardNav.${group.label}`)}</Text>
+        {group.items.map(destination)}
+      </View>)}
+    </>}
+    <View style={styles.utilities}>
+      {item("public", copy("dashboardNav.openSpottr"), ArrowUpRight)}
+      {onAdmin && item("admin", copy("dashboardNav.administration"), ShieldCheck, onAdmin)}
+      {item("logout", copy("dashboardNav.logout"), LogOut)}
     </View>
-  );
+  </View>;
 }
 
-export function DashboardHeader({ section, onNavigate, validator, onAdmin }: NavProps) {
-  const reduced=useReducedMotionPreference();
-  const { copy } = usePreferences('copy'),
-    { width } = useWindowDimensions();
-  const tabs = validator
-    ? dashboardTabs.filter((t) => t[0] === "profile" || t[0] === "scanner")
-    : dashboardTabs;
-  const active = activeSection(section),
-    tab = dashboardTabs.find((t) => t[0] === active);
-  const crumbs: { id: string; label: string }[] = [
-    {
-      id: validator ? "profile" : "overview",
-      label: validator ? "dashboardNav.profile" : "dashboardNav.dashboard",
-    },
-  ];
-  if (tab && tab[0] !== crumbs[0]!.id)
-    crumbs.push({ id: tab[0], label: `dashboardNav.${tab[1]}` });
-  if (section === "edit")
-    crumbs.push({ id: "edit", label: "dashboardNav.details" });
-  if (section === "agreement" || section === "stripe-info")
-    crumbs.push({
-      id: section,
-      label:
-        section === "agreement"
-          ? "legalDocuments.agreement.title"
-          : "stripeConnect.title",
-    });
-  const scroll = useRef<ScrollViewInstance>(null),
-    frames = useRef<Record<string, { x: number; width: number }>>({});
-  const [layoutVersion, setLayoutVersion] = useState(0),
-    [visible, setVisible] = useState(false);
-  const x = useRef(new Animated.Value(0)).current,
-    w = useRef(new Animated.Value(0)).current;
-  const first = useRef(true);
-  useEffect(() => {
-    const frame = frames.current[active];
-    if (!frame || width >= 768) return;
-    setVisible(true);
-    if (first.current||reduced) {
-      x.setValue(frame.x);
-      w.setValue(frame.width);
-      first.current = false;
-    } else
-      Animated.parallel([
-        Animated.spring(x, {
-          toValue: frame.x,
-          stiffness: 400,
-          damping: 30,
-          mass: 1,
-          useNativeDriver: false,
-        }),
-        Animated.spring(w, {
-          toValue: frame.width,
-          stiffness: 400,
-          damping: 30,
-          mass: 1,
-          useNativeDriver: false,
-        }),
-      ]).start();
-    scroll.current?.scrollTo({
-      x: Math.max(0, frame.x - (width - frame.width) / 2),
-      animated: !reduced,
-    });
-  }, [active, layoutVersion, width, x, w, reduced]);
-  const pointer = useRef<{
-    x: number;
-    scroll: number;
-    dragged: boolean;
-  } | null>(null);
-  useEffect(() => {
-    if (Platform.OS !== "web") return;
-    let clearTimer: ReturnType<typeof setTimeout> | undefined;
-    const release = () => {
-      clearTimeout(clearTimer);
-      clearTimer = setTimeout(() => {
-        pointer.current = null;
-      }, 0);
-    };
-    const cancel = () => {
-      pointer.current = null;
-    };
-    window.addEventListener("pointerup", release);
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
-    return () => {
-      clearTimeout(clearTimer);
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-    };
-  }, []);
-  const mouseHandlers =
-    Platform.OS === "web"
-      ? {
-          onPointerDownCapture: (event: any) => {
-            if (event.pointerType !== "mouse" || event.button !== 0) return;
-            const node =
-              scroll.current?.getScrollableNode() as unknown as HTMLElement;
-            pointer.current = {
-              x: event.clientX,
-              scroll: node?.scrollLeft ?? 0,
-              dragged: false,
-            };
-          },
-          onPointerMoveCapture: (event: any) => {
-            const p = pointer.current;
-            if (!p || event.buttons !== 1) return;
-            if (Math.abs(event.clientX - p.x) > 6) p.dragged = true;
-            if (p.dragged) {
-              const node =
-                scroll.current?.getScrollableNode() as unknown as HTMLElement;
-              if (node) node.scrollLeft = p.scroll - (event.clientX - p.x);
-              event.preventDefault();
-            }
-          },
-          onClickCapture: (event: any) => {
-            if (pointer.current?.dragged) {
-              event.preventDefault();
-              event.stopPropagation();
-            }
-            pointer.current = null;
-          },
-          onPointerCancel: () => {
-            pointer.current = null;
-          },
-        }
-      : {};
-  return (
-    <View
-      testID="dashboard-header"
-      style={{
-        borderBottomWidth: 1,
-        borderColor: "#ffffff1a",
-        backgroundColor: colors.bg,
-        zIndex: 20,
-      }}
-    >
-      <View
-        style={{
-          width: "100%",
-          maxWidth: 1024,
-          alignSelf: "center",
-          paddingHorizontal: width >= 640 ? 32 : 20,
-          paddingTop: 12,
-          paddingBottom: 10,
-        }}
-      >
-        <View
-          testID="dashboard-breadcrumbs"
-          accessibilityLabel={copy("dashboardNav.breadcrumb")}
-          style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-        >
-          {crumbs.map((crumb, i) => (
-            <React.Fragment key={crumb.id}>
-              {i > 0 && <ChevronRight size={14} color="#9ca89e66" />}
-              <Pressable
-                disabled={i === crumbs.length - 1}
-                onPress={() => onNavigate(crumb.id)}
-                style={{
-                  minWidth: 0,
-                  flexShrink: 1,
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
-                  borderRadius: 8,
-                  backgroundColor:
-                    i === crumbs.length - 1 ? "#ffffff0d" : "transparent",
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 12,
-                    lineHeight: 16,
-                    fontWeight: i === crumbs.length - 1 ? "600" : "400",
-                    color: i === crumbs.length - 1 ? colors.text : colors.muted,
-                  }}
-                >
-                  {copy(crumb.label)}
-                </Text>
-              </Pressable>
-            </React.Fragment>
-          ))}
-          {width < 768 && onAdmin && <><View style={{ flex: 1 }} /><AdminShortcut onPress={onAdmin} /></>}
-        </View>
-        {width < 768 && (
-          <View
-            {...mouseHandlers}
-            testID="dashboard-mobile-tabs"
-            style={{ marginTop: 12, marginHorizontal: -16 }}
-          >
-            <ScrollView
-              ref={scroll}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                paddingHorizontal: 16,
-                paddingBottom: 4,
-                gap: 6,
-              }}
-            >
-              {visible && (
-                <Animated.View
-                  testID="dashboard-tab-indicator"
-                  pointerEvents="none"
-                  style={{
-                    position: "absolute",
-                    top: 0,
-                    left: 0,
-                    height: 36,
-                    width: w,
-                    transform: [{ translateX: x }],
-                    borderRadius: 12,
-                    backgroundColor: colors.accent,
-                  }}
-                />
-              )}
-              {tabs.map(([id, label, Icon]) => (
-                <Pressable
-                  key={id}
-                  testID={`dashboard-nav-${id}`}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active === id }}
-                  onLayout={(event) => {
-                    const { x: left, width: size } = event.nativeEvent.layout;
-                    if (
-                      frames.current[id]?.x === left &&
-                      frames.current[id]?.width === size
-                    )
-                      return;
-                    frames.current[id] = { x: left, width: size };
-                    setLayoutVersion((v) => v + 1);
-                  }}
-                  onPress={() => {
-                    if (!pointer.current?.dragged) onNavigate(id);
-                  }}
-                  style={{
-                    height: 36,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: "#ffffff1a",
-                    backgroundColor:
-                      active === id ? "transparent" : "#ffffff0d",
-                    paddingHorizontal: 14,
-                  }}
-                >
-                  <Icon
-                    size={14}
-                    color={active === id ? "#ffffff" : colors.muted}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: "600",
-                      color: active === id ? "#ffffff" : colors.muted,
-                    }}
-                  >
-                    {copy(`dashboardNav.${label}`)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        )}
+export function DashboardSidebar(props: NavProps) {
+  const { copy } = usePreferences("copy");
+  return <View testID="dashboard-sidebar" style={styles.sidebar}>
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <View style={{ padding: 8, gap: 4 }}>
+        <View style={{flexDirection:"row",alignItems:"center",gap:4}}><Logo size={24}/><Text style={styles.brand}>SPOTTR</Text></View>
+        <Text style={styles.workspaceTitle}>{copy("dashboardNav.organizer")}</Text>
       </View>
-    </View>
-  );
+      <WorkspaceMenu {...props} />
+    </ScrollView>
+  </View>;
 }
+
+const dockIcons = { events: Calendar, scanner: ScanLine, wardrobe: Shirt };
+const studioRoutes = studioTabs.map(name => ({ name, key: "studio-" + name }));
+
+export function StudioDock({ section, onNavigate }: NavProps) {
+  const { copy } = usePreferences("copy");
+  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
+  const [typing, setTyping] = useState(Keyboard.isVisible());
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setTyping(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setTyping(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  const index = studioTabs.indexOf(studioTabFor(section));
+  const { user } = useAuth("account");
+  const { motion, select } = useTabBarMotion(index, user?.id ?? "", name => {
+    if (!focused || typing) return false;
+    onNavigate(name);
+    return true;
+  });
+  if (typing) return null;
+  return <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="studio-dock">
+    <TabBar state={{ index, routes: studioRoutes }} insets={insets} interactionEnabled={focused}
+      indicatorMotion={motion} onSelectTab={select}
+      artwork={studioTabs.map(id => {
+        const Icon = id === "overview" || id === "studio" ? undefined : dockIcons[id];
+        return {
+          testID: "dashboard-nav-" + id,
+          label: id === "studio" ? "Studio" : copy("dashboardNav." + organizerDestinations[id].label),
+          icon: Icon && <Icon size={26} strokeWidth={2} color="white" />,
+        };
+      })} />
+  </View>;
+}
+
+export function StudioHub(props: NavProps) {
+  const { copy } = usePreferences("copy");
+  const { user } = useAuth("account");
+  const name = user?.username || copy("dashboardNav.organizer");
+  return <>
+    <Text style={{ color: colors.text, fontSize: 28, fontWeight: "700" }}>Studio</Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+      <View style={styles.initials}><Text style={styles.headerTitle}>{name.slice(0, 2).toUpperCase()}</Text></View>
+      <View style={{ flex: 1, gap: 4 }}><Text style={styles.headerTitle}>{name}</Text>
+        <Text style={styles.label}>{copy("dashboardNav.studioAccount")}</Text></View>
+    </View>
+    {studioGroups.map(group => <View key={group.label} style={{ gap: 10 }}>
+      <Text style={styles.headerTitle}>{copy("dashboardNav." + group.label)}</Text>
+      <View style={styles.panel}>{group.items.map((id, i) => {
+        const Icon = icons[id];
+        const color = id === "finance" || id === "purchases" ? "#73e3bc" : id === "invoicing" ? "#ffc572" : colors.accent;
+        return <Pressable accessibilityRole="button" key={id} testID={"dashboard-nav-" + id}
+          onPress={() => props.onNavigate(id)} style={styles.hubRow}>
+          <Icon size={20} color={color} />
+          <View style={[styles.hubBody, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth }]}>
+            <Text style={{ color: colors.text, fontSize: 16, fontWeight: "600" }}>{copy("dashboardNav." + organizerDestinations[id].label)}</Text>
+            <Text style={styles.label}>{copy("dashboardNav." + id + "Hint")}</Text>
+          </View>
+          <ChevronRight size={18} color={colors.muted}/>
+        </Pressable>;
+      })}</View>
+    </View>)}
+    <WorkspaceMenu {...props} utilitiesOnly />
+  </>;
+}
+
+export function DashboardHeader({ section, onBack, validator, onNavigate }: NavProps) {
+  const { copy } = usePreferences("copy");
+  const label = section in organizerDestinations ? organizerDestinations[section as OrganizerDestination].label : "company";
+  return <View testID="dashboard-header" style={styles.header}>
+    <ActionButton tone="secondary" accessibilityLabel={copy("common.back")}
+      onPress={onBack} style={{ width: 44, paddingHorizontal: 8 }} icon={<ArrowLeft size={19} />} />
+    <Text style={styles.headerTitle}>{copy("dashboardNav." + label)}</Text>
+    {validator && <ActionButton tone="secondary" accessibilityLabel={copy("dashboardNav.profile")}
+      icon={<User size={18}/>} onPress={() => onNavigate("profile")} />}
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  panel: { backgroundColor: colors.profilePanel, borderRadius: 24, borderCurve: "continuous", paddingHorizontal: 16 },
+  hubRow: { flexDirection: "row", alignItems: "center", gap: 16 },
+  hubBody: { flex: 1, paddingVertical: 16, minHeight: 76, justifyContent: "center", gap: 4, borderColor: colors.line },
+  initials: { width: 56, height: 56, backgroundColor: colors.profilePanel, borderRadius: 28, alignItems:"center", justifyContent:"center" },
+  sidebar: { width: ORGANIZER_SIDEBAR_WIDTH, backgroundColor: colors.surface, borderRightWidth: 1, borderColor: colors.line },
+  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, paddingHorizontal: 20, minHeight: 64, borderBottomWidth: 1, borderColor: colors.line },
+  headerTitle: { flexShrink: 1, color: colors.text, fontSize: 18, fontWeight: "700" },
+  brand: { color: colors.text, fontSize: 21, fontWeight: "700", letterSpacing: 0.6 },
+  workspaceTitle: { color: colors.muted, fontSize: 13, fontWeight: "600" },
+  menu: { gap: 20 },
+  groupTitle: { marginBottom: 4, paddingHorizontal: 12, color: colors.muted, fontSize: 12 },
+  row: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: tokens.radius.field, borderCurve: "continuous" },
+  selected: { backgroundColor: "#ffffff1a" },
+  label: { flexShrink: 1, color: colors.muted, fontSize: 14, lineHeight: 20 },
+  utilities: { borderTopWidth: 1, borderColor: colors.line, paddingTop: 12 },
+});

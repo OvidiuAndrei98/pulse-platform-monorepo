@@ -1,8 +1,10 @@
 ﻿import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { URL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
+import { createCarouselCatalogue } from '@packages/app-core/events/map/carouselGestures';
 import { createMapCarouselResponder, type MapCarouselDisplay, type MapCarouselMotionValue } from '../src/map/mapCarouselResponder';
 
 function route(os: string, expoGo: boolean) {
@@ -46,12 +48,12 @@ function track(initial: number): MapCarouselMotionValue & { flush(): void; stale
 const initial = { ids: ['a', 'b', 'c', 'd'], activeIndex: 0, pinRevision: 0, stride: 320, travel: 116, reduced: false };
 function mount() {
   const morph = track(1), rail = track(0);
-  const collapsed: boolean[] = [], selected: string[] = [], displays: MapCarouselDisplay[] = [];
+  const closed: number[] = [], collapsed: boolean[] = [], selected: string[] = [], displays: MapCarouselDisplay[] = [];
   const carousel = createMapCarouselResponder(initial, false, morph, rail, {
-    collapse: value => collapsed.push(value), select: value => selected.push(value), display: value => displays.push(value),
+    closed: revision => closed.push(revision), collapse: value => collapsed.push(value), select: value => selected.push(value), display: value => displays.push(value),
   });
   carousel.activate();
-  return { carousel, morph, rail, collapsed, selected, displays };
+  return { carousel, morph, rail, closed, collapsed, selected, displays };
 }
 
 test('responder repeatedly closes by drag and reopens by tap or swipe with valid hit state', () => {
@@ -181,4 +183,60 @@ test('small and cancelled drags restore the previous presentation and disposed m
   carousel.show();
   assert.deepEqual(selected, ['b']);
   assert.deepEqual(collapsed, []);
+});
+
+test('only the completed close of the current selection releases local cards', () => {
+  const { carousel, morph, closed } = mount();
+  carousel.sync({ ...initial, ids:['a','b'], activeIndex:1, pinRevision:1 });
+  carousel.hide();
+  const oldClose=morph.staleCallback();
+  assert.ok(oldClose);
+  morph.step(.5);
+  carousel.sync({ ...initial, ids:['c','d'], activeIndex:0, pinRevision:2 });
+  oldClose();
+  morph.flush();
+  assert.deepEqual(closed, []);
+  carousel.begin('vertical'); carousel.drag(0,66); carousel.finish(0,0,true);
+  morph.flush();
+  assert.deepEqual(closed, []);
+  carousel.hide(); morph.flush();
+  assert.deepEqual(closed, [2]);
+});
+
+test('a changing catalogue retains the held card until both the real iOS responder and spring release it', () => {
+  const ui=mount();
+  const deck=createCarouselCatalogue<{id:string;title:string}>();
+  const first=initial.ids.map(id=>({id,title:id}));
+  const read=(rows:typeof first, index=0, revision=0, filter='city')=>deck.read(rows,index,revision,filter,ui.carousel.moving);
+  read(first);
+  ui.carousel.begin('horizontal');ui.carousel.drag(-90,0);
+  const updated=[{id:'d',title:'new title'},{id:'a',title:'a'},{id:'e',title:'e'}];
+  const held=read(updated,1);
+  assert.deepEqual(held.events.map(e=>e.id),initial.ids);
+  assert.equal(held.events[3]!.title,'new title');
+  assert.equal(held.activeIndex,0);
+  assert.equal(deck.pending,true);
+  ui.carousel.finish(0,0,true);
+  assert.equal(ui.carousel.moving(),true);
+  assert.equal(read(updated,1).events,held.events);
+  ui.rail.flush();
+  assert.equal(ui.carousel.moving(),false);
+  assert.equal(read(updated,1).events,updated);
+  assert.equal(deck.pending,false);
+  ui.carousel.dispose();
+});
+
+test('filter changes and explicit pin choices supersede a queued structural refresh during morph', () => {
+  const ui=mount(), deck=createCarouselCatalogue<{id:string}>();
+  const first=initial.ids.map(id=>({id})), next=[{id:'z'}];
+  deck.read(first,0,0,'city',ui.carousel.moving);
+  ui.carousel.hide();ui.morph.step(.4);
+  assert.equal(ui.carousel.moving(),true);
+  assert.equal(deck.read(next,0,0,'city',ui.carousel.moving).events.length,4);
+  assert.equal(deck.read(next,0,0,'other filter',ui.carousel.moving).events,next);
+  assert.equal(deck.read(first,2,1,'other filter',ui.carousel.moving).activeIndex,2);
+  assert.equal(deck.pending,false);
+  ui.carousel.show();ui.morph.flush();
+  assert.deepEqual(ui.closed,[]);
+  ui.carousel.dispose();
 });

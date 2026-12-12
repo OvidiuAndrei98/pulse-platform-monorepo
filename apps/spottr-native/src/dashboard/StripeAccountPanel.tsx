@@ -8,7 +8,8 @@ import { Feedback, Loading } from "../ui/common";
 import { Action, Confirm, dColors as colors, useAction } from "./common";
 import { AGREEMENT_VERSION, type OrganizerProfile } from "./data";
 import { useOrganizerFlow } from "./useOrganizerFlow";
-
+import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { fin } from "./FinancialUi";
 export function StripeAccountPanel({
   profile,
   loading,
@@ -28,7 +29,8 @@ export function StripeAccountPanel({
   onStripeInfo(): void;
   returning?: boolean;
 }) {
-  const { copy } = usePreferences(),
+  const { copy, language } = usePreferences(),
+    labels = studioCopy(language),
     { width } = useWindowDimensions(),
     action = useAction(),
     flow = useOrganizerFlow();
@@ -64,9 +66,9 @@ export function StripeAccountPanel({
           style={{
             borderWidth: 1,
             borderColor: companyReady ? "#ffffff1a" : "#fbbf2433",
-            backgroundColor: companyReady ? "#ffffff08" : "#fbbf240a",
-            borderRadius: 12,
-            padding: 20,
+            backgroundColor: companyReady ? "#121214" : "#fbbf240a",
+            borderRadius: 20,
+            padding: 16,
             gap: 16,
             flexDirection: wide ? "row" : "column",
             alignItems: wide ? "center" : undefined,
@@ -132,6 +134,22 @@ export function StripeAccountPanel({
                         : "dashboard.connectStripeToSell",
                 )}
               </Text>
+              {companyReady && profile?.stripeAccountId && (
+                <View style={{ gap: 4, marginTop: 8 }}>
+                  <Text style={fin.muted}>
+                    {labels.charges} ·{" "}
+                    {profile.stripeChargesEnabled
+                      ? labels.enabled
+                      : labels.disabled}
+                  </Text>
+                  <Text style={fin.muted}>
+                    {labels.transfers} ·{" "}
+                    {profile.stripePayoutsEnabled
+                      ? labels.enabled
+                      : labels.disabled}
+                  </Text>
+                </View>
+              )}
               {companyReady && !stripeReady && (
                 <Pressable onPress={onStripeInfo}>
                   <Text
@@ -153,7 +171,7 @@ export function StripeAccountPanel({
               title={copy("organizerProfile.configureCompany")}
               onPress={onCompany}
               style={{
-                minHeight: 40,
+                minHeight: 44,
                 paddingVertical: 10,
                 paddingHorizontal: 12,
               }}
@@ -174,7 +192,7 @@ export function StripeAccountPanel({
                   secondary
                   onPress={onAgreement}
                   style={{
-                    minHeight: 40,
+                    minHeight: 44,
                     paddingVertical: 10,
                     paddingHorizontal: 12,
                     borderColor: "#ff004459",
@@ -189,8 +207,8 @@ export function StripeAccountPanel({
                   disabled={flow.busy || action.busy}
                   onPress={() => void flow.refresh({ flow: "connect" })}
                   style={{
-                    height: 40,
-                    width: 40,
+                    height: 44,
+                    width: 44,
                     borderWidth: 1,
                     borderColor: "#ffffff26",
                     borderRadius: 8,
@@ -212,7 +230,7 @@ export function StripeAccountPanel({
                   disabled={flow.busy || action.busy}
                   onPress={connect}
                   style={{
-                    minHeight: 40,
+                    minHeight: 44,
                     paddingVertical: 10,
                     paddingHorizontal: 12,
                   }}
@@ -228,7 +246,7 @@ export function StripeAccountPanel({
                   disabled={flow.busy || action.busy}
                   onPress={() => setDisconnect(true)}
                   style={{
-                    minHeight: 40,
+                    minHeight: 44,
                     paddingVertical: 10,
                     paddingHorizontal: 12,
                     backgroundColor: "transparent",

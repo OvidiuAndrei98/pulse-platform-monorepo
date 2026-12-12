@@ -3,7 +3,7 @@ using TypeSpec.Http;
 namespace Pulse;
 
 model WardrobeItems { coat: int32; bag: int32; backpack: int32; }
-model WardrobeEvent { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; }
+model WardrobeEvent { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; bannerUrl?:string; occupiedCount?:int64; storedItems?:int64; }
 model WardrobeZone { id: string; name: string; @pattern("^[A-Z]{1,8}$") prefix: string; kind: "any" | "coat" | "bag"; capacity: int32; enabled: boolean; revision: int32; occupied: int32; }
 model WardrobeDeposit {
  id: string; eventId: string; eventTitle: string; userId: string | null; customerName: string;
@@ -17,11 +17,11 @@ model WardrobeStaff { id: string; name: string; role: "operator" | "supervisor";
 model WardrobeAudit { id: string; action: string; actor: string; depositId: string | null; details: Record<unknown>; at: utcDateTime; }
 model WardrobeOverview {
  eventId: string; title: string; canManage: boolean; canRecover: boolean; accepting: boolean;
- eventEnded: boolean; unclaimedCount: int64; unclaimedItems: int64;
+ eventEnded: boolean; unclaimedCount: int64; unclaimedItems: int64; storedItems?: int64;
  zones: WardrobeZone[]; staff: WardrobeStaff[]; deposits: WardrobeDeposit[]; nextCursor: string; audit: WardrobeAudit[];
 }
 model WardrobeCommand {
- action: "zone" | "staff" | "remove-staff" | "lookup" | "reserve" | "store" | "cancel" | "move" | "request-pickup" | "return" | "recover";
+ action: "zone" | "staff" | "remove-staff" | "lookup" | "reserve" | "store" | "cancel" | "move" | "request-pickup" | "cancel-pickup" | "return" | "recover";
  code?: string; zoneId?: string; depositId?: string; requestId?: string; revision?: int32;
  items?: WardrobeItems; additional?: boolean; pickupId?: string; reason?: string;
  name?: string; @pattern("^[A-Z]{1,8}$") prefix?: string; kind?: "any" | "coat" | "bag"; capacity?: int32; enabled?: boolean;

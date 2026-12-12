@@ -51,7 +51,7 @@ func TestInvitationAdmissionHonorsCancellationEndAndDelayedOffline(t *testing.T)
 			if _, e := pool.Exec(ctx, `UPDATE events SET status=$2,end_time=$3 WHERE id=$1`, event, status, end); e != nil {
 				t.Fatal(e)
 			}
-			result, handled, e := validateInvitation(ctx, q, event, hash, time.Now())
+			result, handled, e := validateInvitation(ctx, q, event, hash, time.Now(), owner)
 			if e != nil || !handled || result["status"] != "invalid" {
 				t.Fatal("closed event invitation accepted", result, e)
 			}
@@ -63,11 +63,11 @@ func TestInvitationAdmissionHonorsCancellationEndAndDelayedOffline(t *testing.T)
 	}
 	// The same credential may still reconcile an actual scan made before end.
 	scanAt := time.Now().Add(-2 * time.Minute)
-	result, handled, err := validateInvitation(ctx, q, event, hash, scanAt)
+	result, handled, err := validateInvitation(ctx, q, event, hash, scanAt, owner)
 	if err != nil || !handled || result["status"] != "valid" {
 		t.Fatal("delayed invitation scan rejected", result, err)
 	}
-	result, _, err = validateInvitation(ctx, q, event, hash, scanAt)
+	result, _, err = validateInvitation(ctx, q, event, hash, scanAt, owner)
 	if err != nil || result["status"] != "already_validated" {
 		t.Fatal("delayed retry was not idempotent", result, err)
 	}

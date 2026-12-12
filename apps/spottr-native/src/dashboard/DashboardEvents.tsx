@@ -1,25 +1,8 @@
-import { AccentPressable } from '../ui/AccentPressable';
-import type { ScrollViewInstance } from 'react-native';
-import { FormInput as TextInput } from "../ui/FormInput";
-import React, { useRef, useState } from "react";
-import {
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-  useWindowDimensions,
-} from "react-native";
-import {
-  Calendar,
-  Clock3,
-  Euro,
-  Heart,
-  MapPin,
-  Plus,
-  Search,
-  Ticket,
-  UsersRound,
-} from "lucide-react-native";
+import React from "react";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Plus } from "lucide-react-native";
+import { ActionButton } from "../ui/ActionButton";
+import { FormInput } from "../ui/FormInput";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
 import { EventImage, Feedback, Loading } from "../ui/common";
@@ -28,7 +11,7 @@ import { Action, dColors as colors } from "./common";
 import type { DashboardEvent } from "./data";
 import { DashboardTitle } from "./DashboardOverview";
 import {
-  dashboardEventFilters,
+  dashboardEventFilters, dashboardEventStatus, studioEventMetrics, isPastDashboardEvent,
   filterDashboardEvents,
   type DashboardEventFilter,
 } from "@packages/app-core/events/dashboardEvents";
@@ -44,6 +27,8 @@ export function DashboardEvents({
   onNew,
   filter,
   onFilterChange,
+  q,
+  setQ,
 }: {
   events: DashboardEvent[];
   loading: boolean;
@@ -53,601 +38,87 @@ export function DashboardEvents({
   onNew(): void;
   filter: DashboardEventFilter;
   onFilterChange(filter: DashboardEventFilter): void;
+  q: string;
+  setQ(search: string): void;
 }) {
-  const { copy, language } = usePreferences(),
-    { width } = useWindowDimensions(),
-    small = width < 640,
-    large = width >= 1024;
-  const [q, setQ] = useState("");
-  const filterStrip = useRef<ScrollViewInstance>(null);
+  const { copy, language } = usePreferences();
+  const { width } = useWindowDimensions();
+  const small = width < 640;
+  const columns = width >= 1280 ? 3 : small ? 1 : 2;
   const now = useEventClock(selectDashboardEvent(events, Date.now()));
   const filtered = filterDashboardEvents(events, filter, q, now);
   return (
     <>
-      <View
-        style={{
-          flexDirection: small ? "column" : "row",
-          alignItems: small ? undefined : "center",
-          justifyContent: "space-between",
-          gap: 16,
-        }}
-      >
-        <View style={{ flex: small ? undefined : 1 }}>
-          <DashboardTitle
-            title={copy("organizerEvents.title")}
-            subtitle={copy("organizerEvents.total", {
-              total: events.length,
-              published: events.filter((e) => e.status === "published").length,
-            })}
-          />
-        </View>
-        <Action
-          title={copy("organizerEvents.newEvent")}
-          icon={Plus}
-          onPress={onNew}
-          style={{ borderRadius: 6 }}
-          textStyle={{ fontSize: 12, fontWeight: "700" }}
-        />
+      <View style={{ flexDirection: small ? "column" : "row", justifyContent: "space-between", gap: 12 }}>
+        <DashboardTitle title={copy("organizerEvents.title")}
+          subtitle={loading || error ? undefined : copy("organizerEvents.total", {
+            total: events.length, published: events.filter(e => e.status === "published").length,
+          })} />
+        {width < 1024 && <Action title={copy("organizerEvents.newEvent")} icon={Plus} onPress={onNew} />}
       </View>
-      <View
-        style={{
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 12,
-        }}
-      >
-        <View
-          style={{
-            height: 44,
-            width: "100%",
-            borderRadius: 99,
-            borderWidth: 1,
-            borderColor: "#ffffff1a",
-            backgroundColor: "#ffffff0d",
-            flexDirection: "row",
-            alignItems: "center",
-            paddingHorizontal: 14,
-            gap: 10,
-          }}
-        >
-          <Search size={16} color={colors.muted} />
-          <TextInput
-            variant="bare"
-            accessibilityLabel={copy("organizerEvents.searchPlaceholder")}
-            value={q}
-            onChangeText={setQ}
-            placeholder={copy("organizerEvents.searchPlaceholder")}
-            placeholderTextColor="#9ca89e80"
-            style={[
-              {
-                flex: 1,
-                color: colors.text,
-                fontSize: small ? 12 : 14,
-                height: 42,
-              },
-              Platform.OS === "web" && ({ outlineStyle: "none" } as never),
-            ]}
-          />
+      <View style={{ gap: 10 }}>
+        <Text style={styles.strong}>{copy("dashboardNav.searchEvent")}</Text>
+        <FormInput accessibilityLabel={copy("dashboardNav.searchEvent")} value={q} onChangeText={setQ}
+          placeholder={copy("organizerEvents.searchPlaceholder")} style={styles.input} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 4 }}>
+          {dashboardEventFilters.map(value => <ActionButton key={value} testID={`dashboard-filter-${value}`}
+            tone={filter === value ? "secondary" : "ghost"} aria-pressed={filter === value} accessibilityState={{ selected: filter === value }}
+            style={{ paddingHorizontal: 10 }} onPress={() => onFilterChange(value)}>
+            <Text style={[styles.strong, filter !== value && styles.muted]}>{copy(`organizerEvents.${value}`)}</Text>
+          </ActionButton>)}
         </View>
-        <ScrollView
-          ref={filterStrip}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          testID="dashboard-event-filters"
-          contentContainerStyle={{ padding: 4, gap: 2 }}
-          style={{
-            flexDirection: "row",
-            height: 44,
-            width: "100%",
-            maxWidth: "100%",
-            flexGrow: 0,
-            borderRadius: 99,
-            borderWidth: 1,
-            borderColor: "#ffffff1a",
-            backgroundColor: "#ffffff0d",
-          }}
-        >
-          {dashboardEventFilters.map((value) => (
-            <AccentPressable fallback={Pressable}
-              key={value}
-              testID={`dashboard-filter-${value}`}
-              onLayout={(event) => {
-                if (filter === value)
-                  filterStrip.current?.scrollTo({
-                    x: Math.max(0, event.nativeEvent.layout.x - 12),
-                    animated: false,
-                  });
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: filter === value }}
-              aria-selected={filter === value}
-              onPress={() => onFilterChange(value)}
-              style={{
-                paddingHorizontal: 14,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 99,
-                backgroundColor:
-                  filter === value ? colors.accent : "transparent",
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: "600",
-                  color: filter === value ? "#ffffff" : colors.muted,
-                }}
-              >
-                {copy("organizerEvents." + value)}
-              </Text>
-            </AccentPressable>
-          ))}
-        </ScrollView>
       </View>
-      {loading ? (
-        <Loading />
-      ) : error ? (
-        <Feedback title={copy("organizerEvents.loadFailed")} retry={retry} />
-      ) : !filtered.length ? (
-        <View
-          style={{
-            padding: 32,
-            borderRadius: 24,
-            borderWidth: 1,
-            borderColor: "#ffffff1a",
-            backgroundColor: "#ffffff0d",
-          }}
-        >
-          <Text
-            style={{
-              color: colors.muted,
-              textAlign: "center",
-              fontSize: small ? 12 : 14,
-            }}
-          >
-            {copy("organizerEvents.noMatch")}
-          </Text>
-        </View>
-      ) : (
-        <View style={{ gap: 16 }}>
-          {filtered.map((e) => {
-            const sold =
-                e.stats?.totalTicketsSold ??
-                (e.ticketTypes ?? []).reduce(
-                  (sum, t) => sum + (t.ticketsSold ?? 0),
-                  0,
-                ),
-              capacity = (e.ticketTypes ?? []).reduce(
-                (sum, t) => sum + t.capacity,
-                0,
-              ),
-              revenue =
-                e.stats?.totalRevenueRon ??
-                (e.ticketTypes ?? []).reduce(
-                  (sum, t) => sum + t.priceRon * (t.ticketsSold ?? 0),
-                  0,
-                ),
-              fill =
-                capacity > 0
-                  ? Math.min(100, Math.round((sold / capacity) * 100))
-                  : 0;
-            const interested = e.stats?.interestedCount ?? 0,
-              attendance =
-                sold +
-                Math.max(
-                  0,
-                  (e.stats?.goingCount ?? 0) -
-                    (e.stats?.ticketHolderCount ?? 0),
-                );
-            const status =
-              e.status === "completed" || Date.parse(e.endTime) <= Date.now()
-                ? "organizerEvents.completed"
-                : ["cancel_pending", "refunding", "cancelled"].includes(
-                      e.status,
-                    )
-                  ? `eventCancellation.eventStatus.${e.status}`
-                  : `organizerEvents.${e.status === "published" || e.status === "scheduled" ? e.status : "draft"}`;
-            const audience = (
-              <>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    columnGap: 12,
-                    rowGap: 6,
-                  }}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      gap: 4,
-                      alignItems: "center",
-                    }}
-                  >
-                    <UsersRound size={14} color={colors.accent} />
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        color: large ? colors.text : colors.muted,
-                      }}
-                    >
-                      {copy("organizerEvents.going", { count: attendance })}
-                    </Text>
+      {loading ? <Loading /> : error ? <Feedback title={copy("organizerEvents.loadFailed")} retry={retry} />
+        : !filtered.length ? <View style={{ gap: 12, alignItems: "center" }}>
+          <Text style={styles.muted}>{copy(events.length ? "organizerEvents.noMatch" : "dashboard.noEvents")}</Text>
+          {!!events.length && <ActionButton tone="ghost" title={copy("common.reset")} onPress={() => {setQ(""); onFilterChange("all");}} />}
+        </View> : [false, true].map(past => {
+          const rows = filtered.filter(event => isPastDashboardEvent(event, now) === past);
+          if (!rows.length) return null;
+          return <View key={String(past)} style={{ gap: 16 }}>
+            <Text accessibilityRole="header" style={styles.heading}>{copy(past ? "dashboardNav.pastEvents" : "dashboardNav.currentEvents")}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+              {rows.map(event => {
+                const { sold, capacity } = studioEventMetrics(event);
+                const status = dashboardEventStatus(event, now);
+                return <Pressable key={event.id} testID={`dashboard-event-${event.id}`} accessibilityRole="button"
+                  onPress={() => onEvent(event.id)} style={[styles.card, { width: columns === 3 ? "32%" : columns === 2 ? "48.5%" : "100%" }]}>
+                  <View style={{ aspectRatio: 2.08, width: "100%", backgroundColor: colors.profilePanel }}>
+                    {!!event.bannerUrl && <EventImage uri={event.bannerUrl} style={StyleSheet.absoluteFill} />}
+                    <Text style={[styles.badge, status === "dashboard.liveEvent" && { color: colors.accent }]}>{copy(status)}</Text>
                   </View>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      gap: 4,
-                      alignItems: "center",
-                    }}
-                  >
-                    <Heart size={14} color={colors.accent} />
-                    <Text style={{ fontSize: 11, color: colors.muted }}>
-                      {copy("organizerEvents.interested", {
-                        count: interested,
-                      })}
-                    </Text>
-                  </View>
-                </View>
-                <Text
-                  style={{ fontSize: large ? 10 : 11, color: colors.muted }}
-                >
-                  {copy("organizerEvents.estimate", {
-                    min: attendance + Math.round(interested * 0.15),
-                    max: attendance + Math.round(interested * 0.2),
-                  })}
-                </Text>
-              </>
-            );
-            return (
-              <Pressable
-                key={e.id}
-                testID={`dashboard-event-${e.id}`}
-                accessibilityRole="button"
-                onPress={() => onEvent(e.id)}
-                style={{
-                  borderRadius: 24,
-                  borderWidth: 1,
-                  borderColor: "#ffffff1a",
-                  backgroundColor: "#ffffff0d",
-                  padding: small ? 16 : 20,
-                  gap: large ? 20 : 16,
-                  flexDirection: large ? "row" : "column",
-                  alignItems: large ? "center" : undefined,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    gap: small ? 14 : 16,
-                    flex: large ? 1 : undefined,
-                    minWidth: 0,
-                  }}
-                >
-                  <EventImage
-                    uri={e.bannerUrl}
-                    style={{
-                      width: small ? 64 : 80,
-                      height: small ? 64 : 80,
-                      borderRadius: 16,
-                      borderWidth: 1,
-                      borderColor: "#ffffff1a",
-                    }}
-                  />
-                  <View
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      paddingTop: 2,
-                      gap: small ? 4 : 6,
-                    }}
-                  >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        gap: 8,
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          borderRadius: 6,
-                          paddingHorizontal: 8,
-                          paddingVertical: 2,
-                          fontSize: 10,
-                          fontWeight: "700",
-                          letterSpacing: 0.6,
-                          textTransform: "uppercase",
-                          color:
-                            e.status === "published"
-                              ? colors.accent
-                              : e.status === "scheduled"
-                                ? "#fcd34d"
-                                : colors.muted,
-                          backgroundColor:
-                            e.status === "published"
-                              ? "#ff004426"
-                              : e.status === "scheduled"
-                                ? "#fbbf2426"
-                                : "#ffffff1a",
-                        }}
-                      >
-                        {copy(status)}
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          fontWeight: "700",
-                          letterSpacing: 0.5,
-                          color: colors.muted,
-                        }}
-                      >
-                        {e.category}
-                      </Text>
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        fontSize: small ? 16 : 18,
-                        fontWeight: "700",
-                        color: colors.text,
-                      }}
-                    >
-                      {e.title}
-                    </Text>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        columnGap: 12,
-                        rowGap: 4,
-                        paddingTop: 2,
-                      }}
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          gap: 6,
-                          alignItems: "center",
-                        }}
-                      >
-                        <Calendar size={14} color={colors.accent} />
-                        <Text style={{ fontSize: 12, color: colors.muted }}>
-                          {formatDate(e.startTime, language, true)}
-                        </Text>
+                  <View style={{ padding: 16, gap: 5, flexGrow: 1 }}>
+                    <Text style={styles.name}>{event.title}</Text>
+                    <Text style={styles.muted}>{formatDate(event.startTime, language, true)}</Text>
+                    <Text style={styles.muted}>{event.locationName}</Text>
+                    {event.status === "scheduled" && event.publishAt && <Text style={styles.muted}>
+                      {copy("organizerEvents.publishesAt", {date: formatDate(event.publishAt, language, true)})}
+                    </Text>}
+                    <View style={styles.footer}>
+                      <View style={{ flex: 1 }}>
+                        {sold !== undefined && <Text style={styles.strong}>{sold}{capacity !== undefined ? " / " + capacity : ""}</Text>}
+                        <Text style={styles.muted}>{event.externalTicketUrl ? copy("dashboardNav.externalTickets") : sold === undefined ? "—" : copy("dashboard.ticketsSold")}</Text>
                       </View>
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          gap: 6,
-                          alignItems: "center",
-                          flexShrink: 1,
-                        }}
-                      >
-                        <MapPin size={14} color={colors.accent} />
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            fontSize: 12,
-                            color: colors.muted,
-                            flexShrink: 1,
-                          }}
-                        >
-                          {e.locationName}
-                        </Text>
-                      </View>
-                    </View>
-                    {e.status === "scheduled" && e.publishAt && (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          gap: 6,
-                          alignItems: "center",
-                        }}
-                      >
-                        <Clock3 size={14} color="#fcd34d" />
-                        <Text style={{ fontSize: 11, color: "#fcd34d" }}>
-                          {copy("organizerEvents.publishesAt", {
-                            date: new Date(e.publishAt).toLocaleString(
-                              language,
-                            ),
-                          })}
-                        </Text>
-                      </View>
-                    )}
-                    {!large && (
-                      <View
-                        style={{
-                          marginTop: 12,
-                          paddingTop: 12,
-                          borderTopWidth: 1,
-                          borderColor: "#ffffff1a",
-                          gap: 4,
-                        }}
-                      >
-                        {audience}
-                      </View>
-                    )}
-                  </View>
-                </View>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    gap: small ? 10 : 12,
-                    width: large ? 280 : undefined,
-                    borderTopWidth: large ? 0 : 1,
-                    borderColor: "#ffffff1a",
-                    paddingTop: large ? 0 : 16,
-                  }}
-                >
-                  <View
-                    style={{
-                      flex: 1,
-                      borderWidth: 1,
-                      borderColor: "#ffffff1a",
-                      borderRadius: 8,
-                      backgroundColor: "#0000001a",
-                      padding: 12,
-                      gap: 8,
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        gap: 4,
-                      }}
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          gap: 6,
-                          alignItems: "center",
-                        }}
-                      >
-                        <Ticket size={12} color={colors.accent} />
-                        <Text
-                          style={{
-                            fontSize: 10,
-                            fontWeight: "700",
-                            letterSpacing: 0.5,
-                            textTransform: "uppercase",
-                            color: colors.muted,
-                          }}
-                        >
-                          {copy("organizerEvents.tickets")}
-                        </Text>
-                      </View>
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          fontWeight: "700",
-                          color: colors.muted,
-                        }}
-                      >
-                        {fill}%
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: small ? 12 : 14,
-                        fontWeight: "700",
-                        color: colors.text,
-                      }}
-                    >
-                      {sold}
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: "400",
-                          color: colors.muted,
-                        }}
-                      >
-                        {" "}
-                        / {capacity}
-                      </Text>
-                    </Text>
-                    <View
-                      style={{
-                        height: 4,
-                        borderRadius: 99,
-                        backgroundColor: "#ffffff1a",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <View
-                        style={{
-                          height: 4,
-                          width: `${fill}%`,
-                          backgroundColor: colors.accent,
-                        }}
-                      />
+                      <Text style={styles.open}>{copy("dashboardNav.openEvent")}</Text>
                     </View>
                   </View>
-                  <View
-                    style={{
-                      flex: 1,
-                      borderWidth: 1,
-                      borderColor: "#ffffff1a",
-                      borderRadius: 8,
-                      backgroundColor: "#0000001a",
-                      padding: 12,
-                      gap: 8,
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        gap: 6,
-                        alignItems: "center",
-                      }}
-                    >
-                      <Euro size={12} color={colors.accent} />
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          fontWeight: "700",
-                          letterSpacing: 0.5,
-                          textTransform: "uppercase",
-                          color: colors.muted,
-                        }}
-                      >
-                        {copy("organizerEvents.revenue")}
-                      </Text>
-                    </View>
-                    <Text
-                      style={{
-                        fontSize: small ? 12 : 14,
-                        fontWeight: "700",
-                        color: colors.accent,
-                      }}
-                    >
-                      {revenue.toLocaleString(
-                        language === "ro" ? "ro-RO" : "en-GB",
-                      )}{" "}
-                      RON
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={{ fontSize: 9, color: colors.muted }}
-                    >
-                      {copy("organizerEvents.totalCollected")}
-                    </Text>
-                  </View>
-                </View>
-                {large && (
-                  <View
-                    style={{
-                      flex: 0.72,
-                      minWidth: 150,
-                      borderLeftWidth: 1,
-                      borderColor: "#ffffff1a",
-                      paddingLeft: 20,
-                      gap: 12,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 10,
-                        fontWeight: "700",
-                        letterSpacing: 0.5,
-                        textTransform: "uppercase",
-                        color: "#9ca89eb3",
-                      }}
-                    >
-                      {copy("organizerEvents.audience")}
-                    </Text>
-                    {audience}
-                  </View>
-                )}
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+                </Pressable>;
+              })}
+            </View>
+          </View>;
+        })}
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  heading: { color: colors.text, fontSize: 20, fontWeight: "600" },
+  name: { color: colors.text, fontSize: 18, fontWeight: "700" },
+  strong: { color: colors.text, fontSize: 14, fontWeight: "600" },
+  muted: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  input: { backgroundColor: "#151517", paddingHorizontal: 16, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.line, color: colors.text },
+  card: { backgroundColor: colors.surface, borderRadius: 20, borderCurve: "continuous", overflow: "hidden" },
+  badge: { alignSelf: "flex-start", margin: 12, borderRadius: 18, overflow: "hidden", backgroundColor: "#000", paddingHorizontal: 10, paddingVertical: 7, color: colors.text, fontSize: 13, fontWeight: "600" },
+  footer: { flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 10, marginTop: "auto" },
+  open: { color: colors.text, fontSize: 14, fontWeight: "600", backgroundColor: colors.profilePanel, borderRadius: 28, overflow: "hidden", paddingHorizontal: 18, paddingVertical: 13, borderWidth: 1, borderColor: colors.line },
+});

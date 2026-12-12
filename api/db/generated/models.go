@@ -541,17 +541,18 @@ type Friendships struct {
 }
 
 type InvitationTickets struct {
-	ID             pgtype.UUID        `json:"id"`
-	EventID        pgtype.UUID        `json:"event_id"`
-	TicketTypeID   pgtype.UUID        `json:"ticket_type_id"`
-	CreatedBy      pgtype.UUID        `json:"created_by"`
-	Label          string             `json:"label"`
-	ValidationHash string             `json:"validation_hash"`
-	ValidatedAt    pgtype.Timestamptz `json:"validated_at"`
-	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	BatchID        pgtype.UUID        `json:"batch_id"`
-	BatchIndex     int32              `json:"batch_index"`
+	ID                pgtype.UUID        `json:"id"`
+	EventID           pgtype.UUID        `json:"event_id"`
+	TicketTypeID      pgtype.UUID        `json:"ticket_type_id"`
+	CreatedBy         pgtype.UUID        `json:"created_by"`
+	Label             string             `json:"label"`
+	ValidationHash    string             `json:"validation_hash"`
+	ValidatedAt       pgtype.Timestamptz `json:"validated_at"`
+	RevokedAt         pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	BatchID           pgtype.UUID        `json:"batch_id"`
+	BatchIndex        int32              `json:"batch_index"`
+	ValidatedByUserID pgtype.UUID        `json:"validated_by_user_id"`
 }
 
 type InvoiceServiceUsage struct {
@@ -1127,6 +1128,11 @@ type StripeEventVatRates struct {
 	Livemode           bool           `json:"livemode"`
 	Percentage         pgtype.Numeric `json:"percentage"`
 	StripeTaxRateID    string         `json:"stripe_tax_rate_id"`
+}
+
+type TicketEntryCodes struct {
+	TicketID pgtype.UUID `json:"ticket_id"`
+	Code     string      `json:"code"`
 }
 
 type TicketTransfers struct {

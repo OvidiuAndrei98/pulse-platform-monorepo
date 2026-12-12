@@ -1,3 +1,4 @@
+import { mapMarkerCount } from '@packages/app-core/maps/eventPin';
 import { iosEventPinGlow, iosEventPinOutline, iosEventPinShape, iosEventPinStyles } from './eventPin';
 
 export function installMapMarkerStyles() {
@@ -6,25 +7,27 @@ export function installMapMarkerStyles() {
 }
 
 /** Stable DOM nodes: selection/count updates do not restart the live timeline. */
-export function updateMapMarker(button: HTMLButtonElement, options: {count?:number;liveCount:number;selected:boolean;label:string}) {
+export function updateMapMarker(button: HTMLButtonElement, options: {count?:number;eventId?:string;liveCount:number;selected:boolean;label:string}) {
   const {count,liveCount,selected,label}=options,live=liveCount>0;
   button.classList.add(count?'spottr-map-cluster':'spottr-map-pin',...(count?[]:['spottr-ios-pin']));
   button.dataset.live=String(live);button.dataset.selected=String(selected);
   button.dataset.totalCount=String(count??1);button.dataset.liveCount=String(liveCount);
+  if(options.eventId)button.dataset.eventId=options.eventId;
+  else delete button.dataset.eventId;
   button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(selected));button.title=label;
   if(count){
     if(!button.firstElementChild){
-      for(const name of ['back','aura','body']){const part=document.createElement('span');part.className='spottr-map-cluster-'+name;part.setAttribute('aria-hidden','true');button.append(part);}
-      const value=document.createElement('span');value.className='spottr-map-cluster-count';button.querySelector('.spottr-map-cluster-body')!.append(value);
+      const body=document.createElement('span');body.className='spottr-map-cluster-body';body.setAttribute('aria-hidden','true');
+      const value=document.createElement('span');value.className='spottr-map-cluster-count';body.append(value);button.append(body);
     }
-    button.querySelector('.spottr-map-cluster-count')!.textContent=String(count);
+    button.querySelector('.spottr-map-cluster-count')!.textContent=mapMarkerCount(count,true);
   }else{
     let artwork=button.querySelector('.spottr-ios-pin-artwork');
     if(!artwork){artwork=document.createElement('span');artwork.className='spottr-ios-pin-artwork';artwork.append(iosEventPinShape());button.append(artwork);}
     const aura=artwork.querySelector('.spottr-ios-pin-aura');
     if(live&&!aura){
       const idle=iosEventPinShape(true);idle.classList.replace('spottr-ios-pin-aura','spottr-ios-pin-idle');
-      artwork.prepend(idle,iosEventPinShape(true));artwork.append(iosEventPinGlow());
+      artwork.querySelector('.spottr-ios-pin-body')!.before(idle,iosEventPinShape(true));artwork.append(iosEventPinGlow());
     }
     if(!live&&aura){aura.remove();artwork.querySelector('.spottr-ios-pin-idle')?.remove();artwork.querySelector('.spottr-ios-pin-glow')?.remove();}
     const outline=artwork.querySelector('.spottr-ios-pin-outline');

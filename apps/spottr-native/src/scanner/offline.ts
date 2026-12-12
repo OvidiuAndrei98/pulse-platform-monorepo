@@ -76,9 +76,13 @@ export function createOfflineScanner(storage: ScannerStorage, randomUUID: () => 
       return { status: 'accepted', ticketType: ticket.ticketType, ticketId: ticket.ticketId };
     });
   }
-  async function rememberOnline(userId: string, eventId: string, hash: string, result: ValidationResult) {
+  async function rememberOnline(userId: string, eventId: string, hash: string | undefined, result: ValidationResult) {
     return exclusive(scope(userId, eventId), async () => {
       const current = await read(userId, eventId);
+      // Manual admissions never persist the typed secret. If this ticket is
+      // in the device package, also block its QR from a second local entry.
+      hash ??= current.snapshot?.tickets.find(ticket => ticket.ticketId === result.ticketId)?.validationHash;
+      if (!hash) return;
       current.online[ticketCode(hash)] = { ticketId: result.ticketId, ticketType: result.ticketType, validatedAt: result.validatedAt };
       delete current.attempts[ticketCode(hash)];
       await write(userId, eventId, current);

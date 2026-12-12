@@ -1,4 +1,4 @@
-// Original Next.js dashboard geometry/behavior contracts, rendered by the native web export.
+// Organizer workspace behavior, rendered by the native web export.
 // APIs are fixture-only: no real event publication, payments, or account changes.
 const assert = require('node:assert/strict');
 const { withBrowser } = require('./browser-harness.cjs');
@@ -6,6 +6,7 @@ const eventId = '00000000-0000-4000-8000-000000000010';
 const widths = values => process.env.SPOTTR_PARITY_MOBILE_ONLY ? [390] : values;
 
 withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, errors }) => {
+  await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = window.fetch.bind(window), id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
     const user = { id: id(1), username: 'Dashboard QA', email: 'qa@example.test', role: 'organizer', hasPassword: true, preferredLanguage: 'en', createdAt: '2026-01-01T00:00:00Z' };
@@ -90,29 +91,27 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     await click('editor-date-done'); await until(`!${exists('editor-date-popover')}`);
   };
 
-  for (const width of widths([390, 639, 640, 767, 768, 1024, 1440])) {
+  for (const width of widths([360, 390, 430, 640, 768, 1023, 1024, 1440])) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 });
     await call('Page.navigate', { url: base + '/dashboard' });
-    await until(exists('organizer-dashboard')); await until(exists('dashboard-header')); await delay(500);
-    assert.equal(await evaluate(`!!${exists('dashboard-sidebar')}`), width >= 768, 'Original sidebar breakpoint is exactly 768px');
-    assert.equal(await evaluate(`!!${exists('dashboard-mobile-tabs')}`), width < 768, 'Mobile uses horizontal top tabs, never a sidebar');
-    const header = await geometry('dashboard-header');
-    if (Math.abs(header.x - (width >= 768 ? 240 : 0)) >= 1.1) { await capture('dashboard-parity-header-failure'); console.log(await evaluate(`{let el=${exists('dashboard-header')};const a=[];while(el){const r=el.getBoundingClientRect(),s=getComputedStyle(el);a.push({id:el.dataset.testid,x:r.x,width:r.width,transform:s.transform,padding:s.padding,margin:s.margin});el=el.parentElement;}a}`)); }
-    close(header.x, width >= 768 ? 240 : 0, 'Header is aligned beside original 240px sidebar');
-    if (width >= 768) close((await geometry('dashboard-sidebar')).width, 240, 'Original sidebar width');
+    await until(exists('organizer-dashboard'));
+    const desktop = width >= 1024;
+    await until(exists(desktop ? 'dashboard-sidebar' : 'studio-dock'));
+    assert.equal(await evaluate(`!!${exists('dashboard-sidebar')}`), desktop, 'Sidebar is visible from 1024px');
+    assert.equal(await evaluate(`!!${exists('studio-dock')}`), !desktop, 'Narrow screens use the same floating navbar as participants');
+    if (desktop) close((await geometry('dashboard-sidebar')).width, 240, 'Sidebar width');
     else {
-      const tab = await geometry('dashboard-nav-overview'); close(tab.height, 36, 'Original mobile tab height'); close(tab.radius, 12, 'Original mobile tab corner radius');
-      await until(exists('dashboard-tab-indicator'));
-      const indicator = await geometry('dashboard-tab-indicator'); close(indicator.x, tab.x, 'Active tab highlight aligns with button rather than adding padding twice'); close(indicator.width, tab.width, 'Highlight follows complete active button width');
+      assert.equal(await evaluate(`${exists('studio-dock')}.querySelectorAll('[data-testid^="dashboard-nav-"]').length`), 5);
+      assert.equal(await evaluate(`!!${exists('dashboard-header')}`), false, 'Overview must not have a second navigation header');
     }
-    const page = await geometry('dashboard-page'); close(page.paddingLeft, width >= 640 ? 32 : 20, 'Original responsive page gutter'); close(page.paddingTop, 32, 'Original page top spacing');
+    const page = await geometry('dashboard-page'); close(page.paddingLeft, width >= 640 ? 32 : 20, 'Original responsive page gutter'); close(page.paddingTop, desktop ? 32 : 16, 'Responsive page top spacing');
     await until(exists('dashboard-featured-sold'));
     assert.equal(await evaluate(`!!${exists('stripe-account-panel')}`), false, 'Stripe setup belongs in Finance, not the event overview');
     assert.equal(await evaluate(`!!${exists('dashboard-see-all-upcoming')}`), false, 'No redundant See all when the preview already contains all events');
-    assert.equal(await evaluate(`${exists('dashboard-featured-sold')}.textContent`), '12 Sold');
-    assert.equal(await evaluate(`${exists('dashboard-featured-scanned')}.textContent`), '3 Scanned');
+    assert.equal(await evaluate(`${exists('dashboard-featured-sold')}.textContent.replace(/\xA0/g, ' ').replace(/\\s/g, '')`), '12Sold');
+    assert.equal(await evaluate(`${exists('dashboard-featured-scanned')}.textContent.replace(/\\s/g, '')`), '3Scanned');
     assert.equal(await evaluate(`${exists('dashboard-featured-status')}.textContent`), 'Next event', 'Early scans do not mark the event live');
-    assert.ok(page.width <= 1025, 'Standard dashboard page max width is 1024px');
+    assert.ok(page.width <= 1121, 'Standard dashboard page max width is 1120px');
     await until(`document.querySelectorAll('[data-testid="dashboard-mini-event"]').length===2`);
     const eventRows = await evaluate(`Array.from(document.querySelectorAll('[data-testid="dashboard-mini-event"]')).map(el=>({x:el.getBoundingClientRect().x,y:el.getBoundingClientRect().y}))`);
     if (width >= 640) close(eventRows[0].y, eventRows[1].y, 'Original event overview has two columns from640px, including narrow desktop content');
@@ -120,14 +119,14 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     const bounds = await evaluate(`{const d=document.documentElement;({width:d.clientWidth,scroll:d.scrollWidth})}`); assert.ok(bounds.scroll <= bounds.width + 1, 'Dashboard must not overflow horizontally');
     if ([390, 768, 1440].includes(width)) await capture('dashboard-parity-overview-' + width);
   }
-  console.log('PASS dashboard mobile/tablet/desktop shell: 768px sidebar, original top tabs, 640px gutters and content width');
+  console.log('PASS dashboard mobile/tablet/desktop shell: mobile Studio dock, 1024px sidebar, responsive gutters and content width');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 844, deviceScaleFactor: 1, mobile: true });
   await call('Page.navigate', { url: base + '/dashboard?featured=early' });
   await until(exists('dashboard-featured-sold'));
   assert.equal(await evaluate(`!!${exists('dashboard-featured-scanned')}`), false, 'Zero scans are hidden');
   await evaluate('window.__dashboard.event.stats.totalTicketsScanned=1');
-  await until(`${exists('dashboard-featured-scanned')}?.textContent==='1 Scanned'`, 22000);
+  await until(`${exists('dashboard-featured-scanned')}?.textContent.replace(/\\s/g, '')==='1Scanned'`, 22000);
   assert.equal(await evaluate(`${exists('dashboard-featured-status')}.textContent`), 'Next event', 'Polling shows early entry scans without changing the event schedule');
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), 'Counters fit a 320px viewport');
   await capture('dashboard-featured-early');
@@ -135,6 +134,10 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await until(`${exists('dashboard-featured-status')}?.textContent==='Live now'`);
   assert.ok((await evaluate(`${exists('dashboard-featured-event')}.textContent`)).includes('Parity night'), 'The live event stays featured ahead of future events');
   await click('dashboard-featured-event');
+  await until(exists('dashboard-event-summary'));
+  assert.equal(await evaluate(`!!${exists('event-editor')}`), false, 'The summary is separate from edit');
+  await capture('dashboard-parity-event-summary');
+  await click('dashboard-event-edit');
   await until(exists('event-editor'));
   console.log('PASS featured event: confirmed counters, early scan polling, live priority and event navigation');
 
@@ -145,34 +148,33 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.deepEqual(await previewTitles('upcoming'), ['Upcoming 1', 'Upcoming 2', 'Upcoming 3', 'Upcoming 4']);
   assert.deepEqual(await previewTitles('completed'), ['Past 1', 'Past 2'], 'Live event never appears among finished events');
   await click('dashboard-see-all-upcoming');
-  await until(`${exists('dashboard-filter-upcoming')}?.getAttribute('aria-selected')==='true'`);
+  await until(`${exists('dashboard-filter-upcoming')}?.getAttribute('aria-pressed')==='true'`);
   const eventRows = () => evaluate(`Array.from(document.querySelectorAll('[data-testid]')).filter(el=>/^dashboard-event-[0-9a-f]{8}-/.test(el.dataset.testid)).map(el=>el.textContent.match(/(?:Upcoming|Past) [0-9]|Still live/)?.[0])`);
   assert.deepEqual(await eventRows(), ['Upcoming 1', 'Upcoming 2', 'Upcoming 3', 'Upcoming 4', 'Upcoming 5', 'Upcoming 6']);
   await capture('dashboard-list-upcoming');
   await call('Page.navigate', { url: base + '/dashboard?featured=lists' });
   await until(exists('dashboard-see-all-completed')); await click('dashboard-see-all-completed');
-  await until(`${exists('dashboard-filter-completed')}?.getAttribute('aria-selected')==='true'`);
+  await until(`${exists('dashboard-filter-completed')}?.getAttribute('aria-pressed')==='true'`);
   assert.deepEqual(await eventRows(), ['Past 1', 'Past 2', 'Past 3']);
   const selectedTab = await geometry('dashboard-filter-completed');
   assert.ok(selectedTab.x >= 0 && selectedTab.x + selectedTab.width <= 321, 'Selected past filter is visible on a small phone');
   await call('Page.navigate', { url: base + '/dashboard/events?filter=upcoming&featured=lists' });
-  await until(`${exists('dashboard-filter-upcoming')}?.getAttribute('aria-selected')==='true'`);
+  await until(`${exists('dashboard-filter-upcoming')}?.getAttribute('aria-pressed')==='true'`);
+  await until(`document.querySelectorAll('[data-testid^="dashboard-event-00000000-"]').length === 6`);
   assert.deepEqual(await eventRows(), ['Upcoming 1', 'Upcoming 2', 'Upcoming 3', 'Upcoming 4', 'Upcoming 5', 'Upcoming 6'], 'Direct links retain the requested filter');
   console.log('PASS upcoming/past ordering, end-time classification, See all navigation, selected filter visibility and direct links');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await call('Page.navigate', { url: base + '/dashboard' }); await until(exists('dashboard-mobile-tabs')); await delay(500);
-  const tabs = await geometry('dashboard-mobile-tabs'), dragY = tabs.y + 18;
-  await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 290, y: dragY, button: 'left', buttons: 1, clickCount: 1 });
-  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 100, y: dragY, button: 'left', buttons: 1 });
-  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 100, y: tabs.y + tabs.height + 15, button: 'left', buttons: 0, clickCount: 1 });
-  await delay(100);
-  assert.equal(await evaluate(`document.querySelectorAll('[data-testid="dashboard-mini-event"]').length`), 2, 'Dragging top tabs does not navigate away from overview');
+  await call('Page.navigate', { url: base + '/dashboard' });
+  await until(exists('dashboard-nav-events'));
+  await capture('dashboard-parity-dock-mobile');
   await evaluate(`${exists('dashboard-nav-events')}.focus()`);
-  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
   await until(exists('dashboard-event-' + eventId));
-  console.log('PASS top tabs accept keyboard navigation after dragging and releasing outside the strip');
+  await until(`${exists('dashboard-nav-events')}?.getAttribute('aria-selected')==='true'`);
+  assert.equal(await evaluate(`!!${exists('dashboard-side-panel')}`), false);
+  console.log('PASS Studio navbar accepts keyboard navigation and remains on Events');
 
   for (const width of widths([390, 800, 1440])) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 });
@@ -183,7 +185,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     assert.equal((await evaluate(`${exists('finance-estimatedPayout')}.textContent`)).replace(/\s/g, ''), money(900), 'Payout subtracts platform fee from customer total');
     assert.equal(await evaluate(`${exists('finance-ticketsSold')}.textContent`), '5');
     const metrics = await evaluate(`Array.from(${exists('finance-metrics')}.querySelectorAll('[data-testid]')).filter(el=>/^finance-(grossRevenue|glowFee|estimatedPayout|ticketsSold)$/.test(el.dataset.testid)).map(el=>({x:el.getBoundingClientRect().x,y:el.getBoundingClientRect().y}))`);
-    assert.equal(new Set(metrics.map(value => Math.round(value.x))).size, width >= 1024 ? 4 : width >= 640 ? 2 : 1, 'Original metric columns1/2/4');
+    assert.equal(new Set(metrics.map(value => Math.round(value.x))).size, width >= 1024 ? 4 : 2, 'Finance metric columns are 2 or 4');
     assert.equal(await evaluate(`document.querySelectorAll('[data-testid="finance-sale-row"]').length`), 1, 'Unsold events do not enter sales table');
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-testid="finance-sale-row"]')).flexDirection`), width >= 768 ? 'row' : 'column', 'Original sales table breakpoint');
     await capture('dashboard-parity-finance-' + width);
@@ -197,14 +199,15 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     await until(`${providers}.length===2`);
     const boxes = await evaluate(`${providers}.map(el=>({x:el.getBoundingClientRect().x,y:el.getBoundingClientRect().y,label:el.textContent}))`);
     assert.match(boxes[0].label, /Oblio/); assert.match(boxes[1].label, /SmartBill/);
-    if (width >= 640) close(boxes[0].y, boxes[1].y, 'Invoice providers use original two columns from640px');
-    else assert.ok(boxes[1].y > boxes[0].y + 30, 'Invoice providers stack on mobile');
+    assert.ok(boxes[1].y > boxes[0].y + 30, 'Provider descriptions remain stacked in the Studio integration column');
     await evaluate(`${providers}[1].click()`);
-    assert.equal(await evaluate(`getComputedStyle(${providers}[1]).backgroundColor`), 'rgba(255, 0, 68, 0.08)');
+    assert.equal(await evaluate(`${providers}[1].getAttribute('aria-checked')`), 'true');
+    assert.equal(await evaluate(`${providers}[0].getAttribute('aria-checked')`), 'false');
+    assert.equal(await evaluate(`getComputedStyle(${providers}[1]).backgroundColor`), 'rgb(28, 20, 24)');
     assert.equal(await evaluate('window.__dashboard.writes.length'), 0, 'Provider selection alone does not save credentials');
     await capture('dashboard-parity-invoicing-' + width);
   }
-  console.log('PASS invoicing original responsive provider radio cards and local selection');
+  console.log('PASS Studio provider radio cards and local selection');
 
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await call('Page.navigate', { url: base + '/dashboard/profile' });
@@ -268,9 +271,8 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await until(`!${exists('event-editor')} && ${exists('dashboard-event-' + eventId)}`);
   console.log('PASS three-step create wizard validates before navigation, retains venue/dates and submits once');
 
-  await call('Page.navigate', { url: base + '/dashboard/events/' + eventId }); await until(exists('event-editor'));
-  const crumbs = await evaluate(`${exists('dashboard-breadcrumbs')}.textContent`);
-  assert.match(crumbs, /Dashboard.*Events.*Details/, 'Event editing retains original three breadcrumb levels');
+  await call('Page.navigate', { url: base + '/dashboard/events/' + eventId + '/edit' }); await until(exists('event-editor'));
+  assert.equal(await evaluate(`!!${exists('studio-dock')}`), false, 'The mobile editor has one set of actions');
   for (const section of ['details', 'lineup', 'tickets', 'admin']) assert.equal(await evaluate(`!!${exists('editor-section-' + section)}`), true, 'Original edit section ' + section + ' is present');
   await fillLabel('Title', 'x'); await click('editor-section-tickets'); await click('editor-submit');
   await until(`document.querySelector('input[aria-label="Title"]')`);
@@ -282,7 +284,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.ok((await evaluate(`${exists('management-open-promo')}.textContent`)).includes('0 active codes'), 'Zero promo codes use the plural translation rather than exposing the resource key');
   for (const width of widths([390, 1024])) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 });
-    await until(`${width >= 768 ? '!!' : '!'}${exists('dashboard-sidebar')}`);
+    await until(`${width >= 1024 ? '!!' : '!'}${exists('dashboard-sidebar')}`);
     await delay(150); // Let the responsive layout settle before a coordinate-based click.
     await click('management-open-invitations'); await until(exists('management-drawer')); await delay(350);
     const panel = await geometry('management-drawer'); close(panel.width, width < 640 ? width : 480, 'Management panel keeps original responsive width'); close(panel.height, 844, 'Management panel is full height');
@@ -298,5 +300,5 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.equal(await evaluate('window.__dashboard.writes.length'), 0, 'Reviewing invitation batches never changes tickets');
   assert.deepEqual(errors, []);
   assert.deepEqual(await evaluate('window.__dashboard.unexpected'), [], 'All new dashboard API requests are covered by fixtures');
-  console.log('PASS edit breadcrumbs, original four sections, visible invalid-field routing and separate administration actions');
+  console.log('PASS edit workspace context, original four sections, visible invalid-field routing and separate administration actions');
 }).catch(error => { console.error(error); process.exitCode = 1; });

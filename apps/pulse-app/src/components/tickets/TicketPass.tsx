@@ -4,7 +4,7 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {CheckCircle2,Clock3,MapPin} from 'lucide-react';
 import QRCode from 'qrcode';
 import {useTranslation} from 'react-i18next';
-import {hasTicketCode,walletStatusLabel,type WalletStatus} from '@packages/app-core/tickets/wallet';
+import {hasTicketCode,walletDisplayCode,walletStatusLabel,type WalletStatus} from '@packages/app-core/tickets/wallet';
 import {formatTicketDate} from '@packages/app-core/tickets/design';
 import {RequestError} from '@/components/ui/RequestFeedback';
 import type {UserTicket} from './useWallet';
@@ -50,7 +50,7 @@ export function TicketPass({ticket,status}:{ticket:UserTicket;status:WalletStatu
         {current&&result.failed?<RequestError onRetry={()=>setAttempt(value=>value+1)}/>:
           current&&result.image?<img data-ticket-qr src={result.image} width="480" height="480" alt={t('ticketPdf.ticketQr')} draggable={false}/>:null}
       </div>
-      <code className={s.codeValue} data-testid="ticket-code">{ticket.id}</code>
+      <code className={s.codeValue} data-testid="ticket-code" style={status==='active' && ticket.manualCode ? {fontSize:'1rem',letterSpacing:1}:undefined}>{walletDisplayCode(ticket,status)}</code>
     </div>:<p className={s.passDate}>{t('wallet.unavailableHint')}</p>}
     <footer className={s.passDetails}>
       <a className={s.location} href={'https://maps.google.com/?q='+encodeURIComponent(ticket.locationName)} target="_blank" rel="noreferrer"><MapPin size={14} aria-hidden/>{ticket.locationName}</a>

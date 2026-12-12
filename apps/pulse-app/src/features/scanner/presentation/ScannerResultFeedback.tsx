@@ -1,50 +1,40 @@
 "use client";
-import {CheckCircle2,XCircle} from "lucide-react";
-import {useTranslation} from "react-i18next";
-import type {ScannerResult} from "../useTicketValidation.contracts";
-export function ScannerResultFeedback({
-    result: scanResult,
-  }: {
-    result: ScannerResult;
-  }) {
- const {t}=useTranslation();
-    const accepted =
-      scanResult.status === "valid" || scanResult.status === "offline_valid";
-    const title =
-      scanResult.status === "valid"
-        ? t("scanner.validTicket")
-        : scanResult.status === "offline_valid"
-          ? t("validation.offlineValid")
-          : scanResult.status === "offline_duplicate"
-            ? t("validation.offlineDuplicate")
-            : scanResult.status === "offline_unknown"
-              ? t("validation.offlineUnknown")
-              : scanResult.status === "offline_expired"
-                ? t("validation.offlineExpired")
-                : scanResult.status === "offline_unprepared"
-                  ? t("validation.offlineUnprepared")
-                  : scanResult.status === "invalid"
-                    ? t("validation.invalidTicket")
-                    : t("scanner.usedTicket");
 
-    return (
-      <div
-        role="status"
-        className={`flex gap-3 rounded-xl border p-4 shadow-2xl backdrop-blur-xl ${accepted ? "border-primary/35 bg-[#102212]/95" : "border-amber-300/35 bg-[#2a2110]/95"}`}
-      >
-        {accepted ? (
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-        ) : (
-          <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
-        )}
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">{title}</p>
-          {scanResult.ticketType && (
-            <p className="mt-1 truncate text-xs text-white/65">
-              {scanResult.ticketType} - {scanResult.eventTitle}
-            </p>
-          )}
-        </div>
-      </div>
-    );
-  }
+import { Check, TriangleAlert, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { scannerLabels, scannerOutcome } from "@packages/app-core/tickets/scanner";
+import type { ScannerResult } from "../useTicketValidation.contracts";
+
+export function ScannerResultFeedback({result,totals}: {
+  result: ScannerResult;
+  totals?: {totalScanned:number;totalTickets:number};
+}) {
+  const { t,i18n } = useTranslation();
+  const ro = i18n.language.startsWith("ro");
+  const labels = scannerLabels(ro);
+  const outcome = scannerOutcome(result.status,ro);
+  const Icon = outcome.icon === "check" ? Check : outcome.icon === "error" ? X : TriangleAlert;
+  const title = outcome.title ?? t(result.status === "offline_valid" ? "validation.offlineValid"
+    : result.status === "offline_duplicate" ? "validation.offlineDuplicate"
+    : result.status === "offline_unknown" ? "validation.offlineUnknown"
+    : result.status === "offline_expired" ? "validation.offlineExpired" : "validation.offlineUnprepared");
+  return <div role="status" data-testid="scanner-result" style={{borderColor:outcome.color}}
+    className="space-y-4 rounded-[22px] border bg-[#131315] p-6 text-center">
+    <div className="mx-auto grid size-[88px] place-items-center rounded-full bg-[var(--ui-profile-panel)]">
+      <Icon aria-hidden size={22} color={outcome.color}/>
+    </div>
+    <h2 className="text-[28px] leading-[34px] font-bold tracking-tight" style={{color:outcome.color}}>{title}</h2>
+    {outcome.icon !== "error" && result.ticketType && <p className="wrap-anywhere font-semibold">
+      {"holder" in result && result.holder ? result.holder + " · " : ""}{result.ticketType}
+    </p>}
+    {result.status === "invalid" && <p className="font-semibold">{labels.checkCode}</p>}
+    {result.status === "already_validated" && Number.isFinite(Date.parse(result.validatedAt)) && <p className="text-sm text-muted-foreground">
+      {new Date(result.validatedAt).toLocaleTimeString(i18n.language,{hour:"2-digit",minute:"2-digit"})}
+    </p>}
+    {outcome.hint && <p className="text-muted-foreground">{outcome.hint}</p>}
+    {totals && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-sm">
+      <span className="text-muted-foreground">{labels.checked}</span>
+      <strong className="tabular-nums">{totals.totalScanned} / {totals.totalTickets}</strong>
+    </div>}
+  </div>;
+}

@@ -43,7 +43,7 @@ withBrowser(async ({ base, call, evaluate, until, capture, errors }) => {
   await until(`document.body?.innerText.includes('Free invoicing QA')`);
   assert.equal(await evaluate(`document.body.innerText.includes('Historical invoicing fees')`), false);
   const metrics = next
-    ? await evaluate(`Array.from(document.querySelectorAll('main section article')).slice(0,4).map(e=>e.querySelector('p.mt-4')?.textContent?.replace(/\\s/g,''))`)
+    ? await evaluate(`Array.from(document.querySelectorAll('[data-studio-metric]')).map(e=>e.textContent?.replace(/\\s/g,''))`)
     : await evaluate(`['grossRevenue','glowFee','estimatedPayout','ticketsSold'].map(key=>document.querySelector('[data-testid="finance-'+key+'"]')?.textContent?.replace(/\\s/g,''))`);
   assert.deepEqual(metrics, ['106,50RON', '6,50RON', '100,00RON', '1']);
   await capture((next ? 'next' : 'native') + '-free-invoicing-finance');

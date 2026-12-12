@@ -970,7 +970,7 @@ func (h *Handler) syncOfflineTicketScan(ctx context.Context, eventID, userID, sn
 		}
 		return result, nil
 	}
-	if invitation, handled, invitationErr := validateInvitation(ctx, qtx, eventID, strings.TrimSpace(scan.ValidationHash), scannedAt); invitationErr != nil {
+	if invitation, handled, invitationErr := validateInvitation(ctx, qtx, eventID, strings.TrimSpace(scan.ValidationHash), scannedAt, userID); invitationErr != nil {
 		return OfflineTicketSyncResult{}, invitationErr
 	} else if handled {
 		result.Status, _ = invitation["status"].(string)
@@ -1196,6 +1196,9 @@ func (h *Handler) validateTicketForEvent(ctx context.Context, eventID pgtype.UUI
 
 	response := MapTicketValidationResponse(ticketRow)
 	response.Status = "valid"
+	if validatedByUserID.Valid {
+		response.Holder = registryHolder(ticketRow.Holder)
+	}
 	response.ValidatedAt = common.TimestampToString(validatedAt)
 	return response, http.StatusOK, ""
 }
@@ -1260,7 +1263,7 @@ func (h *Handler) HandleValidateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if invitation, handled, err := validateInvitation(ctx, h.Queries, eventID, req.ValidationHash, time.Now()); err != nil {
+	if invitation, handled, err := validateInvitation(ctx, h.Queries, eventID, req.ValidationHash, time.Now(), userID); err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Invitatia nu a putut fi validata")
 		return
 	} else if handled {
@@ -1303,6 +1306,10 @@ func (h *Handler) HandleCreateTicketType(w http.ResponseWriter, r *http.Request)
 	var req TicketTypeInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		router.RespondWithError(w, http.StatusBadRequest, "Date invalide")
+		return
+	}
+	if req.Capacity <= 0 {
+		router.RespondWithError(w, http.StatusBadRequest, "Capacitatea trebuie să fie cel puțin 1")
 		return
 	}
 	if req.PriceRon < 0 {

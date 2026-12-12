@@ -16,6 +16,7 @@ import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { reconcileFriendRequestNotices } from "@packages/app-core/notifications/content";
 import { loadEventPages } from "@/features/events/loadEventPages";
 import { readHomeGenres, type HomeGenreUpdate } from "@packages/app-core/events/homeGenrePreferences";
+import { wardrobeSetupStoragePrefix } from "@packages/app-core/wardrobe/setup";
 import { apiRoot } from "./apiRoot";
 import type { EventPageSet } from "@/features/events/eventPages";
 
@@ -98,8 +99,16 @@ const asError = (error: unknown): Error | undefined =>
  * account on the same device cannot inherit the previous session's data.
  */
 export function clearSessionCaches(userId: string): void {
-  void userId;
   clearClientQueryCache();
+  try {
+    const prefix = wardrobeSetupStoragePrefix(userId);
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Session teardown can continue when the browser has disabled storage.
+  }
 }
 
 function markNotificationReadInList(
@@ -507,20 +516,15 @@ export class User {
     eventId: string,
     eventData: WritableSchema<"UpdateEventPayload">,
   ): Promise<Event> {
-    try {
-      const updatedEvent = await ApiClient.instance.post(
-        `/dashboard/events/{id}`,
-        {
-          body: eventData,
-          params: { path: { id: eventId } },
-        },
-      );
-      await this.refreshOrganizerEvents();
-      return updatedEvent;
-    } catch (error) {
-      console.error("Failed to update event:", error);
-      throw error;
-    }
+    const updatedEvent = await ApiClient.instance.post(
+      `/dashboard/events/{id}`,
+      {
+        body: eventData,
+        params: { path: { id: eventId } },
+      },
+    );
+    await this.refreshOrganizerEvents();
+    return updatedEvent;
   }
 
   async handleDeleteEvent(eventId: string): Promise<void> {

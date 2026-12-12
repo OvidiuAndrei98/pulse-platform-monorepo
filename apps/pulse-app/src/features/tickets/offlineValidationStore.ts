@@ -208,6 +208,19 @@ export type LocalScanResult =
   | { status: "duplicate"; scan: OfflineTicketScan }
   | { status: "unknown" | "expired" | "unprepared" };
 
+// A manual code is never downloaded or stored by the scanner. On confirmed
+// online admission, retire the corresponding QR from this device's snapshot.
+export async function rememberOnlineValidation(userId: string, eventId: string, ticketId: string) {
+  const db = await getDb();
+  const tx = db.transaction("snapshots", "readwrite");
+  const snapshot = await tx.store.get(cacheKey(userId, eventId));
+  if (snapshot) {
+    const tickets = snapshot.tickets.filter(item => item.ticketId !== ticketId);
+    if (tickets.length !== snapshot.tickets.length) await tx.store.put({ ...snapshot, tickets, ticketCount: tickets.length });
+  }
+  await tx.done;
+}
+
 export async function recordOfflineTicketScan(
   userId: string,
   eventId: string,

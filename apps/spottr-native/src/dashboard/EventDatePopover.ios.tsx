@@ -86,7 +86,8 @@ function NativeDateContent({ value, onValueChange, onIsPresentedChange, isActive
       : [background(primary ? colors.accent : '#ffffff12', shapes.capsule())])]}>
     <Text modifiers={[font({ size: 14, weight: 'semibold' }), foregroundStyle(colors.text), frame({ width: buttonWidth, height: 44 })]}>{text}</Text>
   </Button>;
-  return <VStack spacing={8} modifiers={[padding({ all: 16 }), frame({ width, height: 340 })]}>
+  return <VStack spacing={8} modifiers={[padding({ all: 16 }), frame({ width, height: 340 }),
+    background(colors.profilePanel, shapes.roundedRectangle({ cornerRadius: 20 }))]}>
     <HStack spacing={8} modifiers={[frame({ width: innerWidth, height: 32 })]}>
       <Text modifiers={[font({ size: 14, weight: 'semibold' }), foregroundStyle(colors.text), lineLimit(1),
         frame({ width: dateOnly ? innerWidth : innerWidth - headerControlsWidth - 8, height: 32, alignment: 'leading' })]}>{label}</Text>

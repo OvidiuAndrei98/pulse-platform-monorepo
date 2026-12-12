@@ -9,6 +9,8 @@ import { useDataProvider } from "@/core/DataProviderContext";
 import {ModalFrame} from "@/components/ui/ModalFrame";
 import {ActionButton} from "@/components/ui/ActionButton";
 import {Input as UIInput,TextArea as UITextArea} from '@/components/ui/Field';
+import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
+import { ApiError } from "@packages/api-client/client";
 
 export function EventCancellationManager({ event, onRequested }: { event: Event; onRequested?: () => void }) {
   const { t } = useTranslation();
@@ -18,17 +20,32 @@ export function EventCancellationManager({ event, onRequested }: { event: Event;
   const [reason, setReason] = useState("");
   const [evidenceUrl, setEvidenceUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [readStatus, setReadStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!user) return;
-    void user.getEventCancellationRequest(event.id).then(setRequest).catch(() => undefined);
-  }, [event.id, user]);
+    let active = true;
+    setReadStatus("loading");
+    void user.getEventCancellationRequest(event.id).then(value => {
+      if (!active) return;
+      setRequest(value);
+      setReadStatus("ready");
+    }, cause => {
+      if (!active) return;
+      if (cause instanceof ApiError && cause.status === 404) {
+        setRequest(undefined);
+        setReadStatus("ready");
+      } else setReadStatus("error");
+    });
+    return () => { active = false; };
+  }, [event.id, user, attempt]);
 
   const active = request && ["pending", "refunding", "failed"].includes(request.status);
-  const canRequest = !active && ["published", "scheduled"].includes(event.status);
+  const canRequest = readStatus === "ready" && !active && ["published", "scheduled"].includes(event.status);
 
   const submit = async () => {
-    if (!user || reason.trim().length < 10) return;
+    if (!user || !canRequest || submitting || reason.trim().length < 10) return;
     setSubmitting(true);
     try {
       const created = await user.requestEventCancellation(event.id, reason.trim(), evidenceUrl.trim() || undefined);
@@ -43,6 +60,8 @@ export function EventCancellationManager({ event, onRequested }: { event: Event;
     }
   };
 
+  if (readStatus === "loading") return <RequestProgress label={t("eventCancellation.title")} />;
+  if (readStatus === "error") return <RequestError onRetry={() => setAttempt(value => value + 1)} />;
   if (!canRequest && !request) return null;
 
   return (

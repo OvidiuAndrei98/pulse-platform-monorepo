@@ -52,6 +52,10 @@ export function MainTabBarRegistration(props: BottomTabBarProps) {
     };
   }, [bridge, props]);
   const route = props.state.routes[props.state.index];
+  const profileScreen = route?.name === "Profile"
+    ? getFocusedRouteNameFromRoute(route)
+    : undefined;
+  if (profileScreen === "Dashboard") return null;
   if (Platform.OS === 'ios') {
     // All tab roots share one bar and one set of native recognizers.
     // Search and account pages are pushed above Tabs, carrying this whole
@@ -62,9 +66,6 @@ export function MainTabBarRegistration(props: BottomTabBarProps) {
       <MainTabBar />
     </View>;
   }
-  const profileScreen = route?.name === "Profile"
-    ? getFocusedRouteNameFromRoute(route)
-    : undefined;
   // These account pages have their own Back control. Keep the tab bridge and
   // shared indicator state alive so returning to Profile restores its navbar.
   if (profileScreen && ["Tickets", "Orders", "SavedEvents"].includes(profileScreen))
@@ -129,15 +130,9 @@ export function MainTabBarProvider({
   const accountRoute = tabState.routes[tabState.index];
   const accountScreen = accountRoute?.name === 'Profile' ? getFocusedRouteNameFromRoute(accountRoute) : undefined;
   const accountList = Platform.OS !== 'ios' && accountScreen && ['Tickets', 'Orders', 'SavedEvents'].includes(accountScreen);
-  const showPersistentBar = !!top && (['Tabs', 'Dashboard', 'Scanner', 'Admin', 'CheckoutReturn'].includes(top.name)
+  const showPersistentBar = !!top && (['Tabs', 'Scanner', 'Admin', 'CheckoutReturn'].includes(top.name)
     || top.name === 'Event' && (top.params as RootParamList['Event'] | undefined)?.presentation !== 'page');
   const mainNavbarInteractive = showPersistentBar && !(top?.name === 'Tabs' && accountList);
-  const [itemWidth, measure] = useState(0);
-  const timeline = useRef<TabIndicatorTimeline | null>(null);
-  const gestureCommand = useSharedValue<TabGestureCommand>({ id: 0, index: 0, pending: false, acknowledgedId: 0 });
-  const [acknowledged, acknowledge] = useState(0);
-  const position = useTabIndicator(activeIndex, itemWidth, true, { command: gestureCommand, acknowledged });
-  const interaction = useSharedValue(0);
   const compact = useSharedValue(0);
   const touchRevision = useRef(0);
   const onBarTouch = useCallback(() => { touchRevision.current++; }, []);
@@ -208,6 +203,9 @@ export function MainTabBarProvider({
       // UIKit can deliver another tab selection before React renders the first.
       // Read the navigator's current state rather than the last rendered bar.
       const currentTabState = actualTabs.navigation.getState();
+      // A late tap from the participant bar must not leave the Studio.
+      const currentTab = currentTabState.routes[currentTabState.index];
+      if (currentTab?.name === 'Profile' && getFocusedRouteNameFromRoute(currentTab) === 'Dashboard') return false;
       const route = currentTabState.routes.find(
         (item) => item.name === screen,
       );
@@ -245,6 +243,36 @@ export function MainTabBarProvider({
     return true;
   };
 
+  const { motion, select } = useTabBarMotion(activeIndex, profileOwner, selectRoute);
+
+  useEffect(() => {
+    if (pendingProfile === null) return;
+    // Leaving through another control while the session loads cancels the tap.
+    if (currentLocation(navigation.getRootState()) !== pendingProfile) {
+      setPendingProfile(null);
+    } else if (ready) select("Profile");
+  }, [pendingProfile, ready, user?.role, state]);
+
+  const value = useMemo(() => ({ bridge, navigation, tabState, activeIndex, select, motion }),
+    [navigation, tabState, activeIndex, select, motion]);
+  return (
+    <Context.Provider value={value}>
+      <NavbarScrollContext.Provider value={scrollController}>
+        {children}
+      </NavbarScrollContext.Provider>
+    </Context.Provider>
+  );
+}
+
+/** Isolated instances keep the same gesture queue and spring in both workspaces.
+ * A Studio selection must never move the participant's hidden indicator. */
+export function useTabBarMotion(activeIndex: number, profileOwner: string, selectRoute: (screen: string) => boolean) {
+  const [itemWidth, measure] = useState(0);
+  const timeline = useRef<TabIndicatorTimeline | null>(null);
+  const gestureCommand = useSharedValue<TabGestureCommand>({ id: 0, index: 0, pending: false, acknowledgedId: 0 });
+  const [acknowledged, acknowledge] = useState(0);
+  const position = useTabIndicator(activeIndex, itemWidth, true, { command: gestureCommand, acknowledged });
+  const interaction = useSharedValue(0);
   const latestSelection = useRef({ selectRoute, activeIndex, itemWidth });
   latestSelection.current = { selectRoute, activeIndex, itemWidth };
   const selectionQueue = useMemo(() => {
@@ -284,27 +312,11 @@ export function MainTabBarProvider({
     return latestSelection.current.selectRoute(screen);
   }, [selectionQueue, gestureCommand]);
 
-  useEffect(() => {
-    if (pendingProfile === null) return;
-    // Leaving through another control while the session loads cancels the tap.
-    if (currentLocation(navigation.getRootState()) !== pendingProfile) {
-      setPendingProfile(null);
-    } else if (ready) select("Profile");
-  }, [pendingProfile, ready, user?.role, state]);
-
   // Acknowledging a touch updates the shared spring, not the glass hierarchy.
   // Keep this context stable until the actual route or measured geometry changes.
   const motion = useMemo(() => ({ position, itemWidth, measure, timeline, interaction, gestureCommand }),
     [position, itemWidth, measure, interaction, gestureCommand]);
-  const value = useMemo(() => ({ bridge, navigation, tabState, activeIndex, select, motion }),
-    [navigation, tabState, activeIndex, select, motion]);
-  return (
-    <Context.Provider value={value}>
-      <NavbarScrollContext.Provider value={scrollController}>
-        {children}
-      </NavbarScrollContext.Provider>
-    </Context.Provider>
-  );
+  return { motion, select };
 }
 
 /** Scene-local placement lets the real native transition reveal the whole page. */

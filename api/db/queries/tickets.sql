@@ -331,6 +331,7 @@ ORDER BY created_at ASC;
 
 -- name: ListValidationEvents :many
 SELECT e.id, e.title, e.start_time, e.end_time, e.status, e.location_name,
+       COALESCE(e.banner_url, '') AS banner_url,
        (e.organizer_id = $1) AS can_manage
 FROM events e
 LEFT JOIN event_validation_staff staff
@@ -408,8 +409,9 @@ WHERE id = $1
   AND event_id = $8;
 
 -- name: GetTicketByHash :one
-SELECT t.*, tt.name as ticket_type_name, e.title as event_title, e.id as event_id
+SELECT t.*, tt.name as ticket_type_name, e.title as event_title, e.id as event_id, COALESCE(u.username,'') AS holder
 FROM tickets t
+LEFT JOIN users u ON u.id=t.user_id
 JOIN ticket_types tt ON t.ticket_type_id = tt.id
 JOIN events e ON tt.event_id = e.id
 JOIN orders o ON o.id = t.order_id
@@ -510,6 +512,9 @@ WITH amounts AS (
     WHERE t.order_id IN (SELECT own.order_id FROM tickets own WHERE own.user_id = $1)
 )
 SELECT t.*, tt.name AS ticket_type_name, e.id AS event_id, e.title AS event_title,
+       CASE WHEN NOT t.is_validated AND e.status IN ('published','scheduled') AND e.end_time > now()
+         AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
+         THEN COALESCE(c.code, '') ELSE '' END::text AS manual_code,
        e.location_name, e.start_time, e.end_time,
        COALESCE(oi.unit_price_ron, tt.price_ron) AS unit_price_ron,
        COALESCE(op.company_name, '') AS organizer_company_name,
@@ -525,6 +530,7 @@ JOIN ticket_types tt ON t.ticket_type_id = tt.id
 JOIN events e ON tt.event_id = e.id
 JOIN orders o ON o.id = t.order_id
 JOIN amounts a ON a.id = t.id
+LEFT JOIN ticket_entry_codes c ON c.ticket_id = t.id
 LEFT JOIN order_items oi ON oi.order_id = t.order_id AND oi.ticket_type_id = t.ticket_type_id
 LEFT JOIN organizer_profiles op ON op.user_id = e.organizer_id
 WHERE t.user_id = $1 AND o.status = 'completed'
@@ -567,7 +573,7 @@ WHERE i.event_id = $1 AND i.validation_hash = $2;
 
 -- name: MarkInvitationValidated :one
 UPDATE invitation_tickets
-SET validated_at = CURRENT_TIMESTAMP
+SET validated_at = CURRENT_TIMESTAMP, validated_by_user_id = sqlc.narg(validated_by_user_id)
 WHERE invitation_tickets.id = $1 AND validated_at IS NULL AND revoked_at IS NULL
   AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>sqlc.arg(admission_at))
 RETURNING invitation_tickets.validated_at;

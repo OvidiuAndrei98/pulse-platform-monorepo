@@ -37,7 +37,7 @@ export type Deposit = {
   pickupExpiresAt: string | null;
   pickupApproved: boolean | null;
 };
-export type WardrobeEvent = { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string };
+export type WardrobeEvent = { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; bannerUrl?:string; occupiedCount?:number; storedItems?:number };
 export type Mine = { deposits: Deposit[]; staffAccess: boolean };
 export type Overview = {
   eventId: string;
@@ -48,6 +48,7 @@ export type Overview = {
   eventEnded: boolean;
   unclaimedCount: number;
   unclaimedItems: number;
+  storedItems?: number;
   zones: Zone[];
   staff: { id: string; name: string; role: "operator" | "supervisor" }[];
   deposits: Deposit[];
@@ -57,7 +58,7 @@ export type Overview = {
     action: string;
     actor: string;
     depositId: string | null;
-    details: { reason?: string; items?: Items };
+    details: { reason?: string; items?: Items; approved?: boolean };
     at: string;
   }[];
 };
@@ -69,6 +70,7 @@ export type Command = {
     | "cancel"
     | "move"
     | "request-pickup"
+    | "cancel-pickup"
     | "return"
     | "recover"
     | "zone"
@@ -168,7 +170,7 @@ export function wardrobeError(cause: unknown, ro: boolean) {
   if (/EVENT_CLOSED/.test(code)) return c.closed;
   return c.error;
 }
-export function actionLabel(action: string, ro: boolean) {
+export function actionLabel(action: string, ro: boolean, approved?: boolean) {
   const c = wardrobeText(ro);
   const labels: Record<string, string> = {
     reserve: c.reserved,
@@ -177,9 +179,10 @@ export function actionLabel(action: string, ro: boolean) {
     expired: c.cancelled,
     move: c.move,
     "request-pickup": c.pickup,
+    "cancel-pickup": ro ? "Solicitare anulată" : "Collection request cancelled",
     return: c.handover,
     recover: c.recover,
-    "customer-confirm": c.approve,
+    "customer-confirm": approved === false ? c.decline : c.approve,
     zone: c.zone,
     staff: c.addStaff,
     "remove-staff": c.remove,
@@ -199,6 +202,7 @@ type State = {
   eventId: string;
   overview?: Overview;
   selected?: Deposit;
+  handover?: { deposit: Deposit; items: Items };
   busy: boolean;
   loading: boolean;
   syncError: unknown;
@@ -375,6 +379,7 @@ export class WardrobeStore {
             ? {
                 overview: undefined,
                 selected: undefined,
+                handover: undefined,
                 mine: undefined,
                 events: [],
                 eventId: "",
@@ -410,6 +415,7 @@ export class WardrobeStore {
       search: patch.search ?? (eventChanged ? "" : this.state.search),
       overview: undefined,
       selected: undefined,
+      handover: undefined,
       cursor: patch.cursor ?? "",
       error: null,
     });
@@ -419,7 +425,7 @@ export class WardrobeStore {
     if (this.state.busy) return;
     this.epoch++;
     this.reading = false;
-    this.set({ selected, loading: false });
+    this.set({ selected, handover: undefined, loading: false });
   };
   async reserve(
     code: string,
@@ -469,7 +475,18 @@ export class WardrobeStore {
       // Lookup is read-only. Never publish an implicit customer selection while
       // the following refresh is still running; callers choose eligible rows.
       if (command.action !== 'lookup') {
-        if (result?.deposit) this.set({ selected: result.deposit });
+        if (result?.deposit) {
+          const deposit = result.deposit;
+          const before = this.state.selected;
+          if ((command.action === "return" || command.action === "recover") &&
+            before?.id === deposit.id && deposit.eventId === event && command.depositId === deposit.id) {
+            // Only a committed transition creates a receipt. A refresh or a
+            // handover at another station must never create one locally.
+            const items = emptyItems();
+            for (const key of itemKeys) items[key] = before.remaining[key] - deposit.remaining[key];
+            this.set({ selected: undefined, handover: { deposit, items } });
+          } else this.set({ selected: deposit });
+        }
         else if (result?.deposits?.length)
           this.set({ selected: result.deposits[0] });
       }

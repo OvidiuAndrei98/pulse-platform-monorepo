@@ -1,8 +1,9 @@
 import { ApiError } from '../data/http';
+import { manualEntryCode } from '@packages/app-core/tickets/wallet';
 import { isConnectivityError, ticketCode, type ValidationResult } from './data';
 import type { createOfflineScanner, OfflineResult } from './offline';
 
-export type Admission = ValidationResult | OfflineResult;
+export type Admission = ValidationResult | OfflineResult | { status: "invalid" };
 export const SCAN_COOLDOWN_MS = 1500;
 export const SAME_QR_CLEAR_MS = 1500;
 export type ScanSource = 'camera' | 'manual';
@@ -23,13 +24,27 @@ export class AdmissionGate {
     finally { this.busy = false; this.blockedUntil = this.now() + SCAN_COOLDOWN_MS; }
   }
 }
-export async function admitTicket({ userId, eventId, hash, offline, store, validate, sync, isOffline }: {
+export async function admitTicket({ userId, eventId, hash, offline, store, validate, validateManual, sync, isOffline }: {
   userId: string; eventId: string; hash: string; offline: boolean;
   store: ReturnType<typeof createOfflineScanner>;
   validate: (hash: string) => Promise<ValidationResult>;
+  validateManual?: (code: string) => Promise<ValidationResult>;
   sync: () => Promise<unknown>;
   isOffline?: () => Promise<boolean>;
 }): Promise<Admission> {
+  const code = validateManual && manualEntryCode(hash);
+  if (code && validateManual) {
+    if (offline || await isOffline?.()) throw new Error('MANUAL_ONLINE_ONLY');
+    try {
+      await sync();
+      const result = await validateManual(code);
+      await store.rememberOnline(userId, eventId, undefined, result);
+      return result;
+    } catch (error) {
+      if (error instanceof ApiError && [401, 403].includes(error.status)) await store.revoke(userId, eventId);
+      throw error;
+    }
+  }
   const normalized = ticketCode(hash);
   if (offline || await isOffline?.()) return store.scan(userId, eventId, normalized);
   try { await sync(); } // Persist queued admissions before revalidating an offline ticket online.

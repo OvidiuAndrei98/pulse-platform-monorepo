@@ -1,19 +1,17 @@
-import { GlassSegmentedControl } from '../ui/GlassSegmentedControl';
+import { AppModal } from '../ui/AppModal';
+import { ActionButton } from '../ui/ActionButton';
 import { AccentPressable } from '../ui/AccentPressable';
 import { GlassSurface } from '../ui/GlassSurface';
 import React, { useEffect, useState } from "react";
-import { Pressable, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import {
   ArrowUpRight,
   Building2,
-  Calendar,
   Camera,
   Check,
   ChevronRight,
   Globe2,
   KeyRound,
-  MapPin,
-  QrCode,
   Receipt,
   Ticket,
   UserRound,
@@ -22,11 +20,11 @@ import {
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
-import { EventImage, Feedback, Loading } from "../ui/common";
+import { EventImage, Feedback, Loading, useOpenLink } from "../ui/common";
 import { formatDate } from "../data/events";
 import { useTickets } from "../data/useTickets";
 import { useOrders } from "../data/useOrders";
-import { isConfirmedPurchase, orderTotalBani, orderStatusKey } from "@packages/app-core/checkout/orderHistory";
+import { personalOrderSummary, orderTotalBani, orderStatusKey } from "@packages/app-core/checkout/orderHistory";
 import {
   TicketSheet,
   ticketStatus,
@@ -132,22 +130,9 @@ export function DashboardProfile({
   );
   return (
     <>
-      <DashboardTitle
-        title={copy("organizerProfile.title")}
-        subtitle={copy("organizerProfile.subtitle")}
-      />
-      <View
-        style={{
-          borderRadius: 24,
-          borderWidth: 1,
-          borderColor: "#ffffff1a",
-          backgroundColor: "#ffffff0d",
-          padding: 24,
-          gap: 20,
-          flexDirection: compact ? "column" : "row",
-          alignItems: compact ? "flex-start" : "center",
-        }}
-      >
+      {width >= 1024 ? <DashboardTitle title={copy("organizerProfile.title")} subtitle={copy("organizerProfile.subtitle")}/> :
+        <Text style={purchaseStyles.detail}>{copy("organizerProfile.subtitle")}</Text>}
+      <View style={{ flexDirection:"row",alignItems:"center",gap:16 }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copy("profile.changeAvatar")}
@@ -192,8 +177,8 @@ export function DashboardProfile({
             <Camera size={14} color="#fff" />
           </GlassSurface>
         </Pressable>
-        <View style={{ flex: compact ? undefined : 1, gap: 4 }}>
-          <Text style={{ color: colors.text, fontSize: 16, fontWeight: "600" }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ color: colors.text, fontSize: 20, fontWeight: "600" }}>
             {auth.user?.username || copy("organizerProfile.userFallback")}
           </Text>
           <Text style={{ color: colors.muted, fontSize: 12 }}>
@@ -483,282 +468,81 @@ export function DashboardProfile({
 }
 
 export function DashboardPurchases() {
-  const [tab, setTab] = useState<"tickets" | "orders">("tickets"),
-    [ticket, setTicket] = useState<UserTicket | null>(null);
-  const { user } = useAuth('account'),
-    { copy, language } = usePreferences(),
-    { width } = useWindowDimensions(),
-    tickets = useTickets(true, !!ticket);
+  const [tab, setTab] = useState<"tickets" | "orders">("tickets");
+  const [ticket, setTicket] = useState<UserTicket | null>(null);
+  const [orderId, setOrderId] = useState<string>();
+  const { copy, language } = usePreferences();
+  const { width } = useWindowDimensions();
+  const tickets = useTickets(true, !!ticket);
   const orders = useOrders();
-  const empty = (Icon: LucideIcon, title: string, hint: string) => (
-    <View
-      style={{
-        borderWidth: 1,
-        borderStyle: "dashed",
-        borderColor: "#ffffff26",
-        paddingHorizontal: 20,
-        paddingVertical: 48,
-        alignItems: "center",
-        gap: 4,
-      }}
-    >
-      <Icon size={24} color={colors.accent} />
-      <Text
-        style={{
-          marginTop: 8,
-          fontSize: 14,
-          fontWeight: "600",
-          color: colors.text,
-        }}
-      >
-        {copy(title)}
-      </Text>
-      <Text style={{ fontSize: 12, textAlign: "center", color: colors.muted }}>
-        {copy(hint)}
-      </Text>
+  const query = tab === "tickets" ? tickets : orders;
+  const order = orders.data?.find(item => item.id === orderId);
+  const detail = order && personalOrderSummary(order);
+  const link = useOpenLink();
+  const s = purchaseStyles;
+  const empty = tab === "tickets" ? "purchases.noTickets" : "purchases.noOrders";
+  return <>
+    {width >= 1024 && <DashboardTitle title={copy("purchases.title")} />}
+    <Text style={s.detail}>{copy("dashboardNav.personalOrders")}</Text>
+    <View testID="purchases-switch" style={{flexDirection:"row",flexWrap:"wrap",gap:4}}>
+      {(["tickets","orders"] as const).map(value => <ActionButton key={value} accessibilityRole="tab"
+        accessibilityState={{selected:tab===value}} tone={tab === value ? "secondary" : "ghost"}
+        onPress={()=>setTab(value)} title={copy("purchases."+value)}/>)}
     </View>
-  );
-  return (
-    <>
-      <DashboardTitle
-        title={copy("purchases.title")}
-        subtitle={copy("purchases.subtitle")}
-      />
-      <GlassSegmentedControl testID="purchases-switch" role="tab" style={{ maxWidth: 384 }} value={tab} onChange={setTab}
-        options={(['tickets', 'orders'] as const).map(value => {
-          const Icon = value === 'tickets' ? Ticket : Receipt;
-          const label = copy(value === 'tickets' ? 'purchases.tickets' : 'purchases.orders');
-          const count = value === 'tickets' ? tickets.data?.length ?? 0 : orders.data?.length ?? 0;
-          return { value, label: label + ' (' + count + ')', content: <><Icon size={14} color={tab === value ? colors.text : colors.muted}/><Text style={{ fontSize: 12, fontWeight: '600', color: tab === value ? colors.text : colors.muted }}>{label} ({count})</Text></> };
-        })}/>
-      {(tab === "tickets" ? tickets : orders).isPending ? (
-        <Loading />
-      ) : (tab === "tickets" ? tickets : orders).isError ? (
-        <Feedback
-          title={copy("feedback.loadFailed")}
-          retry={() => {
-            void (tab === "tickets" ? tickets : orders).refetch();
-          }}
-        />
-      ) : tab === "tickets" ? (
-        tickets.data?.length ? (
-          <View style={{ gap: 12 }}>
-            {tickets.data.map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                onPress={() => setTicket(item)}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 16,
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor: "#ffffff1a",
-                  backgroundColor: "#ffffff06",
-                  padding: 16,
-                }}
-              >
-                <View
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 8,
-                    borderWidth: 1,
-                    borderColor:
-                      ticketStatus(item) === "active"
-                        ? "#ff00444d"
-                        : "#ffffff1a",
-                    backgroundColor:
-                      ticketStatus(item) === "active"
-                        ? "#ff00441a"
-                        : "#ffffff0a",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Ticket
-                    size={16}
-                    color={
-                      ticketStatus(item) === "active"
-                        ? colors.accent
-                        : colors.muted
-                    }
-                  />
-                </View>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      fontSize: 14,
-                      fontWeight: "600",
-                      color: colors.text,
-                    }}
-                  >
-                    {item.eventTitle}
-                  </Text>
-                  <Metadata
-                    date={formatDate(item.startTime, language, false, {
-                      year: true,
-                    })}
-                    location={item.locationName}
-                  />
-                </View>
-                {width >= 640 && (
-                  <View style={{ gap: 4, alignItems: "flex-end" }}>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: "600",
-                        color: colors.text,
-                      }}
-                    >
-                      {item.ticketTypeName}
-                    </Text>
-                    <Text style={{ fontSize: 11, color: colors.muted }}>
-                      {copy("purchases." + ticketStatus(item))}
-                    </Text>
-                  </View>
-                )}
-                <QrCode size={16} color={colors.accent} />
-              </Pressable>
-            ))}
-          </View>
-        ) : (
-          empty(Ticket, "purchases.noTickets", "purchases.noTicketsHint")
-        )
-      ) : orders.data?.length ? (
-        <View
-          style={{
-            borderWidth: 1,
-            borderColor: "#ffffff1a",
-            borderRadius: 8,
-            overflow: "hidden",
-            backgroundColor: "#ffffff06",
-          }}
-        >
-          {orders.data.map((order, i) => (
-            <View
-              key={order.id}
-              testID={`order-${order.id}`}
-              style={{
-                flexDirection: "row",
-                gap: 12,
-                padding: 16,
-                borderBottomWidth: i === orders.data.length - 1 ? 0 : 1,
-                borderColor: "#ffffff1a",
-              }}
-            >
-              <View
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 8,
-                  backgroundColor: "#ff00441a",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Receipt size={16} color={colors.accent} />
-              </View>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 14,
-                    fontWeight: "600",
-                    color: colors.text,
-                  }}
-                >
-                  {order.eventTitle}
-                </Text>
-                <Metadata
-                  date={formatDate(order.createdAt, language, false, {
-                    year: true,
-                  })}
-                  location={order.locationName}
-                />
-                <Text style={{ fontSize: 10, color: colors.muted }}>
-                  {copy("purchases.order", { id: order.id })}
-                </Text>
-              </View>
-              <View style={{ alignItems: "flex-end", maxWidth: "40%", gap: 4 }}>
-                <Text
-                  style={{
-                    fontSize: 14,
-                    fontWeight: "600",
-                    color: colors.text,
-                  }}
-                >
-                  {formatRon(orderTotalBani(order) / 100)}
-                </Text>
-                <Text style={{ fontSize: 10, color: colors.muted }}>
-                  {copy(isConfirmedPurchase(order) ? "orders.paidTotal" : "orders.orderTotal")}
-                </Text>
-                <Text style={{ fontSize: 11, color: colors.muted }}>
-                  {copy(orderStatusKey(order.status))}
-                </Text>
-                {order.refundedAmountBani > 0 && (
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: "600",
-                      color: colors.accent,
-                    }}
-                  >
-                    {copy("orders.refundedAmount", {
-                      amount: formatRon(order.refundedAmountBani / 100),
-                    })}
-                  </Text>
-                )}
-              </View>
+    {query.isPending ? <Loading/> : query.isError ?
+      <Feedback title={copy("feedback.loadFailed")} retry={()=>void query.refetch()}/> :
+      !query.data?.length ? <View style={{padding:24,gap:8,alignItems:"center"}}>
+        {tab==="tickets" ? <Ticket color={colors.accent}/> : <Receipt color={colors.accent}/>}
+        <Text style={s.strong}>{copy(empty)}</Text><Text style={s.detail}>{copy(empty+"Hint")}</Text>
+      </View> : <View style={s.panel}>
+        {tab==="tickets" ? tickets.data?.map((item,index)=>
+          <Pressable key={item.id} accessibilityRole="button" testID={"purchase-ticket-"+item.id}
+            onPress={()=>setTicket(item)} style={[s.row,index>0 && s.separator]}>
+            <View style={s.flex}>
+              <Text style={s.strong}>{item.eventTitle}</Text>
+              <Text style={s.detail}>{[formatDate(item.startTime,language),item.locationName,item.ticketTypeName].filter(Boolean).join(" · ")}</Text>
             </View>
-          ))}
-        </View>
-      ) : (
-        empty(Receipt, "purchases.noOrders", "purchases.noOrdersHint")
-      )}
-      {ticket && (
-        <TicketSheet
-          tickets={(tickets.data ?? []).filter(item => item.eventId === ticket.eventId)}
-          preferUnused={false}
-          initialId={ticket.id}
-          onClose={() => setTicket(null)}
-        />
-      )}
-    </>
-  );
-}
-function Metadata({ date, location }: { date: string; location: string }) {
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        columnGap: 12,
-        rowGap: 4,
-      }}
-    >
-      <View style={{ flexDirection: "row", gap: 4, alignItems: "center" }}>
-        <Calendar size={14} color={colors.muted} />
-        <Text style={{ fontSize: 12, color: colors.muted }}>{date}</Text>
+            <Text style={s.strong}>{copy("purchases."+ticketStatus(item))}</Text>
+          </Pressable>) : orders.data?.map((item,index)=>
+          <Pressable key={item.id} accessibilityRole="button" testID={"order-"+item.id}
+            onPress={()=>setOrderId(item.id)} style={[s.row,index>0 && s.separator]}>
+            <View style={s.flex}>
+              <Text style={s.strong}>{item.eventTitle} · {item.id}</Text>
+              <Text style={s.detail}>{formatDate(item.createdAt,language)} · {copy(orderStatusKey(item.status))}</Text>
+            </View>
+            <Text style={s.strong}>{formatRon(orderTotalBani(item)/100)}</Text>
+          </Pressable>)}
+      </View>}
+    {ticket && <TicketSheet tickets={(tickets.data ?? []).filter(item => item.eventId === ticket.eventId)}
+      preferUnused={false} initialId={ticket.id} onClose={()=>setTicket(null)} />}
+    {order && detail && <AppModal open onClose={()=>setOrderId(undefined)} title={order.eventTitle}>
+      <Text style={s.detail}>{order.locationName}</Text>
+      <Text selectable style={s.detail}>{copy("profileWallet.orderId")} · {order.id}</Text>
+      <View style={s.panel}>
+        {[
+          [copy("dashboardNav.orderedOn"),formatDate(order.createdAt,language,false,{year:true})],
+          [copy("dashboardNav.ticketValue"),detail.base === undefined ? undefined : formatRon(detail.base / 100)],
+          [copy("dashboardNav.feePaid"),detail.fee === undefined ? undefined : formatRon(detail.fee / 100)],
+          [copy(detail.totalLabel),formatRon(detail.total / 100)],
+          [copy(orderStatusKey(order.status)),order.refundedAmountBani > 0 ? order.status === "refunded" ? formatRon(order.refundedAmountBani / 100) : copy("orders.refundedAmount", {amount:formatRon(order.refundedAmountBani / 100)}) : ""],
+        ].map(([label,value],index)=>value===undefined ? null : <View key={label} style={[s.line,index>0 && s.separator]}>
+          <Text style={s.strong}>{label}</Text><Text style={s.strong}>{value}</Text>
+        </View>)}
       </View>
-      <View
-        style={{
-          flexDirection: "row",
-          gap: 4,
-          alignItems: "center",
-          flexShrink: 1,
-        }}
-      >
-        <MapPin size={14} color={colors.muted} />
-        <Text
-          numberOfLines={1}
-          style={{ fontSize: 12, color: colors.muted, flexShrink: 1 }}
-        >
-          {location}
-        </Text>
-      </View>
-    </View>
-  );
+      {detail.documents.map(doc=>doc.href
+        ? <Action key={doc.label} secondary icon={Receipt} title={copy(doc.label)} onPress={()=>void link.open(doc.href!)}/>
+        : <Text key={doc.label} style={s.detail}>{copy(doc.label)} · {copy(doc.status)}</Text>)}
+      {link.error && <Feedback compact title={copy("feedback.actionFailed")}/> }
+    </AppModal>}
+  </>;
 }
+
+const purchaseStyles=StyleSheet.create({
+  strong:{color:colors.text,fontSize:14,fontWeight:"600",flexShrink:1},
+  detail:{color:colors.muted,fontSize:13,lineHeight:19},
+  panel:{borderRadius:20,borderCurve:"continuous",backgroundColor:colors.surface,paddingHorizontal:14,borderWidth:1,borderColor:colors.line},
+  flex:{flex:1,gap:4},
+  row:{flexDirection:"row",alignItems:"center",minHeight:70,paddingVertical:12,gap:12},
+  line:{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",paddingVertical:12,gap:8},
+  separator:{borderTopWidth:1,borderColor:colors.line},
+});

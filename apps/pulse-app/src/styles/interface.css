@@ -44,6 +44,37 @@
 .ui-modal::backdrop { background:#000b; }
 .ui-modal--side { inset:0 0 0 auto; margin:0; width:min(480px,100%); height:100dvh; max-height:100dvh; border-radius:0; }
 .ui-modal--side[open] { display:flex; flex-direction:column; }
+.ui-modal--side.dashboard-menu-panel {
+  width:min(480px,88%);
+  background:var(--ui-profile-panel);
+  transform:translateX(100%);
+  transition:transform 180ms cubic-bezier(.45,0,.55,1);
+}
+.dashboard-menu-panel[open]:not(.dashboard-menu-closing) {
+  transform:translateX(0);
+  transition-duration:260ms;
+  transition-timing-function:cubic-bezier(.22,.8,.24,1);
+}
+.dashboard-menu-panel::backdrop {
+  background-color:transparent;
+  transition:background-color 180ms ease-out;
+}
+.dashboard-menu-panel[open]:not(.dashboard-menu-closing)::backdrop { background-color:#000a; }
+@starting-style {
+  .dashboard-menu-panel[open]:not(.dashboard-menu-closing) { transform:translateX(100%); }
+  .dashboard-menu-panel[open]:not(.dashboard-menu-closing)::backdrop { background-color:transparent; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .ui-modal--side.dashboard-menu-panel,.dashboard-menu-panel::backdrop { transition:none; }
+}
+.ui-button.dashboard-overview-action { padding-inline:12px; }
+.dashboard-overview-action svg { flex:none; }
+.dashboard-billing-input { color-scheme:dark; }
+.dashboard-billing-input:-webkit-autofill {
+  -webkit-text-fill-color:var(--ui-text);
+  box-shadow:0 0 0 1000px var(--ui-surface) inset;
+  caret-color:var(--ui-text);
+}
 .ui-modal-header { display:flex; align-items:flex-start; gap:var(--ui-space-md); padding:20px; border-bottom:1px solid var(--ui-border); flex-shrink:0; }
 .ui-modal-header h2 { font-size:var(--ui-text-section); line-height:1.4; font-weight:700; }
 .ui-modal-header p { color:var(--ui-muted); font-size:var(--ui-text-label); margin-top:4px; }

@@ -14,7 +14,7 @@ import type { TabIndicatorTimeline } from './tabIndicatorTimeline';
 import { getTabCapsuleGeometry, tabBarBottom, tabBarHeight, tabBarInset, tabBarWidthFromSpacing } from './tabCapsuleGeometry';
 
 /** Same resting artwork on Android and native web, with no elastic deformation. */
-export function SimpleCapsuleTabBar({ state, navigation, activeIndex = state.index, onSelectTab,
+export function SimpleCapsuleTabBar({ state, navigation, artwork, activeIndex = state.index, onSelectTab,
   indicatorMotion, interactionEnabled = true }: NativeTabBarProps) {
   const { copy } = usePreferences('copy');
   const clipId = useId();
@@ -60,11 +60,12 @@ export function SimpleCapsuleTabBar({ state, navigation, activeIndex = state.ind
           const activate = () => {
             if (!interactionEnabled) return;
             if (onSelectTab) { onSelectTab(route.name); return; }
+            if (!navigation) return;
             const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (!event.defaultPrevented && !active) navigation.navigate(route.name, route.params);
           };
-          return <Pressable key={route.name} testID={`tab-${route.name}`}
-            accessibilityRole="tab" accessibilityLabel={copy(MAIN_TAB_LABELS[index] ?? 'nav.home')}
+          return <Pressable key={route.name} testID={artwork?.[index]?.testID ?? `tab-${route.name}`}
+            accessibilityRole="tab" accessibilityLabel={artwork?.[index]?.label ?? copy(MAIN_TAB_LABELS[index] ?? 'nav.home')}
             aria-selected={active}
             accessibilityState={{ selected: active, disabled: !interactionEnabled }} disabled={!interactionEnabled}
             style={[styles.tab, geometry.spacing > 0 && { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', width: geometry.tabs[index]!.width }]}
@@ -84,10 +85,10 @@ export function SimpleCapsuleTabBar({ state, navigation, activeIndex = state.ind
               activatedRoute.current = null;
             }}
             onAccessibilityTap={() => { activatedRoute.current = null; activate(); }}
-            onLongPress={onSelectTab ? undefined : () => navigation.emit({ type: 'tabLongPress', target: route.key })}>
+            onLongPress={onSelectTab || !navigation ? undefined : () => navigation.emit({ type: 'tabLongPress', target: route.key })}>
             <View testID={`tab-icon-${route.name}`} pointerEvents="none"
               style={geometry.spacing > 0 ? { transform: [{ translateX: geometry.tabs[index]!.iconOffset }] } : undefined}>
-              <TabBarIcon index={index} active={active} size={26} color="white" strokeWidth={2} />
+              {artwork?.[index]?.icon ?? <TabBarIcon index={index} active={active} size={26} color="white" strokeWidth={2} />}
             </View>
           </Pressable>;
         })}

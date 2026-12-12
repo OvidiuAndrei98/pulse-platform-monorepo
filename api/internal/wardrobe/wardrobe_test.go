@@ -249,6 +249,20 @@ func TestAutomaticAllocationConcurrencyAndRetry(t *testing.T) {
 }
 func TestCustodyApprovalPartialReturnAndIsolation(t *testing.T) {
 	f := seed(t)
+	assertStock := func(wantItems, wantOccupied int) {
+		t.Helper()
+		// Stats always cover the entire event, even when a search has no matches.
+		response := f.request(f.staff, "GET", "/events/"+f.event+"?q=missing-guest", nil)
+		var overview struct {
+			StoredItems *int `json:"storedItems"`
+			Zones       []struct{ Occupied int }
+		}
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &overview) != nil ||
+			overview.StoredItems == nil || *overview.StoredItems != wantItems ||
+			len(overview.Zones) == 0 || overview.Zones[0].Occupied != wantOccupied {
+			t.Fatalf("want %d items and %d occupied places, got %s", wantItems, wantOccupied, response.Body)
+		}
+	}
 	for _, actor := range []string{f.customer, f.outsider} {
 		f.cmd(t, actor, f.reserve(f.customer), 403)
 		w := f.request(actor, "GET", "/events/"+f.event, nil)
@@ -258,7 +272,9 @@ func TestCustodyApprovalPartialReturnAndIsolation(t *testing.T) {
 	}
 	f.cmd(t, f.staff, Command{Action: "zone", Name: "Hacked", Prefix: "B", Kind: "any", Capacity: 1, Enabled: true}, 403)
 	d := f.cmd(t, f.staff, f.reserve(f.customer), 200)
+	assertStock(0, 1)
 	d = f.cmd(t, f.staff, Command{Action: "store", DepositID: d.ID, Revision: d.Revision}, 200)
+	assertStock(2, 1)
 	d = f.cmd(t, f.staff, Command{Action: "request-pickup", DepositID: d.ID, Revision: d.Revision, Items: Items{Bag: 1}}, 200)
 	f.cmd(t, f.staff, Command{Action: "return", DepositID: d.ID, Revision: d.Revision, PickupID: d.PickupID}, 409)
 	for _, actor := range []string{f.other, f.staff, f.owner} {
@@ -280,6 +296,7 @@ func TestCustodyApprovalPartialReturnAndIsolation(t *testing.T) {
 	if d.Status != "stored" || d.Remaining != (Items{Coat: 1}) {
 		t.Fatal("partial collection did not use approved items")
 	}
+	assertStock(1, 1)
 	f.cmd(t, f.staff, Command{Action: "return", DepositID: d.ID, Revision: approvedRevision}, 409)
 	d = f.cmd(t, f.staff, Command{Action: "request-pickup", DepositID: d.ID, Revision: d.Revision, Items: Items{Coat: 1}}, 200)
 	oldPickup := d.PickupID
@@ -294,6 +311,7 @@ func TestCustodyApprovalPartialReturnAndIsolation(t *testing.T) {
 	if d.Status != "returned" || d.Remaining.total() != 0 {
 		t.Fatal("did not finish custody")
 	}
+	assertStock(0, 0)
 	w = f.request(f.customer, "GET", "/mine", nil)
 	if w.Code != 200 || strings.Contains(w.Body.String(), d.ID) {
 		t.Fatal("closed deposit still active")
@@ -311,6 +329,40 @@ func TestCustodyApprovalPartialReturnAndIsolation(t *testing.T) {
 		t.Fatal("history/audit missing", w.Body.String())
 	}
 }
+func TestCancelPickupRevokesOnlyCurrentRequestAndPreservesStock(t *testing.T) {
+	f := seed(t)
+	d := f.cmd(t, f.staff, f.reserve(f.customer), 200)
+	d = f.cmd(t, f.staff, Command{Action: "store", DepositID: d.ID, Revision: d.Revision}, 200)
+	for _, approve := range []bool{false, true} {
+		d = f.cmd(t, f.staff, Command{Action: "request-pickup", DepositID: d.ID, Revision: d.Revision, Items: Items{Bag: 1}}, 200)
+		pickup := d.PickupID
+		confirmation := map[string]any{"pickupId": pickup, "approve": true}
+		if approve {
+			if w := f.request(f.customer, "POST", "/mine/"+d.ID+"/confirm", confirmation); w.Code != 200 {
+				t.Fatal(w.Body.String())
+			}
+			d = f.get(t, d.ID)
+		}
+		command := Command{Action: "cancel-pickup", DepositID: d.ID, Revision: d.Revision, PickupID: uuid()}
+		f.cmd(t, f.staff, command, 409)
+		command.PickupID = pickup
+		f.cmd(t, f.outsider, command, 403)
+		d = f.cmd(t, f.staff, command, 200)
+		f.cmd(t, f.staff, command, 409)
+		f.cmd(t, f.staff, Command{Action: "return", DepositID: d.ID, Revision: d.Revision, PickupID: pickup}, 409)
+		if w := f.request(f.customer, "POST", "/mine/"+d.ID+"/confirm", confirmation); w.Code != 409 {
+			t.Fatal("late approval was not rejected")
+		}
+		if d.Status != "stored" || d.PickupID != "" || d.Remaining != (Items{Coat: 1, Bag: 1}) {
+			t.Fatal("cancelling pickup must leave all belongings in storage")
+		}
+	}
+	w := f.request(f.staff, "GET", "/events", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"occupiedCount":1`) || !strings.Contains(w.Body.String(), `"storedItems":2`) {
+		t.Fatal(w.Body.String())
+	}
+}
+
 func TestExpiryDisabledZoneClosedEventAndSupervisedRecovery(t *testing.T) {
 	f := seed(t)
 	ctx := context.Background()

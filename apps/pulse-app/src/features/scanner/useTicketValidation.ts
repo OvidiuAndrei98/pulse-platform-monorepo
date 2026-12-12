@@ -1,17 +1,21 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { manualEntryCode } from "@packages/app-core/tickets/wallet";
+import { scannerLabels } from "@packages/app-core/tickets/scanner";
+import { rememberOnlineValidation } from "@/features/tickets/offlineValidationStore";
 import { ApiClient, ApiError } from "@packages/api-client/client";
 import { sortValidationEvents } from "@packages/api-client/validation-event-selection";
 import { useDataProvider } from "@/core/DataProviderContext";
 
 import { syncPendingScans } from "@/features/tickets/syncOfflineScans";
-import { OrganizerProfile, ValidationEvent } from "@/core/DataProvider";
+import { ValidationEvent } from "@/core/DataProvider";
+import { useOrganizerCompany } from "./useOrganizerCompany";
 
 import { useTranslation } from "react-i18next";
 import { clearExpiredOfflineData, clearOfflineEventData, getOfflineConflictScans, getOfflineValidationEvents, getOfflineValidationState, recordOfflineTicketScan, saveOfflineSnapshot, type OfflineTicketScan } from "@/features/tickets/offlineValidationStore";
 
-import { ScannerResult, ValidationStaff, ScannerAccess, CreatedScannerAccess, OfflineSnapshotResponse, ValidationScanHistoryResponse, apiHealthUrl, OfflineSyncResponse, isValidationEventActive, toDateTimeLocal, ORGANIZER_AGREEMENT_VERSION } from "./useTicketValidation.contracts";
+import { ScannerResult, ValidationStaff, ScannerAccess, CreatedScannerAccess, OfflineSnapshotResponse, apiHealthUrl, OfflineSyncResponse, isValidationEventActive, toDateTimeLocal } from "./useTicketValidation.contracts";
 
 export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   selectedEventId: string;
@@ -22,12 +26,8 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   const { t, i18n } = useTranslation();
   const isOrganizer =
     user?.properties.role === "organizer" || user?.properties.role === "admin";
-  const [profile, setProfile] = useState<OrganizerProfile>();
-  const [profileLoading, setProfileLoading] = useState(isOrganizer);
-  const [companyName, setCompanyName] = useState("");
-  const [cui, setCui] = useState("");
-  const [submittingProfile, setSubmittingProfile] = useState(false);
-  const [agreementAccepted, setAgreementAccepted] = useState(false);
+  const company = useOrganizerCompany();
+  const { profile, profileLoading, profileReadError, companyReady } = company;
   const [events, setEvents] = useState<ValidationEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(true);
   const [reload, setReload] = useState(0);
@@ -60,11 +60,11 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     [],
   );
   const [preparingOffline, setPreparingOffline] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
-  const [scanHistory, setScanHistory] = useState<ValidationScanHistoryResponse>(
-    { totalScans: 0, scans: [] },
-  );
-  const [scanHistoryLoading, setScanHistoryLoading] = useState(false);
+  const [totals, setTotals] = useState<{ totalScanned: number; totalTickets: number }>();
+  const totalsRequest = useRef(0);
+  const admissionBusy = useRef(false);
   const [scanHistoryOpen, setScanHistoryOpen] = useState(false);
   const selectedEventIdRef = useRef(selectedEventId);
 
@@ -81,23 +81,16 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     if (!selectedEvent?.canManage) setActiveTab("scan");
   }, [selectedEvent?.canManage]);
 
-  const loadScanHistory = async (eventId = selectedEventId) => {
-    if (!eventId) {
-      setScanHistory({ totalScans: 0, scans: [] });
-      return;
-    }
-    setScanHistoryLoading(true);
+  const refreshTotals = async (eventId = selectedEventId) => {
+    const revision = ++totalsRequest.current;
+    if (!eventId || !navigator.onLine) return;
     try {
-      const response = (await ApiClient.instance.get(
-        "/dashboard/ticket-validation/events/{id}/my-scans" as never,
-        { params: { path: { id: eventId } } } as never,
-      )) as ValidationScanHistoryResponse;
-      if (selectedEventIdRef.current === eventId) setScanHistory(response);
+      const { totalScanned, totalTickets } = await ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/search", {
+        params: { path: { id: eventId } }, body: { limit: 1 },
+      });
+      if (revision === totalsRequest.current && eventId === selectedEventIdRef.current) setTotals({ totalScanned, totalTickets });
     } catch {
-      if (selectedEventIdRef.current === eventId)
-        setScanHistory({ totalScans: 0, scans: [] });
-    } finally {
-      if (selectedEventIdRef.current === eventId) setScanHistoryLoading(false);
+      if (revision === totalsRequest.current) setTotals(undefined);
     }
   };
 
@@ -159,7 +152,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       )) as OfflineSyncResponse);
       if (selectedEventIdRef.current !== eventId) return;
       await refreshOfflineState(eventId);
-      await loadScanHistory(eventId);
+      await refreshTotals(eventId);
       const conflicts = results.filter(
         (item) => item.status !== "accepted",
       ).length;
@@ -172,6 +165,16 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       setError(t("validation.offlineSyncFailed"));
     } finally {
       setSyncingOffline(false);
+    }
+  };
+
+  const reconnect = async () => {
+    if (checkingConnection) return;
+    setCheckingConnection(true);
+    try {
+      if (await refreshConnectionStatus()) await syncOfflineScans();
+    } finally {
+      setCheckingConnection(false);
     }
   };
 
@@ -324,27 +327,6 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   }, [user, reload]);
 
   useEffect(() => {
-    if (!user || !isOrganizer) {
-      setProfileLoading(false);
-      return;
-    }
-    const currentUser = user;
-
-    async function loadProfile() {
-      setProfileLoading(true);
-      try {
-        setProfile(await currentUser.getOrganizerProfile());
-      } catch {
-        setProfile(undefined);
-      } finally {
-        setProfileLoading(false);
-      }
-    }
-
-    void loadProfile();
-  }, [isOrganizer, user]);
-
-  useEffect(() => {
     setStaff([]);
     setStaffEmail("");
     setScannerAccesses([]);
@@ -362,8 +344,13 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   }, [selectedEventId, user?.properties.id]);
 
   useEffect(() => {
-    void loadScanHistory();
-  }, [selectedEventId, user?.properties.id]);
+    if (!selectedEventId || !isOnline) return;
+    void refreshTotals();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshTotals();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [selectedEventId, user?.properties.id, isOnline]);
 
   useEffect(() => {
     const goOnline = () => {
@@ -381,44 +368,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     };
   }, [selectedEventId, user?.properties.id]);
 
-  useEffect(() => {
-    if (!result) return;
-    const timeout = window.setTimeout(() => setResult(undefined), 4_500);
-    return () => window.clearTimeout(timeout);
-  }, [result]);
 
-  const submitCompany = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!user || !cui.trim() || !companyName.trim() || !agreementAccepted)
-      return;
-    setSubmittingProfile(true);
-    setError("");
-    try {
-      const updatedProfile = await user.updateOrganizerProfile(
-        cui.trim(),
-        companyName.trim(),
-        ORGANIZER_AGREEMENT_VERSION,
-      );
-      setProfile(updatedProfile);
-      setNotice(
-        updatedProfile.verificationStatus === "approved"
-          ? t("validation.companyApproved")
-          : t("validation.companySubmitted"),
-      );
-    } catch {
-      setError(t("validation.companyFailed"));
-    } finally {
-      setSubmittingProfile(false);
-    }
-  };
-
-  const retryCompanyVerification = () => {
-    setCui(profile?.cui || "");
-    setCompanyName(profile?.companyName || "");
-    setProfile(undefined);
-    setError("");
-    setNotice("");
-  };
 
   const validateOfflineTicket = async (hash: string) => {
     if (!user || !selectedEventId) return;
@@ -455,42 +405,57 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     await refreshOfflineState();
   };
 
-  const submitValidationHash = async (hash: string) => {
-    if (!selectedEvent || Date.parse(selectedEvent.endTime) <= Date.now() || !hash.trim()) return;
+  const submitValidationHash = async (hash: string, manual = false) => {
+    if (admissionBusy.current || !selectedEvent || Date.parse(selectedEvent.endTime) <= Date.now() || !hash.trim()) return;
+    const labels = scannerLabels(i18n.language.startsWith("ro"));
+    const code = manual && manualEntryCode(hash);
+    admissionBusy.current = true;
     setValidating(true);
     setError("");
     setNotice("");
     setResult(undefined);
-    if (!isOnline) {
-      await validateOfflineTicket(hash);
-      setValidating(false);
-      return;
-    }
     try {
-      const response = await ApiClient.instance.post(
-        "/dashboard/ticket-validation/events/{id}/tickets/validate",
-        {
-          params: { path: { id: selectedEventId } },
-          body: { validationHash: hash.trim() },
-        },
-      );
+      if (!isOnline) {
+        if (code) setError(labels.onlineOnly);
+        else await validateOfflineTicket(hash);
+        return;
+      }
+      if (!code && !/^[0-9a-f]{64}$/i.test(hash.trim())) {
+        setResult({ status: "invalid" });
+        return;
+      }
+      const params = { path: { id: selectedEventId } };
+      const response = code
+        ? await ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/validate-code", { params, body: { code } })
+        : await ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/validate", {
+          params, body: { validationHash: hash.trim() },
+        });
+      if (selectedEventIdRef.current !== selectedEventId) return;
       setResult(response);
       setValidationHash("");
-      void loadScanHistory(selectedEventId);
+      void refreshTotals(selectedEventId);
+      if (user && offlineSnapshot && response.ticketId)
+        await rememberOnlineValidation(user.properties.id, selectedEventId, response.ticketId);
     } catch (scanError) {
-      if (!isOnline || scanError instanceof TypeError) {
-        await validateOfflineTicket(hash);
-      } else {
+      // A failed response can follow a committed scan. Never admit offline
+      // automatically after a POST that could already have consumed the QR.
+      if (scanError instanceof ApiError && scanError.status === 429) setError(labels.tooMany);
+      else if (scanError instanceof ApiError && [401, 403].includes(scanError.status)) {
+        setError(t("scanner.sessionUnavailable"));
+        setTotals(undefined);
+        setReload(value => value + 1);
+      } else if (scanError instanceof ApiError && [400, 404].includes(scanError.status)) {
         setResult({ status: "invalid" });
-      }
+      } else setError(labels.uncertain);
     } finally {
+      admissionBusy.current = false;
       setValidating(false);
     }
   };
 
   const validateTicket = async (event: React.FormEvent) => {
     event.preventDefault();
-    await submitValidationHash(validationHash);
+    await submitValidationHash(validationHash, true);
   };
 
   const addStaff = async (event: React.FormEvent) => {
@@ -600,17 +565,16 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     }
   };
 
-  const companyReady = profile?.verificationStatus === "approved";
   return {
     addStaff,
     admissionsClosed,
-    agreementAccepted,
-    companyName,
+    company,
+    checkingConnection,
+    reconnect,
     companyReady,
     copyScannerAccess,
     createScannerAccess,
     creatingScannerAccess,
-    cui,
     error,
     eventHeading,
     events,
@@ -627,15 +591,15 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     preparingOffline,
     profile,
     profileLoading,
+    profileReadError,
     removeOfflineData,
     removeStaff,
     result,
-    retryCompanyVerification,
     revokeScannerAccess,
     savingStaff,
-    scanHistory,
-    scanHistoryLoading,
     scanHistoryOpen,
+    totals,
+    clearResult: () => { setResult(undefined); setError(""); setValidationHash(""); },
     scannerAccessLoading,
     scannerAccesses,
     scannerEndsAt,
@@ -644,9 +608,6 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     selectedEvent,
     selectedEventId,
     setActiveTab,
-    setAgreementAccepted,
-    setCompanyName,
-    setCui,
     setError,
     setReload,
     setScanHistoryOpen,
@@ -659,9 +620,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     staff,
     staffEmail,
     staffLoading,
-    submitCompany,
     submitValidationHash,
-    submittingProfile,
     syncOfflineScans,
     syncingOffline,
     t,

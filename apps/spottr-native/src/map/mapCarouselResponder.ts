@@ -29,10 +29,13 @@ export function createMapCarouselResponder(
   initiallyCollapsed: boolean,
   morph: MapCarouselMotionValue,
   rail: MapCarouselMotionValue,
-  notify: { display(value: MapCarouselDisplay): void; collapse(value: boolean): void; select(id: string): void },
+  notify: { display(value: MapCarouselDisplay): void; idle?():void; collapse(value: boolean): void; closed?(revision:number):void; select(id: string): void },
 ) {
   let live = false, setup = initial;
-  let target = Number(!initiallyCollapsed), positionToken = 0, localSelection: string | undefined, drag: Drag | undefined;
+  let target = Number(!initiallyCollapsed), positionToken = 0, morphToken = 0, localSelection: string | undefined, drag: Drag | undefined;
+  let railMoving=false, morphMoving=false;
+  const moving=()=>Boolean(drag || railMoving || morphMoving);
+  const publishIdle=()=>{if(live && !moving())notify.idle?.();};
   let shown: MapCarouselDisplay = {
     collapsed: initiallyCollapsed, focal: initial.activeIndex, windowIndex: initial.activeIndex, destination: initial.activeIndex,
   };
@@ -50,19 +53,30 @@ export function createMapCarouselResponder(
       publish({ collapsed: next === 0 });
       notify.collapse(next === 0);
     }
-    if (!carouselNeedsSettle(morph.read(), next)) morph.snap(next);
+    const token=++morphToken, revision=setup.pinRevision;
+    morphMoving=true;
+    const complete=()=>{
+      if(!live || token!==morphToken)return;
+      morphMoving=false;
+      if(next===0 && target===0 && setup.pinRevision===revision)notify.closed?.(revision);
+      publishIdle();
+    };
+    if (!carouselNeedsSettle(morph.read(), next)) {morph.snap(next);complete();}
     else morph.animate(next, setup.reduced ? { duration: 85 } : {
       ...carouselPresentationSpring(next, velocity), overshootClamping: next === 0,
-    });
+    },complete);
   };
   const settleRail = (index: number, velocity = 0, select = false) => {
     const token = ++positionToken;
     const id = setup.ids[index];
     if (!id) return;
+    railMoving=true;
     publish({ destination: index });
     const complete = () => {
       if (!live || token !== positionToken || setup.ids[index] !== id) return;
+      railMoving=false;
       publish({ focal: index, windowIndex: index });
+      publishIdle();
     };
     if (setup.reduced || !carouselNeedsSettle(rail.read(), index)) {
       rail.snap(index);
@@ -76,7 +90,7 @@ export function createMapCarouselResponder(
     }
   };
   const snapRail = (index: number) => {
-    positionToken++;
+    positionToken++;railMoving=false;
     rail.snap(index);
     publish({ focal: index, windowIndex: index, destination: index });
   };
@@ -89,9 +103,10 @@ export function createMapCarouselResponder(
   };
   const canOpenCard = () => live && !drag && target === 1 && morph.read() >= .9;
   return {
+    moving,
     activate() { live = true; },
     dispose() {
-      live = false;
+      live = false;railMoving=false;morphMoving=false;
       drag = undefined;
       positionToken++;
       morph.stop();
@@ -109,6 +124,7 @@ export function createMapCarouselResponder(
       if (pin || changed || acknowledged) localSelection = undefined;
       if (!live || !next.ids[next.activeIndex] || (!pin && !changed && next.activeIndex === previous.activeIndex)) return;
       if (acknowledged && !pin && !changed) return;
+      const vertical=drag?.axis==='vertical';
       if (pin || changed || drag?.axis === 'horizontal') drag = undefined;
       if (changed) {
         positionToken++;
@@ -123,7 +139,8 @@ export function createMapCarouselResponder(
           if (target === 0 && !pin) snapRail(next.activeIndex);
           else settleRail(next.activeIndex);
         }
-        if (pin && target === 0) setTarget(1);
+        if (pin) setTarget(1);
+        else if(changed && vertical)setTarget(target,0);
       }
     },
     followRail(position: number) {
@@ -140,10 +157,10 @@ export function createMapCarouselResponder(
       if (!live) return;
       drag = { axis, progress: morph.read(), position: rail.read(), target, destination: shown.destination };
       if (axis === 'vertical') {
-        morph.stop();
+        morphToken++;morphMoving=false;morph.stop();
         publish({ focal: shown.destination });
       } else {
-        positionToken++;
+        positionToken++;railMoving=false;
         rail.stop();
       }
     },

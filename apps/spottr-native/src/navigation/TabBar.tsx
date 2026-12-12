@@ -24,7 +24,7 @@ export function TabBar(props: NativeTabBarProps) {
   return <CustomTabBar {...props} />;
 }
 
-function CustomTabBar({ state, navigation, insets, activeIndex = state.index, onSelectTab, indicatorMotion }: Parameters<typeof TabBar>[0]) {
+function CustomTabBar({ state, navigation, artwork, insets, activeIndex = state.index, onSelectTab, indicatorMotion }: Parameters<typeof TabBar>[0]) {
   const { copy } = usePreferences('copy');
   const { width: viewportWidth } = useWindowDimensions();
   const desktopPreview = Platform.OS === "web" && viewportWidth >= 768;
@@ -69,6 +69,7 @@ function CustomTabBar({ state, navigation, insets, activeIndex = state.index, on
           const active = index === activeIndex;
           const activate = () => {
             if (onSelectTab) { onSelectTab(route.name); return; }
+            if (!navigation) return;
             const event = navigation.emit({
               type: "tabPress",
               target: route.key,
@@ -80,9 +81,9 @@ function CustomTabBar({ state, navigation, insets, activeIndex = state.index, on
           return (
             <Pressable
               key={route.key}
-              testID={`tab-${route.name}`}
+              testID={artwork?.[index]?.testID ?? `tab-${route.name}`}
               accessibilityRole="tab"
-              accessibilityLabel={copy(labels[index] || "nav.home")}
+              accessibilityLabel={artwork?.[index]?.label ?? copy(labels[index] || "nav.home")}
               aria-selected={active}
               style={s.tab}
               // Native press-in fires again if the finger leaves and re-enters
@@ -112,17 +113,17 @@ function CustomTabBar({ state, navigation, insets, activeIndex = state.index, on
                 activatedRoute.current = null;
                 activate();
               }}
-              onLongPress={onSelectTab ? undefined : () =>
+              onLongPress={onSelectTab || !navigation ? undefined : () =>
                 navigation.emit({ type: "tabLongPress", target: route.key })
               }
             >
-              <TabBarIcon
+              {artwork?.[index]?.icon ?? <TabBarIcon
                 index={index}
                 active={active}
                 size={usesLiquidGlass ? 22 : 20}
                 strokeWidth={active ? 2.2 : 1.6}
                 color={active ? colors.accent : usesLiquidGlass ? "#c9c9d2" : "#9f9fa9"}
-              />
+              />}
             </Pressable>
           );
         })}

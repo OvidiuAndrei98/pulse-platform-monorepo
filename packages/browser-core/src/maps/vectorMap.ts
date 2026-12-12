@@ -1,21 +1,25 @@
 import { Map as LibreMap, Marker, AttributionControl, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
-import { clusterEvents, clusterZoom, radialPositions, validCoordinate, type Coordinate, type Point } from '@packages/app-core/maps/geometry';
+import { validCoordinate, type Coordinate, type Point } from '@packages/app-core/maps/geometry';
 import { isEventLive, nextLiveBoundary } from '@packages/app-core/events/live';
-import { EVENT_MARKER_OFFSET_Y, CLUSTER_MARKER_OFFSET_Y } from '@packages/app-core/maps/eventPin';
-import { installMapMarkerStyles, observeMapMarkerMotion, updateMapMarker } from './markers';
+import type { MapScreenRect } from '@packages/app-core/maps/discoveryMarkers';
+import { createDiscoveryScene, revealMapSelection } from './discoveryScene';
+import { installMapMarkerStyles } from './markers';
 import darkStyle from '@packages/app-core/events/map/openFreeMapDark.json';
 
-export type MapEvent = { id: string; title: string; latitude?: number | null; longitude?: number | null; startTime?: string; endTime?: string; isLive?: boolean; status?: string };
-export type MapFocus = { id: string; revision: number };
+export type MapEvent = { id: string; title: string; googlePlaceId?:string; locationName?:string; latitude?: number | null; longitude?: number | null; startTime?: string; endTime?: string; isLive?: boolean; status?: string };
+export type MapFocus = { id: string; revision: number; visibleOnly?:boolean };
 export type VectorEventMapProps = {
   events: readonly MapEvent[]; center: Coordinate; zoom: number; selected: string | null;
   location: Coordinate | null; focus?: MapFocus | null; attributionBottom?: number;
+  layoutBottom?: number; obstacles?: readonly MapScreenRect[];
+  scope?: string; slotContext?: string;
+  onGroup: (ids:string[], frontId?:string) => void;
   onSelect: (id: string | null) => void; onViewport: (center: Coordinate, zoom: number) => void;
   onSelectedPoint: (point: Point | null) => void; onBounds?: (ids: string[]) => void;
   onReady?: (map: LibreMap | null) => void; label: string; errorLabel: string; retryLabel: string;
   now?: number;
   eventLabel?: (title: string, live: boolean) => string;
-  clusterLabel: (count: number, liveCount?: number) => string;
+  clusterLabel: (count: number, liveCount?: number, venue?:boolean) => string;
 };
 
 /** DOM lifecycle only. React, translation and navigation remain in the platform adapter. */
@@ -35,11 +39,30 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
       setFailed(true); node.replaceChildren(); return;
     }
 
-    const motion = observeMapMarkerMotion(node);
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const controls = Array.from(document.querySelectorAll<HTMLElement>('[data-map-obstacle]'));
+    let measuredObstacles: readonly MapScreenRect[];
+    const measureControls = () => {
+      const bounds = node.getBoundingClientRect();
+      measuredObstacles = controls.flatMap(control => {
+        const rect = control.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.bottom <= bounds.top || rect.top >= bounds.bottom ||
+            rect.right <= bounds.left || rect.left >= bounds.right) return [];
+        return [{ left: rect.left-bounds.left, top: rect.top-bounds.top, right: rect.right-bounds.left, bottom: rect.bottom-bounds.top }];
+      });
+    };
+    measureControls();
+    const scene = createDiscoveryScene<MapEvent>(map,node,()=>{
+      const p=latest.current, now=Date.now();
+      return {events:p.events,scope:p.scope,slotContext:p.slotContext,selected:p.selected,reduced:motionPreference.matches,
+        bottom:p.layoutBottom??p.attributionBottom??0,obstacles:p.obstacles??measuredObstacles,
+        live:event=>isEventLive(event,now),eventLabel:p.eventLabel??(title=>title),
+        clusterLabel:p.clusterLabel,select:p.onSelect,group:p.onGroup};
+    });
     let liveTimer: ReturnType<typeof setTimeout> | undefined;
     map.addControl(new AttributionControl({ compact: false }), 'bottom-right');
     latest.current.onReady?.(map);
-    let selectedCoordinate: Coordinate | undefined;
+
     let visibleIds: string[] | undefined;
     let errorTimer: ReturnType<typeof setTimeout> | undefined;
     const move = () => {
@@ -47,47 +70,14 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
       const center = map.getCenter();
       node.dataset.zoom = String(map.getZoom()); node.dataset.pitch = String(map.getPitch());
       node.dataset.latitude = String(center.lat); node.dataset.longitude = String(center.lng);
-      const point = selectedCoordinate && map.project([selectedCoordinate.longitude, selectedCoordinate.latitude]);
+      const point = scene.selectedPoint();
       latest.current.onSelectedPoint(point ? { x: point.x, y: point.y } : null);
     };
     const render = () => {
       if (disposed) return;
       const p = latest.current, keep = new Set<string>(), level = map.getZoom();
       const events = p.events.filter(event => validCoordinate(event as Coordinate));
-      selectedCoordinate = undefined;
-      const now = Date.now();
-      const marker = (key: string, coordinate: Coordinate, title: string, selected: boolean, count?: number, liveCount = 0) => {
-        keep.add(key);
-        let item = markers.get(key);
-        if (!item) {
-          const button = document.createElement('button'); button.type = 'button';
-          updateMapMarker(button,{count,liveCount,selected,label:title});
-          item = new Marker({element:button,anchor:'center',offset:[0,count?CLUSTER_MARKER_OFFSET_Y:EVENT_MARKER_OFFSET_Y],pitchAlignment:'viewport',rotationAlignment:'viewport'})
-            .setLngLat([coordinate.longitude,coordinate.latitude]).addTo(map);
-          markers.set(key,item); motion.observe(button);
-        }
-        const button = item.getElement() as HTMLButtonElement;
-        updateMapMarker(button,{count,liveCount,selected,label:title});
-        button.dataset.testid=count?'map-cluster-'+count:'map-pin-'+key;
-        button.style.zIndex=selected?'10':'1';item.setLngLat([coordinate.longitude,coordinate.latitude]);
-        return button;
-      };
-      for (const cluster of clusterEvents(events,level+1)) {
-        if(cluster.events.length>1&&level<=17){
-          const count=cluster.events.length,liveCount=cluster.events.filter(event=>isEventLive(event,now)).length;
-          const button=marker('cluster:'+cluster.events.map(event=>event.id).sort().join(','),cluster,p.clusterLabel(count,liveCount),false,count,liveCount);
-          button.onclick=click=>{click.stopPropagation();map.flyTo({center:[cluster.longitude,cluster.latitude],zoom:clusterZoom(cluster,level),duration:window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:450});};
-          continue;
-        }
-        const rows=cluster.events.length===1?[{event:cluster.events[0]!,coordinate:cluster}]:radialPositions(cluster,level+1);
-        for(const {event,coordinate} of rows){
-          const selected=event.id===p.selected,live=isEventLive(event,now);
-          if(selected)selectedCoordinate=coordinate;
-          const button=marker(event.id,coordinate,p.eventLabel?.(event.title,live)??event.title+(live?', live':''),selected,undefined,Number(live));
-          button.dataset.radial=String(rows.length>1);
-          button.onclick=click=>{click.stopPropagation();latest.current.onSelect(event.id);};
-        }
-      }
+      scene.draw();
       if(liveTimer)clearTimeout(liveTimer);
       if(!document.hidden)liveTimer=setTimeout(render,Math.max(1,nextLiveBoundary(events,Date.now())-Date.now()+1));
       if (validCoordinate(p.location)) {
@@ -96,7 +86,7 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
         if (!marker) { const dot = document.createElement('span'); dot.className='spottr-map-location'; dot.setAttribute('aria-hidden','true'); marker=new Marker({element:dot}).setLngLat([p.location.longitude,p.location.latitude]).addTo(map); markers.set(key,marker); }
         marker.setLngLat([p.location.longitude,p.location.latitude]);
       }
-      for (const [id, marker] of markers) if (!keep.has(id)) { motion.unobserve(marker.getElement()); marker.remove(); markers.delete(id); }
+      for (const [id, marker] of markers) if (!keep.has(id)) { marker.remove(); markers.delete(id); }
       move();
       const center=map.getCenter();
       p.onViewport({latitude:center.lat,longitude:center.lng},level);
@@ -106,10 +96,24 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
         visibleIds=ids;p.onBounds?.(ids);
       }
     };
+    let lastFocus = '';
     const focus = () => {
+      const request=latest.current.focus;
+      if(!request){lastFocus='';return;}
+      const key=JSON.stringify(request);
+      if(lastFocus===key)return;
       const p = latest.current, event = p.events.find(event => event.id === p.focus?.id);
       if (!event || !validCoordinate(event as Coordinate)) return;
+      lastFocus=key;
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if(p.focus?.visibleOnly){
+        map.stop();
+        // A displayed local slot already passed the measured viewport and control checks.
+        const selected = scene.selected();
+        if (selected?.events.length===1 && selected.sites[0]!.displaySlot!==null && selected.events[0]!.id===event.id) return;
+        revealMapSelection(map,node,[event.longitude!,event.latitude!],p.layoutBottom??p.attributionBottom??0,reduced,scene.selectedPoint());
+        return;
+      }
       map.flyTo({ center: [event.longitude!, event.latitude!], zoom: Math.max(18, map.getZoom()), pitch: 50,
         offset: [0, -Math.min(node.clientHeight*.2, (p.attributionBottom ?? 0)*.5)], duration: reduced ? 0 : 550 });
     };
@@ -130,9 +134,16 @@ export function mountVectorMap(node: HTMLDivElement, getProps: () => VectorEvent
     map.on('error',failed); map.on('sourcedata',recovered); map.on('load',loaded); map.on('move',move); map.on('moveend',render); map.on('resize',move); map.on('click',dismiss);
     const wake = () => { if (!document.hidden) render(); else if(liveTimer)clearTimeout(liveTimer); };
     document.addEventListener('visibilitychange',wake);
+    const refreshControls = () => {measureControls();scene.draw();};
+    const controlsObserver = new ResizeObserver(refreshControls);
+    if (controls.length) {
+      controlsObserver.observe(node);
+      for (const control of controls) controlsObserver.observe(control);
+    }
+    motionPreference.addEventListener('change', render);
     render();
     const dispose = () => {
-      disposed=true; motion.dispose();document.removeEventListener('visibilitychange',wake);if(liveTimer)clearTimeout(liveTimer); if(errorTimer)clearTimeout(errorTimer);
+      disposed=true; controlsObserver.disconnect();motionPreference.removeEventListener('change',render);scene.dispose();document.removeEventListener('visibilitychange',wake);if(liveTimer)clearTimeout(liveTimer); if(errorTimer)clearTimeout(errorTimer);
       markers.forEach(marker => marker.remove()); markers.clear(); map.remove();
       latest.current.onReady?.(null);
     };

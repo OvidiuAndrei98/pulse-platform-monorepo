@@ -4,6 +4,8 @@ export const IOS_EVENT_PIN_VIEW_BOX = '0 0 32 36';
 // Render the original 28×32 artwork at 115%, independently of the tap box.
 export const IOS_EVENT_PIN_WIDTH = 32.2;
 export const IOS_EVENT_PIN_HEIGHT = 36.8;
+// The artwork frame reserves space for the aura. Interaction uses a separate 44 pt square.
+export const MAP_MARKER_HIT_SIZE = 44;
 export const IOS_EVENT_PIN_HIT_SIZE = 64;
 export const IOS_EVENT_PIN_SELECTED_HIT_SIZE = 64;
 export const IOS_EVENT_PIN_SELECTED_SCALE = 1.15;
@@ -94,3 +96,8 @@ export const EVENT_MARKER_OFFSET_Y = IOS_EVENT_PIN_OFFSET_Y + EVENT_MARKER_HEIGH
 export const CLUSTER_MARKER_OFFSET_Y = EVENT_MARKER_HEIGHT / 2 - EVENT_MARKER_BODY_CENTER_Y;
 export const LIVE_BADGE_BACKGROUND = '#8f123d';
 export const CLUSTER_BACKGROUND = '#25171f';
+
+export function mapMarkerCount(count:number, cluster:boolean) {
+  const limit=cluster?999:99;
+  return count>limit ? limit+'+' : String(count);
+}

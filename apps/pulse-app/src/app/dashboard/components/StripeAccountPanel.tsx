@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
 import {
   AlertTriangle,
   Building2,
@@ -11,10 +12,10 @@ import {
 import { type OrganizerProfile } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { useTranslation } from "react-i18next";
-import {ModalFrame} from "@/components/ui/ModalFrame";
+import { ModalFrame } from "@/components/ui/ModalFrame";
 import { toast } from "sonner";
-import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
-import {ActionLink as UIActionLink} from '@/components/ui/ActionButton';
+import { ActionButton as UIActionButton } from "@/components/ui/ActionButton";
+import { ActionLink as UIActionLink } from "@/components/ui/ActionButton";
 
 export function StripeAccountPanel({
   onReadyChange,
@@ -22,7 +23,9 @@ export function StripeAccountPanel({
   onReadyChange(ready: boolean): void;
 }) {
   const { user } = useDataProvider();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const labels = studioCopy(i18n.language);
+  const request = useRef(0);
   const [profile, setProfile] = useState<OrganizerProfile>();
   const [loading, setLoading] = useState(true);
   const [stripeLoading, setStripeLoading] = useState(false);
@@ -32,17 +35,19 @@ export function StripeAccountPanel({
 
   const loadProfile = async () => {
     if (!user) return;
+    const generation = ++request.current;
     setLoading(true);
+    setError("");
     try {
-      setProfile(await user.refreshStripeAccountStatus());
+      const current = await user.refreshStripeAccountStatus();
+      if (generation === request.current) setProfile(current);
     } catch {
-      try {
-        setProfile(await user.getOrganizerProfile());
-      } catch {
+      if (generation === request.current) {
         setProfile(undefined);
+        setError(t("dashboard.paymentsStatusFailed"));
       }
     } finally {
-      setLoading(false);
+      if (generation === request.current) setLoading(false);
     }
   };
 
@@ -89,22 +94,26 @@ export function StripeAccountPanel({
   };
 
   useEffect(() => {
-    void loadProfile();
-  }, [user]);
-
-  useEffect(() => {
     if (!user) return;
-    const stripeAction = new URLSearchParams(window.location.search).get(
-      "stripe",
-    );
-    if (!stripeAction) return;
-
-    window.history.replaceState({}, "", "/dashboard/finance");
-    if (stripeAction === "refresh") {
-      void startStripeOnboarding();
-      return;
+    const url = new URL(window.location.href);
+    const stripeAction = url.searchParams.get("stripe");
+    if (stripeAction) {
+      url.searchParams.delete("stripe");
+      window.history.replaceState(window.history.state, "", url);
     }
-    void refreshStripeStatus();
+    void loadProfile();
+    if (stripeAction === "refresh") void startStripeOnboarding();
+    const onReturn = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setStripeLoading(false);
+        void loadProfile();
+      }
+    };
+    window.addEventListener("pageshow", onReturn);
+    return () => {
+      request.current++;
+      window.removeEventListener("pageshow", onReturn);
+    };
   }, [user]);
 
   const companyReady = profile?.verificationStatus === "approved";
@@ -128,6 +137,14 @@ export function StripeAccountPanel({
             </div>
           </div>
         </div>
+      ) : !profile && error ? (
+        <button
+          type="button"
+          className="min-h-11 text-sm font-semibold text-primary"
+          onClick={() => void loadProfile()}
+        >
+          {labels.refresh}
+        </button>
       ) : !companyReady ? (
         <section className="overflow-hidden rounded-xl border border-amber-400/20 bg-amber-400/[0.04]">
           <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -153,16 +170,16 @@ export function StripeAccountPanel({
               </div>
             </div>
             <UIActionLink
-              href="/dashboard/ticket-validation"
-              className="inline-flex h-10 items-center justify-center  bg-[var(--ui-action)] px-3 text-xs font-semibold  transition hover:opacity-90"
+              href="/dashboard/company"
+              className="inline-flex min-h-11 items-center justify-center  bg-[var(--ui-action)] px-3 text-xs font-semibold  transition hover:opacity-90"
             >
               {t("organizerProfile.configureCompany")}
             </UIActionLink>
           </div>
         </section>
       ) : (
-        <section className="divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
-          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <section className="divide-y divide-white/10 overflow-hidden rounded-[20px] border border-white/10 bg-[#121214]">
+          <div className="flex flex-col gap-4 p-4">
             <div className="flex items-center gap-3">
               <div
                 className={`grid h-11 w-11 place-items-center rounded-lg ${stripeReady ? "bg-primary/15 text-primary" : "bg-white/5 text-muted-foreground"}`}
@@ -182,6 +199,22 @@ export function StripeAccountPanel({
                         ? t("dashboard.paymentsActive")
                         : t("dashboard.connectStripeToSell")}
                 </p>
+                {!!profile?.stripeAccountId && (
+                  <div className="mt-2 text-sm text-muted-foreground">
+                    <p>
+                      {labels.charges} ·{" "}
+                      {profile.stripeChargesEnabled
+                        ? labels.enabled
+                        : labels.disabled}
+                    </p>
+                    <p>
+                      {labels.transfers} ·{" "}
+                      {profile.stripePayoutsEnabled
+                        ? labels.enabled
+                        : labels.disabled}
+                    </p>
+                  </div>
+                )}
                 {!stripeReady && (
                   <Link
                     href="/organizers/stripe-connect"
@@ -195,7 +228,7 @@ export function StripeAccountPanel({
             {companyReady && !agreementCurrent && (
               <Link
                 href="/organizers/agreement?returnTo=/dashboard/finance"
-                className="inline-flex h-10 items-center justify-center rounded-lg border border-primary/35 px-3 text-xs font-semibold text-primary transition hover:bg-primary/10"
+                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-primary/35 px-3 text-xs font-semibold text-primary transition hover:bg-primary/10"
               >
                 {t("dashboard.acceptAgreement")}
               </Link>
@@ -209,7 +242,7 @@ export function StripeAccountPanel({
                       onClick={refreshStripeStatus}
                       disabled={stripeLoading}
                       aria-label={t("dashboard.refreshStripe")}
-                      className="grid h-10 w-10 place-items-center rounded-lg border border-white/15 transition hover:bg-white/5 disabled:opacity-50"
+                      className="grid h-11 w-11 place-items-center rounded-lg border border-white/15 transition hover:bg-white/5 disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`h-4 w-4 ${stripeLoading ? "animate-spin" : ""}`}
@@ -221,7 +254,7 @@ export function StripeAccountPanel({
                       type="button"
                       onClick={startStripeOnboarding}
                       disabled={stripeLoading}
-                      className="inline-flex h-10 items-center gap-2 px-3 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-2 px-3 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
                     >
                       <CreditCard className="h-4 w-4" />
                       {profile?.stripeAccountId
@@ -234,7 +267,7 @@ export function StripeAccountPanel({
                       type="button"
                       onClick={() => setDisconnectOpen(true)}
                       disabled={stripeLoading}
-                      className="inline-flex h-10 items-center gap-2 rounded-lg border border-red-500/30 px-3 text-xs font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-red-500/30 px-3 text-xs font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"
                     >
                       <Unplug className="h-4 w-4" />
                       {t("dashboard.disconnectStripe")}
@@ -248,7 +281,12 @@ export function StripeAccountPanel({
 
       {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
       {disconnectOpen && (
-        <ModalFrame open onClose={()=>setDisconnectOpen(false)} dismissible={!disconnectLoading} label={t("dashboard.disconnectStripeTitle")}>
+        <ModalFrame
+          open
+          onClose={() => setDisconnectOpen(false)}
+          dismissible={!disconnectLoading}
+          label={t("dashboard.disconnectStripeTitle")}
+        >
           <div className="p-5 sm:p-6">
             <div className="flex items-start gap-3">
               <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-red-500/10 text-red-300">
@@ -280,7 +318,7 @@ export function StripeAccountPanel({
                 type="button"
                 onClick={disconnectStripe}
                 disabled={disconnectLoading}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
               >
                 {disconnectLoading ? (
                   <RefreshCw className="h-4 w-4 animate-spin" />

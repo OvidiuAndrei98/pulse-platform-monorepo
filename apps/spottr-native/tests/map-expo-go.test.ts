@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { transformSync } from 'esbuild';
-import { isMapCredit, isMapDocument, parseMapMessage } from '../src/map/webview/bridge';
+import { isMapCredit, isMapDocument, mergeMapDocumentState, parseMapMessage } from '../src/map/webview/bridge';
 
 for (const scenario of [
   { name: 'Expo Go', expoGo: true, camera: false, map: false, native: false },
@@ -54,12 +54,36 @@ test('map bridge accepts valid viewport and selection messages, rejects malforme
   });
   assert.deepEqual(parseMapMessage('{"type":"point","point":{"x":12,"y":30}}'), { type: 'point', point: { x: 12, y: 30 } });
   assert.deepEqual(parseMapMessage('{"type":"select","id":null}'), { type: 'select', id: null });
+  assert.deepEqual(parseMapMessage(JSON.stringify({type:'group',ids:['a','b'],scope:'this search'})),
+    {type:'group',ids:['a','b'],scope:'this search'});
+  const front = {type:'group',ids:['a','b'],scope:'this search',frontId:'b'};
+  assert.deepEqual(parseMapMessage(JSON.stringify(front)), front);
+  assert.equal(parseMapMessage(JSON.stringify({...front,frontId:'other'})), null);
+  assert.equal(parseMapMessage(JSON.stringify({...front,frontId:2})), null);
+  assert.deepEqual(parseMapMessage('{"type":"select","id":"a","scope":"old"}'), {type:'select',id:'a',scope:'old'});
+  for(const ids of [null, [], ['a'], ['a','a'], ['a',42]])assert.equal(parseMapMessage(JSON.stringify({type:'group',ids})),null);
   for (const raw of ['null', '{', '[]', '{"type":"ready2"}', '{"type":"error","failed":"true"}',
     '{"type":"viewport","center":{"latitude":95,"longitude":26},"zoom":18}',
     '{"type":"viewport","center":{"latitude":44,"longitude":26},"zoom":100}',
     '{"type":"point","point":{"x":"12","y":30}}', '{"type":"select","id":1}']) {
     assert.equal(parseMapMessage(raw), null, raw);
   }
+});
+
+test('Expo Go keeps the catalogue during selection changes and rejects stale snapshots and foreign patches', () => {
+  const camera = { center:{latitude:44,longitude:26}, zoom:15 };
+  const full = { ...camera, scope:'all', dataRevision:2, events:[] };
+  const previous = mergeMapDocumentState(undefined, full)!;
+  const patched = mergeMapDocumentState(previous, {...camera,scope:'all',dataRevision:2,selected:'b'});
+  assert.equal(patched?.selected, 'b');
+  assert.equal(patched?.events, previous.events);
+  for (const payload of [{...full,dataRevision:1},{...camera,dataRevision:3,scope:'all'},{...camera,scope:'other',dataRevision:2}]) {
+    assert.equal(mergeMapDocumentState(previous,payload),null);
+  }
+  assert.equal(mergeMapDocumentState(undefined,{...camera,scope:'all',dataRevision:2}),null);
+  const pick = { type:'group', scope:'all', dataRevision:2, frontId:'b', ids:['a','b'] };
+  assert.deepEqual(parseMapMessage(JSON.stringify(pick)),pick);
+  assert.equal(parseMapMessage(JSON.stringify({...pick,dataRevision:-1})),null);
 });
 
 test('map document and attribution navigation are limited to the intended destinations', () => {

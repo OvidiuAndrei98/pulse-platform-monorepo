@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import style from '@packages/app-core/events/map/openFreeMapDark.json';
-import { clusterEvents, validCoordinate } from '@packages/app-core/maps/geometry';
+import { mapSites } from '@packages/app-core/maps/discoveryMarkers';
+import { validCoordinate } from '@packages/app-core/maps/geometry';
 
 test('the bundled dark map uses the intended source and real building height expressions', () => {
   assert.equal(style.version,8);
@@ -24,7 +25,7 @@ test('the bundled dark map uses the intended source and real building height exp
 
 test('invalid coordinates never produce map markers or clusters', () => {
   const rows=[{id:'ok',latitude:44,longitude:26},{id:'nan',latitude:NaN,longitude:26},{id:'range',latitude:91,longitude:26},{id:'missing'}];
-  assert.deepEqual(clusterEvents(rows,18).flatMap(group=>group.events.map(event=>event.id)),['ok']);
+  assert.deepEqual(mapSites(rows).flatMap(group=>group.events.map(event=>event.id)),['ok']);
   assert.equal(validCoordinate({latitude:44,longitude:Infinity}),false);
 });
 

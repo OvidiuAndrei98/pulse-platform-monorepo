@@ -1,5 +1,6 @@
 "use client";
 
+import { ScannerGateSurface, ScannerPermission } from "@/features/scanner/presentation/ScannerManualDialog";
 import { useBackLayer } from "@/lib/navigation/useBackLayer";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -29,6 +30,13 @@ type QrCameraScannerProps = {
   isOnline?: boolean;
   scanFeedback?: ReactNode;
   className?: string;
+  onManual?: () => void;
+  onValidateCode?: (code:string) => void | Promise<void>;
+  onHistory?: () => void;
+  totals?: {totalTickets:number; totalScanned:number} | null;
+  launchLabel?: string;
+  launchIcon?: ReactNode;
+  buttonRef?: React.Ref<HTMLButtonElement>;
 };
 
 export function QrCameraScanner({
@@ -44,6 +52,7 @@ export function QrCameraScanner({
   isOnline,
   scanFeedback,
   className = "",
+  launchLabel, launchIcon, buttonRef, onManual, onValidateCode, onHistory, totals,
 }: QrCameraScannerProps) {
   const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -64,6 +73,12 @@ export function QrCameraScanner({
   const [error, setError] = useState("");
   const [nativeActive, setNativeActive] = useState(false);
   const isNative = isNativePlatform();
+  const gate = !!(onManual && onValidateCode && fullScreen);
+  const [permissionIntro, setPermissionIntro] = useState(false);
+  const [permissionGranted, setPermissionGranted] = useState(false);
+  const activeScan = useRef(onScan);
+  const manualEntry = useRef(false);
+  activeScan.current = onScan;
 
   const setNativeScannerActive = (active: boolean) => {
     document.documentElement.classList.toggle("native-barcode-scanner-active", active);
@@ -104,6 +119,7 @@ export function QrCameraScanner({
     setError("");
     onStart?.();
     hasScannedRef.current = false;
+    manualEntry.current = false;
     processingScanRef.current = false;
     lastScannedValueRef.current = "";
     lastScannedAtRef.current = 0;
@@ -126,7 +142,7 @@ export function QrCameraScanner({
           ({ barcodes }) => {
             const decodedText = barcodes[0]?.rawValue ?? barcodes[0]?.displayValue;
             if (
-              !decodedText || !mountedRef.current || controller.signal.aborted ||
+              !decodedText || manualEntry.current || !mountedRef.current || controller.signal.aborted ||
               processingScanRef.current ||
               (!continuous && hasScannedRef.current) ||
               (continuous &&
@@ -140,7 +156,7 @@ export function QrCameraScanner({
             lastScannedAtRef.current = Date.now();
             if (!continuous) void stopScanner();
 
-            void Promise.resolve().then(() => onScan(decodedText)).catch(() => {
+            void Promise.resolve().then(() => activeScan.current(decodedText)).catch(() => {
               if (mountedRef.current) setError(t("qr.cameraFailed"));
             }).finally(() => {
               processingScanRef.current = false;
@@ -152,7 +168,10 @@ export function QrCameraScanner({
           formats: [BarcodeFormat.QrCode],
           lensFacing: LensFacing.Back,
         });
-        if (mountedRef.current && !controller.signal.aborted) setRunning(true);
+        if (mountedRef.current && !controller.signal.aborted) {
+          setRunning(true);
+          setPermissionGranted(true);
+        }
         return;
       }
 
@@ -164,7 +183,7 @@ export function QrCameraScanner({
       await startWebQrCamera(video, controller.signal,
         (decodedText) => {
           if (
-            !mountedRef.current || controller.signal.aborted || processingScanRef.current ||
+            manualEntry.current || !mountedRef.current || controller.signal.aborted || processingScanRef.current ||
             (!continuous && hasScannedRef.current) ||
             (continuous &&
               lastScannedValueRef.current === decodedText &&
@@ -177,14 +196,17 @@ export function QrCameraScanner({
           lastScannedAtRef.current = Date.now();
           if (!continuous) void stopScanner();
 
-          void Promise.resolve().then(() => onScan(decodedText)).catch(() => {
+          void Promise.resolve().then(() => activeScan.current(decodedText)).catch(() => {
             if (mountedRef.current) setError(t("qr.cameraFailed"));
           }).finally(() => {
             processingScanRef.current = false;
           });
         },
       );
-      if (mountedRef.current && !controller.signal.aborted) setRunning(true);
+      if (mountedRef.current && !controller.signal.aborted) {
+          setRunning(true);
+          setPermissionGranted(true);
+        }
     } catch (caughtError) {
       const wasCancelled = controller.signal.aborted;
       controller.abort();
@@ -197,6 +219,10 @@ export function QrCameraScanner({
       const nativePluginUnavailable = isNative && /BARCODE_SCANNING_UNSUPPORTED|not implemented|not supported|unavailable|plugin/i.test(
         caughtError instanceof Error ? caughtError.message : "",
       );
+      if (gate && mountedRef.current && !wasCancelled) {
+        setPermissionIntro(true);
+        setPermissionGranted(false);
+      }
       if (mountedRef.current && !wasCancelled) setError(t(nativePluginUnavailable ? "qr.nativeScannerUnavailable" : "qr.cameraFailed"));
     } finally {
       if (mountedRef.current) setStarting(false);
@@ -222,7 +248,10 @@ export function QrCameraScanner({
     return () => { mountedRef.current = false; void stopScanner(); };
   }, []);
   useEffect(() => {
-    if (!enabled) void stopScanner();
+    if (!enabled) {
+      setPermissionIntro(false);
+      void stopScanner();
+    }
   }, [enabled]);
 
   if (embedded) {
@@ -236,15 +265,33 @@ export function QrCameraScanner({
           )}
         </div>
         <button type="button" onClick={() => running ? void stopScanner() : startScanner()} disabled={!enabled || disabled || starting} className={styles.action}>
-          {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : running ? <X className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
-          {starting ? t("qr.startingCamera") : running ? t("qr.stopCamera") : t("qr.scanQr")}
+          {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : running ? <X className="h-4 w-4" /> : launchIcon ?? <Camera className="h-4 w-4" />}
+          {starting ? t("qr.startingCamera") : running ? t("qr.stopCamera") : launchLabel ?? t("qr.scanQr")}
         </button>
         {error && <p role="alert" className={styles.error}>{error}</p>}
       </div>
     );
   }
 
-  const scannerOverlay = fullScreen && (starting || running) ? (
+  const scannerOverlay = gate && (starting || running) ? (
+    <div role="dialog" aria-modal="true" aria-label={t("qr.scanQr")} className={"native-barcode-scanner-ui fixed inset-0 z-[200] text-white "+ (isNative ? "bg-transparent" : "bg-black")}>
+      {!isNative && <video ref={videoRef} muted playsInline className="absolute inset-0 size-full object-cover" />}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/65"/>
+      <ScannerGateSurface eventTitle={eventTitle} totals={totals} isOnline={isOnline} disabled={disabled}
+        onTyping={typing=>{manualEntry.current=typing;}}
+        onClose={() => void stopScanner()}
+        onHistory={onHistory && (() => { void stopScanner(); onHistory(); })}
+        onSubmit={value => {
+          if (hasScannedRef.current || processingScanRef.current || !enabledRef.current || disabled) return;
+          hasScannedRef.current = true;
+          void stopScanner();
+          void onValidateCode(value);
+        }}>
+        {starting && <p className="text-sm">{t("qr.startingCamera")}</p>}
+        {error && <p role="alert" className="text-red-300">{error}</p>}
+      </ScannerGateSurface>
+    </div>
+  ) : fullScreen && (starting || running) ? (
     <div className={`native-barcode-scanner-ui fixed inset-0 z-[200] text-white ${isNative ? "bg-transparent" : "bg-black"}`}>
       <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-3 bg-gradient-to-b from-black/90 via-black/55 to-transparent px-5 pb-16 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
@@ -296,11 +343,15 @@ export function QrCameraScanner({
         <video ref={videoRef} muted playsInline className="h-full w-full object-cover" />
         <div className="pointer-events-none absolute inset-[14%] rounded-xl border-2 border-white/80" />
       </div>}
-      <button type="button" onClick={() => running ? void stopScanner() : void startScanner()} disabled={disabled || starting} className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-semibold transition hover:bg-white/5 disabled:opacity-50 ${className}`}>
-        {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : running ? <X className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
-        {starting ? t("qr.startingCamera") : running ? t("qr.stopCamera") : t("qr.scanQr")}
+      <button ref={buttonRef} type="button" onClick={() => running ? void stopScanner() : gate && !permissionGranted ? setPermissionIntro(true) : startScanner()} disabled={disabled || starting || !enabled} className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-semibold transition hover:bg-white/5 disabled:opacity-50 ${className}`}>
+        {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : running ? <X className="h-4 w-4" /> : launchIcon ?? <Camera className="h-4 w-4" />}
+        {starting ? t("qr.startingCamera") : running ? t("qr.stopCamera") : launchLabel ?? t("qr.scanQr")}
       </button>
       {error && <p className="mx-auto max-w-md text-xs text-red-400">{error}</p>}
+      {gate && permissionIntro && <ScannerPermission eventTitle={eventTitle}
+        onClose={()=>{setPermissionIntro(false);setError("");}}
+        onAllow={()=>{setPermissionIntro(false);startScanner();}}
+        onManual={()=>{setPermissionIntro(false);setError("");onManual();}} error={error}/>}
       {scannerOverlay}
     </div>
   );

@@ -57,6 +57,7 @@ withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => 
         return reply({ status: !valid ? 'invalid' : duplicate ? 'already_validated' : 'valid', ticketType: 'General QA', eventTitle: event.title });
       }
       if (route.endsWith('/my-scans')) return reply({ totalScans: qa.accepted.length, scans: [] });
+      if (route.endsWith('/tickets/search')) return reply({ totalScanned: qa.accepted.length, totalTickets: 2, tickets: [] });
       if (route === '/notifications') return reply({ items: [], unreadCount: 0 });
       return reply([]);
     };
@@ -68,19 +69,24 @@ withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => 
   const open = async route => { await call('Page.navigate', { url: base + route }); await until('window.__qa && document.readyState === "complete"', 60000); };
   await open('/dashboard/ticket-validation');
   await selectScannerEvent({evaluate,until,click},eventId,'Flow QA Night');
-  await until(`document.body.innerText.includes('Flow QA Night') && document.querySelector('textarea')`, 60000);
+  await until(`document.body.innerText.includes('Flow QA Night') && document.querySelector('[data-testid="scanner-manual-toggle"]')`, 60000);
   const scan = async (code, message) => {
-    await evaluate(`{ const input=document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(code.repeat(64))}); input.dispatchEvent(new Event('input',{bubbles:true})); }`);
-    await until(`!document.querySelector('textarea').closest('form').querySelector('button').disabled`);
-    await evaluate(`document.querySelector('textarea').closest('form').requestSubmit()`);
+    await click('scanner-manual-toggle');
+    await until(`document.querySelector('[data-testid="scanner-code-input"]')`);
+    await evaluate(`{ const input=document.querySelector('[data-testid="scanner-code-input"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(code.repeat(64))}); input.dispatchEvent(new Event('input',{bubbles:true})); }`);
+    await until(`!document.querySelector('[data-testid="scanner-code-input"]').closest('form').querySelector('button').disabled`);
+    await evaluate(`document.querySelector('[data-testid="scanner-code-input"]').closest('form').requestSubmit()`);
     await until(`document.body.textContent.includes(${JSON.stringify(message)})`);
+    await until(`!document.querySelector('[data-testid="scanner-code-input"]') && document.querySelector('[data-testid="scanner-next"]') && !document.querySelector('main [aria-label="Back"]').disabled`);
+    await evaluate(`document.querySelector('main [aria-label="Back"]').click()`);
+    await until(`document.querySelector('[data-testid="scanner-manual-toggle"]')`);
   };
-  await evaluate(`document.querySelector('details').open=true`);
-  await scan('a', 'Valid ticket');
-  await scan('a', 'Ticket already');
-  await scan('z', 'The ticket is invalid');
+  await scan('a', 'Access granted');
+  await scan('a', 'Already scanned');
+  await scan('c', 'Code not recognized');
   assert.equal(await evaluate('window.__qa.accepted.length'), 1);
   console.log('PASS Next scanner online validation, duplicate and invalid ticket');
+  await evaluate(`document.querySelector('main details').open=true`);
   await press('Prepare offline');
   await until(`document.body.textContent.includes('Offline package ready with 2 tickets.')`);
   await evaluate(`window.__qa.offline=true;window.dispatchEvent(new Event('offline'))`);

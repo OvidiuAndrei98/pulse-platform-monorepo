@@ -3,7 +3,7 @@ import { AccessibilityInfo, Platform, Pressable, StyleSheet, View, useWindowDime
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, runOnJS, runOnUI, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { carouselAxis, carouselCardTap, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_CARD_SETTLE_LIMIT, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
+import { createCarouselCatalogue, carouselAxis, carouselCardTap, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation, MAP_CARD_GAP, MAP_CARD_MAX_VIEWPORT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_CARD_SETTLE_LIMIT, MAP_PILL_HEIGHT, MAP_RAIL_SPRING } from '@packages/app-core/events/map/carouselGestures';
 import { continuousCornerPath } from '@packages/app-core/navigation/continuousCornerPath';
 import { attachMapCarouselPointer, type MapCarouselPointerCallbacks } from '@packages/browser-core/maps/carouselPointer';
 import { formatDate, type Event } from '../data/events';
@@ -31,7 +31,7 @@ const webGlass = {
 type DragOrigin = { progress: number; position: number; target: number };
 type Axis = ReturnType<typeof carouselAxis>;
 
-export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision, onCollapsed, onSelect, onOpen }: MapCarouselProps) {
+export function MapEventsCarousel({ events: incoming, activeIndex: requested, filterKey, width, bottom, insetLeft, insetRight, height, initiallyCollapsed, pinRevision, generalCount, onClosed, onCollapsed, onSelect, onOpen }: MapCarouselProps) {
   const { copy, language } = usePreferences('copy');
   const reduced = useReducedMotionPreference();
   const [solid, setSolid] = useState(false);
@@ -58,7 +58,7 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   const viewport = Number.isFinite(availableWidth) ? clampCarousel(availableWidth, 1, MAP_CARD_MAX_VIEWPORT) : 1;
   const cardWidth = Math.max(1, viewport - 2 * MAP_CARD_PADDING);
   const stride = cardWidth + MAP_CARD_GAP;
-  const label = copy('eventMap.resultCount', { count: events.length });
+  const label = copy('eventMap.resultCount', { count: generalCount ?? incoming.length });
   const [labelWidth, setLabelWidth] = useState(148);
   const pillWidth = Math.min(cardWidth, labelWidth);
   const pillHeight = Math.max(MAP_PILL_HEIGHT, 22 + 20 * fontScale);
@@ -67,15 +67,15 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   const presentation = useDerivedValue(() => mapCardPresentation(progress.value, cardWidth, height, pillWidth, pillHeight, reduced));
   const target = useSharedValue(Number(!initiallyCollapsed));
   const targetRevision = useSharedValue(0);
-  const position = useSharedValue(activeIndex);
-  const focal = useSharedValue(activeIndex);
-  const railTarget = useSharedValue(activeIndex);
+  const position = useSharedValue(requested);
+  const focal = useSharedValue(requested);
+  const railTarget = useSharedValue(requested);
   const railManual = useSharedValue(false);
   const live = useSharedValue(true);
   const mounted = useRef(true);
   const revision = useSharedValue(0);
   const axis = useSharedValue<'vertical' | 'horizontal' | 'ignored' | null>(null);
-  const start = useSharedValue({ position: activeIndex, progress: Number(!initiallyCollapsed), target: Number(!initiallyCollapsed) });
+  const start = useSharedValue({ position: requested, progress: Number(!initiallyCollapsed), target: Number(!initiallyCollapsed) });
   const ignorePress = useSharedValue(false);
   const toggle = useRef<ViewInstance>(null);
   const root = useRef<ViewInstance>(null);
@@ -83,6 +83,13 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
   const cardHasKeyboardFocus = useRef(false);
   const restoreCardFocus = useRef(false);
   const restoreAccessibilityFocus = useRef(false);
+  const [catalogue] = useState(() => createCarouselCatalogue<Event>());
+  const [, refreshCatalogue] = useState(0);
+  const tracks=useMemo(()=>({axis,progress,target,railTarget,position}),[axis,progress,target,railTarget,position]);
+  const {events,activeIndex}=catalogue.read(incoming,requested,pinRevision,filterKey,()=>carouselMoving(tracks));
+  const publishIdle=useCallback(()=>{
+    if(mounted.current && catalogue.pending)refreshCatalogue(v=>v+1);
+  },[catalogue]);
   const order = useMemo(() => events.map(event => event.id), [events]);
   const orderKey = order.join(',');
   const last = order.length - 1;
@@ -112,8 +119,8 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
       if (traceMapTransitions) trace('dispose', {});
     };
   }, [live, progress, position, trace]);
-  const latest = useRef({ orderKey, order, onSelect, onCollapsed, onOpen, events });
-  latest.current = { orderKey, order, onSelect, onCollapsed, onOpen, events };
+  const latest = useRef({ orderKey, order, onSelect, onCollapsed, onClosed, pinRevision, onOpen, events });
+  latest.current = { orderKey, order, onSelect, onCollapsed, onClosed, pinRevision, onOpen, events };
   const openEvent = useCallback((index: number, id: string) => {
     const current = latest.current;
     const event = current.events[index];
@@ -124,6 +131,9 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
     const id = current.order[index];
     if (mounted.current && token === revision.value && version === current.orderKey && id) current.onSelect(id, true);
   }, [revision]);
+  const publishClosed=useCallback((token:number,revision:number)=>{
+    if(mounted.current && target.value===0 && token===targetRevision.value && latest.current.pinRevision===revision)latest.current.onClosed?.(revision);
+  },[target,targetRevision]);
   const publishTarget = useCallback((next: number, token: number) => {
     if (!mounted.current || token !== targetRevision.value) return;
     if (isWeb && next === 1 && (toggle.current as unknown as HTMLElement | null)?.matches(':focus-visible')) restoreCardFocus.current = true;
@@ -153,19 +163,21 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
     if (!carouselNeedsSettle(progress.value, next)) {
       cancelAnimation(progress);
       progress.value = next;
+      if(next===0)runOnJS(publishClosed)(targetRevision.value,synced.value.pinRevision);
       return;
     }
-    const transition = targetRevision.value;
+    const transition = targetRevision.value, pin=synced.value.pinRevision;
     const eventId = synced.value.order[synced.value.activeIndex];
     if (traceMapTransitions) runOnJS(trace)('morph-start', { transition, source, eventId, next, progress: progress.value, velocity });
     const finish = (finished?: boolean) => {
       'worklet';
+      if(finished && next===0 && live.value)runOnJS(publishClosed)(transition,pin);
       if (traceMapTransitions) runOnJS(trace)(finished ? 'morph-complete' : 'morph-cancel', { transition, eventId, next, progress: progress.value });
     };
     progress.value = reduced ? withTiming(next, { duration: 85 }, finish) : withSpring(next, {
       ...carouselPresentationSpring(next, velocity), overshootClamping: next === 0,
     }, finish);
-  }, [target, targetRevision, progress, reduced, publishTarget, live, synced, trace]);
+  }, [target, targetRevision, progress, reduced, publishTarget, publishClosed, live, synced, trace]);
   const settle = useCallback((index: number, velocity = 0, notify = true) => {
     'worklet';
     if (!live.value || !Number.isInteger(index) || index < 0 || index > last) return;
@@ -355,6 +367,7 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
 
   const module = <View ref={root} collapsable={false} pointerEvents="box-none" testID="map-events-tray"
       style={[styles.tray, { width: viewport, left: insetLeft + (width - insetLeft - insetRight - viewport) / 2, bottom: bottom - MAP_CAROUSEL_SHADOW_SPACE, height: height + Math.ceil(height * MAP_CARD_SETTLE_LIMIT) + 2 * MAP_CAROUSEL_SHADOW_SPACE }]}>
+      {catalogue.pending && <FlushCatalogue tracks={tracks} onIdle={publishIdle}/>}
       <View pointerEvents="box-none" testID="map-events-stage" style={styles.stage}>
       <Animated.View pointerEvents="none" aria-hidden style={[styles.materialFrame, corner, materialFrame]}>
         <Animated.View testID="map-carousel-shadow" pointerEvents="none" aria-hidden style={[styles.shadow, corner, materialShadow]} />
@@ -389,6 +402,25 @@ export function MapEventsCarousel({ events, activeIndex, width, bottom, insetLef
       </View>
     </View>;
   return isWeb ? module : <GestureDetector gesture={pan}>{module}</GestureDetector>;
+}
+
+type Tracks = {
+  axis: SharedValue<'vertical' | 'horizontal' | 'ignored' | null>;
+  progress: SharedValue<number>; target: SharedValue<number>;
+  railTarget: SharedValue<number>; position: SharedValue<number>;
+};
+function carouselMoving(tracks: Tracks) {
+  'worklet';
+  return tracks.axis.value === 'vertical' || tracks.axis.value === 'horizontal' ||
+    tracks.progress.value !== tracks.target.value ||
+    (tracks.railTarget.value >= 0 && tracks.position.value !== tracks.railTarget.value);
+}
+// This observer only exists during a deferred catalogue replacement.
+function FlushCatalogue({tracks, onIdle}: {tracks: Tracks; onIdle: () => void}) {
+  useAnimatedReaction(() => !carouselMoving(tracks), (idle, previous) => {
+    if (idle && !previous) runOnJS(onIdle)();
+  });
+  return null;
 }
 
 function MapCard({ event, index, selected, progress, presentation, position, focal, height, cardWidth, stride, collapsed, language, label, previousLabel, nextLabel, hideLabel, hasPrevious, hasNext, onOpen, onHide, onStep, onKeyboardFocus }: {

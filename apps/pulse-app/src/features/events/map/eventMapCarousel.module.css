@@ -155,6 +155,6 @@
 .measure { position: absolute; visibility: hidden; width: max-content; }
 .label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .label > svg { flex: none; }
-@media (min-width: 1024px) { .tray { display: none; } }
+@media (min-width: 1024px) { .tray { bottom: 16px; } }
 
 .live { color:#fff; font-weight:600; }

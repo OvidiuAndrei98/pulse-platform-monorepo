@@ -70,5 +70,7 @@ type EditEventRequest struct {
 	PublishAt                  *string               `json:"publishAt,omitempty"`
 	BannerURL                  *string               `json:"bannerUrl,omitempty"`
 	TicketTypes                []EditTicketTypeInput `json:"ticketTypes"`
+	TicketTypesRevision        string                `json:"ticketTypesRevision"`
+	RemovedTicketTypeIDs       []string              `json:"removedTicketTypeIds"`
 	Lineup                     *[]ArtistInput        `json:"lineup"`
 }

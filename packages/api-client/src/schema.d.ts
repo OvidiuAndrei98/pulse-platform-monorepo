@@ -1023,6 +1023,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/ticket-validation/events/{id}/tickets/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Admission roster for the owner and assigned staff. Search by holder or exact code. No credentials in URLs or results. */
+        post: operations["TicketValidationOperations_searchValidationTickets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard/ticket-validation/events/{id}/tickets/validate": {
         parameters: {
             query?: never;
@@ -1033,6 +1050,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["TicketValidationOperations_validateTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/ticket-validation/events/{id}/tickets/validate-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Online admission by short code. Uses the same single-use validation as QR scans. */
+        post: operations["TicketValidationOperations_validateManualTicket"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2807,6 +2841,8 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             ticketTypes: components["schemas"]["TicketTypeResponse"][];
+            /** @description Organizer views only. Echo this opaque configuration revision when editing. Inventory holds are checked separately under lock. */
+            ticketTypesRevision?: string;
             lineup: components["schemas"]["Artist"][];
             stats: components["schemas"]["EventStatsResponse"];
         };
@@ -3873,6 +3909,27 @@ export interface components {
         SyncOfflineTicketScansResponse: {
             results: components["schemas"]["OfflineTicketSyncResult"][];
         };
+        TicketRegistryItem: {
+            ticketId: string;
+            ticketType: string;
+            holder: string;
+            /** Format: date-time */
+            validatedAt?: string;
+        };
+        TicketRegistryRequest: {
+            query?: string;
+            /** Format: int32 */
+            limit?: number;
+            cursor?: string;
+        };
+        TicketRegistryResponse: {
+            /** Format: int32 */
+            totalTickets: number;
+            /** Format: int32 */
+            totalScanned: number;
+            tickets: components["schemas"]["TicketRegistryItem"][];
+            nextCursor?: string;
+        };
         TicketTransfer: {
             /** @enum {string} */
             blockedReason?: "offline_snapshot" | "event_started";
@@ -3907,6 +3964,7 @@ export interface components {
         TicketValidationResponse: {
             /** @enum {string} */
             status: "valid" | "already_validated";
+            holder?: string;
             ticketId: string;
             ticketType: string;
             eventTitle: string;
@@ -3919,7 +3977,7 @@ export interface components {
             viewerKey: string;
         };
         UpdateEventPayload: {
-            id: string;
+            id?: string;
             title: string;
             description?: string;
             category: string;
@@ -3945,6 +4003,10 @@ export interface components {
             /** Format: date-time */
             publishAt?: string;
             ticketTypes?: components["schemas"]["UpdateTicketTypePayload"][];
+            /** @description Revision read from the organizer event. A stale revision rejects the entire edit with HTTP 409. */
+            ticketTypesRevision?: string;
+            /** @description Explicit removals require a matching revision and unused inventory. Omitting a ticket type never deletes it. */
+            removedTicketTypeIds?: string[];
             lineup?: components["schemas"]["ArtistInput"][];
         };
         UpdateEventRsvpPayload: {
@@ -3961,7 +4023,8 @@ export interface components {
             confirmImpact?: boolean;
         };
         UpdateTicketTypePayload: {
-            id: string;
+            /** @description Existing ID for edits. Omit only when adding a new type. */
+            id?: string;
             name: string;
             /** Format: int32 */
             priceRon: number;
@@ -3972,7 +4035,7 @@ export interface components {
             /** Format: date-time */
             endSales: string;
             description?: string;
-            eventId: string;
+            eventId?: string;
         };
         User: {
             id: string;
@@ -4066,6 +4129,8 @@ export interface components {
             orderId?: string;
             eventId: string;
             validationHash: string;
+            /** @description Online manual admission credential, visible only in the current holder's eligible ticket. */
+            manualCode?: string;
             isValidated: boolean;
             /** Format: date-time */
             validatedAt?: string;
@@ -4087,6 +4152,7 @@ export interface components {
         };
         ValidationEventResponse: {
             id: string;
+            bannerUrl?: string;
             title: string;
             /** Format: date-time */
             startTime: string;
@@ -4135,7 +4201,7 @@ export interface components {
         };
         WardrobeCommand: {
             /** @enum {string} */
-            action: "zone" | "staff" | "remove-staff" | "lookup" | "reserve" | "store" | "cancel" | "move" | "request-pickup" | "return" | "recover";
+            action: "zone" | "staff" | "remove-staff" | "lookup" | "reserve" | "store" | "cancel" | "move" | "request-pickup" | "cancel-pickup" | "return" | "recover";
             code?: string;
             zoneId?: string;
             depositId?: string;
@@ -4200,6 +4266,11 @@ export interface components {
             endTime?: string;
             status?: string;
             location?: string;
+            bannerUrl?: string;
+            /** Format: int64 */
+            occupiedCount?: number;
+            /** Format: int64 */
+            storedItems?: number;
         };
         WardrobeItems: {
             /** Format: int32 */
@@ -4224,6 +4295,8 @@ export interface components {
             unclaimedCount: number;
             /** Format: int64 */
             unclaimedItems: number;
+            /** Format: int64 */
+            storedItems?: number;
             zones: components["schemas"]["WardrobeZone"][];
             staff: components["schemas"]["WardrobeStaff"][];
             deposits: components["schemas"]["WardrobeDeposit"][];
@@ -4852,7 +4925,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateEventPayload"];
+                "application/json": components["schemas"]["UpdateEventPayload"];
             };
         };
         responses: {
@@ -6053,6 +6126,95 @@ export interface operations {
             };
         };
     };
+    TicketValidationOperations_searchValidationTickets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketRegistryRequest"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketRegistryResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     TicketValidationOperations_validateTicket: {
         parameters: {
             query?: never;
@@ -6099,6 +6261,97 @@ export interface operations {
             };
             /** @description Server error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    TicketValidationOperations_validateManualTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

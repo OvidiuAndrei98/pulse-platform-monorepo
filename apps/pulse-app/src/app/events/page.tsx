@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { DiscoveryToolbar } from '@/features/events/filters/DiscoveryToolbar';
 import { useDebouncedDiscoverySearch } from '@/features/events/useDebouncedDiscoverySearch';
 import { useActivePromotions } from "@/features/promotions/useActivePromotions";
-import { activeDiscoveryStart, discoveryLocationQuery, productToday, eventMatchesSearch, eventWithinDistance, resetDiscoveryFilters } from '@packages/app-core/events/discoveryFilters';
+import { mapFilterKey, activeDiscoveryStart, discoveryLocationQuery, productToday, eventMatchesSearch, eventWithinDistance, resetDiscoveryFilters } from '@packages/app-core/events/discoveryFilters';
 import { Event, PromotedEvent, PublicEventsService } from "@/core/DataProvider";
 import {
   cityCenters,
@@ -204,7 +204,7 @@ function EventsPageContent() {
       <div className="relative flex h-full flex-col">
         {/* Keep the toolbar in the same page flow, including native safe-area spacing. */}
         <div className="app-page-gutter pointer-events-none relative z-30 mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-start justify-between gap-3 pt-[max(1.5rem,var(--native-safe-top))] sm:items-center md:pt-8">
-          <div className="pointer-events-auto w-full min-w-0">
+          <div data-map-obstacle className="pointer-events-auto w-full min-w-0">
             <DiscoveryToolbar filters={filters} onChange={setFilters} view={view} onViewChange={setView} distanceReady={!!userLocation} center={radiusCenter}/>
             {shortcut && <button type="button" className="mt-2 rounded-full bg-[#242126] px-4 py-2 text-sm" onClick={clearShortcut}
               aria-label={t("events.resetFilters")}>{shortcut.city} · {shortcut.kind === "genre" ? filters.categories.map(genre => t(filterOptionLabel(genre))).join(", ") : t(sectionLabels[shortcut.kind])}
@@ -266,7 +266,7 @@ function EventsPageContent() {
                 {eventsLoading ? <RequestProgress label={t("feedback.updatingEvents")} className="rounded-2xl border border-white/10 bg-[#141414] p-4 shadow-lg" /> : <RequestError onRetry={retry} />}
               </div>
             )}
-            <EventsMapLayout
+            <EventsMapLayout filterKey={mapFilterKey(filters,search,shortcut)}
               events={eventsLoading ? [] : displayedEvents}
               loading={eventsLoading}
               distanceKm={filters.distance || 15}

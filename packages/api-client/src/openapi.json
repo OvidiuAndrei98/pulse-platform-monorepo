@@ -728,7 +728,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateEventPayload"
+                "$ref": "#/components/schemas/UpdateEventPayload"
               }
             }
           }
@@ -2258,6 +2258,114 @@
         }
       }
     },
+    "/dashboard/ticket-validation/events/{id}/tickets/search": {
+      "post": {
+        "operationId": "TicketValidationOperations_searchValidationTickets",
+        "description": "Admission roster for the owner and assigned staff. Search by holder or exact code. No credentials in URLs or results.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketRegistryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketRegistryRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboard/ticket-validation/events/{id}/tickets/validate": {
       "post": {
         "operationId": "TicketValidationOperations_validateTicket",
@@ -2326,6 +2434,123 @@
                 },
                 "required": [
                   "validationHash"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboard/ticket-validation/events/{id}/tickets/validate-code": {
+      "post": {
+        "operationId": "TicketValidationOperations_validateManualTicket",
+        "description": "Online admission by short code. Uses the same single-use validation as QR scans.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 24
+                  }
+                },
+                "required": [
+                  "code"
                 ]
               }
             }
@@ -7956,6 +8181,10 @@
               "$ref": "#/components/schemas/TicketTypeResponse"
             }
           },
+          "ticketTypesRevision": {
+            "type": "string",
+            "description": "Organizer views only. Echo this opaque configuration revision when editing. Inventory holds are checked separately under lock."
+          },
           "lineup": {
             "type": "array",
             "items": {
@@ -11659,6 +11888,75 @@
           }
         }
       },
+      "TicketRegistryItem": {
+        "type": "object",
+        "required": [
+          "ticketId",
+          "ticketType",
+          "holder"
+        ],
+        "properties": {
+          "ticketId": {
+            "type": "string"
+          },
+          "ticketType": {
+            "type": "string"
+          },
+          "holder": {
+            "type": "string"
+          },
+          "validatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TicketRegistryRequest": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 36
+          }
+        }
+      },
+      "TicketRegistryResponse": {
+        "type": "object",
+        "required": [
+          "totalTickets",
+          "totalScanned",
+          "tickets"
+        ],
+        "properties": {
+          "totalTickets": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalScanned": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketRegistryItem"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
       "TicketTransfer": {
         "type": "object",
         "required": [
@@ -11780,6 +12078,9 @@
               "already_validated"
             ]
           },
+          "holder": {
+            "type": "string"
+          },
           "ticketId": {
             "type": "string"
           },
@@ -11817,7 +12118,6 @@
       "UpdateEventPayload": {
         "type": "object",
         "required": [
-          "id",
           "title",
           "category",
           "googlePlaceId",
@@ -11906,6 +12206,17 @@
               "$ref": "#/components/schemas/UpdateTicketTypePayload"
             }
           },
+          "ticketTypesRevision": {
+            "type": "string",
+            "description": "Revision read from the organizer event. A stale revision rejects the entire edit with HTTP 409."
+          },
+          "removedTicketTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Explicit removals require a matching revision and unused inventory. Omitting a ticket type never deletes it."
+          },
           "lineup": {
             "type": "array",
             "items": {
@@ -11963,17 +12274,16 @@
       "UpdateTicketTypePayload": {
         "type": "object",
         "required": [
-          "id",
           "name",
           "priceRon",
           "capacity",
           "startSales",
-          "endSales",
-          "eventId"
+          "endSales"
         ],
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Existing ID for edits. Omit only when adding a new type."
           },
           "name": {
             "type": "string"
@@ -12275,6 +12585,10 @@
           "validationHash": {
             "type": "string"
           },
+          "manualCode": {
+            "type": "string",
+            "description": "Online manual admission credential, visible only in the current holder's eligible ticket."
+          },
           "isValidated": {
             "type": "boolean"
           },
@@ -12338,6 +12652,9 @@
         ],
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "bannerUrl": {
             "type": "string"
           },
           "title": {
@@ -12509,6 +12826,7 @@
               "cancel",
               "move",
               "request-pickup",
+              "cancel-pickup",
               "return",
               "recover"
             ]
@@ -12734,6 +13052,17 @@
           },
           "location": {
             "type": "string"
+          },
+          "bannerUrl": {
+            "type": "string"
+          },
+          "occupiedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storedItems": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -12818,6 +13147,10 @@
             "format": "int64"
           },
           "unclaimedItems": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storedItems": {
             "type": "integer",
             "format": "int64"
           },

@@ -2,6 +2,7 @@ import type { components } from "@packages/api-client/schema";
 import type { createHttp } from "../data/http";
 import { isEventId } from "../data/events";
 import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
+import { stockFloor } from "@packages/app-core/events/ticketInventory";
 export { promotionDates } from "@packages/app-core/promotions/promotionDates";
 
 type Schema = components["schemas"];
@@ -12,6 +13,8 @@ export type EventDraft = Omit<
   "status" | "ticketTypes" | "lineup"
 > & {
   status: string;
+  ticketTypesRevision?: string;
+  removedTicketTypeIds?: string[];
   ticketTypes?: Array<
     Schema["CreateTicketTypePayload"] & { id?: string; ticketsSold?: number }
   >;
@@ -50,12 +53,15 @@ export function draftFromEvent(
       ? (event.vatPercentage as 0 | 11 | 21)
       : undefined,
     status: template ? "draft" : event.status,
+    ticketTypesRevision: template ? undefined : event.ticketTypesRevision,
+    removedTicketTypeIds: [],
     startTime: template ? "" : formatToDatetimeLocal(event.startTime),
     endTime: template ? "" : formatToDatetimeLocal(event.endTime),
     publishAt: template ? "" : formatToDatetimeLocal(event.publishAt),
     ticketTypes: (event.ticketTypes ?? []).map((ticket) => ({
       ...ticket,
       id: template ? undefined : ticket.id,
+      ticketsSold: template ? undefined : ticket.ticketsSold,
       startSales: template ? "" : formatToDatetimeLocal(ticket.startSales),
       endSales: template ? "" : formatToDatetimeLocal(ticket.endSales),
     })),
@@ -108,7 +114,9 @@ export function eventErrors(
   if (d.bannerUrl && !validHttps(d.bannerUrl))
     errors.bannerUrl = "formValidation.invalidUrl";
   if (d.externalTicketUrl) {
-    if (!validHttps(d.externalTicketUrl))
+    if (d.ticketTypes?.some(t => t.id) || d.removedTicketTypeIds?.length)
+      errors.externalTicketUrl = "ticketForm.externalLocked";
+    else if (!validHttps(d.externalTicketUrl) || d.externalTicketUrl.length > 2048)
       errors.externalTicketUrl = "ticketForm.externalUrlRequired";
   } else {
     if (![0, 11, 21].includes(d.vatPercentage as number))
@@ -116,10 +124,12 @@ export function eventErrors(
     for (const [i, t] of (d.ticketTypes ?? []).entries()) {
       if (
         t.name.trim().length < 2 ||
-        !Number.isFinite(t.priceRon) ||
+        !Number.isInteger(t.priceRon) ||
+        t.priceRon > 2147483647 ||
         t.priceRon < 0 ||
         !Number.isInteger(t.capacity) ||
-        t.capacity < 1 ||
+        t.capacity > 2147483647 ||
+        t.capacity < stockFloor(t) ||
         (t.description?.length ?? 0) > 1000 ||
         !Number.isFinite(Date.parse(t.startSales)) ||
         !(Date.parse(t.endSales) > Date.parse(t.startSales))
@@ -139,7 +149,7 @@ export function eventErrors(
 export function eventPayload(
   d: EventDraft,
   now = Date.now(),
-): Schema["CreateEventPayload"] {
+): Schema["UpdateEventPayload"] {
   if (Object.keys(eventErrors(d, now)).length) throw new Error("Invalid event");
   const iso = (value: string) => new Date(value).toISOString();
   return {
@@ -161,6 +171,10 @@ export function eventPayload(
     vatPercentage: d.externalTicketUrl ? undefined : d.vatPercentage,
     organizerAbsorbsServiceFee:
       !d.externalTicketUrl && d.organizerAbsorbsServiceFee,
+    ...(d.ticketTypesRevision && {
+      ticketTypesRevision: d.ticketTypesRevision,
+      removedTicketTypeIds: d.removedTicketTypeIds,
+    }),
     ticketTypes: d.externalTicketUrl
       ? []
       : (d.ticketTypes ?? []).map((t) => ({

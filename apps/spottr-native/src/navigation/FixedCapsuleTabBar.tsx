@@ -31,8 +31,8 @@ const FixedTabIndicator = React.memo(function FixedTabIndicator({ motion, blobWi
   </Animated.View>;
 });
 
-const FixedTabIcon = React.memo(function FixedTabIcon({ motion, name, index, active, center, width, offset }: {
-  motion: SharedValue<TabMotionState>; name: string; index: number; active: boolean;
+const FixedTabIcon = React.memo(function FixedTabIcon({ icon, motion, name, index, active, center, width, offset }: {
+  icon?: React.ReactNode; motion: SharedValue<TabMotionState>; name: string; index: number; active: boolean;
   center: number; width: number; offset: number;
 }) {
   const impactStyle = useAnimatedStyle(() => {
@@ -45,7 +45,7 @@ const FixedTabIcon = React.memo(function FixedTabIcon({ motion, name, index, act
     return { transform: [{ translateX: offset + 0.15 * displacement / scale }] };
   });
   return <Animated.View testID={`tab-icon-${name}`} pointerEvents="none" style={impactStyle}>
-    <TabBarIcon index={index} active={active} size={26} color="white" strokeWidth={2} />
+    {icon ?? <TabBarIcon index={index} active={active} size={26} color="white" strokeWidth={2} />}
   </Animated.View>;
 });
 
@@ -58,7 +58,7 @@ function resistedPosition(value: number, limit: number) {
 }
 
 /** One glass navbar for Expo Go and installed builds; gestures stay on the UI thread. */
-export function FixedCapsuleTabBar({ state, navigation, insets, activeIndex = state.index, onSelectTab, indicatorMotion, interactionEnabled = true }: NativeTabBarProps) {
+export function FixedCapsuleTabBar({ state, navigation, artwork, insets, activeIndex = state.index, onSelectTab, indicatorMotion, interactionEnabled = true }: NativeTabBarProps) {
   const { copy } = usePreferences('copy');
   const reducedMotion = useReducedMotionPreference();
   const [width, measure] = useState(0);
@@ -173,7 +173,7 @@ export function FixedCapsuleTabBar({ state, navigation, insets, activeIndex = st
     if (!route) return;
     let accepted = true;
     if (onSelectTab) accepted = onSelectTab(route.name, gestureId) !== false;
-    else {
+    else if (navigation) {
       const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
       accepted = !event.defaultPrevented;
       if (index !== activeIndex && accepted) navigation.navigate(route.name, route.params);
@@ -289,13 +289,13 @@ export function FixedCapsuleTabBar({ state, navigation, insets, activeIndex = st
                 {/* Account changes reset the Profile screen's route key, not
                     its physical button or recognizer in this persistent bar. */}
                 {state.routes.map((route, index) => <GestureDetector key={route.name} gesture={taps[index]!}>
-                  <View collapsable={false} testID={`tab-${route.name}`} accessible
-                  accessibilityRole="tab" accessibilityLabel={copy(labels[index] ?? 'nav.home')}
+                  <View collapsable={false} testID={artwork?.[index]?.testID ?? `tab-${route.name}`} accessible
+                  accessibilityRole="tab" accessibilityLabel={artwork?.[index]?.label ?? copy(labels[index] ?? 'nav.home')}
                   accessibilityState={{ selected: index === activeIndex }} style={[s.tab, itemWidth > 0 && { flex: 0, width: geometry.tabs[index]!.width }]}
                   onAccessibilityTap={() => select(index)}
                   accessibilityActions={[{ name: 'activate' }]}
                   onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'activate') select(index); }}>
-                  <FixedTabIcon motion={motion} name={route.name} index={index} active={index === activeIndex}
+                  <FixedTabIcon icon={artwork?.[index]?.icon} motion={motion} name={route.name} index={index} active={index === activeIndex}
                     center={itemWidth > 0 ? geometry.tabs[index]!.center : 0} width={barWidth}
                     offset={itemWidth > 0 ? geometry.tabs[index]!.iconOffset : 0} />
                   </View>

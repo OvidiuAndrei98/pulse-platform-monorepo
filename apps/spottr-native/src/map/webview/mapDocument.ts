@@ -1,10 +1,10 @@
 import { Map as LibreMap, Marker, AttributionControl, setWorkerUrl, type StyleSpecification } from 'maplibre-gl';
 import darkStyle from '@packages/app-core/events/map/openFreeMapDark.json';
-import { clusterEvents, clusterZoom, radialPositions, validCoordinate, type Coordinate } from '@packages/app-core/maps/geometry';
-import type { WebMapMessage, WebMapState } from './bridge';
-import { EVENT_MARKER_OFFSET_Y, CLUSTER_MARKER_OFFSET_Y } from '@packages/app-core/maps/eventPin';
+import { validCoordinate, type Coordinate } from '@packages/app-core/maps/geometry';
+import { mergeMapDocumentState, type WebMapMessage, type WebMapState } from './bridge';
+import { createDiscoveryScene, revealMapSelection } from '@packages/browser-core/maps/discoveryScene';
 import { isEventLive, nextLiveBoundary } from '@packages/app-core/events/live';
-import { installMapMarkerStyles, observeMapMarkerMotion, updateMapMarker } from '@packages/browser-core/maps/markers';
+import { installMapMarkerStyles } from '@packages/browser-core/maps/markers';
 
 declare const __SPOTTR_MAP_WORKER__: string;
 declare global { interface Window { ReactNativeWebView?: { postMessage(message: string): void } } }
@@ -14,13 +14,13 @@ const workerUrl = URL.createObjectURL(new Blob([__SPOTTR_MAP_WORKER__], { type: 
 setWorkerUrl(workerUrl);
 const markers = new Map<string, Marker>();
 let map: LibreMap | undefined, state: WebMapState | undefined;
-let selectedCoordinate: Coordinate | undefined, lastPoint = '', lastFocus = '';
+let lastPoint = '', lastFocus = '';
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
-let motion: ReturnType<typeof observeMapMarkerMotion> | undefined;
+let scene: ReturnType<typeof createDiscoveryScene<WebMapState['events'][number]>> | undefined;
 let liveTimer: ReturnType<typeof setTimeout> | undefined;
 function send(message: WebMapMessage) { window.ReactNativeWebView?.postMessage(JSON.stringify(message)); }
 function point() {
-  const position = map && selectedCoordinate && map.project([selectedCoordinate.longitude, selectedCoordinate.latitude]);
+  const position = scene?.selectedPoint();
   const next = position ? { x: position.x, y: position.y } : null;
   // Avoid bridging the same selection point on every idle render.
   const key = JSON.stringify(next);
@@ -28,42 +28,11 @@ function point() {
 }
 function render() {
   if (!map || !state) return;
-  const level = map.getZoom(), keep = new Set<string>();
+  const keep = new Set<string>();
   host.dataset.pinMotion = String(state.pinMotionActive !== false && !state.reducedMotion && !document.hidden);
   host.dataset.pinReduced = String(state.reducedMotion);
-  selectedCoordinate = undefined;
-  const now=Date.now(),events=state.events;
-  const live=(event: typeof events[number])=>event.startTime!==undefined||event.endTime!==undefined?isEventLive(event,now):event.live;
-  const marker=(key:string,coordinate:Coordinate,title:string,selected:boolean,count?:number,liveCount=0)=>{
-    keep.add(key);let item=markers.get(key);
-    if(!item){
-      const button=document.createElement('button');button.type='button';
-      updateMapMarker(button,{count,liveCount,selected,label:title});
-      item=new Marker({element:button,anchor:'center',offset:[0,count?CLUSTER_MARKER_OFFSET_Y:EVENT_MARKER_OFFSET_Y],pitchAlignment:'viewport',rotationAlignment:'viewport'})
-        .setLngLat([coordinate.longitude,coordinate.latitude]).addTo(map!);
-      markers.set(key,item);motion?.observe(button);
-    }
-    const button=item.getElement() as HTMLButtonElement;
-    updateMapMarker(button,{count,liveCount,selected,label:title});
-    button.dataset.testid=count?'map-cluster-'+count:'map-pin-'+key;button.style.zIndex=selected?'10':'1';
-    item.setLngLat([coordinate.longitude,coordinate.latitude]);return button;
-  };
-  for(const cluster of clusterEvents(events,level+1)){
-    if(cluster.events.length>1&&level<=17){
-      const count=cluster.events.length,liveCount=cluster.events.filter(live).length;
-      const label=liveCount?(state.clusterLiveLabel??'{count} events, {liveCount} live'):state.clusterLabel;
-      const button=marker('cluster:'+cluster.key,cluster,label.replace('{count}',String(count)).replace('{liveCount}',String(liveCount)),false,count,liveCount);
-      button.onclick=click=>{click.stopPropagation();map!.flyTo({center:[cluster.longitude,cluster.latitude],zoom:clusterZoom(cluster,map!.getZoom()),duration:state!.reducedMotion?0:450});};
-      continue;
-    }
-    const rows=cluster.events.length===1?[{event:cluster.events[0]!,coordinate:cluster}]:radialPositions(cluster,level+1);
-    for(const {event,coordinate} of rows){
-      const selected=state.selected===event.id,eventLive=live(event);
-      if(selected)selectedCoordinate=coordinate;
-      const button=marker(event.id,coordinate,event.title+(eventLive?', '+(state.liveLabel??'live'):''),selected,undefined,Number(eventLive));
-      button.onclick=click=>{click.stopPropagation();send({type:'select',id:event.id});};
-    }
-  }
+  scene?.draw();
+  const events=state.events;
   if(liveTimer)clearTimeout(liveTimer);
   if(state.pinMotionActive!==false&&!document.hidden)liveTimer=setTimeout(render,Math.max(1,nextLiveBoundary(events,Date.now())-Date.now()+1));
   if (validCoordinate(state.location)) {
@@ -76,19 +45,25 @@ function render() {
     }
     item.setLngLat([state.location.longitude, state.location.latitude]);
   }
-  for (const [key, item] of markers) if (!keep.has(key)) { motion?.unobserve(item.getElement()); item.remove(); markers.delete(key); }
+  for (const [key, item] of markers) if (!keep.has(key)) { item.remove(); markers.delete(key); }
   const attribution = host.querySelector<HTMLElement>('.maplibregl-ctrl-bottom-right');
   if (attribution) attribution.style.bottom = `${state.attributionBottom}px`;
   host.setAttribute('aria-label', state.label);
   point();
 }
 function focus() {
-  if (!map || !state?.focus) return false;
+  if (!map || !state?.focus) {lastFocus='';return false;}
   const key = JSON.stringify(state.focus);
   if (key === lastFocus) return false;
   const event = state.events.find(event => event.id === state!.focus!.id);
   if (!event) return false;
   lastFocus = key;
+  if(state.focus.visibleOnly){
+    const group=scene?.selected();
+    if(group?.events.length!==1 || group.sites[0]!.displaySlot===null || group.events[0]!.id!==event.id)
+      revealMapSelection(map,host,[event.longitude,event.latitude],state.layoutBottom??state.attributionBottom,state.reducedMotion,scene?.selectedPoint());
+    return true;
+  }
   map.flyTo({ center: [event.longitude, event.latitude], zoom: Math.max(18, map.getZoom()), pitch: 50,
     padding: { top: Math.min(80, host.clientHeight * .12), right: 36, left: 36,
       bottom: Math.max(0, Math.min(state.attributionBottom + 24, host.clientHeight - 80)) },
@@ -105,14 +80,26 @@ function viewport() {
 }
 function create() {
   try {
-    installMapMarkerStyles();motion=observeMapMarkerMotion(host,()=>state?.pinMotionActive!==false&&!state?.reducedMotion);
+    installMapMarkerStyles();
     map = new LibreMap({ container: host, style: darkStyle as unknown as StyleSpecification,
       center: [state!.center.longitude, state!.center.latitude], zoom: state!.zoom, pitch: 45,
       minZoom: 3, maxZoom: 20, maxPitch: 60, attributionControl: false,
       canvasContextAttributes: { antialias: true } });
+    scene=createDiscoveryScene(map,host,()=>{
+      const p=state!, now=Date.now();
+      return {events:p.events,scope:p.scope,slotContext:p.slotContext,selected:p.selected,reduced:p.reducedMotion,bottom:p.layoutBottom??p.attributionBottom,obstacles:p.obstacles,
+        live:event=>event.startTime!==undefined||event.endTime!==undefined?isEventLive(event,now):event.live,
+        eventLabel:(title,live)=>title+(live?', '+(p.liveLabel??'live'):''),
+        clusterLabel:(count,live,venue)=>{
+          const template=live?(p.clusterLiveLabel??'{count} events, {liveCount} live'):(venue?p.venueCountLabel??p.clusterLabel:p.clusterLabel);
+          const action=venue?p.openVenueLabel:p.exploreGroupLabel;
+          return template.replace('{count}',String(count)).replace('{liveCount}',String(live))+(action?'. '+action:'');
+        },
+        select:id=>send({type:'select',id,scope:p.scope,dataRevision:p.dataRevision}), group:(ids,frontId)=>send({type:'group',ids,frontId,scope:p.scope,dataRevision:p.dataRevision})};
+    },()=>state?.pinMotionActive!==false&&!state?.reducedMotion);
     map.addControl(new AttributionControl({ compact: false }), 'bottom-right');
     map.on('move', point); map.on('moveend', viewport);
-    map.on('click', () => send({ type: 'select', id: null }));
+    map.on('click', () => send({ type: 'select', id: null, scope:state?.scope, dataRevision:state?.dataRevision }));
     map.on('load', () => { send({ type: 'error', failed: false }); render(); focus(); });
     map.on('error', event => {
       const sourceId = 'sourceId' in event ? event.sourceId : undefined;
@@ -130,9 +117,9 @@ function create() {
 }
 function receive(event: MessageEvent) {
   if (typeof event.data !== 'string') return;
-  let next: WebMapState;
-  try { next = JSON.parse(event.data); } catch { return; }
-  if (!next || !Array.isArray(next.events) || !validCoordinate(next.center) || !Number.isFinite(next.zoom)) return;
+  let next: WebMapState | null;
+  try { next = mergeMapDocumentState(state, JSON.parse(event.data)); } catch { return; }
+  if (!next) return;
   const previous = state;
   state = next;
   if (!map) { create(); return; }

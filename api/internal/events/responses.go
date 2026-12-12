@@ -68,6 +68,7 @@ type EventResponse struct {
 	IsLive                     bool                 `json:"isLive"`
 	CreatedAt                  time.Time            `json:"createdAt"`
 	TicketTypes                []TicketTypeResponse `json:"ticketTypes"`
+	TicketTypesRevision        string               `json:"ticketTypesRevision,omitempty"`
 	Lineup                     []ArtistResponse     `json:"lineup"`
 	Stats                      EventStatsResponse   `json:"stats"`
 }
@@ -251,6 +252,7 @@ func MapFromDBListEventsWithStats(row db.ListEventsWithStatsRow) EventResponse {
 		IsLive:                     common.PgBoolToBool(row.IsLive),
 		CreatedAt:                  row.CreatedAt.Time,
 		TicketTypes:                tickets,
+		TicketTypesRevision:        ticketTypesRevision(tickets, row.ExternalTicketUrl.String, row.OrganizerAbsorbsServiceFee, vatResponse(row.VatPercentage)),
 		Lineup:                     lineup,
 		Stats: EventStatsResponse{
 			TotalCheckIns:       row.TotalCheckIns,
@@ -348,6 +350,7 @@ func MapFromDBGetEventWithStats(row db.GetEventWithStatsRow) EventResponse {
 		IsLive:                     common.PgBoolToBool(row.IsLive),
 		CreatedAt:                  row.CreatedAt.Time,
 		TicketTypes:                tickets,
+		TicketTypesRevision:        ticketTypesRevision(tickets, row.ExternalTicketUrl.String, row.OrganizerAbsorbsServiceFee, vatResponse(row.VatPercentage)),
 		Lineup:                     lineup,
 		Stats: EventStatsResponse{
 			TotalCheckIns:       row.TotalCheckIns,

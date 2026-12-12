@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { useTranslation } from "react-i18next";
 import styles from "./BottomNav.module.css";
+import { isOrganizerWorkspacePath } from "@packages/app-core/navigation/organizerWorkspace";
 import { continuousCornerPath } from '@packages/app-core/navigation/continuousCornerPath';
 
 // Match the current iPhone artwork, including its filled selected icons.
@@ -27,6 +28,7 @@ function NavIcon({ index, active }: { index: number; active: boolean }) {
 
 export function BottomNavGate() {
   const pathname = usePathname();
+  if (pathname && isOrganizerWorkspacePath(pathname)) return null;
 
   if (pathname === "/login" || pathname === "/register") return null;
   if (pathname === "/wardrobe") return null;
@@ -79,7 +81,6 @@ function BottomNav() {
   const router = useRouter();
   const { isOrganizer } = useDataProvider();
   const { t } = useTranslation();
-  const clipId=useId();
   const items = mainTabs(isOrganizer).map(tab => ({ label: t(tab.label), url: tab.path }));
   const getCurrentIndexFromPath = () => Math.max(0, mainTabIndex(pathname ?? "/"));
 
@@ -131,6 +132,16 @@ function BottomNav() {
     }
   };
 
+  return <BottomNavSurface items={items} activeIndex={activeIndex} indicatorIndex={indicatorIndex} handleTabClick={handleTabClick} />;
+}
+
+export function BottomNavSurface({items, activeIndex, indicatorIndex, handleTabClick}: {
+  items: { label:string; url:string; testId?:string; icon?:React.ReactNode }[];
+  activeIndex:number;
+  indicatorIndex:number;
+  handleTabClick:(index:number, url:string)=>void;
+}) {
+  const clipId = useId();
   return (
     <div data-bottom-nav onDragStart={(event) => event.preventDefault()} className={styles.position}>
       <div data-bottom-nav-glass className={styles.glass}
@@ -149,6 +160,7 @@ function BottomNav() {
             return (
               <button
                 key={item.url}
+                data-testid={item.testId}
                 type="button"
                 draggable={false}
                 aria-label={item.label}
@@ -169,7 +181,7 @@ function BottomNav() {
                 }}
                 className={styles.tab}
               >
-                <NavIcon index={idx} active={isActive} />
+                {item.icon ?? <NavIcon index={idx} active={isActive} />}
               </button>
             );
           })}

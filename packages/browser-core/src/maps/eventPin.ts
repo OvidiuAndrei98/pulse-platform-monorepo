@@ -1,9 +1,9 @@
 import {
-  EVENT_MARKER_HEIGHT, EVENT_MARKER_BODY_CENTER_Y, LIVE_BADGE_BACKGROUND, CLUSTER_BACKGROUND,
+  MAP_MARKER_HIT_SIZE, LIVE_BADGE_BACKGROUND, CLUSTER_BACKGROUND,
   IOS_EVENT_PIN_AURA_BLUR_PT, IOS_EVENT_PIN_AURA_ORIGIN_Y, IOS_EVENT_PIN_CENTER_Y, IOS_EVENT_PIN_COLOR,
   IOS_EVENT_PIN_GLOW_RADIUS_X, IOS_EVENT_PIN_GLOW_RADIUS_Y, IOS_EVENT_PIN_GLOW_STOPS,
-  IOS_EVENT_PIN_HEIGHT, IOS_EVENT_PIN_HIT_SIZE, IOS_EVENT_PIN_OUTLINE_COLOR, IOS_EVENT_PIN_OUTLINE_STROKE,
-  IOS_EVENT_PIN_PATH, IOS_EVENT_PIN_SELECTED_HIT_SIZE, IOS_EVENT_PIN_SELECTED_SCALE, IOS_EVENT_PIN_SELECT_MS,
+  IOS_EVENT_PIN_HEIGHT, IOS_EVENT_PIN_OUTLINE_COLOR, IOS_EVENT_PIN_OUTLINE_STROKE,
+  IOS_EVENT_PIN_PATH, IOS_EVENT_PIN_SELECTED_SCALE, IOS_EVENT_PIN_SELECT_MS,
   IOS_EVENT_PIN_TIP_ORIGIN_Y, IOS_EVENT_PIN_VIEW_BOX, IOS_EVENT_PIN_WIDTH,
   LIVE_PIN_AURA_START_MS, LIVE_PIN_AURA_PEAK_MS, LIVE_PIN_AURA_END_MS, LIVE_PIN_AURA_PEAK,
   LIVE_PIN_GLOW_END_MS, LIVE_PIN_GLOW_INITIAL_SCALE, LIVE_PIN_GLOW_MAX_SCALE,
@@ -86,11 +86,10 @@ export const iosEventPinStyles = `
 .spottr-map-pin.spottr-ios-pin, .spottr-map-pin.spottr-ios-pin[data-selected="true"] {
   padding:0;border:0;background:transparent;box-shadow:none;overflow:visible;
 }
-.spottr-map-pin.spottr-ios-pin {width:${IOS_EVENT_PIN_HIT_SIZE}px;height:${EVENT_MARKER_HEIGHT}px}
-.spottr-map-pin.spottr-ios-pin[data-selected="true"] {width:${IOS_EVENT_PIN_SELECTED_HIT_SIZE}px;height:${EVENT_MARKER_HEIGHT}px}
+.spottr-map-pin.spottr-ios-pin, .spottr-map-pin.spottr-ios-pin[data-selected="true"] {width:44px;height:44px}
 .spottr-map-pin.spottr-ios-pin::after {content:none}
 .spottr-ios-pin-artwork {
-  position:absolute;left:50%;top:${EVENT_MARKER_BODY_CENTER_Y}px;margin-left:-${IOS_EVENT_PIN_WIDTH / 2}px;margin-top:-${IOS_EVENT_PIN_HEIGHT / 2}px;
+  position:absolute;left:50%;top:50%;margin-left:-${IOS_EVENT_PIN_WIDTH / 2}px;margin-top:-${IOS_EVENT_PIN_HEIGHT / 2}px;
   width:${IOS_EVENT_PIN_WIDTH}px;height:${IOS_EVENT_PIN_HEIGHT}px;pointer-events:none;overflow:visible;
   transform:scale(1);transform-origin:50% ${IOS_EVENT_PIN_TIP_ORIGIN_Y}px;
   transition:transform ${IOS_EVENT_PIN_SELECT_MS}ms ${scaleEase};
@@ -101,6 +100,7 @@ export const iosEventPinStyles = `
 }
 .spottr-ios-pin-aura {opacity:0;filter:blur(${IOS_EVENT_PIN_AURA_BLUR_PT}px);transform-origin:50% ${IOS_EVENT_PIN_AURA_ORIGIN_Y}px}
 .spottr-ios-pin-outline {z-index:1}
+.spottr-map-pin[data-selected="false"] .spottr-ios-pin-outline {visibility:hidden}
 .spottr-ios-pin-glow-core {opacity:0;transform-box:view-box;transform-origin:16px ${IOS_EVENT_PIN_CENTER_Y}px}
 .spottr-ios-pin[data-live="true"] .spottr-ios-pin-aura {animation:spottr-ios-pin-aura-scale ${LIVE_PIN_PERIOD_MS}ms linear infinite,spottr-ios-pin-aura-fade ${LIVE_PIN_PERIOD_MS}ms linear infinite;animation-play-state:paused}
 .spottr-ios-pin[data-live="true"] .spottr-ios-pin-glow-core {animation:spottr-ios-pin-glow-scale ${LIVE_PIN_PERIOD_MS}ms linear infinite,spottr-ios-pin-glow-fade ${LIVE_PIN_PERIOD_MS}ms linear infinite;animation-play-state:paused}
@@ -131,19 +131,15 @@ ${running} .spottr-ios-pin-aura,${running} .spottr-ios-pin-glow-core {animation-
 }
 
 .spottr-ios-pin-idle {opacity:.16;filter:blur(1px);transform:scale(1.09);transform-origin:50% ${IOS_EVENT_PIN_AURA_ORIGIN_Y}px}
-.spottr-map-live-badge {position:absolute;z-index:4;left:50%;top:12px;transform:translateX(-50%);white-space:nowrap;box-sizing:border-box;min-height:20px;padding:2px 6px;border:1px solid #ff7ca33b;border-radius:7px;background:${LIVE_BADGE_BACKGROUND};box-shadow:inset 0 1px 0 #ffffff17,0 2px 5px #0005;color:#fff;font:600 11px/14px Inter,system-ui,sans-serif;letter-spacing:.25px;pointer-events:auto}
-.spottr-ios-pin[data-selected="true"] .spottr-map-live-badge {top:7px}
-.spottr-map-cluster {width:64px;height:80px;padding:0;border:0;background:transparent;box-shadow:none;overflow:visible;color:white}
-.spottr-map-cluster-body,.spottr-map-cluster-back,.spottr-map-cluster-aura {position:absolute;left:10px;top:26px;width:44px;height:44px;border-radius:50%;box-sizing:border-box;pointer-events:none}
-.spottr-map-cluster-back {transform:translate(3px,3px);background:#361722;border:1px solid #b9426452}
-.spottr-map-cluster-body {display:grid;place-items:center;z-index:1;background:linear-gradient(155deg,#38232e 0%,${CLUSTER_BACKGROUND} 56%,#1b151b 100%);border:1px solid #e34b745c;box-shadow:inset 0 1px 0 #ffffff29,0 3px 9px #0007;font:700 14px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;transition:opacity 160ms ease-out}
+.spottr-map-live-badge {position:absolute;z-index:4;left:50%;bottom:38px;transform:translateX(-50%);white-space:nowrap;box-sizing:border-box;min-height:20px;padding:2px 6px;border:1px solid #ff7ca33b;border-radius:7px;background:${LIVE_BADGE_BACKGROUND};box-shadow:inset 0 1px 0 #ffffff17,0 2px 5px #0005;color:#fff;font:600 .6875rem/1.27 Inter,system-ui,sans-serif;letter-spacing:.25px;pointer-events:auto}
+.spottr-ios-pin[data-selected="true"] .spottr-map-live-badge {bottom:43px}
+.spottr-map-cluster {width:${MAP_MARKER_HIT_SIZE}px;height:${MAP_MARKER_HIT_SIZE}px;padding:0;border:0;background:transparent;box-shadow:none;overflow:visible;color:white}
+.spottr-map-cluster-body {position:absolute;left:0;top:0;width:${MAP_MARKER_HIT_SIZE}px;height:${MAP_MARKER_HIT_SIZE}px;border-radius:50%;box-sizing:border-box;pointer-events:none}
+.spottr-map-cluster[data-selected="true"] .spottr-map-cluster-body {border-color:#fff4f7}
+.spottr-vector-map button[aria-hidden="true"] {pointer-events:none}
+.spottr-map-cluster-body {display:grid;place-items:center;z-index:1;background:linear-gradient(155deg,#38232e 0%,${CLUSTER_BACKGROUND} 56%,#1b151b 100%);border:1px solid #e34b745c;box-shadow:inset 0 1px 0 #ffffff29,0 3px 9px #0007;font:700 14px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .spottr-map-cluster-count {padding:0 3px}
-.spottr-map-cluster .spottr-map-live-badge {top:4px}
-.spottr-map-cluster-aura {background:#ff0050;filter:blur(2px);opacity:0}
-.spottr-map-cluster[data-live="true"] .spottr-map-cluster-aura {animation:spottr-cluster-pulse 2200ms ease-in-out infinite;animation-play-state:paused}
-${running} .spottr-map-cluster-aura {animation-play-state:running}
-.spottr-map-cluster:active .spottr-map-cluster-body {opacity:.76}
-@keyframes spottr-cluster-pulse {0%,100%{opacity:.07;transform:scale(1.07)}25%{opacity:.23;transform:scale(1.22)}65%{opacity:.07;transform:scale(1.34)}}
-.spottr-vector-map[data-pin-reduced="true"] .spottr-map-cluster-aura {animation:none;opacity:.12;transform:scale(1.12)}
-@media(prefers-reduced-motion:reduce){.spottr-map-cluster[data-live="true"] .spottr-map-cluster-aura {animation:none;opacity:.12;transform:scale(1.12)}}
+.spottr-map-cluster .spottr-map-live-badge {bottom:46px}
+.spottr-vector-map button[aria-hidden="true"] * {pointer-events:none}
+.spottr-map-cluster:active {filter:brightness(.88)}
 `;

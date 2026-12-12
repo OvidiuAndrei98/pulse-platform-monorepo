@@ -108,12 +108,16 @@ func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, sc
 			FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id
 			WHERE tt.event_id = $1 AND t.is_validated = TRUE AND t.validated_at IS NOT NULL
 			  AND ($2::boolean = FALSE OR t.validated_by_user_id = $3)
+			UNION ALL
+			SELECT i.id, i.ticket_type_id, i.validated_at, i.validated_by_user_id, NULL::uuid
+			FROM invitation_tickets i WHERE i.event_id = $1 AND i.validated_at IS NOT NULL
+			  AND ($2::boolean = FALSE OR i.validated_by_user_id = $3)
 		), page AS (
 			SELECT * FROM matching
 			WHERE $4::timestamptz IS NULL OR (validated_at, id) < ($4, $5::uuid)
 			ORDER BY validated_at DESC, id DESC LIMIT $6
 		)
-		SELECT total.n, p.id, tt.name, p.validated_at, p.validated_by_user_id,
+		SELECT total.n, p.id, COALESCE(tt.name, 'Invitație'), p.validated_at, p.validated_by_user_id,
 		       p.validated_by_scanner_access_id, COALESCE(u.username, a.label, '')
 		FROM (SELECT COUNT(*) AS n FROM matching) total
 		LEFT JOIN page p ON TRUE

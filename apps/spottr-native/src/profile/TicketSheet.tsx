@@ -8,7 +8,7 @@ import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
 import { useNavigation } from '@react-navigation/native';
 import QRCode from 'react-native-qrcode-svg';
 import { canOfferTransfer } from '@packages/app-core/outings/model';
-import { hasTicketCode, offsetToRevealTicket, reconcileWalletTickets, rememberWalletTicket, walletDate, walletStatus, walletStatusLabel, type TicketViewerMode } from '@packages/app-core/tickets/wallet';
+import { hasTicketCode, offsetToRevealTicket, reconcileWalletTickets, rememberWalletTicket, walletDate, walletDisplayCode, walletStatus, walletStatusLabel, type TicketViewerMode } from '@packages/app-core/tickets/wallet';
 import { formatTicketDate } from '@packages/app-core/tickets/design';
 import { AppSheet } from '../ui/AppSheet';
 import { AppSheetScrollView } from '../ui/AppSheetScrollView';
@@ -147,7 +147,7 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
                   {code?<View style={s.codeSection}>
                     <Text style={s.codeLabel}>{copy('ticketPdf.ticketCode').toUpperCase()}</Text>
                     <View testID="ticket-qr" style={s.qr}><QRCode key={ticket.validationHash} value={ticket.validationHash} ecl="M" size={qrSize} quietZone={12} getRef={value=>{qr.current=value;}}/></View>
-                    <Text testID="ticket-code" selectable style={s.codeValue}>{ticket.id}</Text>
+                    <Text testID="ticket-code" selectable style={[s.codeValue, status === 'active' && !!ticket.manualCode && { fontSize: 16, letterSpacing: 1 }]}>{walletDisplayCode(ticket, status)}</Text>
                   </View>:
                     <Text style={s.muted}>{copy('wallet.unavailableHint')}</Text>}
                   <Pressable accessibilityRole="link" style={s.location} onPress={()=>void link.open('https://maps.google.com/?q='+encodeURIComponent(ticket.locationName))}>

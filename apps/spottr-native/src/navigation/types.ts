@@ -46,7 +46,7 @@ export type RootParamList = {
   TicketTransfers: {ticketId?:string;ticket?:string} | undefined;
   Dashboard: { section?: string; eventId?: string; filter?: string; organizerReturn?: 'connect' | 'promotion'; campaignId?: string; returnStatus?: 'complete' | 'refresh' | 'cancelled' } | undefined;
   Scanner: { eventId?: string } | undefined;
-  ScannerHistory: { eventId: string; eventTitle?: string };
+  ScannerHistory: { eventId: string; eventTitle?: string; startTime?: string; totals?: {totalScanned:number;totalTickets:number} };
   Wardrobe: { staff?: boolean } | undefined;
   Admin: { section?: string; organizerId?: string } | undefined;
   QuickScanner: { token?: string } | undefined;

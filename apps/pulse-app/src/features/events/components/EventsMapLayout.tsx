@@ -6,14 +6,14 @@ import { EventMapSidebar } from "@/features/events/components/EventMapSidebar";
 import { Coordinates } from "@packages/app-core/events/types";
 
 export function EventsMapLayout({
-  events,
+  events, filterKey,
   loading,
   distanceKm,
   cityCenter,
   userLocation,
   onUserLocationChange,
 }: {
-  events: Event[];
+  events: Event[]; filterKey:string;
   loading?: boolean;
   distanceKm: number;
   cityCenter: Coordinates | null;
@@ -49,7 +49,7 @@ export function EventsMapLayout({
           onOpen={open}
         />
       )}
-      <EventsMapView
+      <EventsMapView filterKey={filterKey}
         events={events}
         loading={loading}
         selectedId={selectedId}

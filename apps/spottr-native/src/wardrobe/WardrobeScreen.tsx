@@ -1,12 +1,13 @@
 import { ActionIcon } from '../ui/ActionIcon';
-import { GlassSurface } from '../ui/GlassSurface';
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Image,
   Modal,
   AccessibilityInfo,
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -14,10 +15,11 @@ import {
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import QRCode from "react-native-qrcode-svg";
 import { randomUUID } from "expo-crypto";
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, RefreshCw, Shirt } from "lucide-react-native";
+import { CalendarDays, ChevronRight, RefreshCw, Shirt, ScanBarcode, QrCode, UserRound, Check, Search, PackageOpen, Clock, CirclePlus } from "lucide-react-native";
 import { Text } from "../ui/Text";
 import { FormInput } from "../ui/FormInput";
 import { FormScrollView } from "../ui/KeyboardForms";
@@ -27,9 +29,11 @@ import { DashboardDropdown } from "../dashboard/DashboardDropdown";
 import { Action } from "../dashboard/common";
 import { usePreferences } from "../usePreferences";
 import { useAuth } from '../auth/AuthProvider';
-import { operatorAccount, wardrobeEventPhase, wardrobeEventPhaseLabel, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTasks,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
+import { operatorAccount, filterWardrobeEvents, wardrobeEventPhase, wardrobeEventPhaseLabel, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
 import { WardrobeTabs } from "./WardrobeTabs";
 import { useWardrobe } from "./useWardrobe";
+import { WardrobeSetup } from "./WardrobeSetup";
+import { wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
 import {
   actionLabel,
   depositedSince,
@@ -45,6 +49,7 @@ import {
   type Command,
   type Deposit,
   type WardrobeEvent,
+  type Zone,
 } from "@packages/app-core/wardrobe/model";
 
 export function WardrobeCard() {
@@ -80,7 +85,7 @@ export function WardrobeCard() {
 }
 function Button({title,onPress,secondary=false,disabled=false}:{title:string;onPress:()=>void;secondary?:boolean;disabled?:boolean}) {
   return <Action title={title} onPress={onPress} secondary={secondary} disabled={disabled}
-    style={secondary ? s.secondaryAction : undefined} textStyle={{color:secondary ? colors.accent : '#ffffff'}} />;
+    style={secondary ? s.secondaryAction : undefined} textStyle={{color:colors.text}} />;
 }
 function Counters({
   value,
@@ -101,6 +106,7 @@ function Counters({
       {itemKeys.map((key) => (
         <View key={key} style={[s.row, { paddingVertical: 6 }]}>
           <Text style={[s.text, { flex: 1 }]}>{c[key]}</Text>
+          <View style={s.stepper}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`− ${c[key]}`}
@@ -110,7 +116,7 @@ function Counters({
           >
             <Text style={s.text}>−</Text>
           </Pressable>
-          <Text style={s.bold}>{value[key]}</Text>
+          <Text style={[s.bold,{width:44,textAlign:"center"}]}>{value[key]}</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`+ ${c[key]}`}
@@ -124,6 +130,7 @@ function Counters({
           >
             <Text style={s.text}>+</Text>
           </Pressable>
+          </View>
         </View>
       ))}
     </View>
@@ -132,14 +139,20 @@ function Counters({
 export function WardrobeScreen({
   route,
   embedded = false,
+  initialEventId,
+  onWorkspaceBusyChange,
+  onEventSelectedChange,
 }: {
   route?: { params?: { staff?: boolean } };
   embedded?: boolean;
+  initialEventId?: string;
+  onEventSelectedChange?: (selected: boolean) => void;
+  onWorkspaceBusyChange?: (busy: boolean) => void;
 }) {
   const {user:sessionUser}=useAuth('account'),operatorOnly=operatorAccount(sessionUser?.role);
   const [staffChoice, setStaff] = useState(embedded || !!route?.params?.staff),staff=operatorOnly||staffChoice;
   const { store, state, user, active } = useWardrobe(staff),
-    { language } = usePreferences(),
+    { language, copy } = usePreferences(),
     navigation = useNavigation<any>(),
     safe = useSafeAreaInsets(),
     { width, height } = useWindowDimensions();
@@ -150,6 +163,56 @@ export function WardrobeScreen({
     canManage=overview?.canManage ?? state.events.find(event=>event.id===state.eventId)?.canManage ?? false,
     d = state.selected,
     busy = state.busy;
+  const desk = wardrobeDeskText(ro);
+  const [manualRequest, setManualRequest] = useState("");
+  const askSupervisor = async (message: string) => {
+    setManualRequest("");
+    try {
+      if (Platform.OS !== "web") await Share.share({ message });
+      else if (navigator.share) await navigator.share({ text: message });
+      else setManualRequest(message);
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "AbortError")) setManualRequest(message);
+    }
+  };
+  const event = state.events.find(row => row.id === state.eventId);
+  const { handover } = state;
+  const [addingZone, setAddingZone] = useState(false);
+  const [zoneDraft, setZoneDraft] = useState<Zone>();
+  const createZone = async () => {
+    const saved = await store.command({ action: "zone", name: name.trim(), prefix, kind, capacity: Number(capacity), enabled: true });
+    if (saved) {
+      setAddingZone(false);
+      setName(""); setCapacity("100"); setKind("any");
+    }
+  };
+  const saveZoneName = async () => {
+    if (!zoneDraft || !zoneDraft.name.trim()) return;
+    const { id, name, revision, enabled, capacity, kind, prefix } = zoneDraft;
+    const saved = await store.command({ action: "zone", zoneId: id, name: name.trim(), revision, enabled, capacity, kind, prefix });
+    if (saved) setZoneDraft(undefined);
+  };
+  const pending = d && pickupActive(d) && d.pickupItems && d.pickupId && task !== "receive" ? d : undefined;
+  const [manualCode, setManualCode] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const { countdown, locked, expired, declined } = deskStatus(d, o);
+  const totals = occupiedPlaces(o?.zones ?? []);
+  const [, tick] = useState(0);
+  const runningTimer = !!countdown && !expired;
+  useEffect(() => {
+    if (!runningTimer) return;
+    const timer = setInterval(() => tick(n => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [runningTimer]);
+  useEffect(() => {
+    if (!handover) return;
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [handover]);
+  useEffect(() => { onEventSelectedChange?.(!!state.eventId); }, [onEventSelectedChange, state.eventId]);
+  useEffect(() => () => onEventSelectedChange?.(false), [onEventSelectedChange]);
+  const operationLocked = busy || locked || !!(d && pickupActive(d));
+  useEffect(() => { onWorkspaceBusyChange?.(operationLocked); }, [operationLocked, onWorkspaceBusyChange]);
+  useEffect(() => () => { onWorkspaceBusyChange?.(false); }, [onWorkspaceBusyChange]);
   const [tab, setTab] = useState<
       "operations" | "setup" | "history" | "unclaimed"
     >("operations"),
@@ -178,7 +241,8 @@ export function WardrobeScreen({
   const scroll = useRef<ScrollViewInstance>(null);
   const [pickupLookup,setPickupLookup]=useState<Deposit[]|null>(null);
   useEffect(() => {
-    setZone("");
+    setZoneDraft(undefined); setAddingZone(false); setName(''); setPrefix('A'); setCapacity('100'); setKind('any'); setEmail(''); setRole('operator');
+    setZone(""); setManualCode(''); setProfileName(''); setSetupTab('zones');
     setTask('receive');setIntakeStep(0);setClientCode('');setFlowError('');setAdvanced(false);
     setPickupLookup(null);
     setTab('operations');
@@ -194,9 +258,11 @@ export function WardrobeScreen({
         : { coat: 0, bag: 0, backpack: 0 },
     );
     setRecovery(false);
+    setManualRequest("");
     setReason("");
     setAdding(false);
   }, [
+    o?.canRecover,
     d?.id,
     d?.status,
     d?.remaining.coat,
@@ -217,38 +283,134 @@ export function WardrobeScreen({
   const reserve = (code: string, additional = false) =>
     store.reserve(code, zone, items, additional, randomUUID);
   const scan = async (code: string) => {
-    if (cameraGate.current) return;
+    if (cameraGate.current || busy) return;
     cameraGate.current = true;
     setCamera(false);
-    if(task==='pickup'){setPickupLookup([]);store.select();}else setClientCode('');
-    const customer=readProfileQR(code); if (!customer) {setFlowError(flow.badCode);return;}
-    setFlowError('');
-    if(task==='pickup') {const result=await store.command({action:'lookup',code:'glow://friend/'+customer});if(result){const rows=(result.deposits??[]).filter(row=>row.status==='stored');setPickupLookup(rows);const current=store.snapshot().selected;store.select(rows.length===1?(current?.id===rows[0]!.id?current:rows[0]):undefined);}}
-    else {setClientCode('glow://friend/'+customer);setIntakeStep(1);}
+    setClientCode("");
+    setProfileName("");
+    setPickupLookup(null);
+    const customer = readProfileQR(code);
+    if (!customer) { setFlowError(flow.badCode); return; }
+    setFlowError("");
+    setManualCode("");
+    const profile = "glow://friend/" + customer;
+    const result = await store.command({ action: "lookup", code: profile });
+    if (!result) return;
+    if (task === "pickup") {
+      const rows = (result.deposits ?? []).filter(row => row.status === "stored");
+      setPickupLookup(rows);
+      store.select(rows.length === 1 ? rows[0] : undefined);
+    } else {
+      setClientCode(profile);
+      setProfileName(result.deposits?.[0]?.customerName || "");
+      setIntakeStep(1);
+    }
     scroll.current?.scrollTo({ y: 0, animated: true });
   };
-  const beginTask=(value:WardrobeTask)=>{if(busy||d?.status==='reserved')return;setTask(value);setPickupLookup(null);setTab(value==='receive'||value==='pickup'?'operations':value);setClientCode('');setIntakeStep(0);setFlowError('');setAdvanced(false);setItems({coat:0,bag:0,backpack:0});setZone('');setSearch('');void store.change({history:value==='history',unclaimed:value==='unclaimed',search:''});};
+  const submitProfile = () => {
+    if (busy) return;
+    if (!manualCode.trim()) { setFlowError(flow.badCode); return; }
+    cameraGate.current = false;
+    void scan(manualCode.trim());
+  };
+  const beginTask = (value: WardrobeTask) => {
+    if (busy || locked) return;
+    setTask(value);
+    setSetupNotice('');
+    setTab(value === "receive" || value === "pickup" || value === "stored" ? "operations" : value);
+    setManualCode(""); setProfileName(""); setClientCode(""); setSearch(""); setPickupLookup(null);
+    setIntakeStep(0); setFlowError(""); setAdvanced(false); setAdding(false);
+    setItems({ coat: 0, bag: 0, backpack: 0 }); setZone(""); setMoveZone("");
+    setPickupItems({ coat: 0, bag: 0, backpack: 0 }); setReason(""); setRecovery(false);
+    void store.change({ history: value === "history", unclaimed: value === "unclaimed", search: "" });
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  };
   useEffect(()=>{if(task==='setup'&&!canManage){setTask('receive');setTab('operations');}},[task,canManage]);
-  const nextClient=()=>{store.select();setClientCode('');setIntakeStep(0);setItems({coat:0,bag:0,backpack:0});setZone('');setAdvanced(false);};
-  const [showOther,setShowOther]=useState(false);
-  const activeEvents=state.events.filter(event=>wardrobeEventPhase(event)!=='other'),otherEvents=state.events.filter(event=>wardrobeEventPhase(event)==='other');
-  const otherVisible=showOther;
+  const nextClient = () => beginTask('receive');
+  const [eventView, setEventView] = useState<"active" | "past">("active");
+  const [eventSearch, setEventSearch] = useState("");
+  const eventResults = filterWardrobeEvents(state.events, eventView, eventSearch);
+  const featured = eventView === "active" && !eventSearch.trim()
+    ? eventResults.find(row => wardrobeEventPhase(row) === "live") : undefined;
+  const otherEvents = eventResults.filter(row => row.id !== featured?.id);
+  const searchDeposits = () => { setPickupLookup(null); void store.change({ search }); };
+  const [entry, setEntry] = useState<{ id: string; view: ReturnType<typeof wardrobeInitialView> }>();
+  const [setupNotice, setSetupNotice] = useState("");
+  const entryView = entry?.id === state.eventId ? entry.view : undefined;
+  const taskGroups = wardrobeTaskGroups(entryView === "archive", canManage);
+  const secondarySelected = taskGroups.secondary.includes(task);
+  const receiving = task === 'receive' && !d && !intakeStep && !handover && o?.accepting;
+  const runningWorkspace = entryView === "operations" || entryView === "archive";
+  useEffect(() => {
+    if (Platform.OS === "web" && secondarySelected) {
+      document.getElementById("wardrobe-panel")?.focus({ preventScroll: true });
+    }
+  }, [secondarySelected, task]);
+  useEffect(() => {
+    if (!state.eventId) {
+      setEntry(undefined);
+      setSetupNotice("");
+      return;
+    }
+    if (!o || state.loading || state.error || state.syncError) return;
+    // Keep an in-progress transaction intact across the event end boundary.
+    if (entryView && (d || handover || busy || secondarySelected ||
+      (entryView !== "not-ready" && o.eventEnded === (entryView === "archive")))) return;
+    const view = wardrobeInitialView(o);
+    if (view === entryView) return;
+    setEntry({ id: state.eventId, view });
+    if (view === "archive") {
+      setTask("unclaimed");
+      setTab("unclaimed");
+      void store.change({ unclaimed: true, history: false, search: "" });
+    } else {
+      if (entryView === "archive") void store.change({ unclaimed:false, history:false, search:"" });
+      setTask("receive");
+      setTab("operations");
+    }
+  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected]);
+  const setupFinished = (kind: "saved" | "existing" | "incomplete") => {
+    setEntry({ id: state.eventId, view: "operations" });
+    setSetupNotice(copy(`wardrobeSetup.${kind}`));
+  };
   const enterEvent=(eventId:string)=>void store.change({eventId,history:false,unclaimed:false,search:''});
-  const leaveEvent=()=>{if(!busy&&d?.status!=='reserved')void store.change({eventId:'',history:false,unclaimed:false,search:''});};
+  const initialSelection = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!initialEventId || !staff || state.eventId || state.busy ||
+      initialSelection.current === initialEventId || !state.events.some(event => event.id === initialEventId)) return;
+    initialSelection.current = initialEventId;
+    void store.change({ eventId: initialEventId, history: false, unclaimed: false, search: "" });
+  }, [initialEventId, staff, state.eventId, state.busy, state.events, store]);
+  const leaveEvent=()=>{if(!busy&&!locked)void store.change({eventId:'',history:false,unclaimed:false,search:''});};
   useEffect(()=>{
     if(!staff||!user)return;
     if(Platform.OS==='web'){const heading=document.getElementById(state.eventId?'wardrobe-event-heading':'wardrobe-events-heading');heading?.setAttribute('tabindex','-1');if(heading)heading.style.outline='none';heading?.focus({preventScroll:true});}
     else AccessibilityInfo.announceForAccessibility(state.eventId?(state.events.find(event=>event.id===state.eventId)?.title??c.title):(wardrobeText(ro).activeEvents));
   },[state.eventId,staff,user?.id]);
-  const eventRow=(event:WardrobeEvent)=><Pressable key={event.id} accessibilityRole="button" accessibilityLabel={(wardrobeText(ro).openEventPrefix)+[event.title,wardrobeEventPhaseLabel(event,ro),wardrobeEventDescription(event,ro)].filter(Boolean).join(' · ')} testID={'wardrobe-event-'+event.id} disabled={busy} onPress={()=>enterEvent(event.id)} style={s.eventRow}><View style={s.eventIcon}><CalendarDays color="#9ca89e" size={22}/></View><View style={{flex:1,minWidth:0,gap:6}}><Text style={s.eventRowTitle}>{event.title}</Text><Text style={s.small}>{wardrobeEventDescription(event,ro)}</Text>{wardrobeEventPhase(event)!=='other'&&<Text style={s.small}>{wardrobeEventPhaseLabel(event,ro)}</Text>}</View><ChevronRight size={19} color="#f7faf2"/></Pressable>;
+  const cover = (row: WardrobeEvent) => row.bannerUrl
+    ? <Image source={{ uri: row.bannerUrl }} resizeMode="cover" style={s.eventCover} />
+    : <View style={s.eventIcon}><CalendarDays color={colors.muted} size={22} /></View>;
+  const eventRow=(event:WardrobeEvent)=><Pressable key={event.id} accessibilityRole="button" accessibilityLabel={(wardrobeText(ro).openEventPrefix)+[event.title,wardrobeEventPhaseLabel(event,ro),wardrobeEventDescription(event,ro)].filter(Boolean).join(' · ')} testID={'wardrobe-event-'+event.id} disabled={busy} onPress={()=>enterEvent(event.id)} style={s.eventRow}>{cover(event)}<View style={{flex:1,minWidth:0,gap:6}}><Text style={s.eventRowTitle}>{event.title}</Text><Text style={s.small}>{wardrobeEventDescription(event,ro)}</Text>{wardrobeEventPhase(event)!=='other'&&<Text style={s.small}>{wardrobeEventPhaseLabel(event,ro)}</Text>}</View><ChevronRight size={19} color="#f7faf2"/></Pressable>;
 
   const refreshControl = (
     <Pressable accessibilityRole="button" accessibilityLabel={c.refresh}
       accessibilityState={{ disabled: state.loading || busy }} disabled={state.loading || busy}
       onPress={() => void store.refresh(staff)} style={[s.refresh, { opacity: state.loading || busy ? .4 : 1 }]}>
-      <GlassSurface tintColor={colors.accent} pointerEvents="none" accessible={false} style={s.refreshGlyph}><RefreshCw size={16} color="#ffffff" /></GlassSurface>
+      <View pointerEvents="none" accessible={false} style={s.refreshGlyph}><RefreshCw size={16} color={colors.text} /></View>
     </Pressable>
   );
+  const utilityBar = <View style={s.utilityBar}>
+    {taskGroups.secondary.map(value => {
+      const Icon = value === "unclaimed" ? PackageOpen : value === "history" ? Clock : CirclePlus;
+      const disabled = busy || locked;
+      return <Pressable key={value} accessibilityRole="button" aria-pressed={task===value}
+        accessibilityState={{ disabled, selected: task === value }} testID={'wardrobe-task-'+value}
+        disabled={disabled} onPress={()=>beginTask(value)} style={[s.utilityButton,task===value&&{borderColor:colors.accent},disabled&&{opacity:.4}]}>
+        <Icon size={17} color={colors.text}/>
+        <Text style={[s.utilityLabel,task===value&&s.utilitySelected]}>{wardrobeTabLabel(value,ro)}</Text>
+      </Pressable>;
+    })}
+  </View>;
   const button = (
     label: string,
     onPress: () => void,
@@ -319,6 +481,12 @@ export function WardrobeScreen({
         )}
       </View>
     );
+  if (staff && state.eventId && entryView === "setup" && o) {
+    const event = state.events.find(item => item.id === state.eventId);
+    return <WardrobeSetup key={user.id + state.eventId} account={user.id} eventId={state.eventId}
+      title={o.title} metadata={event ? wardrobeEventDescription(event, ro) : ""} embedded={embedded}
+      store={store} onExit={leaveEvent} onFinished={setupFinished} />;
+  }
   const cameraSize = Math.max(
     120,
     Math.min(width - 48, height - safe.top - safe.bottom - 170, 440),
@@ -345,9 +513,9 @@ export function WardrobeScreen({
         ref={scroll}
         testID="wardrobe-page"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: safe.bottom + 110 }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: safe.bottom + (embedded && state.eventId ? 0 : 110) }}
       >
-        <View style={s.page}>
+        <View style={[s.page,{flexGrow:1}]}>
           {!staff&&<Text style={s.small}>{c.hint}</Text>}
           {!operatorOnly && (state.mine?.staffAccess || embedded) && (
             <View style={s.tabs}>
@@ -430,32 +598,125 @@ export function WardrobeScreen({
           ) : (
             <>
               {!state.eventId?<>
-                <View style={s.between}><Text nativeID="wardrobe-events-heading" accessibilityRole="header" style={s.heading}>{wardrobeText(ro).activeEvents}</Text>{refreshControl}</View>
-                <Text style={s.small}>{wardrobeText(ro).eventListHint}</Text>
-                {state.loading&&!state.events.length&&<Text accessibilityLiveRegion="polite" style={s.small}>{c.loading}</Text>}
-                <View>{activeEvents.map(eventRow)}</View>
-                {!state.loading&&!activeEvents.length&&<Text style={s.small}>{!state.events.length?c.noEvents:wardrobeText(ro).noActiveEvents}</Text>}
-                {!!otherEvents.length&&<><Pressable accessibilityRole="button" accessibilityState={{expanded:otherVisible}} aria-controls={otherVisible?"wardrobe-other-events":undefined} onPress={()=>setShowOther(!otherVisible)} style={s.otherEvents}><Text style={s.bold}>{wardrobeText(ro).otherEvents} ({otherEvents.length})</Text>{otherVisible?<ChevronDown color="#f7faf2" size={18}/>:<ChevronRight color="#f7faf2" size={18}/>}</Pressable>{otherVisible&&<View nativeID="wardrobe-other-events">{otherEvents.map(eventRow)}</View>}</>}
+                <View style={s.between}><Text nativeID="wardrobe-events-heading" accessibilityRole="header" style={s.title}>{copy("wardrobeSetup.chooseEvent")}</Text>{refreshControl}</View>
+                {featured && <View style={s.featured}>
+                  {featured.bannerUrl && <Image style={StyleSheet.absoluteFill} resizeMode="cover" source={{uri:featured.bannerUrl}} />}
+                  <LinearGradient style={StyleSheet.absoluteFill} colors={["#09080bf2","#0d0a1280"]} start={{x:0,y:.75}} end={{x:1,y:.3}}/>
+                  <View style={s.row}>
+                    <Text style={s.liveLabel}>{desk.live}</Text>
+                    <Text style={s.bold}>{wardrobeEventDescription(featured,ro)}</Text>
+                  </View>
+                  <Text style={s.title}>{featured.title}</Text>
+                  {featured.occupiedCount !== undefined && featured.storedItems !== undefined && <View style={s.row}>
+                    <Shirt size={18} color="white"/><Text style={s.bold}>{desk.items} · {featured.storedItems}   {desk.occupied} · {featured.occupiedCount}</Text>
+                  </View>}
+                  <Action icon={Shirt} title={desk.open} testID={'wardrobe-event-'+featured.id} onPress={()=>enterEvent(featured.id)} disabled={busy}/>
+                </View>}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {(["active", "past"] as const).map(view => <Pressable key={view} onPress={() => setEventView(view)}
+                    accessibilityRole="button" accessibilityState={{ selected: view === eventView }}
+                    style={{ minHeight: 44, justifyContent: "center", borderRadius: 22, paddingHorizontal: 16,
+                      backgroundColor: view === eventView ? colors.raised : colors.surface }}>
+                    <Text style={s.bold}>{copy(view === "active" ? "wardrobeSetup.activeEvents" : "wardrobeSetup.pastEvents")}</Text>
+                  </Pressable>)}
+                </View>
+                <FormInput accessibilityLabel={desk.search} placeholder={desk.search}
+                  value={eventSearch} onChangeText={setEventSearch} />
+                {state.loading && !state.events.length && <Text accessibilityLiveRegion="polite" style={s.small}>{c.loading}</Text>}
+                {!!otherEvents.length && <View style={s.eventList}>{otherEvents.map(eventRow)}</View>}
+                {!state.loading && !state.error && !eventResults.length && <Text style={s.small}>
+                  {eventSearch ? copy("wardrobeSetup.noMatches") : eventView === "past" ? copy("wardrobeSetup.noPastEvents")
+                    : state.events.length ? wardrobeText(ro).noActiveEvents : c.noEvents}
+                </Text>}
               </>:<>
-                <View style={s.between}><Pressable accessibilityRole="button" accessibilityLabel={wardrobeText(ro).backEvents} disabled={busy||d?.status==='reserved'} accessibilityState={{disabled:busy||d?.status==='reserved'}} testID="wardrobe-back-events" onPress={leaveEvent} style={[s.backEvents,{opacity:busy||d?.status==='reserved'?.4:1}]}><ArrowLeft color="#f7faf2" size={18}/><Text style={s.bold}>{wardrobeText(ro).backEvents}</Text></Pressable>{refreshControl}</View>
-                <Text nativeID="wardrobe-event-heading" accessibilityRole="header" style={s.eventTitle}>{overview?.title||state.events.find(event=>event.id===state.eventId)?.title}</Text>
-                <Text style={s.small}>{wardrobeEventDescription(state.events.find(event=>event.id===state.eventId)??{id:state.eventId,title:'',canManage},ro)}</Text>
-                <WardrobeTabs id="wardrobe-operations" label={flow.operations} value={task} options={wardrobeTasks(canManage).map(value=>({value,label:wardrobeTabLabel(value,ro)}))} onChange={beginTask} disabled={busy} locked={d?.status==='reserved'} panelId="wardrobe-panel" ro={ro}/>
-                {d?.status==='reserved'&&<Text accessibilityLiveRegion="polite" style={s.reservationHint}>{flow.reservationHint}</Text>}
+                <Pressable style={s.eventContext} accessibilityRole="button"
+                  accessibilityLabel={copy("wardrobeSetup.changeEvent") + " · " + (overview?.title || event?.title || "")}
+                  disabled={busy || locked} testID="wardrobe-back-events" onPress={leaveEvent}>
+                  {event && cover(event)}
+                  <View style={s.eventContextCopy}>
+                    <Text nativeID="wardrobe-event-heading" accessibilityRole="header" style={s.bold}>{overview?.title || event?.title}</Text>
+                    {event && <Text style={s.small}>{deskEventDate(event, ro)}</Text>}
+                  </View>
+                  {event && wardrobeEventPhase(event) === "live" && <Text style={[s.small,{color:colors.accent}]}>{desk.live}</Text>}
+                  <ChevronRight size={18} color={colors.muted} />
+                </Pressable>
+                {o && runningWorkspace && !handover && !pending && !secondarySelected && <>
+                  <WardrobeTabs id="wardrobe-operations" label={flow.operations} value={task} options={taskGroups.primary.map(value=>({value,label:wardrobeTabLabel(value,ro)}))} onChange={beginTask} disabled={busy} locked={locked} panelId="wardrobe-panel" ro={ro} segmented/>
+
+                </>}
               </>}
-              {state.eventId && (
-                <View nativeID="wardrobe-panel" role="tabpanel" aria-labelledby={'wardrobe-operations-'+task} style={s.stack}>
-                  {!o&&<Text accessibilityLiveRegion="polite" style={s.small}>{c.loading}</Text>}
+              {state.eventId && !o && !state.error && <Text accessibilityLiveRegion="polite" style={s.small}>{c.loading}</Text>}
+              {state.eventId && entryView === "not-ready" && <Text style={s.small}>{copy("wardrobeSetup.notReady")}</Text>}
+              {state.eventId && (!!state.syncError || !!state.error) && refreshControl}
+              {setupNotice && <Text accessibilityLiveRegion="polite" style={s.small}>{setupNotice}</Text>}
+              {secondarySelected && <View style={s.between}>
+                <Pressable testID="wardrobe-back-operations" style={s.returnToDesk} accessibilityRole="button" disabled={busy} onPress={() => beginTask(taskGroups.primary[0]!)}>
+                  <ActionIcon name="back" size={18} color={colors.text}/><Text style={s.bold}>{flow.operations}</Text>
+                </Pressable>
+                {refreshControl}
+              </View>}
+              {pending && <View testID="wardrobe-selected" style={s.operationBody}>
+                <View style={s.card}>
+                  <View style={s.row}>
+                    {pending.pickupApproved ? <Check size={18} color="#6ad8bb"/> : <Clock size={18} color="#ecc371"/>}
+                    <Text style={[s.heading,{color:pending.pickupApproved ? "#6ad8bb" : "#ecc371"}]}>{pending.pickupApproved ? desk.approved : c.waiting}</Text>
+                  </View>
+                  <View><Text style={s.number}>{pending.number}</Text><Text style={s.small}>{pending.zoneName}</Text></View>
+                  <View style={[s.between,s.separator]}><Text style={s.small}>{desk.client}</Text><Text style={s.bold}>{pending.customerName || c.unknown}</Text></View>
+                  <View style={s.between}><Text style={s.small}>{desk.items}</Text><Text style={s.bold}>{itemsText(pending.pickupItems!,ro)}</Text></View>
+                  <View style={s.between}><Text style={s.small}>{desk.time}</Text><Text style={s.bold}>{countdown}</Text></View>
+                </View>
+                <Text style={s.operationTitle}>{pending.pickupApproved ? desk.handover : desk.profileConfirm}</Text>
+                <Text style={s.operationHelp}>{pending.pickupApproved ? desk.approvedHint : desk.waitingHint}</Text>
+                {!pending.pickupApproved && button(desk.verify,()=>void store.refresh(true),true,state.loading)}
+                <View style={[s.separator,s.bottomActions]}>
+                  <Pressable style={s.returnToDesk} accessibilityRole="button" disabled={busy} onPress={()=>act("cancel-pickup",{pickupId:pending.pickupId!})}>
+                    <Text style={s.text}>{desk.cancelPickup}</Text>
+                  </Pressable>
+                  {pending.pickupApproved && button(c.handover,()=>act("return",{pickupId:pending.pickupId!}))}
+                </View>
+              </View>}
+              {handover && <View testID="wardrobe-handover" style={s.operationBody}>
+                <View style={s.card}>
+                  <View style={s.row}>
+                    <Check size={18} color="#6ad8bb" />
+                    <Text style={[s.heading, {color:"#6ad8bb"}]}>{desk.received}</Text>
+                  </View>
+                  <View>
+                    <Text style={s.number}>{handover.deposit.number}</Text>
+                    <Text style={s.small}>{handover.deposit.zoneName} · {handover.deposit.status === "returned" ? desk.free : desk.partial}</Text>
+                  </View>
+                  <View style={[s.between,s.separator]}><Text style={s.small}>{desk.client}</Text><Text style={s.bold}>{handover.deposit.customerName || c.unknown}</Text></View>
+                  <View style={s.between}><Text style={s.small}>{desk.items}</Text><Text style={s.bold}>{itemsText(handover.items, ro)}</Text></View>
+                  {handover.deposit.status === "stored" && <View style={s.between}><Text style={s.small}>{desk.remaining}</Text><Text style={s.bold}>{itemsText(handover.deposit.remaining, ro)}</Text></View>}
+                </View>
+                <Text accessibilityLiveRegion="polite" style={s.operationTitle}>{desk.complete}</Text>
+                <Text style={s.operationHelp}>{handover.deposit.status === "returned" ? desk.available : desk.occupiedStill}</Text>
+                <View style={[s.separator, {marginTop:"auto",alignItems:"flex-start"}]}>
+                  {button(desk.next, () => beginTask("pickup"))}
+                </View>
+              </View>}
+              {state.eventId && runningWorkspace && !handover && !pending && (
+                <View nativeID="wardrobe-panel" role={secondarySelected ? "region" : "tabpanel"} tabIndex={secondarySelected ? -1 : undefined}
+                  aria-labelledby={secondarySelected ? undefined : 'wardrobe-operations-'+task}
+                  accessibilityLabel={secondarySelected ? wardrobeTabLabel(task,ro) : undefined} style={[s.stack, Platform.OS==="web" && {outlineWidth:0}]}>
+
                   {o&&<>
 
+                  {task==='setup'&&<WardrobeTabs id="wardrobe-settings" label={flow.settings} value={setupTab} options={[{value:'zones',label:wardrobeText(ro).zonesAndItems},{value:'team',label:flow.team}]} onChange={setSetupTab} disabled={busy} panelId="wardrobe-settings-panel" ro={ro} segmented/>}
+                  {task==='pickup'&&!d&&<View style={[s.card,s.operationCard]}>
 
-                  {task==='setup'&&<WardrobeTabs id="wardrobe-settings" label={flow.settings} value={setupTab} options={[{value:'zones',label:wardrobeText(ro).zonesAndItems},{value:'team',label:flow.team}]} onChange={setSetupTab} disabled={busy} panelId="wardrobe-settings-panel" ro={ro}/>}
-                  {task==='pickup'&&<View style={s.card}><Text style={s.small}>{flow.pickupHint}</Text>{button(c.scan,()=>{cameraGate.current=false;setCameraError(false);setCamera(true);})}{pickupLookup!==null&&button(wardrobeText(ro).anotherCustomer,()=>{setPickupLookup(null);store.select();},true)}</View>}
+                    <Text accessibilityRole="header" style={s.operationTitle}>{copy("wardrobeSetup.depositLookup")}</Text>
+                    <Text style={s.operationHelp}>{copy("wardrobeSetup.returnHelp")}</Text>
+                    {button(desk.scan,()=>{cameraGate.current=false;setCameraError(false);setCamera(true);})}
+                    {pickupLookup!==null&&button(wardrobeText(ro).anotherCustomer,()=>{setPickupLookup(null);store.select();},true)}</View>}
                   {!!flowError&&<Text accessibilityLiveRegion="assertive" style={s.error}>{flowError}</Text>}
 
-                  {tab === "history" && (
-                    <Text style={s.small}>{c.retentionHint}</Text>
-                  )}
+                  {task === "stored" && !d && <View style={s.card}>
+                    {o.storedItems !== undefined && <View style={s.between}><Text style={s.small}>{desk.items}</Text><Text style={s.bold}>{o.storedItems}</Text></View>}
+                    <View style={s.between}><Text style={s.small}>{desk.occupied}</Text><Text style={s.bold}>{totals.occupied}</Text></View>
+                  </View>}
+
                   {tab === "unclaimed" && (
                     <View
                       style={[s.card, s.active]}
@@ -483,6 +744,13 @@ export function WardrobeScreen({
                             <Text style={s.small}>
                               {z.capacity - z.occupied} {c.free}
                             </Text>
+                            <Text style={s.small}>{c.capacity} · {z.capacity} · {c[z.kind]}</Text>
+                            {zoneDraft?.id === z.id ? <>
+                              {field(c.zoneName, zoneDraft.name, value => setZoneDraft({...zoneDraft,name:value}), { max:60 })}
+                              {zoneDraft.revision !== z.revision && <Text accessibilityRole="alert" style={s.error}>{c.changed}</Text>}
+                              {button(desk.saveZone,()=>void saveZoneName(),false,!zoneDraft.name.trim() || zoneDraft.revision !== z.revision)}
+                              {button(c.close,()=>setZoneDraft(undefined),true)}
+                            </> : button(desk.rename,()=>setZoneDraft(z),true,!!zoneDraft || addingZone)}
                             {button(
                               z.enabled ? c.disable : c.enable,
                               () =>
@@ -496,10 +764,17 @@ export function WardrobeScreen({
                                   revision: z.revision,
                                   enabled: !z.enabled,
                                 }),
-                              true,
+                              true, !!zoneDraft,
                             )}
                           </View>
                         ))}
+                        {!zoneDraft && !addingZone && button(desk.addZone, () => {
+                        const firstFree = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ").find(value => !o.zones.some(z => z.prefix === value));
+                        setPrefix(firstFree ?? "");
+                        setAddingZone(true);
+                      }, true, o.zones.length >= 20)}
+                      {addingZone && <>
+                        <Text style={[s.heading,s.separator]}>{desk.addZone}</Text>
                         {field(c.zoneName, name, setName, { max: 60 })}
                         {field(
                           c.prefix,
@@ -521,25 +796,19 @@ export function WardrobeScreen({
                         )}
                         {button(
                           c.createZone,
-                          () =>
-                            void store.command({
-                              action: "zone",
-                              name,
-                              prefix,
-                              capacity: Number(capacity),
-                              kind,
-                              enabled: true,
-                            }),
+                          () => void createZone(),
                           false,
-                          !name.trim() ||
+                          !name.trim() || o.zones.some(row => row.prefix === prefix) ||
                             !/^[A-Z]{1,8}$/.test(prefix) ||
                             !/^\d+$/.test(capacity) ||
                             Number(capacity) < 1 ||
                             Number(capacity) > 2000,
                         )}
+                        {button(c.close, () => setAddingZone(false), true)}
+                        </>}
                       </View>
                       <View style={[s.card,setupTab!=='team'&&{display:'none'}]}>
-                        <Text style={s.heading}>{c.team}</Text>
+                        <Text style={s.heading}>{c.team}</Text><Text style={s.operationHelp}>{desk.operator} {desk.supervisor}</Text>
                         {o.staff.map((member) => (
                           <View style={s.stack} key={member.id}>
                             <Text style={s.bold}>
@@ -578,7 +847,7 @@ export function WardrobeScreen({
                     <>
                       {d && (
                         <View
-                          style={[s.card, s.active]}
+                          style={s.card}
                           testID="wardrobe-selected"
                         >
                           <View style={s.between}>
@@ -587,8 +856,8 @@ export function WardrobeScreen({
                             </Text>
                             <Pressable
                               accessibilityRole="button"
-                              disabled={busy || d.status==='reserved'}
-                              onPress={() => store.select()}
+                              disabled={busy || locked}
+                              onPress={() => task === 'receive' ? nextClient() : beginTask(task)}
                             >
                               <Text style={s.small}>{c.close}</Text>
                             </Pressable>
@@ -607,62 +876,45 @@ export function WardrobeScreen({
                           <Text style={s.small}>
                             {itemsText(d.remaining, ro)}
                           </Text>
-                          {d.status === "reserved" && task === "receive" && (
+                          {countdown && !expired && <View style={s.between}><Text style={s.small}>{desk.time}</Text><Text style={s.bold}>{countdown}</Text></View>}
+                          {expired && <Text accessibilityLiveRegion="polite" style={s.operationHelp}>{d.status === "reserved" ? desk.expired : desk.requestExpired}</Text>}
+                          {declined && <Text accessibilityLiveRegion="polite" style={s.operationHelp}>{desk.declined}</Text>}
+                          {d.status === "reserved" && locked && (
                             <>
                               <Text style={s.small}>{c.storeHint}</Text>
                               {button(c.store, () => act("store"))}
                               {button(c.cancel, () => act("cancel"), true)}
                             </>
                           )}
-                          {d.status === "stored" && (task === "pickup" || task === "unclaimed") && (
+                          {d.status === "stored" && (task === "pickup" || task === "stored" || task === "unclaimed") && (
                             <>
-                              <Text style={s.small}>{c.pickupHint}</Text>
+                              {!recovery && <Text style={s.small}>{c.pickupHint}</Text>}
                               <Counters
                                 value={pickupItems}
                                 onChange={setPickupItems}
                                 max={d.remaining}
                                 disabled={
-                                  busy || (pickupActive(d) && !recovery)
+                                  busy
                                 }
                                 ro={ro}
                               />
-                              {pickupActive(d) ? (
-                                <>
-                                  <Text
-                                    style={
-                                      d.pickupApproved ? s.success : s.small
-                                    }
-                                  >
-                                    {d.pickupApproved ? c.approved : c.waiting}
-                                  </Text>
-                                  <Text style={s.small}>
-                                    {itemsText(d.pickupItems!, ro)}
-                                  </Text>
-                                  {d.pickupApproved &&
-                                    button(c.handover, () =>
-                                      act("return", { pickupId: d.pickupId! }),
-                                    )}
-                                </>
-                              ) : (
-                                button(
-                                  c.pickup,
-                                  () =>
-                                    act("request-pickup", {
-                                      items: pickupItems,
-                                    }),
-                                  false,
-                                  !totalItems(pickupItems),
-                                )
-                              )}
+                              {!recovery && button(c.pickup, () => act("request-pickup", { items: pickupItems }), false, !totalItems(pickupItems))}
+                              {!o.canRecover && <>
+                                {button(desk.askSupervisor, () => void askSupervisor(desk.requestHelp(o.title, d.zoneName)), true)}
+                                {manualRequest === desk.requestHelp(o.title, d.zoneName) && <>
+                                  <Text style={s.small}>{desk.copyRequest}</Text>
+                                  <Text selectable>{manualRequest}</Text>
+                                </>}
+                              </>}
                               {o.canRecover &&
                                 button(
                                   c.recover,
                                   () => setRecovery(!recovery),
                                   true,
                                 )}
-                              {recovery && (
+                              {recovery && o.canRecover && (
                                 <View style={s.stack}>
-                                  <Text style={s.small}>{c.recoveryHint}</Text>
+                                  <Text style={s.small}>{desk.recoverHelp}</Text>
                                   {field(c.reason, reason, setReason, {
                                     multiline: true,
                                     max: 300,
@@ -675,15 +927,15 @@ export function WardrobeScreen({
                                         items: pickupItems,
                                       }),
                                     true,
-                                    reason.trim().length < 12 ||
+                                    Array.from(reason.trim()).length < 12 ||
                                       !totalItems(pickupItems),
                                   )}
                                 </View>
                               )}
                             </>
                           )}
-                          {d.status !== 'reserved' && task === 'receive' && button(flow.nextClient,nextClient)}
-                          {['reserved','stored'].includes(d.status) && (task==='receive'||task==='pickup'||task==='unclaimed') && button(flow.advanced,()=>setAdvanced(!advanced),true)}
+                          {!locked && task === 'receive' && button(flow.nextClient,nextClient)}
+                          {['reserved','stored'].includes(d.status) && !expired && (task==='receive'||task==='pickup'||task==='unclaimed'||task==='stored') && button(flow.advanced,()=>setAdvanced(!advanced),true)}
                           {advanced && (d.status === "reserved" ||
                             d.status === "stored") && (
                             <>
@@ -744,27 +996,95 @@ export function WardrobeScreen({
                           )}
                         </View>
                       )}
-                      {task === 'receive' && !d && <View style={s.card} testID="wardrobe-intake">
-                        <Text style={s.heading}>{[flow.scanClient,flow.items,flow.place][intakeStep]}</Text>
-                        {!o.accepting&&<Text style={s.small}>{c.closed}</Text>}
-                        {intakeStep===0&&<><Text style={s.small}>{flow.scanHint}</Text>{button(c.scan,()=>{cameraGate.current=false;setCameraError(false);setCamera(true);},false,!o.accepting)}</>}
-                        {intakeStep===1&&<><Text style={s.small}>{flow.scanned}</Text><Counters value={items} onChange={setItems} disabled={busy} ro={ro}/>{button(flow.next,()=>{setZone('');setIntakeStep(2);},false,!totalItems(items))}{button(flow.back,()=>setIntakeStep(0),true)}</>}
-                        {intakeStep===2&&<><Text style={s.small}>{itemsText(items,ro)}</Text>{select(c.zone,zone,setZone,availableZones(items,o.zones).map(z=>({value:z.id,label:z.name+' · '+(z.capacity-z.occupied)+' '+c.free})))}{!availableZones(items,o.zones).length&&<Text style={s.small}>{flow.noZones}</Text>}{button(flow.reserve,()=>void reserve(clientCode),false,!clientCode||!canReserveBelongings(items,zone,o.zones,o.accepting))}{button(flow.back,()=>setIntakeStep(1),true)}</>}
+                      {task === 'receive' && !d && (receiving ? (
+                        <View style={[s.desk, width >= 800 && {flexDirection:"row"}]}>
+                          <View style={[s.card, width >= 800 && {flex:1.35}]} testID="wardrobe-intake">
+                            <View style={s.between}>
+                              <Text accessibilityRole="header" style={s.heading}>{desk.profile}</Text>
+                              <UserRound size={20} color={colors.muted}/>
+                            </View>
+                            <LinearGradient style={[s.prompt, width >= 800 && {minHeight:220}]} colors={["#131315", "#40111d", "#131315"]}>
+                              <View style={s.scanIcon}>
+                                <ScanBarcode strokeWidth={2.25} color="white" size={62} />
+                                <View style={s.scanLine}/>
+                              </View>
+                              <Text style={[s.bold,{textAlign:"center"}]}>{desk.ask}</Text>
+                            </LinearGradient>
+                            <Action icon={QrCode} title={desk.scan} disabled={busy} style={{ minHeight:48 }}
+                              onPress={()=>{cameraGate.current=false;setCameraError(false);setCamera(true);}}/>
+                            <Text style={s.bold}>{desk.profileCode}</Text>
+                            <View style={s.manual}>
+                              <FormInput variant="bare" accessibilityLabel={desk.profileCode} maxLength={100}
+                                placeholder={desk.codePlaceholder} autoComplete="off" autoCapitalize="none" autoCorrect={false}
+                                editable={!busy} value={manualCode} style={s.profileInput} onChangeText={setManualCode}
+                                returnKeyType="search" onSubmitEditing={submitProfile}/>
+                              <Action title={desk.lookup} disabled={busy} style={[s.secondaryAction,{width:"36%",minHeight:48}]}
+                                secondary onPress={submitProfile} />
+                            </View>
+                          </View>
+                          <View style={[s.desk, width >= 800 && {flex:1}]}>
+                            <View style={s.card}>
+                              <View style={s.between}><Text style={s.operationHelp}>{desk.occupied}</Text><Text style={s.operationTitle}>{totals.occupied} / {totals.capacity}</Text></View>
+                              <View style={s.progress}><View style={{width:`${totals.fraction*100}%`,height:5,borderRadius:5,backgroundColor:colors.accent}}/></View>
+                              {o.storedItems !== undefined && <View style={s.between}><Text style={s.operationHelp}>{desk.storedItems}</Text><Text style={s.bold}>{o.storedItems}</Text></View>}
+                            </View>
+                            {utilityBar}
+                            {o.deposits[0]?.status === "stored" && <View style={s.card}>
+                              <Text style={s.heading}>{ro ? "Ultima depunere" : "Latest check-in"}</Text>
+                              <View style={s.between}><Text style={[s.small,{flex:1}]}>{o.deposits[0].customerName} · {itemsText(o.deposits[0].remaining, ro)}</Text><Text style={s.bold}>{o.deposits[0].number}</Text></View>
+                              {button(ro ? "Vezi obiectele" : "View items", () => beginTask("stored"), true)}
+                            </View>}
+                          </View>
+                        </View>
+                      ) : !o.accepting ? (
+                        <View style={s.card}>
+                          <Text style={s.heading}>{copy("wardrobeSetup.receivingClosed")}</Text>
+                          <Text style={s.operationHelp}>{copy("wardrobeSetup.receivingClosedHelp")}</Text>
+                          {button(copy("wardrobeSetup.depositLookup"),()=>beginTask('pickup'),true)}
+                        </View>
+                      ) : (
+                        <View style={s.desk} testID="wardrobe-intake">
+                          <View style={s.card}>
+                            <View style={s.between}>
+                              <Text style={s.operationTitle}>{profileName || desk.identified}</Text>
+                              <Pressable disabled={busy} accessibilityRole="button" onPress={nextClient} style={{minHeight:44,justifyContent:"center"}}>
+                                <Text style={s.text}>{desk.change}</Text>
+                              </Pressable>
+                            </View>
+                            <Text style={[s.heading,s.separator]}>{desk.intake}</Text>
+                            <Counters value={items} onChange={setItems} disabled={busy} ro={ro}/>
+                          </View>
+                          <Text style={s.heading}>{desk.chooseZone}</Text>
+                          <View style={s.zoneGrid}>
+                            {availableZones(items, o.zones).map(z => <Pressable key={z.id} disabled={busy} accessibilityRole="button"
+                              style={[s.card, s.zone, zone === z.id && s.chosen]} accessibilityState={{selected:zone===z.id}}
+                              testID={"wardrobe-zone-"+z.id} onPress={()=>setZone(z.id)}>
+                              <View style={s.between}><Text style={s.bold}>{z.name}</Text>{zone === z.id && <Check size={17} color={colors.accent} />}</View>
+                              <Text style={s.small}>{copy("wardrobeSetup.freePlaces", {count: z.capacity-z.occupied})}</Text>
+                              <Text style={s.small}>{c[z.kind]}</Text>
+                            </Pressable>)}
+                          </View>
+                          <Text style={s.operationHelp}>{availableZones(items,o.zones).length ? desk.assigned : flow.noZones}</Text>
+                          {button(desk.reserve,()=>void reserve(clientCode),false,!clientCode || !canReserveBelongings(items,zone,o.zones,o.accepting))}
+                        </View>
+                      ))}
+                      {!d && task !== 'receive' && <View style={s.depositSearch}>
+                        <FormInput style={{flex:1,minWidth:0}} value={search} maxLength={100} accessibilityLabel={c.search}
+                          placeholder={c.search} returnKeyType="search" onChangeText={setSearch}
+                          onSubmitEditing={()=>{if(!busy)searchDeposits();}} />
+                        <Pressable accessibilityRole="button" accessibilityLabel={c.search} accessibilityState={{disabled:busy}}
+                          disabled={busy} onPress={searchDeposits} style={[s.searchButton,busy&&{opacity:.4}]}>
+                          <Search size={18} color={colors.text}/>
+                        </Pressable>
                       </View>}
-                      {task !== 'receive' && field(c.search, search, setSearch, { max: 100 })}
-                      {task !== 'receive' && button(
-                        c.search,
-                        () => {setPickupLookup(null);void store.change({ search });},
-                        true,
-                      )}
-                      {task !== 'receive' && !taskDeposits(task,pickupLookup ?? o.deposits).length && (
+                      {!d && (task === 'pickup' || task === 'unclaimed' || task === 'stored') && !taskDeposits(task,pickupLookup ?? o.deposits).length && (
                         <Text style={s.small}>
                           {tab === "unclaimed" && o.eventEnded && !state.search
                             ? c.unclaimedEmpty
                             : c.noDeposits}
                         </Text>
                       )}
-                      {taskDeposits(task,pickupLookup ?? o.deposits).map((deposit) => (
+                      {!d && taskDeposits(task,pickupLookup ?? o.deposits).map((deposit) => (
                         <Pressable
                           accessibilityRole="button"
                           key={deposit.id}
@@ -822,7 +1142,7 @@ export function WardrobeScreen({
                           <ChevronRight size={16} color="#9ca89e" />
                         </Pressable>
                       ))}
-                      {task !== 'receive' && pickupLookup === null && !!o.nextCursor &&
+                      {!d && task !== 'receive' && pickupLookup === null && !!o.nextCursor &&
                         button(
                           c.next,
                           () => void store.change({ cursor: o.nextCursor }),
@@ -831,10 +1151,12 @@ export function WardrobeScreen({
                       {tab === "history" && (
                         <View style={s.card}>
                           <Text style={s.heading}>{c.audit}</Text>
+                          <Text style={s.small}>{c.retentionHint}</Text>
+                          {!o.audit.length && <Text style={s.small}>{copy("wardrobeSetup.auditEmpty")}</Text>}
                           {o.audit.map((entry) => (
                             <View key={entry.id} style={s.divider}>
                               <Text style={s.bold}>
-                                {actionLabel(entry.action, ro)} ·{" "}
+                                {actionLabel(entry.action, ro, entry.details.approved)} ·{" "}
                                 {entry.actor || c.unknown}
                               </Text>
                               <Text style={s.small}>
@@ -854,10 +1176,14 @@ export function WardrobeScreen({
                       )}
                     </>
                   )}
-                  {(task==='receive'||task==='pickup'||task==='unclaimed')&&<Text style={s.small}>{c.online}</Text>}
+                  {state.syncError&&(task==='receive'||task==='pickup'||task==='unclaimed'||task==='stored')&&<Text style={s.small}>{c.online}</Text>}
                   </>}
                 </View>
               )}
+              {o && runningWorkspace && !handover && !pending && !receiving && !d && !intakeStep && !secondarySelected && <View style={s.workspaceFooter}>
+                {utilityBar}
+                <View style={{marginStart:'auto'}}>{refreshControl}</View>
+              </View>}
             </>
           )}
         </View>
@@ -928,14 +1254,45 @@ export function WardrobeScreen({
   );
 }
 const s = StyleSheet.create({
-  eventRow:{flexDirection:'row',alignItems:'center',gap:16,minHeight:92,paddingVertical:18,borderBottomWidth:1,borderColor:'#28282c'},
+  featured:{borderRadius:22,borderCurve:"continuous",borderWidth:1,borderColor:colors.line,padding:20,overflow:"hidden",gap:14,justifyContent:"space-between",minHeight:240,backgroundColor:"#131315"},
+  liveLabel:{color:colors.accent,fontWeight:"600",fontSize:13,paddingVertical:6,paddingHorizontal:12,borderRadius:18,overflow:"hidden",backgroundColor:"#050508b3"},
+  operationBody:{flexGrow:1,gap:16},
+  bottomActions:{marginTop:"auto",flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8},
+  returnToDesk:{flexDirection:"row",alignItems:"center",gap:8,minHeight:44},
+  eventList:{overflow:'hidden',borderRadius:20,borderCurve:'continuous',backgroundColor:colors.profilePanel},
+  eventRow:{flexDirection:'row',alignItems:'center',gap:14,minHeight:76,paddingVertical:14,paddingHorizontal:16,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:colors.line},
   eventIcon:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:'#19191c'},
   eventRowTitle:{fontSize:17,lineHeight:25,fontWeight:'600',color:'#f7faf2'},
-  eventTitle:{fontSize:24,lineHeight:31,fontWeight:'700',color:'#f7faf2'},
-  backEvents:{flexDirection:'row',alignItems:'center',gap:10,minHeight:44},
+  eventCover:{width:46,height:46,borderRadius:12},
+  desk:{gap:16},
+  separator:{paddingTop:14,borderTopWidth:1,borderColor:colors.line},
+  prompt:{minHeight:152,borderWidth:1,borderColor:colors.line,borderRadius:20,borderCurve:"continuous",justifyContent:"center",alignItems:"center",paddingVertical:16,paddingHorizontal:8,gap:12},
+  scanIcon:{flexGrow:1,alignItems:"center",justifyContent:"center"},
+  scanLine:{position:"absolute",width:88,height:2,backgroundColor:colors.accent},
+  manual:{flexDirection:"row",alignItems:"center",gap:8,marginTop:-4},
+  profileInput:{flex:1,minWidth:0,paddingHorizontal:12,minHeight:48,color:colors.text,borderColor:colors.line,borderWidth:1,borderRadius:12},
+  progress:{height:5,borderRadius:5,backgroundColor:colors.profilePanel},
+  zoneGrid:{flexDirection:"row",flexWrap:"wrap",gap:12},
+  zone:{flexGrow:1,flexBasis:142,gap:6},
+  chosen:{borderColor:colors.accent,backgroundColor:"#20151a"},
+  stepper:{flexDirection:"row",alignItems:"center",backgroundColor:colors.profilePanel,borderRadius:22},
+  eventContext:{flexDirection:'row',alignItems:'center',gap:8,borderRadius:16,borderCurve:'continuous',backgroundColor:'#131315',paddingHorizontal:12,paddingVertical:10,borderWidth:1,borderColor:colors.line,minHeight:68},
+  eventContextCopy:{flex:1,minWidth:0,gap:2},
+  backEvents:{justifyContent:'center',minHeight:44},
   otherEvents:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12,minHeight:44},
   refresh:{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center'},
-  refreshGlyph:{width:32,height:32,borderWidth:1,borderColor:'transparent',borderRadius:16,backgroundColor:colors.accent,alignItems:'center',justifyContent:'center'},
+  refreshGlyph:{width:36,height:36,borderWidth:1,borderColor:colors.line,borderRadius:18,backgroundColor:colors.profilePanel,alignItems:'center',justifyContent:'center'},
+  operationCard:{borderWidth:0,borderRadius:22,borderCurve:'continuous',backgroundColor:colors.profilePanel,gap:12},
+  operationIcon:{width:42,height:42,borderRadius:13,borderCurve:'continuous',backgroundColor:colors.surface,alignItems:'center',justifyContent:'center'},
+  operationTitle:{color:colors.text,fontSize:20,lineHeight:27,fontWeight:'700'},
+  operationHelp:{color:colors.muted,fontSize:14,lineHeight:21},
+  utilityBar:{flexGrow:1,flexShrink:1,minWidth:0,flexDirection:'row',flexWrap:'wrap',gap:8},
+  utilityButton:{flexDirection:'row',alignItems:'center',justifyContent:'center',minHeight:48,flexGrow:1,flexBasis:120,paddingHorizontal:8,gap:6,borderRadius:24,borderWidth:1,borderColor:colors.line,backgroundColor:colors.profilePanel},
+  utilityLabel:{fontSize:14,lineHeight:19,color:colors.text,fontWeight:'600',flexShrink:1},
+  utilitySelected:{color:colors.text,fontWeight:'700'},
+  workspaceFooter:{flexDirection:'row',alignItems:'flex-start',gap:8,borderTopWidth:1,borderColor:colors.line,paddingTop:8},
+  depositSearch:{flexDirection:'row',alignItems:'center',gap:8},
+  searchButton:{width:44,height:44,borderRadius:22,backgroundColor:colors.profilePanel,alignItems:'center',justifyContent:'center'},
   syncStatusEmpty:{position:'absolute',width:1,height:1,overflow:'hidden'},
   reservationHint:{fontSize:13,lineHeight:20,color:'#f7faf2',padding:12,borderStartWidth:3,borderColor:'#ff0044',backgroundColor:'#1b1b1d'},
   root: { flex: 1, backgroundColor: "#000" },
@@ -951,7 +1308,7 @@ const s = StyleSheet.create({
   formLabel: { fontSize: 12, fontWeight: '600', color: '#ffffffb3' },
   formControl: { borderRadius: 8, borderColor: '#ffffff1a', backgroundColor: '#00000033', paddingHorizontal: 14 },
   formMultiline: { minHeight: 90, paddingVertical: 10 },
-  secondaryAction: { borderColor: '#ff00444d', backgroundColor: '#ff00440f' },
+  secondaryAction: { borderColor: colors.line, backgroundColor: colors.profilePanel },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   between: {
     flexDirection: "row",
@@ -965,23 +1322,24 @@ const s = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: -0.7,
   },
-  heading: { color: "#f7faf2", fontSize: 18, fontWeight: "600" },
+  heading: { color: colors.text, fontSize: 16, flexShrink: 1, fontWeight: "600" },
   text: { color: "#f7faf2", fontSize: 14 },
-  bold: { color: "#f7faf2", fontSize: 13, fontWeight: "600" },
-  small: { color: "#9ca89e", fontSize: 12, lineHeight: 19 },
+  bold: { color: colors.text, fontSize: 14, flexShrink: 1, fontWeight: "600" },
+  small: { color: colors.muted, fontSize: 13, lineHeight: 19 },
   card: {
-    padding: 20,
-    gap: 14,
-    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+    borderRadius: 20,
+    borderCurve: "continuous",
     borderWidth: 1,
     borderColor: "#ffffff1a",
-    backgroundColor: "#ffffff06",
+    backgroundColor: "#131315",
   },
   active: { borderColor: "#ff004480", backgroundColor: "#ff004414" },
   number: {
-    fontSize: 48,
-    fontWeight: "800",
-    color: "#ff0044",
+    fontSize: 40,
+    fontWeight: "700",
+    color: colors.text,
     letterSpacing: -2,
   },
   badge: {
@@ -1010,12 +1368,9 @@ const s = StyleSheet.create({
     borderRadius: 24,
   },
   counter: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#ffffff20",
-    backgroundColor: "#18181a",
+    height: 44,
+    width: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
   },

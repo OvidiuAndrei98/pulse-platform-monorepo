@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { isClientRoute, LAYER, locationKey } from "./state";
+import { isOrganizerWorkspacePath } from "@packages/app-core/navigation/organizerWorkspace";
 
 // One history entry per open surface. Nested surfaces unwind from the top.
 // Returning false consumes Back (checkout step/busy operation) without closing.
@@ -9,7 +10,7 @@ export function useBackLayer(open: boolean, onBack: () => boolean | void) {
   const callback = useRef(onBack);
   callback.current = onBack;
   useEffect(() => {
-    if (!open || !isClientRoute(location.pathname)) return;
+    if (!open || (!isClientRoute(location.pathname) && !isOrganizerWorkspacePath(location.pathname))) return;
     let dispose = () => {};
     // Defer registration so React Strict Mode's probe mount cannot add entries.
     const timer = window.setTimeout(() => {

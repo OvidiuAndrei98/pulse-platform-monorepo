@@ -20,6 +20,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       if (route === '/events' || route === '/dashboard/ticket-validation/events') return reply([event]);
       if (route.endsWith('/offline-sync')) return reply({results:[]});
       if (route.endsWith('/my-scans')) return reply({totalScans:12,scans:[]});
+      if (route.endsWith('/tickets/search')) return reply({totalTickets:40,totalScanned:scans.length,tickets:[]});
       if (route.endsWith('/scans')) {
         const scope=parsed.searchParams.get('scope'), cursor=parsed.searchParams.get('cursor'); qa.pages.push({scope,cursor});
         if (qa.forbidden) return reply({error:'Forbidden'},403);
@@ -34,6 +35,10 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     };
   }.toString()})();` });
   await call('Page.navigate',{url:base+'/'});
+  await until(`document.querySelector('[data-testid="tab-Profile"]')`);
+  if (await evaluate(`!!document.querySelector('[data-testid="home-city-close"]')`)) {
+    await click('home-city-close'); await delay(600);
+  }
   await click('tab-Profile'); await click('auth-email-choice');
   await input('auth-email','qa@example.test'); await input('auth-password','qa-password'); await click('auth-submit');
   await until(`document.body.innerText.includes('Franco')`);
@@ -72,7 +77,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await click('scanner-open-history'); await until(`document.querySelector('[data-testid="scanner-history-total"]')?.textContent==='35'`);
   await evaluate('window.__qa.forbidden=true');
   await evaluate(`document.querySelector('[aria-label="Refresh history"]').click()`);
-  await until(`!document.querySelector('[data-testid="scanner-history-list"]').textContent.includes('Scanned by') && document.querySelector('[data-testid="scanner-history-total"]').textContent==='–'`);
+  await until(`!document.querySelector('[data-testid="scanner-history-list"]') && !document.querySelector('[data-testid="scanner-history-total"]') && !document.querySelector('[data-testid="scanner-roster-query"]')`);
   await click('scanner-history-back');
   await evaluate('window.__qa.forbidden=false');
   await click('scanner-open-history'); await until(`document.querySelector('[data-testid="scanner-history-total"]')?.textContent==='35'`);

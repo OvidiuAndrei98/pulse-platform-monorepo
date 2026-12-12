@@ -1,3 +1,5 @@
+export { createCarouselCatalogue } from './carouselCatalogue';
+
 export const MAP_CARD_GAP = 10;
 export const MAP_CARD_PEEK = 20;
 export const MAP_CARD_PADDING = MAP_CARD_GAP + MAP_CARD_PEEK;

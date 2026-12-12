@@ -46,6 +46,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       if (route.endsWith('/offline-snapshot')) return qa.snapshotFailure ? reply({}, 503) : reply({ snapshotId: id(80), eventId: event.id, eventTitle: event.title, generatedAt: new Date(Date.now() - 1000).toISOString(), expiresAt: event.endTime, ticketCount: 3, tickets: ['a', 'b', 'c'].map((char, index) => ({ ticketId: id(90 + index), ticketType: 'General', validationHash: char.repeat(64) })) });
       if (route.endsWith('/offline-sync')) return reply({ results: body.scans.map(scan => ({ clientScanId: scan.clientScanId, status: 'accepted' })) });
       if (route.endsWith('/my-scans')) return reply({ totalScans: 0, scans: [] });
+      if (route.endsWith('/tickets/search')) return reply({ totalTickets:3, totalScanned:0, tickets:[] });
       if (route === '/notifications') return reply({ items: [], unreadCount: 0 });
       if (route.endsWith('/social')) return reply({ goingCount: 0, interestedCount: 0 });
       if (/^\/(users\/me\/(saved-events|tickets|orders|hidden-categories)|promotions\/active|friends|feed|profiles\/search)$/.test(route) || route.endsWith('/updates') || route.endsWith('/attendees')) return reply([]);
@@ -69,7 +70,10 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   };
   const journal = `JSON.parse(localStorage.getItem(${JSON.stringify(journalKey)}))`;
   const openCamera = async () => {
-    await click('scanner-open-camera');
+    if (await evaluate(`!!document.querySelector('[data-testid="scanner-next"]') && !document.querySelector('[data-testid="scanner-open-camera"]')`)) {
+      await until(`document.querySelector('[data-testid="scanner-next"]').getAttribute('aria-disabled') !== 'true'`);
+      await click('scanner-next');
+    } else await click('scanner-open-camera');
     await until(`document.querySelector('[data-testid="scanner-camera-viewport"]') || document.body.innerText.includes('Allow camera')`);
     if (!await evaluate(`!!document.querySelector('[data-testid="scanner-camera-viewport"]')`)) await pressText('Allow camera');
     try { await until(`document.querySelector('[data-testid="scanner-camera-frame"]')?.getBoundingClientRect().width > 0`); }
@@ -82,6 +86,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     await delay(350); // Full-screen Modal's native/web dismissal transition.
   };
   const scan = async (char, expected) => {
+    await delay(350); // Wait for the full-screen code input to finish sliding in.
     await input('scanner-code-input', char.repeat(64));
     assert.equal(await evaluate(`document.querySelector('[data-testid="scanner-code-input"]').value`), char.repeat(64));
     await until(`document.querySelector('[data-testid="scanner-validate"]').getAttribute('aria-disabled') !== 'true'`);
@@ -89,7 +94,12 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     await until(`document.querySelector('[data-testid="scanner-result"]')?.textContent.includes(${JSON.stringify(expected)})`);
   };
 
-  await open('/'); await click('tab-Profile'); await click('auth-email-choice');
+  await open('/');
+  await until(`document.querySelector('[data-testid="tab-Profile"]')`);
+  if (await evaluate(`!!document.querySelector('[data-testid="home-city-close"]')`)) {
+    await click('home-city-close'); await delay(600);
+  }
+  await click('tab-Profile'); await click('auth-email-choice');
   await input('auth-email', 'qa@example.test'); await input('auth-password', 'qa-password'); await click('auth-submit');
   await until(`document.querySelector('[data-testid="organizer-dashboard"]')`);
   assert.ok(await evaluate(`location.pathname.startsWith('/dashboard')`));
@@ -97,6 +107,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
 
   await open('/ticket-validation?resume=1');
   await until(`document.querySelector('[data-testid="scanner-open-camera"]')?.getAttribute('aria-disabled') !== 'true' && document.body.innerText.includes('Offline QA Night')`);
+  await click('scanner-offline-toggle');
   await click('scanner-prepare');
   await until(`document.querySelector('[data-testid="scanner-preparation-error"]')`);
   assert.equal(await evaluate(`${journal}?.snapshot ?? null`), null);
@@ -142,7 +153,14 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await closeCamera();
   await click('scanner-manual-toggle'); await scan('a', 'Ticket already scanned on this device');
   await until(`window.__qa.sounds.some(source=>source.includes('duplicate'))`);
+  await until(`document.querySelector('[data-testid="scanner-repeat-manual"]').getAttribute('aria-disabled') !== 'true'`);
+  await click('scanner-repeat-manual');
   for (let retry = 0; retry < 2; retry++) {
+    if (retry > 0) {
+      await until(`document.querySelector('[data-testid="scanner-repeat-manual"]')?.getAttribute('aria-disabled') !== 'true'`);
+      await click('scanner-repeat-manual');
+    }
+    await delay(350);
     await input('scanner-code-input', 'z'.repeat(64));
     await until(`document.querySelector('[data-testid="scanner-validate"]').getAttribute('aria-disabled') !== 'true'`);
     const before = await evaluate('window.__qa.sounds.length');
@@ -177,7 +195,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
 
   await evaluate(`localStorage.removeItem(${JSON.stringify(journalKey)})`);
   await open('/ticket-validation?resume=1');
-  await until(`document.querySelector('[data-testid="scanner-connection"]')?.textContent==='Online' && document.body.innerText.includes('Offline QA Night')`);
+  await until(`['Online','Live now'].includes(document.querySelector('[data-testid="scanner-connection"]')?.textContent) && document.body.innerText.includes('Offline QA Night')`);
   await openCamera(); await connectivity(false);
   await until(`document.querySelector('[data-testid="scanner-connection"]').textContent==='Offline'`);
   await evaluate(`window.__qa.qr='a'.repeat(64)`);

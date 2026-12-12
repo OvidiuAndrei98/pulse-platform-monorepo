@@ -3,6 +3,11 @@ const { withBrowser } = require('./browser-harness.cjs');
 
 withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors, onCDPEvent }) => {
   const next=!!process.env.MAP_TEST_URL,origin=process.env.MAP_TEST_URL||base;
+  const desktopQA = process.env.MAP_DESKTOP_QA === '1';
+  const groundQA = desktopQA || process.env.MAP_GROUND_QA === '1';
+  if (desktopQA) await call('Emulation.setDeviceMetricsOverride', {
+    width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+  });
   const hasScaledContent = process.env.MAP_BASELINE !== '1';
   const coverQA = process.env.MAP_COVER_QA === '1';
   assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));
@@ -20,7 +25,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   }
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-reduced-transparency',value:'no-preference'}]});
   if (process.env.MAP_RENDERING_QA === '1' || process.env.MAP_SHADOW_IPHONE === '1') await call('Network.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1' });
-  await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock(isNext, coverQA) {
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock(isNext, coverQA, localQA, pageQA, groundQA) {
     const original = window.fetch.bind(window), qa = window.__qa = { requests: [], positions: 0, denyLocation: false };
     qa.windowErrors = [];
     // ResizeObserver's ErrorEvent has no exception object, so CDP's usual
@@ -29,17 +34,47 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
     localStorage.removeItem('spottr-native.session.v1');
     localStorage.removeItem('pulse_token');localStorage.setItem('i18nextLng','en');
-    const position = { coords: { latitude: 44.4323, longitude: 26.1063, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() };
+    const position = { coords: { latitude: groundQA ? 44.4256454 : 44.4323, longitude: groundQA ? 26.1036792 : 26.1063, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() };
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition(success, failure) { qa.positions++; qa.denyLocation ? failure({ code: 1, message: 'Denied' }) : success(position); }, watchPosition(success) { success(position); return 1; }, clearWatch() {} } });
     Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: qa.denyLocation ? 'denied' : 'granted', addEventListener() {}, removeEventListener() {} }) } });
     const cover = n => (isNext ? '' : location.origin) + (coverQA ? (n === 1 ? '/qa-map-cover-wide.svg' : '/qa-map-cover-tall.svg') : '/party-event.webp');
-    const event = n => ({ id: id(n), organizerId:id(3), title: 'Map event ' + n, category: 'TECHNO', locationName: 'QA Club', city: 'Bucuresti', description: 'Map event test description', latitude: n===3?44.4723:44.4323, longitude: n===3?26.1663:26.1063, startTime: '2020-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', bannerUrl: n !== 2 || coverQA ? cover(n) : undefined, ticketTypes: [], lineup: [] });
+    const event = n => ({ id: id(n), organizerId:id(3), title: 'Map event ' + n, category: 'TECHNO', locationName: 'QA Club', city: 'Bucuresti', description: 'Map event test description', latitude: 44.4323, longitude: n===3?26.1663:26.1063+(n-1)*.0015, startTime: '2020-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', bannerUrl: n !== 2 || coverQA ? cover(n) : undefined, ticketTypes: [], lineup: [] });
+    const localEvent = n => ({
+      ...event(n), googlePlaceId:['A','A','B','C','D','E'][n-1],
+      locationName:'Club '+['A','A','B','C','D','E'][n-1],
+      category: n===4 || n===6 ? 'HOUSE' : 'TECHNO',
+      ticketTypes: [{ id:id(100+n), name:'Entry for event '+n, priceRon:40+n*7, capacity:100, ticketsSold:0, startSales:'2020-01-01T00:00:00Z', endSales:'2035-10-11T04:00:00Z' }],
+      longitude:[26.1063,26.1063,26.10687,26.10574,26.10574,26.10574][n-1],
+      latitude:[44.4323,44.4323,44.4323,44.4323,44.4323,44.4323][n-1],
+      startTime: n===2?'2019-01-01T20:00:00Z':'2035-09-11T04:00:00Z',
+    });
+    const ground = [1,2].map(n => ({
+      ...localEvent(n), latitude:position.coords.latitude, longitude:position.coords.longitude,
+      title:n===1?'POOL PARTY':'AFTER DARK',
+      id:n===1?'88f279ab-23e5-495c-add2-21af2b59cac1':'aafb7098-db23-43ac-b91e-2ec6772179e9',
+    }));
     window.fetch = async (url, options = {}) => {
       const parsed = new URL(String(url), location.origin);
       if (!parsed.pathname.includes('/api/v1/')) { if (parsed.origin === location.origin || parsed.hostname === 'tiles.openfreemap.org') return original(url, options); throw new Error('Unexpected external fetch'); }
       const route = parsed.pathname.split('/api/v1')[1]; qa.requests.push(route);
       const reply = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
       if (route === '/events') {
+        if (groundQA) return reply(ground);
+        if(pageQA){
+          const n=Number(parsed.searchParams.get('page')||1);
+          const paged=i=>({...event(i),googlePlaceId:i===22?'place-b':'place-a',locationName:i===22?'Second club':'Paged club',
+            longitude:i===22?26.18:26.1063,latitude:44.4323,startTime:i===21?'2015-01-01T20:00:00Z':'2020-01-01T20:00:00Z'});
+          if(n===2){
+            qa.pageTwoRequested=true;
+            if(!qa.pagesReleased)await new Promise(resolve=>(qa.pendingPages??=[]).push(resolve));
+            return reply([20,21,22].map(paged));
+          }
+          return reply(n===1?Array.from({length:20},(_,i)=>paged(i+1)):[]);
+        }
+        if(localQA) {
+          const categories=(parsed.searchParams.get('category') || '').toUpperCase().split(',').filter(Boolean);
+          return reply([1,2,3,4,5,6].map(localEvent).filter(row=>!categories.length || categories.includes(row.category)));
+        }
         const results = new URLSearchParams(location.search).get('qaResults');
         return reply(Array.from({ length: results === null ? 3 : Number(results) }, (_, index) => event(index + 1)));
       }
@@ -49,15 +84,80 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
         manualGoingCount: 0, currentUserStatus: 'none', friends: [],
       });
       if (route.endsWith('/updates') || route === '/promotions/active' || route.endsWith('/attendees')) return reply([]);
-      if (route.startsWith('/events/')) return reply(event(Number(route.slice(-1))));
+      if (route.startsWith('/events/')) return reply(groundQA ? ground.find(item=>route.endsWith(item.id)) : (localQA ? localEvent : event)(Number(route.slice(-1))));
       return reply([]);
     };
-  }.toString()})(${next},${coverQA});` });
+  }.toString()})(${next},${coverQA},${process.env.MAP_LOCAL_QA==='1'},${process.env.MAP_PAGE_QA==='1'},${groundQA});` });
   await call('Page.navigate', { url: origin + '/events' + (next?'?view=map':'') });
   if(!next){await until(`document.querySelector('[data-testid="events-map-toggle"]')`);await evaluate(`document.querySelector('[data-testid="events-map-toggle"]').click()`);}
-  await until(`document.querySelector('[data-testid="event-map"] .spottr-map-cluster')`);
+  if (groundQA) {
+    const id = n => n===1?'88f279ab-23e5-495c-add2-21af2b59cac1':'aafb7098-db23-43ac-b91e-2ec6772179e9';
+    const pin = n => `document.querySelector('[data-testid="map-pin-${id(n)}"]')`;
+    await until("document.querySelector('.spottr-map-location') && !!document.querySelector('.maplibregl-ctrl-attrib-inner a')");
+    await click('map-cluster-2');
+    await until(`${pin(1)} && ${pin(2)}`);
+    const zoom = await evaluate("Number(document.querySelector('[data-testid=event-map]').dataset.zoom)");
+    for (const n of [2,1]) {
+      await until(`(() => {const e=${pin(n)}, r=e?.getBoundingClientRect();return r &&
+        e.contains(document.elementFromPoint(r.left+r.width/2, r.top+r.height/2));})()`);
+      await click('map-pin-' + id(n));
+      await until(`document.querySelector('[data-testid="map-event-card-${id(n)}"]')?.tabIndex===0 &&
+        ${pin(n)}?.getAttribute('aria-pressed')==='true'`);
+      assert.equal(await evaluate(`${pin(n)}.dataset.live`), n === 2 ? 'true' : 'false');
+      assert.match(await evaluate(`document.querySelector('[data-testid="map-event-card-${id(n)}"]').getAttribute('aria-label')`), n===2?/AFTER DARK/:/POOL PARTY/);
+    }
+    const tipPositions = `[1,2].map(n=>{
+      const el=n===1?${pin(1)}:${pin(2)};
+      const p=new DOMPoint(16,32.5).matrixTransform(el.querySelector('.spottr-ios-pin-body').getScreenCTM());
+      return [p.x,p.y];
+    })`;
+    const before = await evaluate(tipPositions);
+    await evaluate(`document.querySelector('[data-testid="map-event-card-${id(1)}"]')
+      .dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}))`);
+    await until(`${pin(2)}?.dataset.selected==='true' && document.querySelector('[data-testid="map-event-card-${id(2)}"]')?.tabIndex===0`);
+    const after = await evaluate(tipPositions);
+    assert.ok(after.every(([x,y],i)=>Math.hypot(x-before[i][0],y-before[i][1])<.2), 'Changing the card leaves both pin tips at their ground positions');
+    assert.equal(await evaluate("document.querySelectorAll('.spottr-map-connectors').length"),0);
+    await capture((next ? 'next' : 'expo-web') + '-map-v6-' + (desktopQA ? 'desktop' : 'mobile'));
+    assert.deepEqual(errors, []);
+    await call('Page.navigate', {url:'about:blank'});
+    await until("location.href === 'about:blank' && document.readyState === 'complete'");
+    console.log('PASS '+ (next?'Next':'Expo Web') + (desktopQA?' desktop':' mobile') +
+      ': geographic cluster opens near zoom '+zoom+', both real pins open their own card and retain LIVE/selection');
+    return;
+  }
+  if(process.env.MAP_PAGE_QA==='1'){
+    const byId=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+    await until('window.__qa.pageTwoRequested');
+    assert.equal(await evaluate('!!document.querySelector("[data-testid=map-carousel-toggle],.spottr-map-pin,.spottr-map-cluster")'),false,'No partial map before the last page arrives');
+    await evaluate('window.__qa.pagesReleased=true;window.__qa.pendingPages.splice(0).forEach(release=>release())');
+    const density='document.querySelector(\'[data-testid="map-cluster-21"]\')';
+    const firstPin=`document.querySelector('[data-testid="map-pin-${byId(1)}"]')`;
+    await until(`${density} || ${firstPin}`);
+    assert.equal(await evaluate("document.querySelector('.spottr-ios-pin-stack-back')"), null);
+    assert.equal(await evaluate("!!document.querySelector('.spottr-map-venue-count')"), false);
+    const toggle='document.querySelector("[data-testid=map-carousel-toggle]")';
+    assert.match(await evaluate(toggle+'.textContent'),/22 events/);
+    if (await evaluate(`Boolean(${density})`)) await click('map-cluster-21');
+    else await click('map-pin-'+byId(1));
+    const selected=n=>`document.querySelector('[data-testid="map-event-card-${byId(n)}"]')?.tabIndex===0`;
+    if (await evaluate(`Boolean(${firstPin})`)) await until(selected(1));
+    const card21='map-event-card-'+byId(21);
+    await until(`document.querySelector('[data-testid="${card21}"]')`);
+    await evaluate(`document.querySelector('[data-testid="map-event-card-${byId(1)}"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}))`);
+    await until(selected(21));
+    await evaluate(`document.querySelector('[data-testid="map-pin-${byId(22)}"]').click()`);
+    await until(selected(22));
+    assert.deepEqual(errors,[]);
+    await call('Page.close');
+    console.log('PASS '+(next?'Next':'Expo Web')+' 20 rows + delayed page [20,21,22], no partial count, 22 unique events, 21 at venue, and both last-page events selectable');
+    return;
+  }
+  const localQA=process.env.MAP_LOCAL_QA==='1';
+  const initialPin='[data-testid="map-pin-00000000-0000-4000-8000-000000000001"]';
+  await until(`document.querySelector('[data-testid="event-map"] .spottr-map-cluster') ${localQA ? "||document.querySelector('"+initialPin+"')" : ''}`);
   if(!next){assert.equal(await evaluate(`Math.round(document.querySelector('[data-testid="event-map"]').getBoundingClientRect().top)`),0);assert.ok(await evaluate(`document.querySelector('[data-testid="event-map"]').getBoundingClientRect().height>=innerHeight-1`));}
-  assert.equal(await evaluate(`document.querySelector('.spottr-map-cluster-count').textContent`), '2');
+  if(!localQA)assert.equal(await evaluate(`document.querySelector('.spottr-map-cluster-count').textContent`), '2');
   if(process.env.MAP_DESIGN_ONLY==='1'){
     await until(`document.querySelector('[data-testid="map-card-live"]')`);
     assert.ok(await evaluate(`document.querySelector('[data-testid="map-card-live"]').textContent.includes('\u00b7')`));
@@ -70,10 +170,21 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   assert.equal(await evaluate(`document.querySelector('.maplibregl-canvas').getBoundingClientRect().width>0`),true,'MapLibre WebGL canvas is present');
   await until(`document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('OpenFreeMap')&&document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('OpenMapTiles')&&document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('OpenStreetMap')`);
   assert.equal(await evaluate(`document.querySelector('.maplibregl-ctrl-attrib').textContent.includes('Â')`),false);
-  await evaluate(`document.querySelector('.spottr-map-cluster').focus()`);
-  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-  await until(`document.querySelectorAll('.spottr-map-pin').length>=1`);
+  if(localQA)await evaluate(`window.mapFrames={};window.mapFramesSince=phase=>{
+    const values=mapFrames[phase]=[], start=performance.now();let previous;
+    function frame(t){if(previous!==undefined && previous<t)values.push(t-previous);previous=t;if(t-start<700)requestAnimationFrame(frame);}
+    requestAnimationFrame(frame);
+  };`);
+  const initialCluster = localQA ? '[data-testid="map-cluster-6"]' : '.spottr-map-cluster';
+  await until(`document.querySelector('[data-testid="map-event-card-00000000-0000-4000-8000-000000000001"]')?.getBoundingClientRect().height>155 && document.querySelector('.spottr-map-location')`);
+  if(localQA)await evaluate("mapFramesSince('cluster')");
+  if (!localQA || await evaluate(`!!document.querySelector('${initialCluster}') && !document.querySelector('${initialPin}')`)) {
+    await evaluate(`document.querySelector('${initialCluster}').focus()`);
+    await until(`document.activeElement===document.querySelector('${initialCluster}')`);
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  }
+  if (!localQA) await until(`document.querySelectorAll('.spottr-map-pin').length>=1`);
   const first='map-event-card-00000000-0000-4000-8000-000000000001',second='map-event-card-00000000-0000-4000-8000-000000000002';
   await until(`document.querySelector('[data-testid="map-events-carousel"]')`);
   const third = 'map-event-card-00000000-0000-4000-8000-000000000003';
@@ -130,6 +241,11 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     return g;
   };
   await waitOpen(first);
+  if (localQA) {
+    await require('./browser-map-local-flow.cjs')({next, call, evaluate, until, click, capture, delay, errors, drag, selector, pin,
+      first, second, third, toggle, closeDetails, dialog, pressToggle, collapseFromKeyboard, waitOpen, waitClosed});
+    return;
+  }
   if (process.env.MAP_SHADOW_QA === '1') {
     await require('./map-shadow-transition.cjs')({ next, call, evaluate, until, capture, delay,
       first, second, selector, drag, pressToggle, waitOpen, waitClosed, stateGeometry, errors, toggle, collapseFromKeyboard });
@@ -300,7 +416,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
   await until(`${pin(2)}?.getAttribute('aria-pressed')==='true'`);
   await drag(second,-180,0);
   await waitOpen(third);
-  await until(`Math.abs(Number(${selector('event-map')}.dataset.latitude)-44.4723)<.001`);
+  await until(`Math.abs(Number(${selector('event-map')}.dataset.longitude)-26.1663)<.001`);
   await capture((next?'next-':'')+'map-last-card');
   console.log('PASS '+(next?'Next':'Expo Web')+' centre, neighbor tap, diagonal axis lock, frame-by-frame restoration, drag cancellation and horizontal-to-vertical handoff');
 
@@ -412,7 +528,11 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     await drag(third,0,66,{steps:2,interval:0});
     await waitClosed(third);
     await setStep('Pin cu pastila închisă');
-    // Exercise the map's own click handler even if the earlier fly-to left this pin off-screen.
+    // The locate/zoom checks above can re-group the two nearby venues.
+    if(!await evaluate(`Boolean(${pin(2)})`)){
+      await evaluate(`document.querySelector('[data-testid="map-cluster-2"]').click()`);
+      await until(pin(2));
+    }
     await evaluate(`${pin(2)}.click()`);
     await waitOpen(second);
     await delay(300);
@@ -614,4 +734,5 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors,
     assert.deepEqual(errors, [], 'No uncaught errors across the long slide or repeated transitions');
     console.log('PASS 12-card virtualized slide and 24 interrupted open/close cycles');
   }
+  await call('Page.close');
 }).catch(error => { console.error(error); process.exitCode = 1; });

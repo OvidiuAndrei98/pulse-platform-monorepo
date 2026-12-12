@@ -176,28 +176,30 @@ type HandlersConfig struct {
 	RetryBillingInvoice         http.HandlerFunc
 
 	// Tickets
-	GetEventTicketTypes   http.HandlerFunc
-	CreateTicketType      http.HandlerFunc
-	PurchaseTickets       http.HandlerFunc
-	BookFreeTicket        http.HandlerFunc
-	ValidateTicket        http.HandlerFunc
-	ListValidationEvents  http.HandlerFunc
-	ListMyValidationScans http.HandlerFunc
-	ListValidationScans   http.HandlerFunc
-	ListValidationStaff   http.HandlerFunc
-	AddValidationStaff    http.HandlerFunc
-	RemoveValidationStaff http.HandlerFunc
-	CreateScannerAccess   http.HandlerFunc
-	ListScannerAccess     http.HandlerFunc
-	RevokeScannerAccess   http.HandlerFunc
-	CreateScannerSession  http.HandlerFunc
-	QuickValidateTicket   http.HandlerFunc
-	CreateInvitation      http.HandlerFunc
-	ListInvitations       http.HandlerFunc
-	RevokeInvitation      http.HandlerFunc
-	DeleteInvitation      http.HandlerFunc
-	CreateOfflineSnapshot http.HandlerFunc
-	SyncOfflineScans      http.HandlerFunc
+	GetEventTicketTypes     http.HandlerFunc
+	CreateTicketType        http.HandlerFunc
+	PurchaseTickets         http.HandlerFunc
+	BookFreeTicket          http.HandlerFunc
+	ValidateTicket          http.HandlerFunc
+	ListValidationEvents    http.HandlerFunc
+	ListMyValidationScans   http.HandlerFunc
+	ListValidationScans     http.HandlerFunc
+	SearchValidationTickets http.HandlerFunc
+	ValidateManualTicket    http.HandlerFunc
+	ListValidationStaff     http.HandlerFunc
+	AddValidationStaff      http.HandlerFunc
+	RemoveValidationStaff   http.HandlerFunc
+	CreateScannerAccess     http.HandlerFunc
+	ListScannerAccess       http.HandlerFunc
+	RevokeScannerAccess     http.HandlerFunc
+	CreateScannerSession    http.HandlerFunc
+	QuickValidateTicket     http.HandlerFunc
+	CreateInvitation        http.HandlerFunc
+	ListInvitations         http.HandlerFunc
+	RevokeInvitation        http.HandlerFunc
+	DeleteInvitation        http.HandlerFunc
+	CreateOfflineSnapshot   http.HandlerFunc
+	SyncOfflineScans        http.HandlerFunc
 }
 
 func SetupRouter(cfg HandlersConfig) http.Handler {
@@ -421,6 +423,8 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.Get("/events", cfg.ListValidationEvents)
 				r.Get("/events/{id}/my-scans", cfg.ListMyValidationScans)
 				r.With(identityLimit("scan_history", 120, time.Minute)).Get("/events/{id}/scans", cfg.ListValidationScans)
+				r.With(identityLimit("ticket_registry", 60, time.Minute)).Post("/events/{id}/tickets/search", cfg.SearchValidationTickets)
+				r.With(identityLimit("ticket_code", 30, time.Minute)).Post("/events/{id}/tickets/validate-code", cfg.ValidateManualTicket)
 				r.Get("/events/{id}/staff", cfg.ListValidationStaff)
 				r.Post("/events/{id}/staff", cfg.AddValidationStaff)
 				r.Delete("/events/{id}/staff/{userId}", cfg.RemoveValidationStaff)

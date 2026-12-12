@@ -1,225 +1,185 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
-import { usePathname } from "next/navigation";
-import { useDrawerViewport } from "@/components/ui/useDrawerViewport";
-import {
-  LayoutDashboard,
-  User,
-  QrCode,
-  Shirt,
-  Calendar,
-  Plus,
-  Menu,
-  X,
-  WalletCards,
-  Ticket,
-  LogOut,
-  Megaphone,
-  ReceiptText,
-} from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useState } from "react";
-import { useDataProvider } from "@/core/DataProviderContext";
+import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import { BottomNavSurface } from "@/components/BottomNav";
+import { Suspense, startTransition, useOptimistic, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  ArrowLeft, ArrowUpRight, Calendar, LayoutDashboard, LogOut, Megaphone,
+  ChevronRight, ScanLine, Plus, QrCode, ReceiptText, ShieldCheck, Shirt, Ticket, User, WalletCards,
+} from "lucide-react";
+import { routeForPlatform } from "@/lib/native/navigation";
+import { ActionLink } from "@/components/ui/ActionButton";
+import { useDataProvider } from "@/core/DataProviderContext";
+import {
+  organizerDestinations, organizerNavigation, studioGroups, studioTabs, studioTabFor, type OrganizerDestination,
+} from "@packages/app-core/navigation/organizerWorkspace";
 
-const organizerItems = [
-  {
-    href: "/dashboard",
-    label: "dashboardNav.dashboard",
-    icon: LayoutDashboard,
-    exact: true,
-  },
-  { href: "/dashboard/profile", label: "dashboardNav.profile", icon: User },
-  {
-    href: "/dashboard/ticket-validation",
-    label: "dashboardNav.ticketValidation",
-    icon: QrCode,
-  },
-  { href: "/dashboard/finance", label: "dashboardNav.finance", icon: WalletCards },
-  { href: "/dashboard/wardrobe", label: "dashboardNav.wardrobe", icon: Shirt },
-  { href: "/dashboard/invoicing", label: "dashboardNav.invoicing", icon: ReceiptText },
-  { href: "/dashboard/purchases", label: "dashboardNav.purchases", icon: Ticket },
-  { href: "/dashboard/events", label: "dashboardNav.events", icon: Calendar },
-  { href: "/dashboard/promotions", label: "dashboardNav.promotions", icon: Megaphone },
-] as const;
+const icons = {
+  overview: LayoutDashboard, events: Calendar, promotions: Megaphone,
+  scanner: QrCode, wardrobe: Shirt, finance: WalletCards,
+  invoicing: ReceiptText, profile: User, purchases: Ticket,
+};
 
-const validatorItems = [
-  { href: "/users/me", label: "dashboardNav.profile", icon: User, exact: true },
-  {
-    href: "/dashboard/ticket-validation",
-    label: "dashboardNav.ticketValidation",
-    icon: QrCode,
-  },
-] as const;
-
-function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
+function WorkspaceNavigation({ utilitiesOnly = false }: { utilitiesOnly?: boolean }) {
   const pathname = usePathname();
-  const { isOrganizer, logout } = useDataProvider();
+  const { isOrganizer, isAdmin, logout } = useDataProvider();
   const { t } = useTranslation();
-  const items = isOrganizer ? organizerItems : validatorItems;
+  const linkStyle = "flex min-h-11 items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors hover:bg-white/5 hover:text-foreground";
+  function item(id: OrganizerDestination, path: string = organizerDestinations[id].path) {
+    const { label } = organizerDestinations[id];
+    const active = pathname === path || (id !== "overview" && pathname.startsWith(path + "/"));
+    const Icon = icons[id];
+    return <Link key={id} href={path} aria-current={active ? "page" : undefined}
+      data-testid={`dashboard-sidebar-nav-${id}`}
+      className={`${linkStyle} ${active ? "bg-[#1c1418] font-semibold text-primary ring-1 ring-white/10" : "text-muted-foreground"}`}>
+      <Icon aria-hidden size={18} className={active ? "shrink-0 text-primary" : "shrink-0"} />
+      <span>{t(`dashboardNav.${label}`)}</span>
+    </Link>;
+  }
 
-  const isActive = (href: string, exact?: boolean) => {
-    if (exact) return pathname === href;
-    return pathname === href || pathname.startsWith(href + "/");
-  };
-
-  const handleLogout = () => {
-    onNavigate?.();
-    logout();
-  };
-
-  return (
-    <div className="flex h-full flex-col justify-between">
-      {/* HEADER & NAV */}
-      <div className="space-y-3 p-[16px_16px_16px_8px]">
-        <div className="pl-2">
-          <div className="flex items-center gap-2">
-            <Image src="/spottr-logo.svg" alt={t("common.logoAlt")} width={16} height={16} />
-               <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-primary">
-            SPOTTR
-          </p>
-          </div>
-          <h2 className="mt-1 text-lg font-bold tracking-tight text-foreground">
-            {isOrganizer ? t("dashboardNav.organizer") : t("dashboardNav.ticketValidation")}
-          </h2>
-        </div>
-
-        {/* Navigation Items */}
-        <nav>
-          {items.map((it) => {
-            const active = isActive(it.href, "exact" in it ? it.exact : false);
-            const Icon = it.icon;
-
-            return (
-              <Link
-                key={it.href}
-                href={it.href}
-                onClick={onNavigate}
-                className="relative flex h-11 items-center gap-3 rounded-xl px-2 text-xs font-semibold transition-colors duration-200 z-10"
-                style={{
-                  color: active ? "var(--primary)" : "var(--muted-foreground)",
-                }}
-              >
-                {/* Pastilă animată doar pe tab-ul activ */}
-                {active && (
-                  <motion.div
-                    layoutId="activeSidebarItem"
-                    className="absolute inset-0 rounded-xl bg-primary/15 border border-primary/20"
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                  />
-                )}
-
-                <Icon className="relative z-10 h-4 w-4 shrink-0" />
-                <span className="relative z-10">{t(it.label)}</span>
-              </Link>
-            );
-          })}
-
-          {/* Quick Action - Event Nou */}
-          {isOrganizer && (
-            <div className="pt-3">
-              <Link
-                href="/dashboard/events/new"
-                onClick={onNavigate}
-                className="flex h-11 items-center gap-2.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 text-xs font-bold text-primary transition hover:bg-primary/20 active:scale-[0.98]"
-              >
-                <Plus className="h-4 w-4 shrink-0" strokeWidth={2.5} />
-                <span>{t("dashboardNav.newEvent")}</span>
-              </Link>
-            </div>
-          )}
-        </nav>
-      </div>
-
-      {/* FOOTER */}
-      <div className="space-y-3 p-4 text-[10px] font-medium text-muted-foreground/60">
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="flex h-10 w-full items-center gap-3 rounded-xl px-3.5 text-xs font-semibold text-muted-foreground transition hover:bg-red-500/10 hover:text-red-300"
-        >
-          <LogOut className="h-4 w-4" />
-          {t("dashboardNav.logout")}
-        </button>
-        © {new Date().getFullYear()} SPOTTR. {t("dashboardNav.copyright")}
-      </div>
+  return <nav aria-label={t("dashboardNav.organizer")} className="space-y-5 px-4 py-4">
+    {utilitiesOnly ? null : isOrganizer ? <>
+      <ActionLink href="/dashboard/events/new" className="w-full">
+        <Plus aria-hidden size={18} /> {t("dashboardNav.newEvent")}
+      </ActionLink>
+      {organizerNavigation.map(group => <div key={group.label}>
+        <p className="mb-1 px-3 text-xs font-medium text-muted-foreground">{t(`dashboardNav.${group.label}`)}</p>
+        {group.items.map(id => item(id))}
+      </div>)}
+    </> : <div>{item("scanner")}{item("profile", "/users/me")}</div>}
+    <div className="border-t border-white/10 pt-3 text-muted-foreground">
+      <Link href="/" className={linkStyle}>
+        <ArrowUpRight aria-hidden size={18} className="shrink-0" /> {t("dashboardNav.openSpottr")}
+      </Link>
+      {isAdmin && <Link href="/admin" className={linkStyle}>
+        <ShieldCheck aria-hidden size={18} className="shrink-0" /> {t("dashboardNav.administration")}
+      </Link>}
+      <button type="button" className={`${linkStyle} w-full text-left`} onClick={() => { logout(); }}>
+        <LogOut aria-hidden size={18} className="shrink-0" /> {t("dashboardNav.logout")}
+      </button>
     </div>
-  );
+  </nav>;
 }
 
 export function OrganizerSidebar() {
-  const [open, setOpen] = useState(false);
-  const viewportRef = useDrawerViewport(open, "panel");
-  const pathname = usePathname();
   const { t } = useTranslation();
+  return <aside data-testid="dashboard-sidebar"
+    className="fixed inset-y-0 left-0 z-30 hidden w-60 overflow-y-auto overscroll-contain border-r border-white/10 bg-[#101012] lg:block">
+    <div className="px-7 pb-1 pt-7">
+      <img src="/spottr-logo-desktop.svg" alt="SPOTTR" width="148" height="25" />
+      <p className="mt-2 text-[13px] text-muted-foreground">{t("dashboardNav.studioAccount")}</p>
+    </div>
+    <WorkspaceNavigation />
+  </aside>;
+}
 
-  // Închide sertarul automat când se schimbă ruta
+const dockIcons = { events: Calendar, scanner: ScanLine, wardrobe: Shirt };
+
+export function StudioHub() {
+  const { t } = useTranslation();
+  const { user } = useDataProvider();
+  const name = user?.properties.username || t("dashboardNav.organizer");
+  return <main className="mx-auto max-w-xl space-y-5 px-5 pt-4">
+    <h1 className="text-[28px] font-bold tracking-tight">Studio</h1>
+    <div className="flex items-center gap-3.5">
+      <div className="grid size-14 shrink-0 place-items-center rounded-full bg-[var(--ui-profile-panel)] text-lg font-bold">
+        {name.slice(0, 2).toUpperCase()}
+      </div>
+      <div className="min-w-0"><p className="truncate text-lg font-bold">{name}</p>
+        <p className="text-sm text-muted-foreground">{t("dashboardNav.studioAccount")}</p></div>
+    </div>
+    {studioGroups.map(group => <section key={group.label}>
+      <h2 className="mb-2 text-lg font-bold">{t("dashboardNav." + group.label)}</h2>
+      <div className="overflow-hidden rounded-[24px] bg-[var(--ui-profile-panel)]">
+        {group.items.map(id => {
+          const Icon = icons[id];
+          return <Link key={id} href={organizerDestinations[id].path} data-testid={"dashboard-nav-" + id}
+            className="flex items-center gap-4 px-4 hover:bg-white/5">
+            <Icon size={20} className={id === "finance" || id === "purchases" ? "text-emerald-300" : id === "invoicing" ? "text-amber-300" : "text-primary"} />
+            <div className="min-w-0 flex-1 py-4">
+              <p className="font-semibold">{t("dashboardNav." + organizerDestinations[id].label)}</p>
+              <p className="mt-1 text-[13px] text-muted-foreground">{t("dashboardNav." + id + "Hint")}</p>
+            </div>
+            <ChevronRight className="text-muted-foreground" size={18} />
+          </Link>;
+        })}
+      </div>
+    </section>)}
+    <WorkspaceNavigation utilitiesOnly />
+  </main>;
+}
+
+function StudioNavigation() {
+  const pathname = usePathname();
+  const query = useSearchParams();
+  const { t } = useTranslation();
+  const { isOrganizer } = useDataProvider();
+  const current = organizerNavigation.flatMap(group => [...group.items]).find(id => organizerDestinations[id].path === pathname);
+  const eventChild = pathname.startsWith("/dashboard/events/");
+  const active = studioTabFor(eventChild ? "event" : current ?? "studio");
+  const router = useRouter();
+  const [selected, select] = useOptimistic(studioTabs.indexOf(active));
+  const operation = current === "wardrobe";
+  const eventId = query.get("eventId");
+  const backToEvent = eventId && query.get("from") === "event";
+  const source = new URLSearchParams();
+  if (query.get("origin") === "dashboard") source.set("from", "dashboard");
+  for (const name of ["q", "filter"]) {
+    const value = query.get(name);
+    if (value) source.set(name, value);
+  }
+  const back = !isOrganizer ? "/users/me" : backToEvent
+    ? routeForPlatform("/dashboard/events/" + encodeURIComponent(eventId) + (source.size ? "?" + source : ""))
+    : pathname === "/dashboard/company" ? "/dashboard/profile"
+    : active === "studio" && pathname !== "/dashboard/studio" && !query.has("new") ? "/dashboard/studio" : "/dashboard";
+  const guard = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (document.querySelector('[data-studio-busy="true"]')) event.preventDefault();
+  };
+  const showHeader = operation || (active === "studio" && pathname !== "/dashboard/studio");
+  const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+    const focus = () => setKeyboard(document.activeElement?.matches("input,textarea,[contenteditable=true]") ?? false);
+    document.addEventListener("focusin", focus);
+    document.addEventListener("focusout", focus);
+    return () => {
+      document.removeEventListener("focusin", focus);
+      document.removeEventListener("focusout", focus);
+    };
+  }, []);
+  return <>
+    {showHeader && <header data-testid="dashboard-header"
+      className="mx-auto flex min-h-16 max-w-[1120px] items-center gap-3 px-5 py-2 sm:px-8 lg:hidden">
+      <Link onClick={guard} href={back} aria-label={t("common.back")} className="grid size-11 shrink-0 place-items-center rounded-full bg-white/10">
+        <ArrowLeft aria-hidden size={19} />
+      </Link>
+      <h1 className="text-xl font-semibold">{t("dashboardNav." + (current ? organizerDestinations[current].label : "company"))}</h1>
+    </header>}
+    {backToEvent && current !== "scanner" && <Link onClick={guard} href={back} className="studio-operation-back mx-auto hidden max-w-[1120px] items-center gap-2 px-8 pt-5 text-sm lg:flex">
+      <ArrowLeft size={16}/> {t("common.back")}
+    </Link>}
+    {isOrganizer && !eventChild && !keyboard && <nav data-testid="studio-dock" aria-label="Studio" className="studio-dock lg:hidden">
+      <BottomNavSurface activeIndex={selected} indicatorIndex={selected}
+        items={studioTabs.map(id => {
+          const Icon = id === "overview" || id === "studio" ? undefined : dockIcons[id];
+          return {
+            url: id === "studio" ? "/dashboard/studio" : organizerDestinations[id].path,
+            testId: "dashboard-nav-" + id,
+            label: id === "studio" ? "Studio" : t("dashboardNav." + organizerDestinations[id].label),
+            icon: Icon && <Icon aria-hidden size={26} strokeWidth={2} />,
+          };
+        })}
+        handleTabClick={(index, url) => {
+          if (document.querySelector('[data-studio-busy="true"]')) return;
+          if (url === pathname && selected === index) {
+            window.scrollTo({top:0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+          } else startTransition(() => { select(index); router.push(url); });
+        }} />
+    </nav>}
+  </>;
+}
 
-  return (
-    <>
-      {/* DESKTOP SIDEBAR - Optimizat fundalul transparent + backdrop-blur */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-white/10 bg-background/40 backdrop-blur-xl md:flex md:flex-col">
-        <SidebarBody />
-      </aside>
-
-      {/* MOBILE MENU BUTTON - Blur optimizat cu opacitate de fundal */}
-      <button
-        type="button"
-        aria-label={t("dashboardNav.openMenu")}
-        onClick={() => setOpen(true)}
-        className="hidden"
-      >
-        <Menu className="h-5 w-5" />
-      </button>
-
-      {/* MOBILE DRAWER */}
-      <AnimatePresence>
-        {open && (
-          <div ref={viewportRef} data-drawer-viewport className="fixed inset-0 z-[90] md:hidden">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              onClick={() => setOpen(false)}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-
-            {/* Sliding Panel - Efect frosted glass accentuat cu backdrop-blur-2xl și opacitate 80% */}
-            <motion.aside
-              initial={{ x: "-100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
-              transition={{ type: "spring", stiffness: 320, damping: 34 }}
-              drag="x"
-              dragConstraints={{ left: 0, right: 0 }}
-              dragElastic={{ left: 0.4, right: 0 }}
-              onDragEnd={(_, info) => {
-                if (info.offset.x < -60 || info.velocity.x < -300)
-                  setOpen(false);
-              }}
-              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-white/10 bg-[#090c0a]/97 backdrop-blur-2xl shadow-2xl"
-            >
-              <button
-                type="button"
-                aria-label={t("dashboardNav.closeMenu")}
-                onClick={() => setOpen(false)}
-                className="absolute right-3.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-background/50 text-muted-foreground backdrop-blur-md transition hover:text-foreground active:scale-95 z-20"
-              >
-                <X className="h-4 w-4" />
-              </button>
-
-              <SidebarBody onNavigate={() => setOpen(false)} />
-            </motion.aside>
-          </div>
-        )}
-      </AnimatePresence>
-    </>
-  );
+export function OrganizerHeader() {
+  return <Suspense fallback={null}><StudioNavigation /></Suspense>;
 }

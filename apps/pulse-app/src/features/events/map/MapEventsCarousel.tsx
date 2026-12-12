@@ -6,7 +6,7 @@ import { animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion,
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  carouselCardTap, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation,
+  createCarouselCatalogue, carouselCardTap, carouselNeedsSettle, carouselNeighborReveal, carouselPresentationSpring, carouselRailWindow, carouselRebase, carouselReleaseTarget, clampCarousel, isIPhoneBrowser, mapCardPresentation,
   MAP_CARD_GAP, MAP_CARD_HEIGHT, MAP_CARD_PADDING, MAP_CARD_PEEK, MAP_PILL_HEIGHT, MAP_RAIL_SPRING,
 } from "@packages/app-core/events/map/carouselGestures";
 import { continuousCornerPath } from "@packages/app-core/navigation/continuousCornerPath";
@@ -21,14 +21,21 @@ type Props = {
   activeIndex: number;
   initiallyCollapsed: boolean;
   pinRevision: number;
+  filterKey?:string;
+  generalCount?:number;
+  onClosed?:(revision:number)=>void;
   onCollapsed: (value: boolean) => void;
   onSelect: (id: string) => void;
   onOpen: (event: Event) => void;
   onClearance: (bottom: number) => void;
+  onClosedClearance: (bottom: number) => void;
 };
 
-export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed, pinRevision, onCollapsed, onSelect, onOpen, onClearance }: Props) {
+export function MapEventsCarousel({ events: incoming, now, activeIndex: requested, filterKey, initiallyCollapsed, pinRevision, generalCount, onClosed, onCollapsed, onSelect, onOpen, onClearance, onClosedClearance }: Props) {
   const { t } = useTranslation();
+  const latestClose=useRef({pinRevision,onClosed,onSelect});
+  latestClose.current={pinRevision,onClosed,onSelect};
+  const morphRevision=useRef(0);
   const reduced = useReducedMotion();
   const tray = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -37,15 +44,32 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
   const pointerCallbacks = useRef<MapCarouselPointerCallbacks>(null!);
   const target = useRef(Number(!initiallyCollapsed));
   const railRevision = useRef(0);
-  const railTarget = useRef(activeIndex);
+  const railTarget = useRef(requested);
   const railManual = useRef(false);
   const dragging = useRef<string | null>(null);
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
   const [dimensions, setDimensions] = useState({ width: 0, height: MAP_CARD_HEIGHT, pillWidth: 148, pillHeight: MAP_PILL_HEIGHT });
   const [iPhone, setIPhone] = useState(false);
   const progress = useMotionValue(Number(!initiallyCollapsed));
-  const position = useMotionValue(activeIndex);
-  const focal = useMotionValue(activeIndex);
+  const position = useMotionValue(requested);
+  const focal = useMotionValue(requested);
+  const [catalogue] = useState(() => createCarouselCatalogue<Event>());
+  const [, refreshCatalogue] = useState(0);
+  const moving = () => !!dragging.current || progress.isAnimating() || position.isAnimating();
+  const {events, activeIndex} = catalogue.read(incoming, requested, pinRevision, filterKey, moving);
+  const idleFrame = useRef(0);
+  const flushCatalogue = () => {
+    if (!catalogue.pending || idleFrame.current) return;
+    idleFrame.current = requestAnimationFrame(() => {
+      idleFrame.current = 0;
+      if (catalogue.pending && !moving()) refreshCatalogue(v => v + 1);
+    });
+  };
+  useMotionValueEvent(progress, 'animationComplete', flushCatalogue);
+  useMotionValueEvent(position, 'animationComplete', flushCatalogue);
+  useMotionValueEvent(progress, 'animationCancel', flushCatalogue);
+  useMotionValueEvent(position, 'animationCancel', flushCatalogue);
+  useLayoutEffect(() => () => cancelAnimationFrame(idleFrame.current), []);
   const ids = useMemo(() => events.map(event => event.id), [events]);
   const order = ids.join(",");
   const synced = useRef({ activeIndex, ids, order, pinRevision });
@@ -54,7 +78,7 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
   const pillWidth = Math.min(cardWidth, dimensions.pillWidth);
   const stride = cardWidth + MAP_CARD_GAP;
   const travel = Math.max(72, dimensions.height - dimensions.pillHeight);
-  const count = t("eventMap.resultCount", { count: events.length });
+  const count = t("eventMap.resultCount", { count: generalCount ?? events.length });
   const [windowIndex, setWindowIndex] = useState(activeIndex);
   const windowAnchor = useRef(activeIndex);
   useMotionValueEvent(position, "change", value => {
@@ -74,14 +98,18 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
       if (!node.offsetWidth) return;
       const next = { width: node.offsetWidth, height: node.offsetHeight, pillWidth: Math.min(node.offsetWidth, measure.offsetWidth), pillHeight: measure.offsetHeight };
       setDimensions(current => Object.keys(next).every(key => next[key as keyof typeof next] === current[key as keyof typeof next]) ? current : next);
-      if (node.offsetParent instanceof HTMLElement) onClearance(node.offsetParent.clientHeight - node.offsetTop + 8);
+      if (node.offsetParent instanceof HTMLElement) {
+        const bottom = node.offsetParent.clientHeight - node.offsetTop + 8;
+        onClearance(bottom);
+        onClosedClearance(bottom - next.height + next.pillHeight);
+      }
     };
     const observer = new ResizeObserver(layout);
     observer.observe(node);
     observer.observe(measure);
     layout();
     return () => observer.disconnect();
-  }, [onClearance]);
+  }, [onClearance,onClosedClearance]);
 
   const setPresentation = useCallback((next: number, velocity?: number) => {
     if (target.current !== next) {
@@ -93,11 +121,14 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
     } else if (velocity === undefined) {
       return;
     }
+    const token=++morphRevision.current, revision=latestClose.current.pinRevision;
+    const complete=()=>{if(next===0 && target.current===0 && morphRevision.current===token && revision===latestClose.current.pinRevision)latestClose.current.onClosed?.(revision);};
     if (!carouselNeedsSettle(progress.get(), next)) {
-      progress.jump(next);
+      progress.jump(next);complete();
       return;
     }
-    animate(progress, next, reduced ? { duration: .085 } : {
+    animate(progress, next, reduced ? { duration: .085, onComplete:complete } : {
+      onComplete:complete,
       type: "spring", ...carouselPresentationSpring(next, velocity),
       restDelta: .002, restSpeed: .04,
     });
@@ -118,7 +149,7 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
     const complete = () => {
       if (token !== railRevision.current) return;
       focal.set(index);
-      if (notify && synced.current.ids[synced.current.activeIndex] !== id) onSelect(id);
+      if (notify && synced.current.ids[synced.current.activeIndex] !== id) latestClose.current.onSelect(id);
     };
     if (reduced || !carouselNeedsSettle(position.get(), index)) {
       position.jump(index);
@@ -164,7 +195,7 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
       else place(activeIndex);
     }
   }, [activeIndex, ids, order, pinRevision, position, focal, progress, openRequested, settle, place]);
-  useLayoutEffect(() => () => { railRevision.current++; progress.stop(); position.stop(); }, [progress, position]);
+  useLayoutEffect(() => () => { railRevision.current++; morphRevision.current++;progress.stop(); position.stop(); }, [progress, position]);
 
   pointerCallbacks.current = {
     read: () => ({
@@ -176,7 +207,7 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
       dragging.current = drag.axis;
       railRevision.current++;
       if (drag.axis === "vertical") {
-        progress.stop();
+        morphRevision.current++;progress.stop();
         const index = clampCarousel(Math.round(position.get()), 0, last);
         focal.set(index);
         settle(index, 0, railManual.current);
@@ -195,6 +226,7 @@ export function MapEventsCarousel({ events, now, activeIndex, initiallyCollapsed
     },
     finish: (drag, vx, vy, cancelled) => {
       dragging.current = null;
+      flushCatalogue();
       if (drag.axis === "vertical") {
         const velocity = -vy / travel;
         const next = cancelled ? drag.target : carouselReleaseTarget(drag, progress.get(), velocity, travel);

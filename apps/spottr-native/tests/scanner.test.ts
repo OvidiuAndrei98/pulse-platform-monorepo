@@ -5,6 +5,8 @@ import { createScannerApi, mergeValidationEvents, parseSnapshot, parseValidation
 import { createOfflineScanner, serialLock, type ScannerStorage } from '../src/scanner/offline';
 import { AdmissionGate, admitTicket, SCAN_COOLDOWN_MS, SAME_QR_CLEAR_MS } from '../src/scanner/admission';
 import { scannerFrameSize } from '../src/scanner/cameraFrame';
+import { manualEntryCode, walletDisplayCode } from '@packages/app-core/tickets/wallet';
+import { parseRegistry } from '../src/scanner/data';
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
 const hash = (value: number) => value.toString(16).padStart(64, '0');
@@ -18,6 +20,38 @@ function fixture() {
   const store = createOfflineScanner(storage, () => id(next++), () => now, serialLock());
   return { store, memory, storage, setTime: (value: number) => { now = value; }, failWrites: (value: boolean) => { fail = value; } };
 }
+
+test('manual credential is online only, displayed in short groups and never persisted by the scanner', async () => {
+  const {store,memory} = fixture();
+  await store.save(user,snapshot(),event);
+  const code = '2ABC6754GYTR';
+  const ticket = {id:id(1000),eventId,ticketTypeName:'General',startTime:event.startTime,endTime:event.endTime,isValidated:false,validationHash:hash(1),manualCode:code};
+  assert.equal(walletDisplayCode(ticket,'active'),'2ABC 6754 GYTR');
+  assert.equal(walletDisplayCode(ticket,'used'),ticket.id);
+  assert.equal(walletDisplayCode({...ticket,manualCode:undefined},'active'),ticket.id);
+  assert.equal(manualEntryCode('2abc-6754 gytr'),code);
+  assert.equal(manualEntryCode('ABCDEFGH123I'),undefined);
+  let admitted = 0;
+  const options = {userId:user, eventId, hash:code, store, sync:async()=>[], validate:async()=>{throw new Error('QR path reached')},
+    validateManual: async (value:string) => {
+      assert.equal(value,code);
+      admitted++;
+      return { status:'valid' as const,ticketId:ticket.id,ticketType:'General',eventTitle:event.title,validatedAt:event.startTime };
+    }};
+  await assert.rejects(admitTicket({...options,offline:true}),/MANUAL_ONLINE_ONLY/);
+  assert.equal(admitted,0);
+  assert.equal((await admitTicket({...options,offline:false})).status,'valid');
+  assert.equal((await store.scan(user,eventId,hash(1))).status,'duplicate');
+  assert.ok(!JSON.stringify([...memory.values()]).includes(code));
+});
+
+test('roster rejects invalid totals and drops any unexpected credential fields', () => {
+  const page = {totalScanned:1,totalTickets:1,tickets:[{ticketId:id(10),ticketType:'General',holder:'Alex P.',validationHash:hash(5),manualCode:'123456789012'}]};
+  assert.throws(()=>parseRegistry({...page,totalScanned:2}));
+  const row = parseRegistry(page).tickets[0]!;
+  assert.equal(row.holder,'Alex P.');
+  assert.ok(!('validationHash' in row) && !('manualCode' in row));
+});
 const accepted = (batch: { scans: { clientScanId: string }[] }) => Promise.resolve({ results: batch.scans.map(scan => ({ clientScanId: scan.clientScanId, status: 'accepted' as const })) });
 
 test('scanner rejects invalid ticket codes, snapshots and unknown validation statuses', () => {

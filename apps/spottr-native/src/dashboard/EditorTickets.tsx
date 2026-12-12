@@ -7,6 +7,7 @@ import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
 import { Field, dColors, useDashboardQuery } from "./common";
 import { DateTimeField } from "./DateTimeField";
+import { canRemoveTicket, stockFloor } from "@packages/app-core/events/ticketInventory";
 import {
   EditorChoice,
   EditorGrid,
@@ -43,6 +44,7 @@ export function EditorTickets({
   );
   const [expanded, setExpanded] = useState<number>();
   const types = draft.ticketTypes ?? [],
+    externalLocked = types.some(t => !!t.id) || !!draft.removedTicketTypeIds?.length,
     hasPaid = types.some((t) => t.priceRon > 0);
   const update = (i: number, patch: Partial<(typeof types)[number]>) =>
     change(
@@ -113,7 +115,7 @@ export function EditorTickets({
                   : "ticketForm.sellOnSpottr",
               )}
               selected={external === isExternal}
-              disabled={disabled}
+              disabled={disabled || (isExternal && externalLocked)}
               onPress={() => onExternal(isExternal)}
               style={{
                 minHeight: 48,
@@ -125,6 +127,9 @@ export function EditorTickets({
             />
           ))}
         </EditorGrid>
+        {externalLocked && !external && (
+          <Text style={e.small}>{copy("ticketForm.externalLocked")}</Text>
+        )}
       </View>
       {external ? (
         <View
@@ -289,12 +294,15 @@ export function EditorTickets({
                           style={{ flex: 1 }}
                           inputStyle={e.input}
                         />
-                        <Pressable
+                        {canRemoveTicket(ticket, draft.ticketTypesRevision) && <Pressable
                           testID={`editor-ticket-delete-${i}`}
                           accessibilityRole="button"
                           accessibilityLabel={copy("ticketForm.deleteType")}
                           disabled={disabled}
                           onPress={() => {
+                            if (ticket.id) {
+                              change("removedTicketTypeIds", [...(draft.removedTicketTypeIds ?? []), ticket.id]);
+                            }
                             change(
                               "ticketTypes",
                               types.filter((_, j) => j !== i),
@@ -304,7 +312,7 @@ export function EditorTickets({
                           style={{ padding: 8 }}
                         >
                           <Trash2 size={16} color={dColors.muted} />
-                        </Pressable>
+                        </Pressable>}
                       </View>
                       <EditorGrid always gap={12}>
                         <EditorStepper
@@ -319,12 +327,17 @@ export function EditorTickets({
                         <EditorStepper
                           label={copy("ticketForm.capacity")}
                           value={ticket.capacity}
-                          min={1}
+                          min={stockFloor(ticket)}
                           onChange={(capacity) => update(i, { capacity })}
                           disabled={disabled}
                           error={error(i, "capacity")}
                         />
                       </EditorGrid>
+                      {!!ticket.ticketsSold && (
+                        <Text style={e.small}>
+                          {copy("ticketForm.occupied", { count: ticket.ticketsSold })}
+                        </Text>
+                      )}
                       <EditorChoice
                         checkbox
                         label={copy("ticketForm.freeTicket")}
@@ -377,25 +390,6 @@ export function EditorTickets({
                         error={error(i, "description")}
                         inputStyle={e.input}
                       />
-                      {!!ticket.ticketsSold && (
-                        <Text
-                          style={[
-                            e.small,
-                            {
-                              fontSize: 11,
-                              alignSelf: "flex-start",
-                              backgroundColor: "#ffffff05",
-                              borderRadius: 99,
-                              paddingHorizontal: 10,
-                              paddingVertical: 4,
-                            },
-                          ]}
-                        >
-                          {copy("ticketForm.soldSoFar", {
-                            count: ticket.ticketsSold,
-                          })}
-                        </Text>
-                      )}
                     </View>
                   )}
                 </View>

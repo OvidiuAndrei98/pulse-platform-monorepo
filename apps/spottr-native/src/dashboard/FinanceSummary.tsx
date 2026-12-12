@@ -1,18 +1,14 @@
 import React, { useEffect, useState } from "react";
-import { View, useWindowDimensions } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
+import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { fin } from "./FinancialUi";
 import {
-  AlertTriangle,
-  BadgeDollarSign,
   BookOpenText,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  CircleDollarSign,
   ExternalLink,
-  ReceiptText,
   RefreshCw,
-  Ticket,
-  WalletCards,
 } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import { accountApi } from "../auth/AuthProvider";
@@ -21,7 +17,7 @@ import { Text } from "../ui/Text";
 import { Feedback, Loading, useOpenLink } from "../ui/common";
 import { formatDate } from "../data/events";
 import { dColors as colors, useAction, useDashboardQuery } from "./common";
-import { Grid, SmallButton, SectionTitle, Status, p } from "./managementUi";
+import { Grid, SmallButton, Status, p } from "./managementUi";
 import { financeSummary } from "./managementData";
 import type { OrganizerProfile } from "./data";
 type S = components["schemas"];
@@ -36,6 +32,8 @@ export function Finance() {
   const { copy, language } = usePreferences(),
     { width } = useWindowDimensions(),
     desktop = width >= 768;
+  const labels = studioCopy(language);
+  const [expanded, setExpanded] = useState<string>();
   const sales = useDashboardQuery<S["OrganizerFinanceEventResponse"][] | null>(
       "/dashboard/finance",
     ),
@@ -60,11 +58,22 @@ export function Finance() {
     stripe.data.stripeChargesEnabled &&
     stripe.data.stripePayoutsEnabled;
   useEffect(() => setPage((value) => Math.min(value, pages)), [pages]);
-  const invoiceFee = (sales.data ?? []).reduce((sum, row) => sum + (row.invoiceServiceFeeBani ?? 0), 0) / 100;
+  const invoiceFee =
+    (sales.data ?? []).reduce(
+      (sum, row) => sum + (row.invoiceServiceFeeBani ?? 0),
+      0,
+    ) / 100;
   const hasHistoricalInvoiceFees = invoiceFee > 0;
-  const headers = ["event", "tickets", "revenue", "commission", ...(hasHistoricalInvoiceFees ? ["invoiceServiceFee"] : []), "estimate"];
+  const headers = [
+    "event",
+    "tickets",
+    "revenue",
+    "commission",
+    ...(hasHistoricalInvoiceFees ? ["invoiceServiceFee"] : []),
+    "estimate",
+  ];
   return (
-    <View style={{ gap: 28 }} testID="dashboard-finance">
+    <View style={{ gap: 20 }} testID="dashboard-finance">
       <View
         style={{
           flexDirection: width >= 640 ? "row" : "column",
@@ -74,19 +83,21 @@ export function Finance() {
         }}
       >
         <View style={{ flex: width >= 640 ? 1 : undefined, gap: 4 }}>
-          <Text
-            style={[p.title, width >= 640 && { fontSize: 30, lineHeight: 36 }]}
-          >
-            {copy("finance.title")}
-          </Text>
-          <Text style={p.muted}>{copy("finance.subtitle")}</Text>
+          {width >= 1024 && (
+            <Text style={p.title}>{copy("finance.title")}</Text>
+          )}
+          <Text style={fin.muted}>{labels.finance}</Text>
         </View>
         {stripeReady && (
           <SmallButton
-            title={copy("dashboard.openStripeDashboard")}
+            title={labels.stripe}
             icon={ExternalLink}
             disabled={action.busy}
-            style={{ minHeight: 40 }}
+            style={{
+              minHeight: 48,
+              borderRadius: 999,
+              backgroundColor: "#1c1c1e",
+            }}
             onPress={() =>
               void action.run(
                 () =>
@@ -110,72 +121,53 @@ export function Finance() {
       ) : (
         <>
           <View style={{ gap: 16 }}>
-            <Grid sm={2} lg={4} testID="finance-metrics">
+            <Grid columns={2} lg={4} gap={12} testID="finance-metrics">
               {[
                 {
                   key: "grossRevenue",
                   value: money(totals.customerTotal),
-                  detail: "customerTotalDetail",
-                  Icon: CircleDollarSign,
+                  hint: labels.paidByCustomers,
                 },
                 {
                   key: "glowFee",
                   value: money(totals.platformFee - invoiceFee),
-                  detail: "feeFormula",
-                  Icon: BadgeDollarSign,
+                  hint: labels.fees,
                 },
-                ...(hasHistoricalInvoiceFees ? [{
-                  key: "invoiceServiceFee", value: money(invoiceFee), detail: "invoiceServiceFeeHint", Icon: ReceiptText,
-                }] : []),
                 {
                   key: "estimatedPayout",
                   value: money(totals.customerTotal - totals.platformFee),
-                  detail: "afterGlowFee",
-                  Icon: WalletCards,
+                  hint: labels.beforeStripe,
                 },
                 {
                   key: "ticketsSold",
                   value: totals.tickets.toLocaleString("ro-RO"),
-                  detail: "confirmedPayments",
-                  Icon: Ticket,
+                  hint: copy("finance.confirmedPayments"),
                 },
-              ].map(({ key, value, detail, Icon }) => (
+              ].map(({ key, value, hint }) => (
                 <View
                   key={key}
-                  style={[
-                    p.panel,
-                    {
-                      borderRadius: 0,
-                      backgroundColor: "#ffffff09",
-                      flexGrow: 1,
-                    },
-                  ]}
+                  style={[fin.panel, { borderRadius: 16, gap: 6 }]}
                 >
-                  <View style={p.row}>
-                    <Icon size={16} color={colors.accent} />
-                    <Text style={[p.tiny, { fontWeight: "600", flex: 1 }]}>
-                      {copy("finance." + key)}
-                    </Text>
-                  </View>
+                  <Text style={fin.muted}>{copy("finance." + key)}</Text>
                   <Text
                     testID={"finance-" + key}
-                    style={{
-                      marginTop: 16,
-                      color:
-                        key === "estimatedPayout" ? colors.accent : colors.text,
-                      fontSize: 20,
-                      fontWeight: "700",
-                    }}
+                    style={[fin.heading, { fontVariant: ["tabular-nums"] }]}
                   >
                     {value}
                   </Text>
-                  <Text style={[p.tiny, { marginTop: 4 }]}>
-                    {copy("finance." + detail)}
+                  <Text style={[fin.muted, { fontSize: 13, lineHeight: 18 }]}>
+                    {hint}
                   </Text>
                 </View>
               ))}
             </Grid>
-            <Text style={p.tiny}>{copy("finance.estimateNote")}</Text>
+            {hasHistoricalInvoiceFees && (
+              <Text style={fin.muted}>
+                {copy("finance.invoiceServiceFee")} · {money(invoiceFee)} ·{" "}
+                {copy("finance.invoiceServiceFeeHint")}
+              </Text>
+            )}
+            <Text style={fin.muted}>{copy("finance.estimateNote")}</Text>
             {totals.refunds > 0 && (
               <Text style={p.warning}>
                 {copy("finance.refundsNeedAttention", {
@@ -184,48 +176,65 @@ export function Finance() {
               </Text>
             )}
           </View>
-          <View style={p.divider}>
-            <SectionTitle
-              title={copy("refundAttention.title")}
-              subtitle={copy("refundAttention.organizerSubtitle")}
-              icon={AlertTriangle}
-              warning
-            />
-            {refunds.isPending ? (
-              <Loading />
-            ) : refunds.isError ? (
-              <Feedback
-                title={copy("refundAttention.loadFailed")}
-                retry={() => void refunds.refetch()}
-              />
-            ) : !refunds.data?.length ? (
-              <View style={p.empty}>
-                <Text style={p.muted}>{copy("refundAttention.empty")}</Text>
-              </View>
-            ) : (
-              <Grid lg={2}>
-                {refunds.data.map((item) => (
-                  <View
-                    key={item.orderId}
-                    style={[p.panel, { borderColor: "#fcd34d26", gap: 16 }]}
-                  >
+        </>
+      )}
+      <View style={{ gap: 16 }}>
+        <Text style={fin.heading}>{labels.refunds}</Text>
+        {refunds.isPending ? (
+          <Loading />
+        ) : refunds.isError ? (
+          <Feedback
+            title={copy("refundAttention.loadFailed")}
+            retry={() => void refunds.refetch()}
+          />
+        ) : !refunds.data?.length ? (
+          <View style={fin.panel}>
+            <Text style={p.muted}>{copy("refundAttention.empty")}</Text>
+          </View>
+        ) : (
+          <View style={[fin.panel, { paddingVertical: 0 }]}>
+            {refunds.data.map((item, index) => (
+              <View key={item.orderId} style={index > 0 && fin.separated}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: expanded === item.orderId }}
+                  onPress={() =>
+                    setExpanded((id) =>
+                      id === item.orderId ? undefined : item.orderId,
+                    )
+                  }
+                  style={fin.row}
+                >
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={fin.label}>
+                      {copy("refundAttention.order", {
+                        id: item.orderId.slice(0, 8).toUpperCase(),
+                      })}
+                    </Text>
+                    <Text style={fin.muted}>
+                      {item.eventTitle} ·{" "}
+                      {new Date(item.purchasedAt).toLocaleDateString(language)}{" "}
+                      ·{" "}
+                      {copy(
+                        "refundAttention.status." + item.stripeRefundStatus,
+                      )}
+                    </Text>
+                  </View>
+                  <Text style={fin.label}>
+                    {money(item.customerTotalBani / 100)}
+                  </Text>
+                </Pressable>
+                {expanded === item.orderId && (
+                  <View style={{ paddingBottom: 16, gap: 16 }}>
+                    <Text style={fin.muted}>
+                      {copy("refundAttention.organizerSubtitle")}
+                    </Text>
                     <View
                       style={[
                         p.row,
-                        {
-                          alignItems: "flex-start",
-                          justifyContent: "space-between",
-                        },
+                        { flexWrap: "wrap", justifyContent: "space-between" },
                       ]}
                     >
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={p.label}>{item.eventTitle}</Text>
-                        <Text style={p.tiny}>
-                          {copy("refundAttention.order", {
-                            id: item.orderId.slice(0, 8).toUpperCase(),
-                          })}
-                        </Text>
-                      </View>
                       <View style={[p.row, { flexWrap: "wrap" }]}>
                         <Status
                           label={copy(
@@ -329,19 +338,22 @@ export function Finance() {
                                 { method: "POST" },
                               ),
                             undefined,
-                            (result) =>
+                            (result) => {
                               setRefundMessage(
                                 copy(
                                   result.requiresAttention
                                     ? "refundAttention.stillPartial"
                                     : "refundAttention.fullyRefunded",
                                 ),
-                              ),
+                              );
+                              void refunds.refetch();
+                              void sales.refetch();
+                            },
                           )
                         }
                       />
                     </View>
-                    {item.errorMessage && (
+                    {!!item.errorMessage && (
                       <Text
                         style={[
                           p.warning,
@@ -356,251 +368,236 @@ export function Finance() {
                       </Text>
                     )}
                   </View>
-                ))}
-              </Grid>
-            )}
-            {refundMessage && <Text style={p.tiny}>{refundMessage}</Text>}
-          </View>
-          <View style={{ gap: 12 }}>
-            <SectionTitle
-              title={copy("finance.salesByEvent")}
-              subtitle={copy("finance.successfulOrders")}
-              right={
-                <Text style={p.tiny}>
-                  {copy("finance.withSales", { count: rows.length })}
-                </Text>
-              }
-            />
-            {!rows.length ? (
-              <View style={p.empty}>
-                <Text style={p.muted}>{copy("finance.noSales")}</Text>
+                )}
               </View>
-            ) : (
-              <View
-                style={{
-                  borderWidth: 1,
-                  borderColor: "#ffffff1a",
-                  backgroundColor: "#ffffff06",
-                }}
-                testID="finance-sales-table"
-              >
-                {desktop && (
+            ))}
+          </View>
+        )}
+        {!!refundMessage && <Text style={p.tiny}>{refundMessage}</Text>}
+      </View>
+      {!sales.isPending && !sales.isError && (
+        <View style={{ gap: 12 }}>
+          <Text style={fin.heading}>{labels.activity}</Text>
+          <Text style={fin.muted}>
+            {copy("finance.successfulOrders")} ·{" "}
+            {copy("finance.withSales", { count: rows.length })}
+          </Text>
+          {!rows.length ? (
+            <View style={fin.panel}>
+              <Text style={p.muted}>{copy("finance.noSales")}</Text>
+            </View>
+          ) : (
+            <View
+              style={[fin.panel, { padding: 0, overflow: "hidden" }]}
+              testID="finance-sales-table"
+            >
+              {desktop && (
+                <View
+                  style={[
+                    p.row,
+                    { paddingHorizontal: 16, paddingVertical: 12, gap: 16 },
+                  ]}
+                >
+                  {headers.map((key, index) => (
+                    <Text
+                      key={key}
+                      style={[
+                        p.tiny,
+                        {
+                          flex: index === 0 ? 1.6 : index === 1 ? 0.7 : 0.9,
+                          fontSize: 10,
+                          fontWeight: "700",
+                          textTransform: "uppercase",
+                        },
+                      ]}
+                    >
+                      {copy("finance." + key)}
+                    </Text>
+                  ))}
+                </View>
+              )}
+              {rows.slice((page - 1) * 10, page * 10).map((row, index) => (
+                <View
+                  key={row.eventId}
+                  testID="finance-sale-row"
+                  style={{
+                    borderTopWidth: desktop || index ? 1 : 0,
+                    borderTopColor: "#ffffff1a",
+                    padding: 16,
+                    flexDirection: desktop ? "row" : "column",
+                    gap: desktop ? 16 : 12,
+                    alignItems: desktop ? "center" : "stretch",
+                  }}
+                >
                   <View
-                    style={[
-                      p.row,
-                      { paddingHorizontal: 16, paddingVertical: 12, gap: 16 },
-                    ]}
+                    style={desktop ? { flex: 1.6, minWidth: 0 } : undefined}
                   >
-                    {headers.map((key, index) => (
+                    <Text style={p.label} numberOfLines={1}>
+                      {row.eventTitle}
+                    </Text>
+                    <View style={[p.row, { marginTop: 4, gap: 6 }]}>
+                      <CalendarDays size={14} color={colors.muted} />
+                      <Text style={p.tiny}>
+                        {formatDate(row.startTime, language, false, {
+                          year: true,
+                          deviceTime: true,
+                        })}
+                      </Text>
+                    </View>
+                  </View>
+                  {[
+                    row.ticketsSold.toLocaleString("ro-RO"),
+                    money(
+                      row.grossRevenueRon + row.customerTicketingFeeBani / 100,
+                    ),
+                    money(
+                      (row.platformFeeBani - (row.invoiceServiceFeeBani ?? 0)) /
+                        100,
+                    ),
+                    ...(hasHistoricalInvoiceFees
+                      ? [money((row.invoiceServiceFeeBani ?? 0) / 100)]
+                      : []),
+                    money(
+                      row.grossRevenueRon +
+                        row.customerTicketingFeeBani / 100 -
+                        row.platformFeeBani / 100,
+                    ),
+                  ].map((value, index) => (
+                    <View
+                      key={index}
+                      style={
+                        desktop
+                          ? { flex: index === 0 ? 0.7 : 0.9 }
+                          : [p.row, { justifyContent: "space-between" }]
+                      }
+                    >
+                      {!desktop && (
+                        <Text style={p.tiny}>
+                          {copy("finance." + headers[index + 1])}
+                        </Text>
+                      )}
                       <Text
-                        key={key}
                         style={[
-                          p.tiny,
+                          p.label,
                           {
-                            flex: index === 0 ? 1.6 : index === 1 ? 0.7 : 0.9,
-                            fontSize: 10,
-                            fontWeight: "700",
-                            textTransform: "uppercase",
+                            color:
+                              index === headers.length - 2
+                                ? colors.accent
+                                : index === 2
+                                  ? colors.muted
+                                  : colors.text,
                           },
                         ]}
                       >
-                        {copy("finance." + key)}
+                        {value}
                       </Text>
-                    ))}
-                  </View>
-                )}
-                {rows.slice((page - 1) * 10, page * 10).map((row, index) => (
-                  <View
-                    key={row.eventId}
-                    testID="finance-sale-row"
-                    style={{
-                      borderTopWidth: desktop || index ? 1 : 0,
-                      borderTopColor: "#ffffff1a",
-                      padding: 16,
-                      flexDirection: desktop ? "row" : "column",
-                      gap: desktop ? 16 : 12,
-                      alignItems: desktop ? "center" : "stretch",
-                    }}
-                  >
-                    <View
-                      style={desktop ? { flex: 1.6, minWidth: 0 } : undefined}
-                    >
-                      <Text style={p.label} numberOfLines={1}>
-                        {row.eventTitle}
-                      </Text>
-                      <View style={[p.row, { marginTop: 4, gap: 6 }]}>
-                        <CalendarDays size={14} color={colors.muted} />
-                        <Text style={p.tiny}>
-                          {formatDate(row.startTime, language, false, {
-                            year: true,
-                            deviceTime: true,
-                          })}
-                        </Text>
-                      </View>
                     </View>
-                    {[
-                      row.ticketsSold.toLocaleString("ro-RO"),
-                      money(
-                        row.grossRevenueRon +
-                          row.customerTicketingFeeBani / 100,
-                      ),
-                      money((row.platformFeeBani - (row.invoiceServiceFeeBani ?? 0)) / 100),
-                      ...(hasHistoricalInvoiceFees ? [money((row.invoiceServiceFeeBani ?? 0) / 100)] : []),
-                      money(
-                        row.grossRevenueRon +
-                          row.customerTicketingFeeBani / 100 -
-                          row.platformFeeBani / 100,
-                      ),
-                    ].map((value, index) => (
-                      <View
-                        key={index}
-                        style={
-                          desktop
-                            ? { flex: index === 0 ? 0.7 : 0.9 }
-                            : [p.row, { justifyContent: "space-between" }]
-                        }
-                      >
-                        {!desktop && (
-                          <Text style={p.tiny}>
-                            {copy("finance." + headers[index + 1])}
-                          </Text>
-                        )}
-                        <Text
-                          style={[
-                            p.label,
-                            {
-                              color:
-                                index === headers.length - 2
-                                  ? colors.accent
-                                  : index === 2
-                                    ? colors.muted
-                                    : colors.text,
-                            },
-                          ]}
-                        >
-                          {value}
-                        </Text>
-                      </View>
-                    ))}
+                  ))}
+                </View>
+              ))}
+              {pages > 1 && (
+                <View
+                  style={[
+                    p.line,
+                    p.row,
+                    {
+                      paddingHorizontal: 16,
+                      paddingVertical: 12,
+                      justifyContent: "space-between",
+                    },
+                  ]}
+                >
+                  <Text style={p.tiny}>
+                    {copy("finance.page", { current: page, total: pages })}
+                  </Text>
+                  <View style={p.row}>
+                    <SmallButton
+                      label={copy("finance.previousPage")}
+                      icon={ChevronLeft}
+                      disabled={page === 1}
+                      onPress={() => setPage((value) => value - 1)}
+                    />
+                    <SmallButton
+                      label={copy("finance.nextPage")}
+                      icon={ChevronRight}
+                      disabled={page === pages}
+                      onPress={() => setPage((value) => value + 1)}
+                    />
                   </View>
-                ))}
-                {pages > 1 && (
-                  <View
-                    style={[
-                      p.line,
-                      p.row,
-                      {
-                        paddingHorizontal: 16,
-                        paddingVertical: 12,
-                        justifyContent: "space-between",
-                      },
-                    ]}
-                  >
-                    <Text style={p.tiny}>
-                      {copy("finance.page", { current: page, total: pages })}
-                    </Text>
-                    <View style={p.row}>
-                      <SmallButton
-                        label={copy("finance.previousPage")}
-                        icon={ChevronLeft}
-                        disabled={page === 1}
-                        onPress={() => setPage((value) => value - 1)}
-                      />
-                      <SmallButton
-                        label={copy("finance.nextPage")}
-                        icon={ChevronRight}
-                        disabled={page === pages}
-                        onPress={() => setPage((value) => value + 1)}
-                      />
-                    </View>
-                  </View>
-                )}
-              </View>
-            )}
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+      )}
+      <View style={{ gap: 12 }}>
+        <Text style={fin.heading}>{copy("finance.glowInvoices")}</Text>
+        <Text style={fin.muted}>{copy("finance.invoiceHint")}</Text>
+        {invoices.isPending ? (
+          <Loading />
+        ) : invoices.isError ? (
+          <Feedback
+            title={copy("finance.invoiceLoadFailed")}
+            retry={() => void invoices.refetch()}
+          />
+        ) : !invoices.data?.length ? (
+          <View style={[fin.panel, p.row, { alignItems: "flex-start" }]}>
+            <BookOpenText size={16} color={colors.accent} />
+            <Text style={[p.muted, { flex: 1 }]}>
+              {copy("finance.noInvoices")}
+            </Text>
           </View>
-          <View style={p.divider}>
-            <SectionTitle
-              title={copy("finance.glowInvoices")}
-              subtitle={copy("finance.invoiceHint")}
-              icon={ReceiptText}
-            />
-            {invoices.isPending ? (
-              <Loading />
-            ) : invoices.isError ? (
-              <Feedback
-                title={copy("finance.invoiceLoadFailed")}
-                retry={() => void invoices.refetch()}
-              />
-            ) : !invoices.data?.length ? (
-              <View style={[p.empty, p.row, { alignItems: "flex-start" }]}>
-                <BookOpenText size={16} color={colors.accent} />
-                <Text style={[p.muted, { flex: 1 }]}>
-                  {copy("finance.noInvoices")}
-                </Text>
-              </View>
-            ) : (
+        ) : (
+          <View style={[fin.panel, { padding: 0 }]}>
+            {invoices.data.map((invoice, index) => (
               <View
+                key={invoice.id}
                 style={{
-                  borderWidth: 1,
-                  borderColor: "#ffffff1a",
-                  backgroundColor: "#ffffff06",
+                  borderTopWidth: index ? 1 : 0,
+                  borderTopColor: "#ffffff1a",
+                  padding: 16,
+                  flexDirection: width >= 640 ? "row" : "column",
+                  gap: 16,
+                  justifyContent: "space-between",
                 }}
               >
-                {invoices.data.map((invoice, index) => (
-                  <View
-                    key={invoice.id}
-                    style={{
-                      borderTopWidth: index ? 1 : 0,
-                      borderTopColor: "#ffffff1a",
-                      padding: 16,
-                      flexDirection: width >= 640 ? "row" : "column",
-                      gap: 16,
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <View style={{ gap: 4, flex: width >= 640 ? 1 : undefined }}>
-                      <View style={[p.row, { flexWrap: "wrap" }]}>
-                        <Text
-                          style={[p.label, { textTransform: "capitalize" }]}
-                        >
-                          {new Intl.DateTimeFormat(language, {
-                            month: "long",
-                            year: "numeric",
-                            timeZone: "UTC",
-                          }).format(
-                            new Date(invoice.periodStart + "T00:00:00Z"),
-                          )}
-                        </Text>
-                        <Status
-                          label={copy("invoicing.status." + invoice.status)}
-                        />
-                      </View>
-                      <Text style={p.tiny}>
-                        {copy("finance.invoiceTransactions", {
-                          count: invoice.transactionCount,
-                        })}{" "}
-                        · {money(invoice.totalFeeBani / 100)}
-                      </Text>
-                    </View>
-                    {invoice.documentUrl && (
-                      <SmallButton
-                        icon={ExternalLink}
-                        title={copy("finance.downloadInvoice", {
-                          series: invoice.series ?? "",
-                          number: invoice.number ?? "",
-                        })}
-                        onPress={() => void link.open(invoice.documentUrl!)}
-                      />
-                    )}
+                <View style={{ gap: 4, flex: width >= 640 ? 1 : undefined }}>
+                  <View style={[p.row, { flexWrap: "wrap" }]}>
+                    <Text style={[p.label, { textTransform: "capitalize" }]}>
+                      {new Intl.DateTimeFormat(language, {
+                        month: "long",
+                        year: "numeric",
+                        timeZone: "UTC",
+                      }).format(new Date(invoice.periodStart + "T00:00:00Z"))}
+                    </Text>
+                    <Status
+                      label={copy("invoicing.status." + invoice.status)}
+                    />
                   </View>
-                ))}
+                  <Text style={p.tiny}>
+                    {copy("finance.invoiceTransactions", {
+                      count: invoice.transactionCount,
+                    })}{" "}
+                    · {money(invoice.totalFeeBani / 100)}
+                  </Text>
+                </View>
+                {!!invoice.documentUrl && (
+                  <SmallButton
+                    icon={ExternalLink}
+                    title={copy("finance.downloadInvoice", {
+                      series: invoice.series ?? "",
+                      number: invoice.number ?? "",
+                    })}
+                    onPress={() => void link.open(invoice.documentUrl!)}
+                  />
+                )}
               </View>
-            )}
+            ))}
           </View>
-        </>
-      )}
+        )}
+      </View>
       {action.feedback}
-      {link.error && (
+      {!!link.error && (
         <Text style={{ color: colors.danger }}>
           {copy("feedback.loadFailed")}
         </Text>

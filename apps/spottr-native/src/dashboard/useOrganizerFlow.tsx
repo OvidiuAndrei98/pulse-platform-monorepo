@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
@@ -15,7 +15,7 @@ import {
 import { organizerClient, prepareOrganizerBrowser } from "./organizerBrowser";
 
 export function useOrganizerFlow() {
-  const { controller, user } = useAuth('account'),
+  const { controller, user } = useAuth("account"),
     { copy } = usePreferences(),
     cache = useQueryClient();
   const [state, setState] = useState<OrganizerFlowState>({
@@ -58,8 +58,20 @@ export function useOrganizerFlow() {
   }
   const refresh = (expected: OrganizerExpectation) =>
     flow.current!.refresh(expected, reconcile);
+  useEffect(() => {
+    const expected = state.expected;
+    if (!state.error || !expected) return;
+    return onlineManager.subscribe((online) => {
+      if (online) void refresh(expected);
+    });
+  }, [state.error, state.expected, user?.id]);
   let message = "";
-  if (state.error) message = copy("feedback.loadFailed");
+  if (state.error)
+    message = copy(
+      state.expected?.flow === "promotion"
+        ? "promotions.paymentCheckFailed"
+        : "feedback.loadFailed",
+    );
   else if (state.status)
     message = copy(
       state.status === "connected"
@@ -77,7 +89,7 @@ export function useOrganizerFlow() {
     refresh,
     feedback: (
       <>
-        {message ? (
+        {message && (state.status !== "pending_payment" || state.error) ? (
           <Text
             accessibilityLiveRegion="polite"
             style={[
@@ -91,7 +103,11 @@ export function useOrganizerFlow() {
         {state.expected &&
           (state.error || state.status === "pending_payment") && (
             <Action
-              title={copy("feedback.retry")}
+              title={copy(
+                state.expected.flow === "promotion"
+                  ? "promotions.checkPayment"
+                  : "feedback.retry",
+              )}
               secondary
               disabled={state.busy}
               onPress={() => void refresh(state.expected!)}

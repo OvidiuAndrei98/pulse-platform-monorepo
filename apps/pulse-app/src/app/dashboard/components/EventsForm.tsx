@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Script from "next/script";
+import { useRouter } from "next/navigation";
+import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { type FieldErrors, Resolver, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -23,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import { EventPublicationSection } from "@/features/events/form/EventPublicationSection";
 import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
+import { stockFloor } from "@packages/app-core/events/ticketInventory";
 import {
   basicsFields,
   scheduleFields,
@@ -40,9 +43,13 @@ export const ticketTypeSchema = z
       .or(z.literal("").transform(() => undefined))
       .or(z.null().transform(() => undefined)),
     name: z.string().min(2, i18n.t("formValidation.ticketNameShort")),
-    priceRon: z.coerce.number().min(0, i18n.t("formValidation.priceNegative")),
+    priceRon: z.coerce.number().int(i18n.t("ticketForm.wholeNumber"))
+      .min(0, i18n.t("formValidation.priceNegative"))
+      .max(2147483647, i18n.t("ticketForm.wholeNumber")),
     capacity: z.coerce
       .number()
+      .int(i18n.t("ticketForm.wholeNumber"))
+      .max(2147483647, i18n.t("ticketForm.wholeNumber"))
       .min(1, i18n.t("formValidation.capacityMinimum")),
     description: z
       .string()
@@ -51,6 +58,10 @@ export const ticketTypeSchema = z
     startSales: z.string().min(1, i18n.t("formValidation.salesStartRequired")),
     endSales: z.string().min(1, i18n.t("formValidation.salesEndRequired")),
     ticketsSold: z.number().optional(),
+  })
+  .refine((ticket) => ticket.capacity >= stockFloor(ticket), {
+    message: i18n.t("ticketForm.stockFloor"),
+    path: ["capacity"],
   })
   .refine((data) => new Date(data.endSales) > new Date(data.startSales), {
     message: i18n.t("formValidation.salesEndAfterStart"),
@@ -99,10 +110,15 @@ export const eventFormSchema = z
     organizerAbsorbsServiceFee: z.boolean().default(false),
     vatPercentage: z.number().optional(),
     ticketTypes: z.array(ticketTypeSchema),
+    ticketTypesRevision: z.string().optional(),
+    removedTicketTypeIds: z.array(z.string().uuid()).optional(),
     lineup: z.array(lineupArtistSchema).default([]),
   })
   .superRefine((data, context) => {
     if (data.ticketingMode === "external") {
+      if (data.ticketTypes.some(ticket => ticket.id) || data.removedTicketTypeIds?.length) {
+        context.addIssue({ code: "custom", path: ["externalTicketUrl"], message: i18n.t("ticketForm.externalLocked") });
+      }
       try {
         const externalURL = new URL(data.externalTicketUrl || "");
         if (externalURL.protocol !== "https:" || externalURL.username || externalURL.password) throw new Error();
@@ -180,6 +196,8 @@ function getDefaultValues(
     externalTicketUrl: values?.externalTicketUrl || "",
     organizerAbsorbsServiceFee: values?.organizerAbsorbsServiceFee ?? false,
     vatPercentage: values?.vatPercentage,
+    ticketTypesRevision: values?.ticketTypesRevision,
+    removedTicketTypeIds: [],
     ticketTypes:
       values?.ticketTypes?.map((ticket) => ({
         id: ticket.id,
@@ -215,6 +233,8 @@ export default function EventForm({
   onUseAsTemplate,
 }: EventFormProps) {
   const { t } = useTranslation();
+  const router = useRouter();
+  const [leavingFor, setLeavingFor] = useState<string>();
   const [mapsReady, setMapsReady] = useState(
     () => typeof window !== "undefined" && Boolean(window.google?.maps?.places),
   );
@@ -231,6 +251,26 @@ export default function EventForm({
     ) as unknown as Resolver<EventFormValues>,
     defaultValues: getDefaultValues(initialValues),
   });
+  const dirty = !readOnly && form.formState.isDirty;
+  useEffect(() => {
+    if (!dirty) return;
+    const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    const followLink = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement) || link.origin !== location.origin ||
+        link.target || link.download || link.pathname === location.pathname) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!form.formState.isSubmitting) setLeavingFor(link.pathname + link.search + link.hash);
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", followLink, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", followLink, true);
+    };
+  }, [dirty, form]);
 
   useEffect(() => {
     form.reset(getDefaultValues(initialValues));
@@ -242,9 +282,10 @@ export default function EventForm({
 
   const handleFormSubmit = async (data: EventFormValues) => {
     if (readOnly || data.status === "completed") return;
-    const { ticketingMode, ...eventData } = data;
+    const { ticketingMode, ticketTypesRevision, removedTicketTypeIds, ...eventData } = data;
     await onSubmit({
       ...eventData,
+      ...(!isCreate && ticketTypesRevision && { ticketTypesRevision, removedTicketTypeIds }),
       status: data.status,
       startTime: formatToISO(data.startTime),
       endTime: formatToISO(data.endTime),
@@ -363,6 +404,7 @@ export default function EventForm({
       )}
       <form
         id="event-editor-form"
+        noValidate
         hidden={!isCreate && section === "admin"}
         onSubmit={(event) => {
           if (isCreate && step < 2) {
@@ -549,6 +591,23 @@ export default function EventForm({
           }}
         />
       )}
+      <ModalFrame open={!!leavingFor} label={t("dashboardNav.unsavedTitle")} onClose={() => setLeavingFor(undefined)}>
+        <ModalHeader title={t("dashboardNav.unsavedTitle")} onClose={() => setLeavingFor(undefined)} />
+        <div className="space-y-5 px-5 pb-5">
+          <p className="text-sm leading-6 text-muted-foreground">{t("dashboardNav.unsavedHint")}</p>
+          <div className="flex flex-wrap gap-3">
+            <UIActionButton data-dialog-initial-focus tone="secondary" onClick={() => setLeavingFor(undefined)}>
+              {t("dashboardNav.keepEditing")}
+            </UIActionButton>
+            <UIActionButton tone="danger" onClick={() => {
+              if (!leavingFor) return;
+              window.dispatchEvent(new Event("spottr:layer-navigation"));
+              router.push(leavingFor);
+              setLeavingFor(undefined);
+            }}>{t("dashboardNav.discardChanges")}</UIActionButton>
+          </div>
+        </div>
+      </ModalFrame>
     </>
   );
 }

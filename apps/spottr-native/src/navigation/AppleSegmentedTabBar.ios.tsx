@@ -57,9 +57,9 @@ export function AppleSegmentedTabBar({ state, navigation, insets, activeIndex = 
     selection.begin(index);
     setIconIndex(index);
     expand();
-    let accepted: boolean;
+    let accepted = false;
     if (onSelectTab) accepted = onSelectTab(route.name) !== false;
-    else {
+    else if (navigation) {
       accepted = !navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true }).defaultPrevented;
       if (accepted && index !== activeIndex) navigation.navigate(route.name, route.params);
     }

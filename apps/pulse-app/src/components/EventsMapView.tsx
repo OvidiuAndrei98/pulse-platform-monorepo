@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Map as LibreMap } from "maplibre-gl";
 import { useTranslation } from "react-i18next";
-import { carouselIndex, MAP_CARD_HEIGHT } from "@packages/app-core/events/map/carouselGestures";
+import { carouselIndex, MAP_CARD_HEIGHT, MAP_PILL_HEIGHT } from "@packages/app-core/events/map/carouselGestures";
+import { mapCatalogue, localMapEvents, sameMapMembers, selectMapGroup, type LocalMapSelection } from '@packages/app-core/maps/discoveryMarkers';
 import type { Coordinates } from "@packages/app-core/events/types";
 import { useDashboardClock } from '@/features/events/useDashboardClock';
 import { zoomForDistance } from "@packages/app-core/maps/geometry";
@@ -18,11 +19,11 @@ import { requestCurrentLocation } from "@/lib/native/location";
 import { readNavigationState, writeNavigationState } from "@/lib/navigation/state";
 
 export function EventsMapView({
-  events, selectedId: selectedIdProp, onSelect, fullScreenOnMobile = false, desktopFillViewport = false, loading = false,
+  events, filterKey, selectedId: selectedIdProp, onSelect, fullScreenOnMobile = false, desktopFillViewport = false, loading = false,
   isFullView = false, onToggleFullView, userLocation: userLocationProp, onUserLocationChange,
   onBoundsEventsChange, focusRequest, distanceKm = 15, cityCenter,
 }: {
-  events: Event[];
+  events: Event[]; filterKey:string;
   selectedId?: string | null;
   loading?: boolean;
   onSelect?: (id: string | null) => void;
@@ -42,7 +43,8 @@ export function EventsMapView({
   const [collapsed, setCollapsed] = useState(false);
   const [pinRevision, setPinRevision] = useState(0);
   const [mobile, setMobile] = useState(false);
-  const [clearance, setClearance] = useState(MAP_CARD_HEIGHT + 102);
+  const [clearance, setClearance] = useState<number>();
+  const [closedClearance, setClosedClearance] = useState<number>();
   const [internalId, setInternalId] = useState<string | null>(null);
   const previousIndex = useRef(0);
   const [location, setLocation] = useState<Coordinates | null>(userLocationProp ?? null);
@@ -55,9 +57,12 @@ export function EventsMapView({
   const { remember: rememberOverview, restore: restoreOverview } = useMapFocusReturn(map, !mobile, navKey);
   const handledFocusRequest = useRef<typeof focusRequest>(null);
   const vectorLocation = useMemo(() => location ? { latitude: location[0], longitude: location[1] } : null, [location?.[0], location?.[1]]);
-  const mapEvents = useMemo(() => events.filter(event =>
-    Number.isFinite(event.latitude) && Number.isFinite(event.longitude) &&
-    Math.abs(event.latitude) <= 90 && Math.abs(event.longitude) <= 180), [events]);
+  const mapEvents=useMemo(()=>mapCatalogue(events),[events]);
+  const [local,setLocal]=useState<LocalMapSelection|null>(null);
+  const [closed,setClosed]=useState(false),[desktopDeck,setDesktopDeck]=useState(false);
+  const carousel=mobile||desktopDeck;
+  const deck=useMemo(()=>localMapEvents(mapEvents,local,filterKey),[mapEvents,local,filterKey]);
+  useLayoutEffect(()=>{if(local && deck===mapEvents)setLocal(null);},[deck,mapEvents,local]);
   const now=useDashboardClock(mapEvents);
   const selectedId = selectedIdProp !== undefined ? selectedIdProp : internalId;
   const setSelectedId = useCallback((id: string | null) => {
@@ -66,8 +71,8 @@ export function EventsMapView({
     else setInternalId(id);
   }, [onSelect, restoreOverview]);
   const selectedEvent = mapEvents.find(event => event.id === selectedId);
-  const activeIndex = carouselIndex(mapEvents, selectedId, previousIndex.current);
-  const activeId = mapEvents[activeIndex]?.id ?? null;
+  const activeIndex = carouselIndex(deck, selectedId, previousIndex.current);
+  const activeId = deck[activeIndex]?.id ?? null;
   const initial = useMemo(() => {
     const saved = readNavigationState<{ center: Coordinates; zoom: number } | null>(navKey, null);
     // Only navigation scope changes should command the viewport. GPS marker
@@ -104,15 +109,17 @@ export function EventsMapView({
     }
     if (!map) return;
     handledFocusRequest.current = focusRequest;
+    setDesktopDeck(false);setLocal(null);setClosed(false);
     rememberOverview();
     setFocus({ id: focusRequest.eventId, revision: focusRequest.requestId });
   }, [focusRequest, selectedId, mapEvents, map, rememberOverview]);
   useLayoutEffect(() => {
-    if (mobile && activeId) {
+    if (focusRequest && handledFocusRequest.current!==focusRequest && focusRequest.eventId===selectedId)return;
+    if (carousel && activeId && !closed) {
       previousIndex.current = activeIndex;
       if (activeId !== selectedId) setSelectedId(activeId);
-    } else if (!loading && !mobile && selectedId && !selectedEvent) setSelectedId(null);
-  }, [loading, mobile, activeId, activeIndex, selectedId, selectedEvent, setSelectedId]);
+    } else if (!loading && !carousel && selectedId && !selectedEvent) setSelectedId(null);
+  }, [loading, carousel, closed, focusRequest, activeId, activeIndex, selectedId, selectedEvent, setSelectedId]);
   useEffect(() => {
     if (locateRevision && map && location) map.flyTo({ center: [location[1], location[0]], zoom: Math.max(14, map.getZoom()), duration: 400 });
   }, [locateRevision, map, location]);
@@ -121,34 +128,56 @@ export function EventsMapView({
   const mapSize = fullScreenOnMobile
     ? `h-dvh rounded-none ${desktopHeight} lg:rounded-[24px] lg:border lg:border-white/10`
     : `h-[72vh] min-h-[520px] rounded-[24px] border border-white/10 ${desktopHeight}`;
-  const attributionBottom = mobile ? (mapEvents.length ? clearance : 102) : 0;
+  const deckInset = mobile ? 102 : 24; // Desktop tray gap plus the attribution's 8 px clearance.
+  const attributionBottom = carousel ? (mapEvents.length ? clearance ?? MAP_CARD_HEIGHT + deckInset : deckInset) : 0;
 
   return <div className={`relative w-full overflow-hidden bg-black ${mapSize}`}>
-    <VectorEventMap events={mapEvents} now={now} center={initial.center} zoom={initial.zoom}
-      selected={mobile ? activeId : selectedId} location={vectorLocation} focus={focus} attributionBottom={attributionBottom}
+    <VectorEventMap events={mapEvents} scope={filterKey} slotContext={cityCenter?.join(",") ?? "nearby"} now={now} center={initial.center} zoom={initial.zoom}
+      selected={closed ? null : carousel ? activeId : selectedId} location={vectorLocation} focus={focus} attributionBottom={attributionBottom}
+      layoutBottom={carousel && collapsed ? closedClearance ?? MAP_PILL_HEIGHT + deckInset : attributionBottom}
       onReady={setMap}
-      onSelect={id => {
-        if (mobile && !id) return;
-        if (id && !mapEvents.some(event => event.id === id)) return;
-        setSelectedId(id);
-        if (id && mobile) setPinRevision(revision => revision + 1);
+      onGroup={(ids, frontId) => {
+        const group=selectMapGroup(mapEvents,ids,filterKey,Date.now());
+        if (!group || (frontId !== undefined && !group.ids.includes(frontId))) return;
+        const same = local?.filter === filterKey && sameMapMembers(deck, group.ids);
+        const id = frontId ?? (same ? activeId : group.ids[0]!);
+        if (same && !collapsed && id === activeId) return;
+        if(!mobile && !desktopDeck){setCollapsed(false);setDesktopDeck(true);}
+        setFocus(null);setClosed(false);setLocal(same?local:group);setSelectedId(id);
+        setPinRevision(value=>value+1);
       }}
-      onSelectedPoint={mobile ? () => {} : setPoint}
+      onSelect={id => {
+        if (carousel && !id) return;
+        if (id && !mapEvents.some(event => event.id === id)) return;
+        if (id && !carousel) {setCollapsed(false);setDesktopDeck(true);}
+        setFocus(null);setLocal(null);setClosed(false);setSelectedId(id);
+        if (id) setPinRevision(revision => revision + 1);
+      }}
+      onSelectedPoint={carousel ? () => {} : setPoint}
       onBounds={onBoundsEventsChange}
       onViewport={(center, zoom) => writeNavigationState(navKey, { center: [center.latitude, center.longitude], zoom })}
-      eventLabel={(title,live)=>title+(live?", "+t("common.liveNow"):"")} clusterLabel={(count,liveCount=0)=>t(liveCount?"eventMap.clusterLive":"eventMap.cluster",{count,liveCount})} label={t("eventMap.map")}
+      eventLabel={(title,live)=>title+(live?", "+t("common.liveNow"):"")} clusterLabel={(count, liveCount=0, venue) =>
+        t(liveCount ? 'eventMap.clusterLive' : venue ? 'eventMap.resultCount' : 'eventMap.cluster', { count, liveCount }) +
+        '. ' + t(venue ? 'eventMap.openVenue' : 'eventMap.exploreGroup')} label={t("eventMap.map")}
       errorLabel={t("feedback.loadFailed")} retryLabel={t("common.retry")} />
     <MapControls onLocate={value => { handleLocation(value); setLocateRevision(value => value + 1); }}
       onZoomIn={() => map?.zoomIn()} onZoomOut={() => map?.zoomOut()} isFullView={isFullView} onToggleFullView={onToggleFullView} />
-    {!mobile && selectedEvent && point && <SelectedEventPopup event={selectedEvent} position={point} onClose={() => setSelectedId(null)} onOpen={() => open(selectedEvent)} />}
-    {mobile && mapEvents.length > 0 && <MapEventsCarousel events={mapEvents} now={now} activeIndex={activeIndex} initiallyCollapsed={collapsed} pinRevision={pinRevision}
-      onCollapsed={setCollapsed} onOpen={open} onClearance={setClearance}
+    {!carousel && selectedEvent && point && <SelectedEventPopup event={selectedEvent} position={point} onClose={() => setSelectedId(null)} onOpen={() => open(selectedEvent)} />}
+    {carousel && mapEvents.length > 0 && <MapEventsCarousel filterKey={filterKey} events={deck} generalCount={mapEvents.length} now={now} activeIndex={activeIndex} initiallyCollapsed={collapsed} pinRevision={pinRevision}
+      onCollapsed={value=>{setCollapsed(value);if(!value)setClosed(false);}}
+      onClosed={revision=>{
+        if(revision!==pinRevision)return;
+        if(local)previousIndex.current=0;
+        setClosed(true);setLocal(null);
+        if(onSelect)onSelect(null);else setInternalId(null);
+        setFocus(null);
+      }} onOpen={event=>{const current=deck.find(row=>row.id===event.id);if(current)open(current);}} onClearance={setClearance} onClosedClearance={setClosedClearance}
       onSelect={id => {
-        if (id === activeId) return;
+        if (id === activeId || !deck.some(event=>event.id===id)) return;
         setSelectedId(id);
-        setFocus(current => ({ id, revision: (current?.revision ?? 0) + 1 }));
+        setFocus(current => ({ id, visibleOnly:deck!==mapEvents, revision: (current?.revision ?? 0) + 1 }));
       }} />}
-    {!mapEvents.length && <div className="pointer-events-none absolute inset-0 z-[1] grid place-items-center">
+    {!mapEvents.length && !loading && <div className="pointer-events-none absolute inset-0 z-[1] grid place-items-center">
       <p className="rounded-xl border border-white/10 bg-black/80 p-4 text-sm text-muted-foreground">{t("common.noEvents")}</p>
     </div>}
   </div>;

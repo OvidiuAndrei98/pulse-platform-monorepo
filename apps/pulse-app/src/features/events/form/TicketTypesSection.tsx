@@ -10,6 +10,7 @@ import {
   StepperInput,
 } from "@/features/events/form/FormField";
 import { DateTimePicker } from "@/features/events/form/DateTimePicker";
+import { canRemoveTicket, stockFloor } from "@packages/app-core/events/ticketInventory";
 import {Input as UIInput} from '@/components/ui/Field';
 
 export function TicketTypesSection({
@@ -24,6 +25,7 @@ export function TicketTypesSection({
   const { fields, append, remove, replace } = useFieldArray({
     control: form.control,
     name: "ticketTypes",
+    keyName: "rowKey",
   });
   const ticketTypes = form.watch("ticketTypes");
   const { errors } = form.formState;
@@ -33,6 +35,9 @@ export function TicketTypesSection({
   const organizerAbsorbsServiceFee = form.watch("organizerAbsorbsServiceFee");
   const vatPercentage = form.watch("vatPercentage");
   const ticketingMode = form.watch("ticketingMode");
+  const revision = form.watch("ticketTypesRevision");
+  const removed = form.watch("removedTicketTypeIds") ?? [];
+  const externalLocked = ticketTypes.some(ticket => !!ticket.id) || removed.length > 0;
 
   useEffect(() => {
     if (!user) return;
@@ -50,7 +55,7 @@ export function TicketTypesSection({
 
   useEffect(() => {
     if (adding && fields.length) {
-      setExpanded(fields[fields.length - 1].id);
+      setExpanded(fields[fields.length - 1].rowKey);
       setAdding(false);
     }
   }, [adding, fields]);
@@ -69,6 +74,7 @@ export function TicketTypesSection({
             type="radio"
             name="ticketing-mode"
             value={mode}
+            disabled={mode === "external" && externalLocked}
             checked={ticketingMode === mode}
             onChange={() => {
               form.setValue("ticketingMode", mode, { shouldDirty: true, shouldValidate: true });
@@ -148,6 +154,9 @@ export function TicketTypesSection({
         )}
       </div>
       {ticketingMethodSelector}
+      {externalLocked && (
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">{t("ticketForm.externalLocked")}</p>
+      )}
       {!canSellPaidTickets && !readOnly && (
         <p className="mt-3 text-xs leading-5 text-amber-400/90">
           {t("ticketForm.stripeRequired")}
@@ -213,15 +222,15 @@ export function TicketTypesSection({
       )}
       <div className="mt-4 divide-y divide-white/10">
         {fields.map((field, index) => (
-          <div key={field.id} className="py-2">
+          <div key={field.rowKey} className="py-2">
             <button
               type="button"
               aria-expanded={
-                expanded === field.id || Boolean(errors.ticketTypes?.[index])
+                expanded === field.rowKey || Boolean(errors.ticketTypes?.[index])
               }
-              aria-controls={`ticket-${field.id}`}
+              aria-controls={`ticket-${field.rowKey}`}
               onClick={() =>
-                setExpanded(expanded === field.id ? undefined : field.id)
+                setExpanded(expanded === field.rowKey ? undefined : field.rowKey)
               }
               className="flex w-full items-center gap-3 py-4 text-left"
             >
@@ -237,12 +246,12 @@ export function TicketTypesSection({
                 </span>
               </span>
               <ChevronDown
-                className={`h-4 w-4 shrink-0 text-muted-foreground transition ${expanded === field.id || errors.ticketTypes?.[index] ? "rotate-180" : ""}`}
+                className={`h-4 w-4 shrink-0 text-muted-foreground transition ${expanded === field.rowKey || errors.ticketTypes?.[index] ? "rotate-180" : ""}`}
               />
             </button>
             <fieldset
-              id={`ticket-${field.id}`}
-              hidden={expanded !== field.id && !errors.ticketTypes?.[index]}
+              id={`ticket-${field.rowKey}`}
+              hidden={expanded !== field.rowKey && !errors.ticketTypes?.[index]}
               disabled={readOnly}
               className="pb-5 pt-1"
             >
@@ -263,14 +272,17 @@ export function TicketTypesSection({
                     </p>
                   )}
                 </div>
-                <button
+                {canRemoveTicket(field, revision) && <button
                   type="button"
-                  onClick={() => remove(index)}
+                  onClick={() => {
+                    if (field.id) form.setValue("removedTicketTypeIds", [...removed, field.id], { shouldDirty: true });
+                    remove(index);
+                  }}
                   className="shrink-0 rounded-full p-2 text-muted-foreground/60 transition hover:bg-white/5 hover:text-red-400"
                   aria-label={t("ticketForm.deleteType")}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </button>}
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <FormField
@@ -305,10 +317,15 @@ export function TicketTypesSection({
                       })
                     }
                     step={10}
-                    min={1}
+                    min={stockFloor(field)}
                   />
                 </FormField>
               </div>
+              {!!field.ticketsSold && (
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  {t("ticketForm.occupied", { count: field.ticketsSold })}
+                </p>
+              )}
               <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 text-sm">
                 <input
                   type="checkbox"
@@ -388,11 +405,6 @@ export function TicketTypesSection({
                   </p>
                 )}
               </div>
-              {field.ticketsSold !== undefined && field.ticketsSold > 0 && (
-                <p className="mt-2 inline-block rounded-full border border-white/[0.04] bg-white/[0.02] px-2.5 py-1 text-[11px] font-medium text-muted-foreground/60">
-                  {t("ticketForm.soldSoFar", { count: field.ticketsSold })}
-                </p>
-              )}
             </fieldset>
           </div>
         ))}

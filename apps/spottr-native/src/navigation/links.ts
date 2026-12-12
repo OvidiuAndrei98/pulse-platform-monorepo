@@ -18,9 +18,10 @@ export function nativePath(path: string) {
   if (name === '/users/mobile' && params.get('profileId')) name = '/users/' + encodeURIComponent(params.get('profileId')!);
   if (name === '/dashboard/ticket-validation') name = '/ticket-validation';
   if (name === '/dashboard/events/new') name = '/dashboard/new';
-  else if (name === '/dashboard/events/mobile') { const id = params.get('dashboardEventId'); if (id) params.set('eventId', id); name = '/dashboard/edit'; }
+  else if (name === '/dashboard/events/mobile') { const id = params.get('dashboardEventId'); if (id) params.set('eventId', id); name = '/dashboard/event'; }
   else if (name === '/dashboard/events/edit') name = '/dashboard/edit';
-  else if (/^\/dashboard\/events\/[^/]+$/.test(name)) { params.set('eventId', name.split('/')[3]!); name = '/dashboard/edit'; }
+  else if (/^\/dashboard\/events\/[^/]+\/edit$/.test(name)) { params.set('eventId', name.split('/')[3]!); name = '/dashboard/edit'; }
+  else if (/^\/dashboard\/events\/[^/]+$/.test(name)) { params.set('eventId', name.split('/')[3]!); name = '/dashboard/event'; }
   if (name === '/dashboard/events') name = '/dashboard/events';
   if (name === '/organizers/stripe-connect') name = '/dashboard/stripe-info';
   if (name === '/organizers/agreement') name = '/dashboard/agreement';

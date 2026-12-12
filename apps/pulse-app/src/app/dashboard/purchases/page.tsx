@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "framer-motion";
-import { Calendar, MapPin, QrCode, Receipt, Ticket } from "lucide-react";
+import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { ActionButton } from "@/components/ui/ActionButton";
+import { Receipt, Ticket } from "lucide-react";
 import {
   ApiClient,
   type ReadableSchema,
@@ -11,7 +12,7 @@ import { useDataProvider } from "@/core/DataProviderContext";
 import { TicketPreview } from "@/components/tickets/TicketPreview";
 import { formatEventDate } from "@/features/events/dateFormat";
 import { formatRon } from "@packages/app-core/events/serviceFee";
-import { isConfirmedPurchase, isVisibleTransaction, orderTotalBani, orderStatusKey } from "@packages/app-core/checkout/orderHistory";
+import { personalOrderSummary, isVisibleTransaction, orderTotalBani, orderStatusKey } from "@packages/app-core/checkout/orderHistory";
 import { useTranslation } from "react-i18next";
 import { Skeleton } from "@/components/ui/loading";
 import { RequestError } from "@/components/ui/RequestFeedback";
@@ -25,7 +26,7 @@ export default function DashboardPurchasesPage() {
   const { t } = useTranslation();
   const { user } = useDataProvider();
   const [tab, setTab] = useState<PurchaseTab>("tickets");
-  const [openTicket, setOpenTicket] = useState<UserTicket | null>(null);
+  const [ticketId, setTicketId] = useState<string>();
   const { data: { tickets, orders }, pending: loading, error, retry } = useClientQuery(
     user ? `purchases:${user.properties.id}` : null,
     async () => {
@@ -38,33 +39,22 @@ export default function DashboardPurchasesPage() {
     { tickets: [] as UserTicket[], orders: [] as UserOrder[] }, 10000,
   );
 
+  const openTicket = tickets.find(item => item.id === ticketId);
   return (
-    <main className="text-foreground pb-[110px]">
-      <div className="app-page-spacing mx-auto max-w-5xl">
+    <main className="text-foreground pb-[max(32px,var(--native-safe-bottom))]">
+      <div className="mx-auto max-w-[1120px] px-5 pt-2 sm:px-8 lg:pt-8">
         <header>
-          <h1 className="text-2xl font-bold sm:text-3xl">
+          <h1 className="hidden text-3xl font-bold lg:block">
             {t("purchases.title")}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {t("purchases.subtitle")}
+            {t("dashboardNav.personalOrders")}
           </p>
         </header>
 
-        <div className="relative mt-6 grid h-11 max-w-sm grid-cols-2 rounded-xl border border-white/10 bg-white/[0.035] p-1">
-          <PurchaseTabButton
-            active={tab === "tickets"}
-            onClick={() => setTab("tickets")}
-            icon={Ticket}
-            label={t("purchases.tickets")}
-            count={tickets.length}
-          />
-          <PurchaseTabButton
-            active={tab === "orders"}
-            onClick={() => setTab("orders")}
-            icon={Receipt}
-            label={t("purchases.orders")}
-            count={orders.length}
-          />
+        <div className="mt-4 flex flex-wrap gap-1">
+          {(["tickets","orders"] as const).map(id => <ActionButton key={id} aria-pressed={tab === id}
+            tone={tab === id ? "secondary" : "ghost"} onClick={() => setTab(id)}>{t("purchases." + id)}</ActionButton>)}
         </div>
 
         {loading ? (
@@ -81,7 +71,7 @@ export default function DashboardPurchasesPage() {
             ))}
           </div>
         ) : error ? <RequestError onRetry={retry} className="mt-6" /> : tab === "tickets" ? (
-          <TicketsList tickets={tickets} onOpen={setOpenTicket} />
+          <TicketsList tickets={tickets} onOpen={ticket=>setTicketId(ticket.id)} />
         ) : (
           <OrdersList orders={orders} />
         )}
@@ -89,45 +79,15 @@ export default function DashboardPurchasesPage() {
         {openTicket && (
           <TicketPreview
             ticket={openTicket}
-            onClose={() => setOpenTicket(null)}
+            onClose={() => setTicketId(undefined)}
           />
         )}
     </main>
   );
 }
 
-function PurchaseTabButton({
-  active,
-  onClick,
-  icon: Icon,
-  label,
-  count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: typeof Ticket;
-  label: string;
-  count: number;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`relative z-10 flex h-full items-center justify-center gap-2 rounded-lg px-3 text-xs font-semibold transition-colors ${active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-    >
-      {active && (
-        <motion.span
-          layoutId="dashboard-purchases-tab"
-          className="absolute inset-0 -z-10 rounded-lg bg-primary"
-          transition={{ type: "spring", stiffness: 450, damping: 32 }}
-        />
-      )}
-      <Icon className="h-3.5 w-3.5" />
-      {label}
-      <span className="text-[10px] opacity-80">{count}</span>
-    </button>
-  );
-}
+const panel = "mt-4 divide-y divide-white/10 rounded-[20px] border border-white/10 bg-[var(--ui-surface)] px-4";
+const row = "flex min-h-[70px] w-full items-center gap-3 py-3 text-left text-sm hover:opacity-80";
 
 function TicketsList({
   tickets,
@@ -147,7 +107,7 @@ function TicketsList({
     );
   }
   return (
-    <div className="mt-6 space-y-3">
+    <div className={panel}>
       {tickets.map((ticket) => {
         const expired = new Date(ticket.endTime).getTime() < Date.now();
         const status = ticket.isValidated
@@ -160,37 +120,12 @@ function TicketsList({
             key={ticket.id}
             type="button"
             onClick={() => onOpen(ticket)}
-            className="flex w-full items-center gap-4 rounded-lg border border-white/10 bg-white/[0.025] p-4 text-left transition hover:border-primary/25 hover:bg-white/[0.05]"
-          >
-            <span
-              className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg border ${ticket.isValidated || expired ? "border-white/10 bg-white/[0.04] text-muted-foreground" : "border-primary/30 bg-primary/10 text-primary"}`}
-            >
-              <Ticket className="h-4 w-4" />
-            </span>
+            data-testid={"purchase-ticket-" + ticket.id} className={row}>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">
-                {ticket.eventTitle}
-              </span>
-              <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1">
-                  <Calendar className="h-3.5 w-3.5" />
-                  {formatEventDate(ticket.startTime)}
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5" />
-                  {ticket.locationName}
-                </span>
-              </span>
+              <strong className="block wrap-anywhere">{ticket.eventTitle}</strong>
+              <span className="mt-1 block text-[13px] text-muted-foreground">{[formatEventDate(ticket.startTime), ticket.locationName, ticket.ticketTypeName].filter(Boolean).join(" · ")}</span>
             </span>
-            <span className="hidden text-right sm:block">
-              <span className="block text-xs font-semibold">
-                {ticket.ticketTypeName}
-              </span>
-              <span className="mt-1 block text-[11px] text-muted-foreground">
-                {status}
-              </span>
-            </span>
-            <QrCode className="h-4 w-4 shrink-0 text-primary" />
+            <strong>{status}</strong>
           </button>
         );
       })}
@@ -198,64 +133,46 @@ function TicketsList({
   );
 }
 
-function OrdersList({ orders }: { orders: UserOrder[] }) {
-  const { t } = useTranslation();
-  if (orders.length === 0) {
-    return (
-      <EmptyState
-        icon={Receipt}
-        title={t("purchases.noOrders")}
-        description={t("purchases.noOrdersHint")}
-      />
-    );
-  }
-  return (
-    <div className="mt-6 overflow-hidden rounded-lg border border-white/10 bg-white/[0.025]">
-      {orders.map((order) => {
-        const total = orderTotalBani(order) / 100;
-        const refundedAmount = Number(order.refundedAmountBani) / 100;
-        return (
-          <article
-            key={order.id}
-            data-testid={`order-${order.id}`}
-            className="flex gap-3 border-b border-white/10 p-4 last:border-b-0"
-          >
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-              <Receipt className="h-4 w-4" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{order.eventTitle}</p>
-              <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span className="inline-flex items-center gap-1">
-                  <Calendar className="h-3.5 w-3.5" />
-                  {formatEventDate(order.createdAt)}
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5" />
-                  {order.locationName}
-                </span>
-              </p>
-              <p className="mt-1 font-mono text-[10px] text-muted-foreground">
-                {t("purchases.order", { id: order.id })}
-              </p>
-            </div>
-            <div className="shrink-0 text-right">
-              <p className="text-sm font-semibold">{formatRon(total)}</p>
-              <p className="mt-0.5 text-[10px] text-muted-foreground">{t(isConfirmedPurchase(order) ? "orders.paidTotal" : "orders.orderTotal")}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                {t(orderStatusKey(order.status))}
-              </p>
-              {refundedAmount > 0 && (
-                <p className="mt-1 text-[11px] font-semibold text-primary">
-                  {t("orders.refundedAmount", { amount: formatRon(refundedAmount) })}
-                </p>
-              )}
-            </div>
-          </article>
-        );
-      })}
+function OrdersList({orders}: {orders:UserOrder[]}) {
+  const {t} = useTranslation();
+  const [selectedId, select] = useState<string>();
+  const selected = orders.find(item=>item.id === selectedId);
+  if (!orders.length) return <EmptyState icon={Receipt} title={t("purchases.noOrders")} description={t("purchases.noOrdersHint")} />;
+  return <div className={panel}>
+    {orders.map(order => <button key={order.id} type="button" className={row} data-testid={"order-" + order.id} onClick={()=>select(order.id)}>
+      <span className="min-w-0 flex-1">
+        <strong className="block wrap-anywhere">{order.eventTitle} · {order.id}</strong>
+        <span className="mt-1 block text-[13px] text-muted-foreground">{formatEventDate(order.createdAt)} · {t(orderStatusKey(order.status))}</span>
+      </span>
+      <strong className="tabular-nums">{formatRon(orderTotalBani(order)/100)}</strong>
+    </button>)}
+    {selected && <OrderDetails order={selected} onClose={()=>select(undefined)} />}
+  </div>;
+}
+
+function OrderDetails({order,onClose}:{order:UserOrder;onClose:()=>void}) {
+  const {t}=useTranslation();
+  const detail = personalOrderSummary(order);
+  const title = t("profileWallet.orderId")+" · "+order.id;
+  const rows = [
+    [t("dashboardNav.orderedOn"),formatEventDate(order.createdAt)],
+    [t("dashboardNav.ticketValue"),detail.base === undefined ? undefined : formatRon(detail.base / 100)],
+    [t("dashboardNav.feePaid"),detail.fee === undefined ? undefined : formatRon(detail.fee / 100)],
+    [t(detail.totalLabel),formatRon(detail.total / 100)],
+    [t(orderStatusKey(order.status)),order.refundedAmountBani > 0 ? order.status === "refunded" ? formatRon(order.refundedAmountBani / 100) : t("orders.refundedAmount", {amount:formatRon(order.refundedAmountBani / 100)}) : ""],
+  ];
+  return <ModalFrame open onClose={onClose} label={title} sheet testId="studio-order">
+    <ModalHeader title={order.eventTitle} description={order.locationName} onClose={onClose}/>
+    <div className="space-y-4 px-5 pb-6 text-sm">
+      <p className="select-text wrap-anywhere text-muted-foreground">{title}</p>
+      <dl className={panel}>{rows.map(([label,value]) => value === undefined ? null : <div key={label} className="flex flex-wrap justify-between gap-2 py-3">
+        <dt>{label}</dt><dd className="font-semibold tabular-nums">{value}</dd>
+      </div>)}</dl>
+      {detail.documents.map(doc=>doc.href
+        ? <a key={doc.label} href={doc.href} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center gap-2 font-semibold"><Receipt size={16}/>{t(doc.label)}</a>
+        : <p key={doc.label} className="text-muted-foreground">{t(doc.label)} · {t(doc.status)}</p>)}
     </div>
-  );
+  </ModalFrame>;
 }
 
 function EmptyState({

@@ -34,6 +34,7 @@ export type Event = Pick<
   | "commissionPerTicketBani"
   | "externalTicketUrl"
 > & {
+  googlePlaceId?: string;
   status?: string;
   stats?: { isFavorited?: boolean; goingCount?: number };
   ticketCatalogIncomplete?: boolean;
@@ -137,6 +138,7 @@ export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean)
     vibe: string(data.vibe),
     city: string(data.city),
     locationName: string(data.locationName),
+    googlePlaceId: string(data.googlePlaceId).trim() || undefined,
     description: string(data.description),
     bannerUrl: httpUrl(data.bannerUrl),
     externalTicketUrl: httpUrl(data.externalTicketUrl),

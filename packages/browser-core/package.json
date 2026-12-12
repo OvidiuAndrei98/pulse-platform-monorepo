@@ -6,6 +6,7 @@
     "**/*.css"
   ],
   "exports": {
+    "./maps/discoveryScene": "./src/maps/discoveryScene.ts",
     "./maps/markers": "./src/maps/markers.ts",
     "./maps/eventPin": "./src/maps/eventPin.ts",
     "./maps/vectorMap": "./src/maps/vectorMap.ts",

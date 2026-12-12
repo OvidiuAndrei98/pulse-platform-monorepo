@@ -1,4 +1,5 @@
 import { eventErrors, validHttps, type EventDraft } from "./data";
+import { stockFloor } from "@packages/app-core/events/ticketInventory";
 
 import { basicsFields, scheduleFields, getErrorDestination } from '@packages/app-core/events/editorSections';
 export type { EditorSection } from '@packages/app-core/events/editorSections';
@@ -34,8 +35,14 @@ export function editorErrors(
         errors[`ticketTypes.${i}.name`] = "formValidation.ticketNameShort";
       if (!Number.isFinite(ticket.priceRon) || ticket.priceRon < 0)
         errors[`ticketTypes.${i}.priceRon`] = "formValidation.priceNegative";
+      else if (!Number.isInteger(ticket.priceRon) || ticket.priceRon > 2147483647)
+        errors[`ticketTypes.${i}.priceRon`] = "ticketForm.wholeNumber";
       if (!Number.isInteger(ticket.capacity) || ticket.capacity < 1)
         errors[`ticketTypes.${i}.capacity`] = "formValidation.capacityMinimum";
+      else if (ticket.capacity < stockFloor(ticket))
+        errors[`ticketTypes.${i}.capacity`] = "ticketForm.stockFloor";
+      else if (ticket.capacity > 2147483647)
+        errors[`ticketTypes.${i}.capacity`] = "ticketForm.wholeNumber";
       if ((ticket.description?.length ?? 0) > 1000)
         errors[`ticketTypes.${i}.description`] =
           "formValidation.descriptionLong";

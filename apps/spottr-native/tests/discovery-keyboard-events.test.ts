@@ -53,6 +53,8 @@ test('Search captures keyboard drags without scrolling or remounting native resu
     return () => { tabPress = empty; };
   } };
   const localEvent = { id: 'local', title: 'Local Techno', city: 'Bucuresti', category: 'TECHNO', startTime: '2099-01-01', endTime: '2099-01-02' };
+  const manualRows=[{...localEvent,id:'known-party',latitude:44,longitude:26}];
+  const manualQuery={data:{},hasNextPage:false};
   let paginationCalls = 0, scrollTarget: any;
   const { DiscoveryScreen } = modules({
     react: h.react,
@@ -68,7 +70,7 @@ test('Search captures keyboard drags without scrolling or remounting native resu
     '../usePreferences': { usePreferences: () => ({ copy: (s: string) => s }) },
     '../auth/AuthProvider': { useAuth: (scope: string) => { assert.equal(scope, 'account'); return {}; } },
     '../data/events': { categories: [] },
-    '../data/queries': { useEvents: () => ({ query: {}, items: [], loadMore: () => { paginationCalls++; } }), usePromotions: () => ({ data: [] }),
+    '../data/queries': { useEvents: () => ({ query: manualQuery, items: manualQuery.hasNextPage?[]:manualRows, loadMore: () => { paginationCalls++; } }), usePromotions: () => ({ data: [] }),
       useLocalCatalog: (city: string | null) => ({ data: city ? [localEvent] : undefined }), useLocalPromotions: () => ({ data: [] }), seedEvent: empty },
     '../data/useEventClock': { useEventClock: () => Date.now() },
     '../ui/AccentPressable': { AccentPressable: 'AccentPressable' }, '../ui/GlassPressable': { GlassPressable: 'GlassPressable' },
@@ -126,6 +128,14 @@ test('Search captures keyboard drags without scrolling or remounting native resu
   assert.equal(gesture.props.ref,gestureRef,'Closing keeps the recognizer ready for the next opening');
   toolbar(root).props.onViewChange('map'); root=render();
   assert.ok(find(root,(n:any)=>n.type==='EventsMapPanel'));
+  const mapRows=(screen:any)=>find(screen,(n:any)=>n.type==='EventsMapPanel').props.events;
+  assert.equal(mapRows(root)[0].id,'known-party');
+  manualQuery.hasNextPage=true;
+  assert.equal(mapRows(render())[0].id,'known-party','A partial refresh preserves the last complete map and selected card');
+  toolbar(root).props.onChange({...toolbar(root).props.filters,city:'Cluj-Napoca'});
+  root=render();
+  assert.equal(mapRows(root).length,0,'A pending filter cannot reuse another city’s catalogue');
+  manualQuery.hasNextPage=false;
   assert.equal(scrollTarget.current, null, 'A repeated tab press cannot scroll the retained hidden list');
   list.props.onEndReached();
   assert.equal(paginationCalls, 0, 'A retained list cannot fetch pages while Map is visible');

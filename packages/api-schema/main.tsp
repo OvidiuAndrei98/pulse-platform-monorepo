@@ -340,6 +340,8 @@ model EventResponse {
 
   // Răspunsul include întotdeauna colecțiile dedicate, controlate intern prin pointeri în Go
   ticketTypes: TicketTypeResponse[];
+  @doc("Organizer views only. Echo this opaque configuration revision when editing. Inventory holds are checked separately under lock.")
+  ticketTypesRevision?: string;
   lineup: Artist[];
 
   stats: EventStatsResponse;
@@ -396,6 +398,8 @@ model UserTicketResponse {
   orderId?: string;
   eventId: string;
   validationHash: string;
+  @doc("Online manual admission credential, visible only in the current holder's eligible ticket.")
+  manualCode?: string;
   isValidated: boolean;
   validatedAt?: utcDateTime;
   ticketTypeName: string;
@@ -506,7 +510,7 @@ model CreateEventPayload {
 }
 
 model UpdateEventPayload {
-  id: string;
+  id?: string;
   title: string;
   description?: string;
   category: string;
@@ -525,6 +529,10 @@ model UpdateEventPayload {
   status: "draft" | "scheduled" | "published";
   publishAt?: utcDateTime;
   ticketTypes?: UpdateTicketTypePayload[];
+  @doc("Revision read from the organizer event. A stale revision rejects the entire edit with HTTP 409.")
+  ticketTypesRevision?: string;
+  @doc("Explicit removals require a matching revision and unused inventory. Omitting a ticket type never deletes it.")
+  removedTicketTypeIds?: string[];
   lineup?: ArtistInput[];
 }
 
@@ -704,14 +712,15 @@ model CreateTicketTypePayload {
 }
 
 model UpdateTicketTypePayload {
-  id: string;
+  @doc("Existing ID for edits. Omit only when adding a new type.")
+  id?: string;
   name: string;
   priceRon: int32;
   capacity: int32;
   startSales: utcDateTime;
   endSales: utcDateTime;
   description?: string;
-  eventId: string;
+  eventId?: string;
 }
 
 model UserOrderResponse {
@@ -855,10 +864,31 @@ model ReconcileCheckoutResponse {
 
 model TicketValidationResponse {
 	status: "valid" | "already_validated";
+	holder?: string;
 	ticketId: string;
 	ticketType: string;
 	eventTitle: string;
 	validatedAt: utcDateTime;
+}
+
+model TicketRegistryItem {
+  ticketId: string;
+  ticketType: string;
+  holder: string;
+  validatedAt?: utcDateTime;
+}
+
+model TicketRegistryResponse {
+  totalTickets: int32;
+  totalScanned: int32;
+  tickets: TicketRegistryItem[];
+  nextCursor?: string;
+}
+
+model TicketRegistryRequest {
+  @maxLength(64) query?: string;
+  @minValue(1) @maxValue(100) limit?: int32;
+  @maxLength(36) cursor?: string;
 }
 
 model OfflineTicketSnapshot {
@@ -904,6 +934,7 @@ model SyncOfflineTicketScansResponse {
 
 model ValidationEventResponse {
   id: string;
+  bannerUrl?: string;
   title: string;
   startTime: utcDateTime;
   endTime: utcDateTime;
@@ -1681,7 +1712,7 @@ interface DashboardOperations {
   @post
   @route("/events/{id}")
   @summary("Editează un eveniment existent (doar Organizatori/Admini)")
-  editEvent(@path id: string, @body event: CreateEventPayload): EventResponse;
+  editEvent(@path id: string, @body event: UpdateEventPayload): EventResponse;
 
   @get
   @route("/events/{id}")
@@ -1788,6 +1819,22 @@ interface DashboardOperations {
 
 @route("/dashboard/ticket-validation")
 interface TicketValidationOperations {
+  @post
+  @route("/events/{id}/tickets/search")
+  @doc("Admission roster for the owner and assigned staff. Search by holder or exact code. No credentials in URLs or results.")
+  searchValidationTickets(@path id: string, @body payload: TicketRegistryRequest): TicketRegistryResponse | {
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
+    @body response: ApiError;
+  };
+
+  @post
+  @route("/events/{id}/tickets/validate-code")
+  @doc("Online admission by short code. Uses the same single-use validation as QR scans.")
+  validateManualTicket(@path id: string, @body payload: { @maxLength(24) code: string }): TicketValidationResponse | {
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
+    @body response: ApiError;
+  };
+
   @get
   @route("/events/{id}/scans")
   @doc("Validated tickets for an event the authenticated account owns or is assigned to scan. Mine is always the authenticated account. Results are newest first; pass nextCursor to load older scans.")

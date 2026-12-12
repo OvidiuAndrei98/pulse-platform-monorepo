@@ -1,4 +1,5 @@
 "use client";
+import { scannerLabels } from "@packages/app-core/tickets/scanner";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, useWindowDimensions } from "react-native";
@@ -132,7 +133,16 @@ export function useScannerController({
   }, [events.data, selected]);
   const event = events.data?.events.find((event) => event.id === selected),
     offline = connected === false || events.data?.offline === true;
-  const canManage = event?.canManage === true;
+  const canManage = event?.canManage === true && !events.isError;
+  const reconnect = async () => {
+    const version = revision.current;
+    const connection = await getScannerConnection();
+    if (revision.current !== version) return;
+    setConnected(connection);
+    if (connection === connected || connection === null) {
+      await events.refetch({ cancelRefetch: false });
+    }
+  };
   const visibleTab = canManage ? tab : "scan";
   useEffect(() => {
     if (!canManage) setTab("scan");
@@ -158,11 +168,15 @@ export function useScannerController({
   useEffect(() => {
     void refreshLocal();
   }, [refreshLocal]);
-  const history = useQuery({
-    queryKey: ["scanner-history", userId, selected],
+  const totals = useQuery({
+    queryKey: ["scanner-totals", userId, selected],
+    refetchInterval: focused && foreground ? 30000 : false,
     enabled: !!token && !!event && !offline && !events.isError && focused && foreground,
     retry: false,
-    queryFn: () => scannerApi.history(selected, token!),
+    queryFn: async ({signal}) => {
+      const { totalScanned, totalTickets } = await scannerApi.registry(selected, token!, "", undefined, signal, 1);
+      return {totalScanned, totalTickets};
+    },
   });
   const synchronize = useCallback(async () => {
     if (!userId || !token || !selected) return [];
@@ -216,7 +230,8 @@ export function useScannerController({
               { count },
             ),
           );
-          void history.refetch();
+
+          void totals.refetch();
         }
         return refreshLocal();
       })
@@ -262,6 +277,7 @@ export function useScannerController({
             store: offlineScanner,
             sync: synchronize,
             validate: (value) => scannerApi.validate(selected, value, token),
+            validateManual: source === "manual" ? (code) => scannerApi.validateManual(selected, code, token) : undefined,
           });
         } finally {
           if (version === revision.current) setBusy(false);
@@ -275,13 +291,29 @@ export function useScannerController({
         ) {
           setResult(result);
           void refreshLocal();
-          if (result.status === 'valid' || result.status === 'already_validated') void history.refetch();
+          if (result.status === 'valid' || result.status === 'already_validated') {
+
+            void totals.refetch();
+          }
         }
       })
       .catch((cause) => {
         if (version !== revision.current || controller.getToken() !== token)
           return;
+        if ((cause instanceof Error && cause.message === "INVALID_TICKET_CODE") ||
+            (cause instanceof ApiError && (cause.status === 400 || cause.status === 404))) {
+          setResult({ status:"invalid" });
+          return;
+        }
+        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+          void events.refetch();
+        }
         setError(
+          cause instanceof Error && cause.message === "MANUAL_ONLINE_ONLY"
+            ? scannerLabels(ro).onlineOnly
+            : cause instanceof ApiError && cause.status === 429
+            ? scannerLabels(ro).tooMany
+            :
           cause instanceof ApiError &&
             (cause.status === 401 || cause.status === 403)
             ? copy("scanner.sessionUnavailable")
@@ -289,12 +321,7 @@ export function useScannerController({
               ? ro
                 ? "Rezultatul nu este confirmat. Nu permite accesul până nu verifici din nou online."
                 : "Result unconfirmed. Verify again online before admitting."
-              : (cause instanceof Error &&
-                    cause.message === "INVALID_TICKET_CODE") ||
-                  (cause instanceof ApiError &&
-                    (cause.status === 400 || cause.status === 404))
-                ? copy("validation.invalidTicket")
-                : copy("feedback.actionFailed"),
+              : scannerLabels(ro).uncertain,
         );
         void refreshLocal();
         if (isConnectivityError(cause)) void events.refetch();
@@ -342,9 +369,10 @@ export function useScannerController({
     },
   });
 const removeOfflinePackage = () => { void action(async () => { if(await offlineScanner.remove(userId!,selected))setNotice(copy("validation.offlineRemoved")); }); };
-const syncOfflinePackage = () => { void action(async () => {const results=await synchronize(),count=results.filter(row=>row.status!=="accepted").length;setNotice(copy(count?"validation.offlineSyncConflicts":"validation.offlineSyncComplete",{count}));void history.refetch();});};
+const syncOfflinePackage = () => { void action(async () => {const results=await synchronize(),count=results.filter(row=>row.status!=="accepted").length;setNotice(copy(count?"validation.offlineSyncConflicts":"validation.offlineSyncComplete",{count}));void totals.refetch();});};
   return {
     removeOfflinePackage,
+    reconnect,
     syncOfflinePackage,
     agreementOpen,
     busy,
@@ -356,7 +384,6 @@ const syncOfflinePackage = () => { void action(async () => {const results=await 
     events,
     focused,
     foreground,
-    history,
     insets,
     language,
     navigation,
@@ -379,6 +406,8 @@ const syncOfflinePackage = () => { void action(async () => {const results=await 
     tab,
     authenticated: !!user && !!token,
     scannerKey: selected + ':' + userId,
+    totals,
+    clearResult: () => { setResult(undefined); setError(""); },
     visibleTab,
     width,
     work,

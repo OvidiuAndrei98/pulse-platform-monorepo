@@ -128,6 +128,7 @@ export function EditorChoice({
     <Pressable
       testID={testID}
       accessibilityRole={checkbox ? "checkbox" : "radio"}
+      aria-checked={selected}
       accessibilityLabel={label}
       accessibilityState={{ checked: selected, disabled }}
       disabled={disabled}
@@ -212,7 +213,6 @@ export function EditorStepper({
   return (
     <View style={{ gap: 6 }}>
       <Text style={e.small}>{label}</Text>
-      {error && <Text style={e.error}>{error}</Text>}
       <View
         style={{
           height: 42,
@@ -230,7 +230,7 @@ export function EditorStepper({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${label} −10`}
-          disabled={disabled}
+          disabled={disabled || value <= min}
           onPress={() =>
             onChange(Math.max(min, (Number.isFinite(value) ? value : min) - 10))
           }
@@ -244,7 +244,7 @@ export function EditorStepper({
           editable={!disabled}
           value={Number.isFinite(value) ? String(value) : ""}
           onChangeText={(text) =>
-            onChange(Math.max(min, Number(text.replace(",", ".")) || 0))
+            onChange(Math.max(0, Number(text.replace(",", ".")) || 0))
           }
           style={{
             flex: 1,
@@ -266,6 +266,7 @@ export function EditorStepper({
           <Plus size={14} color={dColors.muted} />
         </Pressable>
       </View>
+      {error && <Text style={e.error}>{error}</Text>}
     </View>
   );
 }

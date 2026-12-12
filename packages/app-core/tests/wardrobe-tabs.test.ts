@@ -15,9 +15,9 @@ test('reservation-locked tabs keep focus on the current operation and RTL arrows
   assert.equal(tabFocusIndex('ArrowRight',0,[false,false,false],true),2);
 });
 test('operator tabs prioritize custody tasks and only managers see setup',()=>{
-  assert.deepEqual(wardrobeTasks(true),['receive','pickup','unclaimed','history','setup']);
-  assert.deepEqual(wardrobeTasks(false),['receive','pickup','unclaimed','history']);
-  assert.deepEqual(wardrobeTasks(true).map(task=>wardrobeTabLabel(task,true)),['Primire','Predare','Neridicate','Activitate','Configurare']);
+  assert.deepEqual(wardrobeTasks(true),['receive','pickup','stored','unclaimed','setup','history']);
+  assert.deepEqual(wardrobeTasks(false),['receive','pickup','stored','unclaimed','history']);
+  assert.deepEqual(wardrobeTasks(true).map(task=>wardrobeTabLabel(task,true)),['Primire','Restituire','Depozitate','Neridicate','Configurare','Activitate']);
 });
 test('active events exclude ended/draft/cancelled records without removing access to their custody history',()=>{
   const now=Date.parse('2026-10-30T12:00:00Z'),event={id:'a',title:'Event',canManage:true,status:'published',startTime:'2026-10-30T10:00:00Z',endTime:'2026-10-30T14:00:00Z'};

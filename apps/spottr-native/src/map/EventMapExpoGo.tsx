@@ -44,20 +44,31 @@ export function EventMapExpoGo(props: EventMapProps) {
     const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
     return () => { disposed = true; listener.remove(); };
   }, []);
-  const state = useMemo<WebMapState>(() => ({
-    events: props.events.filter(event => validCoordinate(event as Coordinate)).map(event => ({
-      id: event.id, title: event.title, latitude: event.latitude!, longitude: event.longitude!, live: isLive(event,props.now), startTime:event.startTime,endTime:event.endTime,status:event.status,
-    })),
-    center: props.center, zoom: props.zoom, selected: props.selected, location: props.location,
-    attributionBottom: props.attributionBottom ?? 112, focus: props.focus ?? null, reducedMotion,
+  const events = useMemo(() => props.events.filter(event => validCoordinate(event as Coordinate)).map(event => ({
+    id: event.id, title: event.title, googlePlaceId:event.googlePlaceId, locationName:event.locationName, latitude: event.latitude!, longitude: event.longitude!, live: isLive(event), startTime:event.startTime,endTime:event.endTime,status:event.status,
+  })), [props.events]);
+  const view = useMemo<Omit<WebMapState, 'events' | 'dataRevision'>>(() => ({
+    center: props.center, zoom: props.zoom, scope: props.scope, slotContext:props.slotContext, selected: props.selected, location: props.location,
+    attributionBottom: props.attributionBottom ?? 112, layoutBottom: props.layoutBottom, obstacles:props.obstacles, focus: props.focus ?? null, reducedMotion,
     iosEventPins: true as const, pinMotionActive,
     liveLabel:copy('common.liveNow'),clusterLiveLabel:copy('eventMap.clusterLive',{count:'{count}',liveCount:'{liveCount}'}),
-    label: copy('eventMap.map'), clusterLabel: copy('eventMap.cluster', { count: '{count}' }),
-  }), [props.events, props.center.latitude, props.center.longitude, props.zoom, props.selected, props.location,
-    props.attributionBottom, props.focus?.id, props.focus?.revision, reducedMotion, pinMotionActive, props.now, copy]);
-  const serialized = JSON.stringify(state), message = useRef(serialized);
-  message.current = serialized;
-  useEffect(() => { if (ready.current) web.current?.postMessage(serialized); }, [serialized]);
+    label: copy('eventMap.map'), clusterLabel: copy('eventMap.cluster_other', { count: '{count}' }),
+    venueCountLabel:copy('eventMap.resultCount_other',{count:'{count}'}),
+    openVenueLabel:copy('eventMap.openVenue'), exploreGroupLabel:copy('eventMap.exploreGroup'),
+  }), [props.scope, props.slotContext, props.center.latitude, props.center.longitude, props.zoom, props.selected, props.location,
+    props.attributionBottom, props.layoutBottom, props.obstacles, props.focus?.id, props.focus?.revision, props.focus?.visibleOnly, reducedMotion, pinMotionActive, copy]);
+  const sent = useRef<{ events: typeof events; view: typeof view; revision: number } | null>(null);
+  const sendView = (force = false) => {
+    if (!ready.current || !web.current) return;
+    const previous = sent.current;
+    if (!force && previous?.view === view && previous.events === events) return;
+    const replaced = !previous || previous.events !== events || previous.view.scope !== view.scope ||
+      previous.view.slotContext !== view.slotContext;
+    const revision = (previous?.revision ?? 0) + Number(replaced);
+    web.current.postMessage(JSON.stringify({ ...view, dataRevision: revision, ...(force || replaced ? { events } : {}) }));
+    sent.current = { events, view, revision };
+  };
+  useEffect(() => { sendView(); }, [events, view]);
   // A viewport update must not replace the source and reload the document.
   const source = useMemo(() => html ? { html, baseUrl: 'https://spottr-map.invalid/' } : undefined, [html]);
   const retry = () => { ready.current = false; setFailed(false); setAttempt(value => value + 1); };
@@ -74,10 +85,21 @@ export function EventMapExpoGo(props: EventMapProps) {
         const incoming = parseMapMessage(event.nativeEvent.data);
         if (!incoming) return;
         const current = latest.current;
+        if (incoming.type === 'select' || incoming.type === 'group') {
+          const last = sent.current;
+          if (!last || !ready.current || last.events !== events || incoming.dataRevision !== last.revision || incoming.scope !== current.scope) return;
+        }
         switch (incoming.type) {
-          case 'ready': ready.current = true; web.current?.postMessage(message.current); break;
+          case 'ready': ready.current = true; sendView(true); break;
           case 'error': setFailed(incoming.failed); break;
-          case 'select': if (incoming.id === null || current.events.some(item => item.id === incoming.id)) current.onSelect(incoming.id); break;
+          case 'group': {
+            const ids=new Set(current.events.map(item=>item.id));
+            if(incoming.ids.every(id=>ids.has(id)))current.onGroup(incoming.ids, incoming.frontId);
+            break;
+          }
+          case 'select':
+            if (incoming.id === null || current.events.some(item => item.id === incoming.id)) current.onSelect(incoming.id);
+            break;
           case 'viewport': current.onViewport(incoming.center, incoming.zoom); break;
           case 'point': current.onSelectedPoint(incoming.point); break;
         }

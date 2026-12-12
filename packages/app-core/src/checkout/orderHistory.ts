@@ -34,3 +34,33 @@ export function invoiceStatusKey(status?: string) {
   if (status === 'dispatching') return 'processing';
   return status && ['pending', 'processing', 'issued', 'failed', 'needs_review'].includes(status) ? status : 'pending';
 }
+
+// ListUserOrders returns pre-fee ticket revenue in RON and the checkout quote
+// in bani. Keep discount/rounding decisions on the server.
+export function personalOrderSummary(order: OrderSummary & {
+  totalAmountRon: number; refundedAmountBani: number;
+  invoiceDocumentUrl?: string; refundInvoiceDocumentUrl?: string;
+  invoiceStatus?: string; refundInvoiceStatus?: string;
+}) {
+  const total = orderTotalBani(order);
+  const base = order.totalAmountRon * 100;
+  const hasBreakdown = Number.isSafeInteger(base) && base >= 0 && total >= base;
+  const documents: { label:string; href?:string; status:string }[] = [];
+  const documentUrl = (value?: string) => {
+    if (!value) return;
+    try { const url = new URL(value); if (url.protocol === "https:") return url.href; } catch { return; }
+  };
+  if (isInvoiceOrder(order)) {
+    documents.push({ label:"profileWallet.invoice", href:documentUrl(order.invoiceDocumentUrl),
+      status:"orders.invoiceStatus." + invoiceStatusKey(order.invoiceStatus) });
+    if (order.status === "refunded" || order.refundedAmountBani > 0) {
+      documents.push({ label:"orders.storno", href:documentUrl(order.refundInvoiceDocumentUrl),
+        status:"orders.refundInvoiceStatus." + invoiceStatusKey(order.refundInvoiceStatus) });
+    }
+  }
+  return {
+    total, base:hasBreakdown ? base : undefined, fee:hasBreakdown ? total - base : undefined,
+    totalLabel:isConfirmedPurchase(order) ? "orders.paidTotal" : "orders.orderTotal",
+    documents,
+  };
+}

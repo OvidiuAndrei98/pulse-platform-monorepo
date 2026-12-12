@@ -5,11 +5,11 @@ import NativeMaskedView from '@react-native-masked-view/masked-view';
 import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useDerivedValue, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import Svg, { ClipPath, Defs, Ellipse, FeGaussianBlur, Filter, Path, RadialGradient, Stop } from 'react-native-svg';
 import {
-  EVENT_MARKER_HEIGHT, EVENT_MARKER_BODY_CENTER_Y, LIVE_BADGE_BACKGROUND,
+  LIVE_BADGE_BACKGROUND, MAP_MARKER_HIT_SIZE,
   IOS_EVENT_PIN_AURA_BLUR, IOS_EVENT_PIN_AURA_ORIGIN_Y, IOS_EVENT_PIN_CENTER_Y, IOS_EVENT_PIN_COLOR,
   IOS_EVENT_PIN_GLOW_RADIUS_X, IOS_EVENT_PIN_GLOW_RADIUS_Y, IOS_EVENT_PIN_GLOW_STOPS,
-  IOS_EVENT_PIN_HEIGHT, IOS_EVENT_PIN_HIT_SIZE, IOS_EVENT_PIN_OUTLINE_COLOR, IOS_EVENT_PIN_OUTLINE_STROKE,
-  IOS_EVENT_PIN_PATH, IOS_EVENT_PIN_SELECTED_HIT_SIZE, IOS_EVENT_PIN_SELECTED_SCALE, IOS_EVENT_PIN_SELECT_MS,
+  IOS_EVENT_PIN_HEIGHT, IOS_EVENT_PIN_OUTLINE_COLOR, IOS_EVENT_PIN_OUTLINE_STROKE,
+  IOS_EVENT_PIN_PATH, IOS_EVENT_PIN_SELECTED_SCALE, IOS_EVENT_PIN_SELECT_MS,
   IOS_EVENT_PIN_TIP_ORIGIN_Y, IOS_EVENT_PIN_VIEW_BOX, IOS_EVENT_PIN_WIDTH,
   LIVE_PIN_PERIOD_MS, LIVE_PIN_STATIC_OPACITY, LIVE_PIN_STATIC_SCALE, livePinAuraFrame,
 } from './liveEventPin';
@@ -72,7 +72,7 @@ export function IosEventPin({ selected, live, visible, reducedMotion }: {
   }, [scale, target, reducedMotion]);
   useEffect(() => () => cancelAnimation(scale), [scale]);
   const selection = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-  return <View style={[s.hitArea, selected && s.selected]} pointerEvents="box-only" accessible={false}>
+  return <View style={s.hitArea} pointerEvents="none" accessible={false}>
     <Animated.View pointerEvents="none" style={[s.layer, s.artwork, selection]}>
       {live && <View pointerEvents="none" style={[s.layer,s.aura,{opacity:.16,transform:[{scale:1.09}]}]}><PinShape soft/></View>}
       {live && visible && (reducedMotion
@@ -81,16 +81,15 @@ export function IosEventPin({ selected, live, visible, reducedMotion }: {
       <View style={s.body}><PinShape/></View>
       {selected && <PinOutline/>}
     </Animated.View>
-    {live && <MapLiveBadge selected={selected}/>}
+    {live && <MapLiveBadge/>}
   </View>;
 }
 
 const s = StyleSheet.create({
-  hitArea: { width: IOS_EVENT_PIN_HIT_SIZE, height: EVENT_MARKER_HEIGHT, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
-  selected: { width: IOS_EVENT_PIN_SELECTED_HIT_SIZE },
+  hitArea: { width: MAP_MARKER_HIT_SIZE, height: MAP_MARKER_HIT_SIZE, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
   layer: { position: 'absolute', width: IOS_EVENT_PIN_WIDTH, height: IOS_EVENT_PIN_HEIGHT,
     left: '50%', marginLeft: -IOS_EVENT_PIN_WIDTH / 2, top: '50%', marginTop: -IOS_EVENT_PIN_HEIGHT / 2 },
-  artwork: { top:EVENT_MARKER_BODY_CENTER_Y, overflow: 'visible', transformOrigin: ['50%', IOS_EVENT_PIN_TIP_ORIGIN_Y, 0] },
+  artwork: { top:22, overflow: 'visible', transformOrigin: ['50%', IOS_EVENT_PIN_TIP_ORIGIN_Y, 0] },
   body: { zIndex: 1 },
   animatedLayer: { transformOrigin: ['50%', IOS_EVENT_PIN_AURA_ORIGIN_Y, 0] },
   aura: { overflow: 'visible', transformOrigin: ['50%', IOS_EVENT_PIN_AURA_ORIGIN_Y, 0] },
@@ -99,4 +98,4 @@ const s = StyleSheet.create({
   staticAura: { transform: [{ scale: LIVE_PIN_STATIC_SCALE }], opacity: LIVE_PIN_STATIC_OPACITY },
 });
 
-export function MapLiveBadge({count,selected=false}:{count?:number;selected?:boolean}){return <View pointerEvents="none" style={{position:'absolute',top:count?4:selected?7:12,alignSelf:'center',zIndex:4,borderRadius:7,borderCurve:'continuous',borderWidth:1,borderColor:'#ff7ca33b',backgroundColor:LIVE_BADGE_BACKGROUND,paddingHorizontal:6,paddingVertical:2,minHeight:20,boxShadow:'inset 0 1px 0 #ffffff17,0 2px 5px #0005'}}><Text style={{color:'#fff',fontSize:11,lineHeight:14,fontWeight:'600',letterSpacing:.25}}>{count?count+' LIVE':'LIVE'}</Text></View>;}
+export function MapLiveBadge({count}:{count?:number}){return <View pointerEvents="none" style={{position:'absolute',top:-14,alignSelf:'center',zIndex:4,borderRadius:7,borderCurve:'continuous',borderWidth:1,borderColor:'#ff7ca33b',backgroundColor:LIVE_BADGE_BACKGROUND,paddingHorizontal:6,paddingVertical:2,minHeight:20,boxShadow:'inset 0 1px 0 #ffffff17,0 2px 5px #0005'}}><Text style={{color:'#fff',fontSize:11,lineHeight:14,fontWeight:'600',letterSpacing:.25}}>{count?count+' LIVE':'LIVE'}</Text></View>;}

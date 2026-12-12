@@ -21,6 +21,9 @@ export type MapCarouselProps = {
   height: number;
   initiallyCollapsed: boolean;
   pinRevision: number;
+  filterKey?:string;
+  generalCount?:number;
+  onClosed?:(revision:number)=>void;
   onCollapsed: (value: boolean) => void;
   onSelect: (id: string, focus: boolean) => void;
   onOpen: (event: Event) => void;

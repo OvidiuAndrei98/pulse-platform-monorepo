@@ -1387,8 +1387,9 @@ func (q *Queries) GetStripeEventVATRate(ctx context.Context, arg GetStripeEventV
 }
 
 const getTicketByHash = `-- name: GetTicketByHash :one
-SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_validated, t.validated_at, t.created_at, t.validated_by_user_id, t.validated_by_scanner_access_id, t.validation_generation, t.offline_credential_exposed, tt.name as ticket_type_name, e.title as event_title, e.id as event_id
+SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_validated, t.validated_at, t.created_at, t.validated_by_user_id, t.validated_by_scanner_access_id, t.validation_generation, t.offline_credential_exposed, tt.name as ticket_type_name, e.title as event_title, e.id as event_id, COALESCE(u.username,'') AS holder
 FROM tickets t
+LEFT JOIN users u ON u.id=t.user_id
 JOIN ticket_types tt ON t.ticket_type_id = tt.id
 JOIN events e ON tt.event_id = e.id
 JOIN orders o ON o.id = t.order_id
@@ -1413,6 +1414,7 @@ type GetTicketByHashRow struct {
 	TicketTypeName             string             `json:"ticket_type_name"`
 	EventTitle                 string             `json:"event_title"`
 	EventID                    pgtype.UUID        `json:"event_id"`
+	Holder                     string             `json:"holder"`
 }
 
 func (q *Queries) GetTicketByHash(ctx context.Context, validationHash string) (GetTicketByHashRow, error) {
@@ -1434,6 +1436,7 @@ func (q *Queries) GetTicketByHash(ctx context.Context, validationHash string) (G
 		&i.TicketTypeName,
 		&i.EventTitle,
 		&i.EventID,
+		&i.Holder,
 	)
 	return i, err
 }
@@ -1513,6 +1516,9 @@ WITH amounts AS (
     WHERE t.order_id IN (SELECT own.order_id FROM tickets own WHERE own.user_id = $1)
 )
 SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_validated, t.validated_at, t.created_at, t.validated_by_user_id, t.validated_by_scanner_access_id, t.validation_generation, t.offline_credential_exposed, tt.name AS ticket_type_name, e.id AS event_id, e.title AS event_title,
+       CASE WHEN NOT t.is_validated AND e.status IN ('published','scheduled') AND e.end_time > now()
+         AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
+         THEN COALESCE(c.code, '') ELSE '' END::text AS manual_code,
        e.location_name, e.start_time, e.end_time,
        COALESCE(oi.unit_price_ron, tt.price_ron) AS unit_price_ron,
        COALESCE(op.company_name, '') AS organizer_company_name,
@@ -1528,6 +1534,7 @@ JOIN ticket_types tt ON t.ticket_type_id = tt.id
 JOIN events e ON tt.event_id = e.id
 JOIN orders o ON o.id = t.order_id
 JOIN amounts a ON a.id = t.id
+LEFT JOIN ticket_entry_codes c ON c.ticket_id = t.id
 LEFT JOIN order_items oi ON oi.order_id = t.order_id AND oi.ticket_type_id = t.ticket_type_id
 LEFT JOIN organizer_profiles op ON op.user_id = e.organizer_id
 WHERE t.user_id = $1 AND o.status = 'completed'
@@ -1550,6 +1557,7 @@ type GetUserTicketsRow struct {
 	TicketTypeName             string             `json:"ticket_type_name"`
 	EventID                    pgtype.UUID        `json:"event_id"`
 	EventTitle                 string             `json:"event_title"`
+	ManualCode                 string             `json:"manual_code"`
 	LocationName               string             `json:"location_name"`
 	StartTime                  pgtype.Timestamptz `json:"start_time"`
 	EndTime                    pgtype.Timestamptz `json:"end_time"`
@@ -1587,6 +1595,7 @@ func (q *Queries) GetUserTickets(ctx context.Context, userID pgtype.UUID) ([]Get
 			&i.TicketTypeName,
 			&i.EventID,
 			&i.EventTitle,
+			&i.ManualCode,
 			&i.LocationName,
 			&i.StartTime,
 			&i.EndTime,
@@ -2309,6 +2318,7 @@ func (q *Queries) ListUserOrders(ctx context.Context, userID pgtype.UUID) ([]Lis
 
 const listValidationEvents = `-- name: ListValidationEvents :many
 SELECT e.id, e.title, e.start_time, e.end_time, e.status, e.location_name,
+       COALESCE(e.banner_url, '') AS banner_url,
        (e.organizer_id = $1) AS can_manage
 FROM events e
 LEFT JOIN event_validation_staff staff
@@ -2326,6 +2336,7 @@ type ListValidationEventsRow struct {
 	EndTime      pgtype.Timestamptz `json:"end_time"`
 	Status       string             `json:"status"`
 	LocationName string             `json:"location_name"`
+	BannerUrl    string             `json:"banner_url"`
 	CanManage    bool               `json:"can_manage"`
 }
 
@@ -2345,6 +2356,7 @@ func (q *Queries) ListValidationEvents(ctx context.Context, organizerID pgtype.U
 			&i.EndTime,
 			&i.Status,
 			&i.LocationName,
+			&i.BannerUrl,
 			&i.CanManage,
 		); err != nil {
 			return nil, err
@@ -2429,19 +2441,20 @@ func (q *Queries) MarkCheckoutReservationForReview(ctx context.Context, arg Mark
 
 const markInvitationValidated = `-- name: MarkInvitationValidated :one
 UPDATE invitation_tickets
-SET validated_at = CURRENT_TIMESTAMP
+SET validated_at = CURRENT_TIMESTAMP, validated_by_user_id = $2
 WHERE invitation_tickets.id = $1 AND validated_at IS NULL AND revoked_at IS NULL
-  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>$2)
+  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>$3)
 RETURNING invitation_tickets.validated_at
 `
 
 type MarkInvitationValidatedParams struct {
-	ID          pgtype.UUID        `json:"id"`
-	AdmissionAt pgtype.Timestamptz `json:"admission_at"`
+	ID                pgtype.UUID        `json:"id"`
+	ValidatedByUserID pgtype.UUID        `json:"validated_by_user_id"`
+	AdmissionAt       pgtype.Timestamptz `json:"admission_at"`
 }
 
 func (q *Queries) MarkInvitationValidated(ctx context.Context, arg MarkInvitationValidatedParams) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, markInvitationValidated, arg.ID, arg.AdmissionAt)
+	row := q.db.QueryRow(ctx, markInvitationValidated, arg.ID, arg.ValidatedByUserID, arg.AdmissionAt)
 	var validated_at pgtype.Timestamptz
 	err := row.Scan(&validated_at)
 	return validated_at, err

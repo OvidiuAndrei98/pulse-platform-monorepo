@@ -1,6 +1,6 @@
 import { AccentPressable } from '../ui/AccentPressable';
 import { ActionIcon } from '../ui/ActionIcon';
-﻿import React, { useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -35,6 +35,8 @@ import {
 } from "./EditorControls";
 import { EditorLineup } from "./EditorLineup";
 import { EditorTickets } from "./EditorTickets";
+import { inventoryErrorKey } from "@packages/app-core/events/ticketInventory";
+import { ApiError } from "../data/http";
 import { EditorBanner } from "./EditorBanner";
 import {
   editorErrors,
@@ -52,6 +54,7 @@ export function EventEditor({
   onBack,
   onUseAsTemplate,
   onNavigate,
+  onDirtyChange,
 }: {
   event?: DashboardEvent;
   template?: DashboardEvent;
@@ -60,6 +63,7 @@ export function EventEditor({
   onBack?: () => void;
   onUseAsTemplate?: () => void;
   onNavigate?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { copy, language } = usePreferences(),
     action = useAction(),
@@ -73,6 +77,7 @@ export function EventEditor({
         : emptyEvent(),
   );
   const [section, setSection] = useState<EditorSection>("details"),
+    [inventoryError, setInventoryError] = useState<string>(),
     [step, setStep] = useState(0),
     [lineupOpen, setLineupOpen] = useState(false),
     [validationFailed, setValidationFailed] = useState(false),
@@ -93,6 +98,9 @@ export function EventEditor({
   const readOnly = completed || locked,
     busy = action.busy || bannerBusy || artistBusy,
     disabled = readOnly || action.busy;
+  useEffect(() => {
+    onDirtyChange?.(dirty && !readOnly);
+  }, [dirty, readOnly, onDirtyChange]);
   const allErrors = editorErrors(draft, external);
   const nextBlocked =
     !event && step < 2 && !canAdvanceEditorStep(draft, external, step);
@@ -103,6 +111,8 @@ export function EventEditor({
   );
   const change = <K extends keyof EventDraft>(key: K, value: EventDraft[K]) => {
     setDirty(true);
+    setInventoryError(undefined);
+    action.clear();
     setDraft((old) => ({ ...old, [key]: value }));
   };
   const errorText = (key: string) =>
@@ -144,8 +154,20 @@ export function EventEditor({
       return;
     }
     setValidationFailed(false);
+    setInventoryError(undefined);
     void action.run(
-      () => dashboardApi.saveEvent(draft, event?.id),
+      async () => {
+        try {
+          return await dashboardApi.saveEvent(draft, event?.id);
+        } catch (error) {
+          const issue = error instanceof ApiError && inventoryErrorKey(error.code);
+          if (issue) {
+            setInventoryError(issue);
+            setSection("tickets");
+          }
+          throw error;
+        }
+      },
       event ? "eventForm.eventSaved" : "eventForm.eventCreated",
       onSaved,
     );
@@ -351,7 +373,7 @@ export function EventEditor({
           }}
         >
           <ActionIcon name="back" size={14} color={dColors.muted} />
-          <Text style={e.small}>{copy("dashboardNav.backToDashboard")}</Text>
+          <Text style={e.small}>{copy("dashboardNav.backToEvents")}</Text>
         </Pressable>
       )}
       <Text
@@ -635,7 +657,9 @@ export function EventEditor({
           </>
         )}
       </View>
-      {action.feedback}
+      {inventoryError ? (
+        <Text accessibilityLiveRegion="polite" style={e.error}>{copy(inventoryError)}</Text>
+      ) : action.feedback}
       {(!readOnly || onUseAsTemplate) && (!event || section !== "admin") && (
         <View
           style={{

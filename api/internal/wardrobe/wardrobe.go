@@ -229,9 +229,20 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	rows, err := jsonRows(r.Context(), h.Pool, `SELECT jsonb_build_object('id',e.id,'title',e.title,'canManage',e.organizer_id=$1::uuid,'startTime',e.start_time,'endTime',e.end_time,'status',e.status,'location',COALESCE(e.location_name,''))
+	rows, err := jsonRows(r.Context(), h.Pool, `WITH visible AS (
+ SELECT e.id, e.title, e.organizer_id, e.start_time, e.end_time, e.status, e.location_name, e.banner_url,
+ EXISTS(SELECT 1 FROM wardrobe_deposits d WHERE d.event_id=e.id AND d.status='stored') AS has_items
  FROM events e WHERE e.organizer_id=$1::uuid OR EXISTS(SELECT 1 FROM wardrobe_staff s WHERE s.event_id=e.id AND s.user_id=$1::uuid)
- ORDER BY EXISTS(SELECT 1 FROM wardrobe_deposits d WHERE d.event_id=e.id AND d.status='stored') DESC,(e.end_time>now()) DESC,e.start_time DESC LIMIT 200`, actor)
+ ORDER BY has_items DESC,(e.end_time>now()) DESC,e.start_time DESC LIMIT 200)
+ SELECT jsonb_build_object('id',e.id,'title',e.title,'canManage',e.organizer_id=$1::uuid,
+ 'startTime',e.start_time,'endTime',e.end_time,'status',e.status,'location',COALESCE(e.location_name,''),
+ 'bannerUrl',COALESCE(e.banner_url,''),'occupiedCount',stock.occupied,'storedItems',stock.items)
+ FROM visible e CROSS JOIN LATERAL (
+ SELECT count(*) AS occupied,
+ coalesce(sum((d.remaining->>'coat')::int+(d.remaining->>'bag')::int+(d.remaining->>'backpack')::int)
+ FILTER (WHERE d.status='stored'),0) AS items
+ FROM wardrobe_deposits d WHERE d.event_id=e.id AND (d.status='stored' OR d.status='reserved' AND d.reserved_until>now())
+ ) stock ORDER BY has_items DESC,(e.end_time>now()) DESC,e.start_time DESC`, actor)
 	respond(w, rows, err)
 }
 func (h *Handler) mine(w http.ResponseWriter, r *http.Request) {
@@ -292,11 +303,14 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	history := r.URL.Query().Get("history") == "true"
 	unclaimed := r.URL.Query().Get("unclaimed") == "true"
 	var eventEnded bool
-	var unclaimedCount, unclaimedItems int64
+	var storedCount, storedItems, unclaimedCount, unclaimedItems int64
 	err = tx.QueryRow(ctx, `SELECT e.end_time<=now(),count(d.id),
  coalesce(sum((d.remaining->>'coat')::int+(d.remaining->>'bag')::int+(d.remaining->>'backpack')::int),0)
- FROM events e LEFT JOIN wardrobe_deposits d ON d.event_id=e.id AND d.status='stored' AND e.end_time<=now()
- WHERE e.id=$1::uuid GROUP BY e.id`, event).Scan(&eventEnded, &unclaimedCount, &unclaimedItems)
+ FROM events e LEFT JOIN wardrobe_deposits d ON d.event_id=e.id AND d.status='stored'
+ WHERE e.id=$1::uuid GROUP BY e.id`, event).Scan(&eventEnded, &storedCount, &storedItems)
+	if eventEnded {
+		unclaimedCount, unclaimedItems = storedCount, storedItems
+	}
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -336,7 +350,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	audit, err := jsonRows(ctx, tx, `SELECT jsonb_build_object('id',a.id::text,'action',a.action,'actor',coalesce(u.username,''),'depositId',a.deposit_id,'details',a.details,'at',a.created_at)
  FROM wardrobe_audit a LEFT JOIN users u ON u.id=a.actor_id WHERE a.event_id=$1::uuid ORDER BY a.id DESC LIMIT 50`, event)
-	respond(w, map[string]any{"eventId": event, "title": a.Title, "canManage": a.Manage, "canRecover": a.Recover, "accepting": a.Accepting, "eventEnded": eventEnded, "unclaimedCount": unclaimedCount, "unclaimedItems": unclaimedItems, "zones": zones, "staff": staff, "deposits": deposits, "nextCursor": next, "audit": audit}, err)
+	respond(w, map[string]any{"eventId": event, "title": a.Title, "canManage": a.Manage, "canRecover": a.Recover, "accepting": a.Accepting, "eventEnded": eventEnded, "unclaimedCount": unclaimedCount, "unclaimedItems": unclaimedItems, "storedItems": storedItems, "zones": zones, "staff": staff, "deposits": deposits, "nextCursor": next, "audit": audit}, err)
 }
 func audit(ctx context.Context, tx pgx.Tx, event, actor, id, action string, details any) error {
 	raw, err := json.Marshal(details)
@@ -495,6 +509,12 @@ func (h *Handler) execute(ctx context.Context, tx pgx.Tx, event, actor string, a
 		raw, _ := json.Marshal(c.Items)
 		details["items"] = c.Items
 		_, err = tx.Exec(ctx, `UPDATE wardrobe_deposits SET pickup_id=gen_random_uuid(),pickup_items=$2,pickup_expires_at=now()+interval '3 minutes',pickup_approved_at=NULL,revision=revision+1 WHERE id=$1::uuid`, d.ID, raw)
+	case "cancel-pickup":
+		if d.Status != "stored" || d.PickupID == "" || d.PickupID != c.PickupID || d.PickupExpires == nil || !d.PickupExpires.After(time.Now()) {
+			return nil, conflict("WARDROBE_CHANGED")
+		}
+		details["items"] = d.PickupItems
+		_, err = tx.Exec(ctx, `UPDATE wardrobe_deposits SET pickup_id=NULL,pickup_items=NULL,pickup_expires_at=NULL,pickup_approved_at=NULL,revision=revision+1 WHERE id=$1::uuid`, d.ID)
 	case "return", "recover":
 		if d.Status != "stored" {
 			return nil, conflict("WARDROBE_CHANGED")

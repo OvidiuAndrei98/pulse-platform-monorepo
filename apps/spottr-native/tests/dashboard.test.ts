@@ -15,6 +15,8 @@ import {
   type EventDraft,
 } from "../src/dashboard/data";
 import { createHttp } from "../src/data/http";
+import { canRemoveTicket, inventoryErrorKey, stockFloor } from "@packages/app-core/events/ticketInventory";
+import { editorErrors } from "../src/dashboard/editorModel";
 import { resources } from "@packages/app-core/i18n/resources";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -105,6 +107,40 @@ test("ticket validation enforces stock, prices and sales windows, preserving exi
   const body = eventPayload(draft({ ticketTypes: [ticket] }));
   assert.equal((body.ticketTypes![0] as { id?: string }).id, id);
   assert.ok(body.ticketTypes![0]!.startSales.endsWith("Z"));
+});
+test("editing two ticket types respects occupied stock, preserves IDs and never copies sales to a new edition", () => {
+  const secondId = "00000000-0000-4000-8000-000000000002";
+  const ticket = {
+    id, name: "Regular", capacity: 40, ticketsSold: 12, priceRon: 20,
+    startSales: "2099-07-04T20:00:00Z", endSales: "2099-07-05T19:00:00Z",
+  };
+  const event = {
+    ...draft(), id, organizerId: id, isLive: false, createdAt: ticket.startSales,
+    stats: { totalCheckIns: 0 }, ticketTypesRevision: "revision-1", lineup: [],
+    ticketTypes: [ticket, { ...ticket, id: secondId, name: "VIP", priceRon: 60, ticketsSold: 0 }],
+  } as unknown as DashboardEvent;
+  const current = draftFromEvent(event);
+  const [regular, vip] = current.ticketTypes!;
+  assert.ok(regular && vip);
+  assert.equal(stockFloor(regular), 12);
+  assert.equal(canRemoveTicket(regular, current.ticketTypesRevision), false);
+  assert.equal(canRemoveTicket(vip, current.ticketTypesRevision), true);
+  assert.equal(canRemoveTicket(vip, undefined), false);
+  assert.equal(canRemoveTicket({}), true);
+  assert.equal(inventoryErrorKey("TICKET_STOCK_CHANGED"), "ticketForm.stockChanged");
+  const low = { ...current, ticketTypes: [vip, { ...regular, capacity: 11 }] };
+  assert.equal(editorErrors(low, false)["ticketTypes.1.capacity"], "ticketForm.stockFloor");
+  assert.throws(() => eventPayload(low));
+  assert.throws(() => eventPayload({ ...current, externalTicketUrl: "https://tickets.example.org/" }));
+  const payload = eventPayload({ ...current, ticketTypes: [vip, { ...regular, capacity: 12 }] });
+  assert.deepEqual(payload.ticketTypes?.map(t => [t.id, t.capacity, t.priceRon]), [[secondId, 40, 60], [id, 12, 20]]);
+  assert.equal(payload.ticketTypesRevision, "revision-1");
+  assert.equal("ticketsSold" in payload.ticketTypes![1]!, false);
+  assert.deepEqual(eventPayload({ ...current, ticketTypes: [regular], removedTicketTypeIds: [secondId] }).removedTicketTypeIds, [secondId]);
+  const template = draftFromEvent(event, true);
+  assert.equal(template.ticketTypesRevision, undefined);
+  assert.equal(template.status, "draft");
+  assert.ok(template.ticketTypes?.every(type => !type.id && !type.ticketsSold && !type.startSales && !type.endSales));
 });
 test("local timestamp round-trip does not relabel UTC clock time", () => {
   const event = {

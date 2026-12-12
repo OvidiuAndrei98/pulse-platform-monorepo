@@ -6,7 +6,20 @@ export type WalletTicket = {
   endTime: string;
   isValidated: boolean;
   validationHash: string;
+  manualCode?: string;
 };
+
+// Twelve Crockford symbols. Do not treat a short code as a QR payload or
+// store it in the offline scanner. Older tickets remain scannable via QR.
+export function manualEntryCode(value: string) {
+  const code = value.trim().replace(/[ -]/g, '').toUpperCase();
+  return /^[0-9A-HJKMNP-TV-Z]{12}$/.test(code) ? code : undefined;
+}
+
+export function walletDisplayCode(ticket: WalletTicket, status: WalletStatus) {
+  const code = status === 'active' && ticket.manualCode && manualEntryCode(ticket.manualCode);
+  return code ? [code.slice(0, 4), code.slice(4, 8), code.slice(8)].join(' ') : ticket.id;
+}
 export type WalletStatus = 'active' | 'used' | 'expired' | 'unavailable';
 export type WalletTab = 'active' | 'history';
 export type TicketViewerMode = 'qr' | 'picker';

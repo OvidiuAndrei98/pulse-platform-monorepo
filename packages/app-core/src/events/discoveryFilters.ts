@@ -25,6 +25,14 @@ export function filterOptionLabel(value: string) {
   return `filters.options.${keys[value] ?? value.toLowerCase()}`;
 }
 
+export function mapFilterKey(filters: EventFilters, search: string, shortcut?: {
+  city: string; kind: string; genre?: string | null; coords?: readonly [number, number] | null;
+} | null) {
+  return JSON.stringify([filters.city, filters.distance, filters.date, filters.dateFrom || '', filters.dateTo || '',
+    [...filters.categories].sort(), [...filters.vibes].sort(), search,
+    shortcut && [shortcut.city, shortcut.kind, shortcut.genre, shortcut.coords]]);
+}
+
 export function resetDiscoveryFilters(filters: EventFilters): EventFilters {
   return { ...defaultEventFilters, q: filters.q };
 }

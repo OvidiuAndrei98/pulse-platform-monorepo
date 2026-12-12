@@ -1,7 +1,7 @@
 "use client";
 
-import { Pressable, View } from "react-native";
-import { History, RefreshCw } from "lucide-react-native";
+import { View } from "react-native";
+import { RefreshCw } from "lucide-react-native";
 
 import { Text } from "../../ui/Text";
 import { Action, dColors as colors } from "../../dashboard/common";
@@ -13,11 +13,22 @@ import { OfflinePackageStatus } from '../OfflinePackageStatus';
 
 import type { ScannerScreenModel } from "../useScannerController";
 
-export function ScannerAdmissionPanel({model, conflicts, pending}: {model: Pick<ScannerScreenModel, "busy" | "copy" | "error" | "event" | "events" | "focused" | "foreground" | "history" | "language" | "navigation" | "offline" | "offlineError" | "offlineState" | "prepare" | "removeOfflinePackage" | "result" | "selected" | "submit" | "syncOfflinePackage" | "scannerKey" | "width" | "work">; conflicts: NonNullable<ScannerScreenModel['offlineState']>['scans']; pending: number}) {
- const { busy, copy, error, event, events, focused, foreground, history, language, navigation, offline, offlineError, offlineState, prepare, removeOfflinePackage, result, selected, submit, syncOfflinePackage, scannerKey, width, work }=model;
+export function ScannerAdmissionPanel({model, conflicts, pending}: {model: ScannerScreenModel; conflicts: NonNullable<ScannerScreenModel['offlineState']>['scans']; pending: number}) {
+ const { busy, copy, error, event, events, focused, foreground, language, navigation, offline, offlineError, offlineState, prepare, removeOfflinePackage, result, selected, submit, syncOfflinePackage, scannerKey, work }=model;
  if(!event)return null;
  return (<ScannerPanel
                 key={scannerKey}
+                eventId={event.id}
+                totals={offline || model.totals.isError ? undefined : model.totals.data}
+                offlineSummary={offline ? {
+                  confirmed: model.totals.isError ? undefined : model.totals.data,
+                  onReconnect: model.reconnect,
+                  checking: events.isFetching,
+                } : undefined}
+                onClearResult={model.clearResult}
+                onHistory={() => navigation.navigate('ScannerHistory', { eventId: selected, eventTitle: event.title, startTime:event.startTime, totals:offline || model.totals.isError ? undefined : model.totals.data })}
+                onManage={model.canManage ? model.setTab : undefined}
+                showOffline={!!pending || !!conflicts.length || offline || !!offlineError}
                 eventTitle={event?.title}
                 gateStatus={{ connection: offline ? 'offline' : events.isError || events.isPending ? 'checking' : 'online', pending, state: offlineState }}
                 onPrepare={prepare}
@@ -144,67 +155,5 @@ export function ScannerAdmissionPanel({model, conflicts, pending}: {model: Pick<
                     ))}
                   </View>
                 )}
-                <View
-                  style={{
-                    marginTop: 20,
-                    borderWidth: 1,
-                    borderColor: "#ffffff1a",
-                    borderRadius: 12,
-                    backgroundColor: "#00000026",
-                    padding: width >= 640 ? 20 : 16,
-                  }}
-                >
-                  <View
-                    style={[
-                      s.row,
-                      {
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: 16,
-                      },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.eyebrow}>
-                        {copy("validation.yourScans")}
-                      </Text>
-                      <Text
-                        style={{
-                          marginTop: 4,
-                          color: colors.text,
-                          fontSize: 30,
-                          lineHeight: 36,
-                          fontWeight: "700",
-                        }}
-                      >
-                        {history.isFetching || history.isError
-                          ? "–"
-                          : (history.data?.totalScans ?? 0)}
-                      </Text>
-                      <Text style={[s.muted, { marginTop: 4 }]}>
-                        {copy("validation.scansForEvent")}
-                      </Text>
-                    </View>
-                    <Pressable
-                      testID="scanner-open-history"
-                      accessibilityRole="button"
-                      accessibilityLabel={copy("validation.openScanHistory")}
-                      onPress={() => navigation.navigate('ScannerHistory', { eventId: selected, eventTitle: event?.title })}
-                      style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 8,
-                        backgroundColor: "#ff00441a",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <History size={20} color={colors.accent} />
-                    </Pressable>
-                  </View>
-                  <Text style={[s.tiny, { marginTop: 16 }]}>
-                    {copy("validation.scanHistoryHint")}
-                  </Text>
-                </View>
               </ScannerPanel>);
 }

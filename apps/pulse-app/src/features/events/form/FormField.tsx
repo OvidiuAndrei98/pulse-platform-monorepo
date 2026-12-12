@@ -42,7 +42,7 @@ export function StepperInput({
       <button
         type="button"
         aria-label={t('ui.decrease',{field:name})}
-        disabled={disabled}
+        disabled={disabled || value <= min}
         onClick={() => onChange(Math.max(min, value - step))}
         className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
       >
@@ -53,9 +53,8 @@ export function StepperInput({
         type="number"
         value={value}
         disabled={disabled}
-        onChange={(event) =>
-          onChange(Math.max(min, Number(event.target.value) || 0))
-        }
+        min={min}
+        onChange={(event) => onChange(Math.max(0, Number(event.target.value) || 0))}
         className="w-full bg-transparent text-center text-sm font-medium  [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
       <button

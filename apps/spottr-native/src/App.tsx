@@ -471,9 +471,9 @@ function DashboardRoute() {
   return <DashboardContent />;
 }
 function ProfileDashboardRoute() {
-  return <DashboardContent embedded />;
+  return <DashboardContent />;
 }
-function DashboardContent({ embedded = false }: { embedded?: boolean }) {
+function DashboardContent() {
   const route = useRoute<RouteProp<RootParamList, "Dashboard">>();
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
   const { user, ready } = useAuth("account");
@@ -491,6 +491,7 @@ function DashboardContent({ embedded = false }: { embedded?: boolean }) {
   );
   const section = [
     "overview",
+    "studio",
     "events",
     "new",
     "scanner",
@@ -500,6 +501,7 @@ function DashboardContent({ embedded = false }: { embedded?: boolean }) {
     "profile",
     "purchases",
     "promotions",
+    "event",
     "edit",
     "company",
     "agreement",
@@ -527,6 +529,9 @@ function DashboardContent({ embedded = false }: { embedded?: boolean }) {
           route.params?.returnStatus,
         ].join(":")}
         initialSection={section}
+        onExitEditorLink={section === "edit" || section === "new"
+          ? () => navigation.setParams({ section: "events", eventId: undefined, filter: undefined })
+          : undefined}
         initialEventId={route.params?.eventId}
         initialEventFilter={route.params?.filter}
         organizerReturn={route.params?.organizerReturn}
@@ -546,7 +551,6 @@ function DashboardContent({ embedded = false }: { embedded?: boolean }) {
           if (user) navigation.navigate("PublicProfile", { id: user.id });
         }}
       />
-      {!embedded && <SceneMainTabBar />}
     </View>
   );
 }
@@ -579,7 +583,6 @@ function ScannerDashboardRoute({
           if (user) navigation.navigate("PublicProfile", { id: user.id });
         }}
       />
-      <SceneMainTabBar />
     </View>
   );
 }

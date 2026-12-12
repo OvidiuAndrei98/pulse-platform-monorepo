@@ -15,8 +15,16 @@ export function routeForPlatform(path: string) {
     return `/profiles?userId=${encodeURIComponent(profileMatch[1])}${url.search ? `&${url.search.slice(1)}` : ""}`;
   }
 
-  const editEventMatch = url.pathname.match(/^\/dashboard\/events\/([^/]+)$/);
-  if (editEventMatch && editEventMatch[1] !== "new") return `/dashboard/events/edit?eventId=${encodeURIComponent(editEventMatch[1])}`;
+  const editEventMatch = url.pathname.match(/^\/dashboard\/events\/([^/]+)\/edit$/);
+  if (editEventMatch) {
+    url.searchParams.set("eventId", editEventMatch[1]);
+    return `/dashboard/events/edit?${url.searchParams}`;
+  }
+  const summaryEventMatch = url.pathname.match(/^\/dashboard\/events\/([^/]+)$/);
+  if (summaryEventMatch && !["new", "edit", "mobile"].includes(summaryEventMatch[1])) {
+    url.searchParams.set("dashboardEventId", summaryEventMatch[1]);
+    return `/dashboard/events/mobile?${url.searchParams}`;
+  }
 
   return `${url.pathname}${url.search}${url.hash}`;
 }

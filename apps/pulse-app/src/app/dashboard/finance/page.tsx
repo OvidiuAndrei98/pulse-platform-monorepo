@@ -2,17 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  BadgeDollarSign,
   BookOpenText,
   CalendarDays,
-  CircleDollarSign,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   Loader2,
-  ReceiptText,
-  Ticket,
-  WalletCards,
 } from "lucide-react";
 import {
   type OrganizerFinanceEvent,
@@ -25,7 +20,13 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { StripeAccountPanel } from "@/app/dashboard/components/StripeAccountPanel";
 import { RefundAttentionList } from "@/app/dashboard/components/RefundAttentionList";
-
+import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import {
+  financialPanel,
+  financialRoot,
+  financialTitle,
+  StudioMetrics,
+} from "../components/FinancialUi";
 const formatRon = (amount: number) =>
   new Intl.NumberFormat("ro-RO", {
     style: "currency",
@@ -37,7 +38,14 @@ const SALES_PAGE_SIZE = 10;
 
 export default function FinancePage() {
   const { user } = useDataProvider();
+  return <FinanceAccount key={user?.properties.id} />;
+}
+
+function FinanceAccount() {
+  const { user } = useDataProvider();
   const { t, i18n } = useTranslation();
+  const labels = studioCopy(i18n.language);
+  const [invoiceRequest, setInvoiceRequest] = useState(0);
   const [items, setItems] = useState<OrganizerFinanceEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -114,7 +122,13 @@ export default function FinancePage() {
     return () => {
       active = false;
     };
-  }, [t, user]);
+  }, [t, user, invoiceRequest]);
+
+  useEffect(() => {
+    const onReturn = () => setStripeDashboardLoading(false);
+    window.addEventListener("pageshow", onReturn);
+    return () => window.removeEventListener("pageshow", onReturn);
+  }, []);
 
   const openStripeDashboard = async () => {
     if (!user) return;
@@ -173,7 +187,9 @@ export default function FinancePage() {
     [items],
   );
   const platformFeeRon = totals.platformFeeBani / 100;
-  const invoiceFeeRon = items.reduce((sum, item) => sum + (item.invoiceServiceFeeBani ?? 0), 0) / 100;
+  const invoiceFeeRon =
+    items.reduce((sum, item) => sum + (item.invoiceServiceFeeBani ?? 0), 0) /
+    100;
   const hasHistoricalInvoiceFees = invoiceFeeRon > 0;
   const customerTotalRon =
     totals.grossRevenueRon + totals.customerTicketingFeeBani / 100;
@@ -192,29 +208,27 @@ export default function FinancePage() {
   }, [salesPageCount]);
 
   return (
-    <main className="app-page-spacing mx-auto max-w-5xl text-foreground pb-[110px]">
+    <main className={financialRoot}>
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold sm:text-3xl">
+          <h1 className="hidden text-3xl font-bold tracking-tight lg:block">
             {t("finance.title")}
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("finance.subtitle")}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{labels.finance}</p>
         </div>
         {stripeReady && (
           <button
             type="button"
             onClick={openStripeDashboard}
             disabled={stripeDashboardLoading}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-semibold transition hover:bg-white/5 disabled:opacity-50"
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/10 bg-[#1c1c1e] px-5 text-sm font-semibold transition hover:bg-white/15 disabled:opacity-50"
           >
             {stripeDashboardLoading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <ExternalLink className="h-4 w-4" />
             )}
-            {t("dashboard.openStripeDashboard")}
+            {labels.stripe}
           </button>
         )}
       </header>
@@ -226,7 +240,7 @@ export default function FinancePage() {
       )}
 
       {loading ? (
-        <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((item) => (
             <div
               key={item}
@@ -236,41 +250,51 @@ export default function FinancePage() {
         </div>
       ) : error ? (
         <p className="mt-7 border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          {error}
+          {error}{" "}
+          <button
+            type="button"
+            className="min-h-11 px-2 font-semibold"
+            onClick={() => void loadFinance()}
+          >
+            {labels.refresh}
+          </button>
         </p>
       ) : (
         <>
-          <section className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <FinanceMetric
-              icon={CircleDollarSign}
-              label={t("finance.grossRevenue")}
-              value={formatRon(customerTotalRon)}
-              detail={t("finance.customerTotalDetail")}
+          <section className="mt-4">
+            <StudioMetrics
+              items={[
+                {
+                  label: t("finance.grossRevenue"),
+                  value: formatRon(customerTotalRon),
+                  hint: labels.paidByCustomers,
+                },
+                {
+                  label: t("finance.glowFee"),
+                  value: formatRon(platformFeeRon - invoiceFeeRon),
+                  hint: labels.fees,
+                },
+                {
+                  label: t("finance.estimatedPayout"),
+                  value: formatRon(estimatedPayoutRon),
+                  hint: labels.beforeStripe,
+                },
+                {
+                  label: t("finance.ticketsSold"),
+                  value: totals.ticketsSold.toLocaleString("ro-RO"),
+                  hint: t("finance.confirmedPayments"),
+                },
+              ]}
             />
-            <FinanceMetric
-              icon={BadgeDollarSign}
-              label={t("finance.glowFee")}
-              value={formatRon(platformFeeRon - invoiceFeeRon)}
-              detail={t("finance.feeFormula")}
-              accent="muted"
-            />
-            {hasHistoricalInvoiceFees && <FinanceMetric icon={ReceiptText} label={t("finance.invoiceServiceFee")} value={formatRon(invoiceFeeRon)} detail={t("finance.invoiceServiceFeeHint")} />}
-            <FinanceMetric
-              icon={WalletCards}
-              label={t("finance.estimatedPayout")}
-              value={formatRon(estimatedPayoutRon)}
-              detail={t("finance.afterGlowFee")}
-              accent="primary"
-            />
-            <FinanceMetric
-              icon={Ticket}
-              label={t("finance.ticketsSold")}
-              value={totals.ticketsSold.toLocaleString("ro-RO")}
-              detail={t("finance.confirmedPayments")}
-            />
+            {hasHistoricalInvoiceFees && (
+              <p className="mt-3 text-sm text-muted-foreground">
+                {t("finance.invoiceServiceFee")} · {formatRon(invoiceFeeRon)} ·{" "}
+                {t("finance.invoiceServiceFeeHint")}
+              </p>
+            )}
           </section>
 
-          <p className="mt-4 text-xs leading-5 text-muted-foreground">
+          <p className="mt-4 text-sm leading-6 text-muted-foreground">
             {t("finance.estimateNote")}
           </p>
 
@@ -281,8 +305,12 @@ export default function FinancePage() {
               })}
             </p>
           )}
+        </>
+      )}
 
-          <div className="mt-8">
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <div>
             <RefundAttentionList
               items={refunds}
               loading={refundsLoading}
@@ -290,131 +318,153 @@ export default function FinancePage() {
               reconcilingOrderId={reconcilingOrderId}
               onReconcile={(orderId) => void reconcileRefund(orderId)}
             />
+            {refundsError && (
+              <button
+                className="min-h-11 text-sm text-primary"
+                type="button"
+                onClick={() => void loadRefunds()}
+              >
+                {labels.refresh}
+              </button>
+            )}
           </div>
 
-          <section className="mt-8">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold">
-                  {t("finance.salesByEvent")}
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {t("finance.successfulOrders")}
-                </p>
+          {!loading && !error && (
+            <section className="mt-6">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className={financialTitle}>{labels.activity}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {t("finance.successfulOrders")}
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("finance.withSales", { count: sales.length })}
+                </span>
               </div>
-              <span className="text-xs font-medium text-muted-foreground">
-                {t("finance.withSales", { count: sales.length })}
-              </span>
-            </div>
 
-            {sales.length ? (
-              <div className="overflow-hidden border border-white/10 bg-white/[0.025]">
-                <div className={`hidden gap-4 border-b border-white/10 px-4 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground md:grid ${hasHistoricalInvoiceFees ? "grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr_0.9fr]" : "grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr]"}`}>
-                  <span>{t("finance.event")}</span>
-                  <span>{t("finance.tickets")}</span>
-                  <span>{t("finance.revenue")}</span>
-                  <span>{t("finance.commission")}</span>
-                  {hasHistoricalInvoiceFees && <span>{t("finance.invoiceServiceFee")}</span>}
-                  <span>{t("finance.estimate")}</span>
-                </div>
-                <div className="divide-y divide-white/10">
-                  {visibleSales.map((item) => {
-                    const commissionRon = item.platformFeeBani / 100;
-                    const eventCustomerTotalRon =
-                      item.grossRevenueRon +
-                      item.customerTicketingFeeBani / 100;
-                    return (
-                      <article
-                        key={item.eventId}
-                        className={`grid gap-3 px-4 py-4 md:items-center md:gap-4 ${hasHistoricalInvoiceFees ? "md:grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr_0.9fr]" : "md:grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr]"}`}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold">
-                            {item.eventTitle}
-                          </p>
-                          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <CalendarDays className="h-3.5 w-3.5" />{" "}
-                            {formatEventDate(item.startTime)}
-                          </p>
-                        </div>
-                        <FinanceCell
-                          label={t("finance.tickets")}
-                          value={item.ticketsSold.toLocaleString("ro-RO")}
-                        />
-                        <FinanceCell
-                          label={t("finance.revenue")}
-                          value={formatRon(eventCustomerTotalRon)}
-                        />
-                        <FinanceCell
-                          label={t("finance.commission")}
-                          value={formatRon(commissionRon - (item.invoiceServiceFeeBani ?? 0) / 100)}
-                          muted
-                        />
-                        {hasHistoricalInvoiceFees && <FinanceCell label={t("finance.invoiceServiceFee")} value={formatRon((item.invoiceServiceFeeBani ?? 0) / 100)} muted />}
-                        <FinanceCell
-                          label={t("finance.estimate")}
-                          value={formatRon(
-                            eventCustomerTotalRon - commissionRon,
-                          )}
-                          primary
-                        />
-                      </article>
-                    );
-                  })}
-                </div>
-                {salesPageCount > 1 && (
-                  <div className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-3">
-                    <span className="text-xs text-muted-foreground">
-                      {t("finance.page", {
-                        current: salesPage,
-                        total: salesPageCount,
-                      })}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSalesPage((page) => Math.max(1, page - 1))
-                        }
-                        disabled={salesPage === 1}
-                        aria-label={t("finance.previousPage")}
-                        className="grid h-8 w-8 place-items-center rounded-md border border-white/15 text-muted-foreground transition hover:bg-white/5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSalesPage((page) =>
-                            Math.min(salesPageCount, page + 1),
-                          )
-                        }
-                        disabled={salesPage === salesPageCount}
-                        aria-label={t("finance.nextPage")}
-                        className="grid h-8 w-8 place-items-center rounded-md border border-white/15 text-muted-foreground transition hover:bg-white/5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
+              {sales.length ? (
+                <div className="overflow-hidden rounded-[20px] border border-white/10 bg-[#121214]">
+                  <div
+                    className={`hidden gap-4 border-b border-white/10 px-4 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground md:grid ${hasHistoricalInvoiceFees ? "grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr_0.9fr]" : "grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr]"}`}
+                  >
+                    <span>{t("finance.event")}</span>
+                    <span>{t("finance.tickets")}</span>
+                    <span>{t("finance.revenue")}</span>
+                    <span>{t("finance.commission")}</span>
+                    {hasHistoricalInvoiceFees && (
+                      <span>{t("finance.invoiceServiceFee")}</span>
+                    )}
+                    <span>{t("finance.estimate")}</span>
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="border border-dashed border-white/15 px-5 py-8 text-sm text-muted-foreground">
-                {t("finance.noSales")}
-              </div>
-            )}
-          </section>
-
-          <section className="mt-8 border-t border-white/10 pt-6">
+                  <div className="divide-y divide-white/10">
+                    {visibleSales.map((item) => {
+                      const commissionRon = item.platformFeeBani / 100;
+                      const eventCustomerTotalRon =
+                        item.grossRevenueRon +
+                        item.customerTicketingFeeBani / 100;
+                      return (
+                        <article
+                          key={item.eventId}
+                          className={`grid gap-3 px-4 py-4 md:items-center md:gap-4 ${hasHistoricalInvoiceFees ? "md:grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr_0.9fr]" : "md:grid-cols-[minmax(0,1.6fr)_0.7fr_0.9fr_0.9fr_0.9fr]"}`}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">
+                              {item.eventTitle}
+                            </p>
+                            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                              <CalendarDays className="h-3.5 w-3.5" />{" "}
+                              {formatEventDate(item.startTime)}
+                            </p>
+                          </div>
+                          <FinanceCell
+                            label={t("finance.tickets")}
+                            value={item.ticketsSold.toLocaleString("ro-RO")}
+                          />
+                          <FinanceCell
+                            label={t("finance.revenue")}
+                            value={formatRon(eventCustomerTotalRon)}
+                          />
+                          <FinanceCell
+                            label={t("finance.commission")}
+                            value={formatRon(
+                              commissionRon -
+                                (item.invoiceServiceFeeBani ?? 0) / 100,
+                            )}
+                            muted
+                          />
+                          {hasHistoricalInvoiceFees && (
+                            <FinanceCell
+                              label={t("finance.invoiceServiceFee")}
+                              value={formatRon(
+                                (item.invoiceServiceFeeBani ?? 0) / 100,
+                              )}
+                              muted
+                            />
+                          )}
+                          <FinanceCell
+                            label={t("finance.estimate")}
+                            value={formatRon(
+                              eventCustomerTotalRon - commissionRon,
+                            )}
+                            primary
+                          />
+                        </article>
+                      );
+                    })}
+                  </div>
+                  {salesPageCount > 1 && (
+                    <div className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-3">
+                      <span className="text-xs text-muted-foreground">
+                        {t("finance.page", {
+                          current: salesPage,
+                          total: salesPageCount,
+                        })}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSalesPage((page) => Math.max(1, page - 1))
+                          }
+                          disabled={salesPage === 1}
+                          aria-label={t("finance.previousPage")}
+                          className="grid h-11 w-11 place-items-center rounded-full border border-white/15 text-muted-foreground transition hover:bg-white/5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSalesPage((page) =>
+                              Math.min(salesPageCount, page + 1),
+                            )
+                          }
+                          disabled={salesPage === salesPageCount}
+                          aria-label={t("finance.nextPage")}
+                          className="grid h-11 w-11 place-items-center rounded-full border border-white/15 text-muted-foreground transition hover:bg-white/5 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div
+                  className={financialPanel + " text-sm text-muted-foreground"}
+                >
+                  {t("finance.noSales")}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+        <div className="min-w-0 space-y-6">
+          <section>
             <div className="flex items-start gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-                <ReceiptText className="h-4 w-4" />
-              </span>
               <div>
-                <h2 className="text-lg font-semibold">
-                  {t("finance.glowInvoices")}
-                </h2>
+                <h2 className={financialTitle}>{t("finance.glowInvoices")}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {t("finance.invoiceHint")}
                 </p>
@@ -424,14 +474,21 @@ export default function FinancePage() {
               <div className="mt-4 h-24 animate-pulse border border-white/10 bg-white/[0.025]" />
             ) : invoicesError ? (
               <p className="mt-4 border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-                {invoicesError}
+                {invoicesError}{" "}
+                <button
+                  type="button"
+                  className="min-h-11 px-2 font-semibold"
+                  onClick={() => setInvoiceRequest((n) => n + 1)}
+                >
+                  {labels.refresh}
+                </button>
               </p>
             ) : invoices.length ? (
-              <div className="mt-4 divide-y divide-white/10 border border-white/10 bg-white/[0.025]">
+              <div className="mt-4 divide-y divide-white/10 rounded-[20px] border border-white/10 bg-[#121214]">
                 {invoices.map((invoice) => (
                   <article
                     key={invoice.id}
-                    className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    className="flex flex-wrap items-center justify-between gap-4 px-4 py-4"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -474,7 +531,7 @@ export default function FinancePage() {
                 ))}
               </div>
             ) : (
-              <div className="mt-4 border border-dashed border-white/15 px-5 py-6">
+              <div className={financialPanel + " mt-4"}>
                 <div className="flex items-start gap-3">
                   <BookOpenText className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                   <p className="text-sm leading-6 text-muted-foreground">
@@ -484,43 +541,10 @@ export default function FinancePage() {
               </div>
             )}
           </section>
-        </>
-      )}
-      <div className="mt-8">
-        <StripeAccountPanel onReadyChange={setStripeReady} />
+          <StripeAccountPanel onReadyChange={setStripeReady} />
+        </div>
       </div>
     </main>
-  );
-}
-
-function FinanceMetric({
-  icon: Icon,
-  label,
-  value,
-  detail,
-  accent = "default",
-}: {
-  icon: typeof CircleDollarSign;
-  label: string;
-  value: string;
-  detail: string;
-  accent?: "default" | "muted" | "primary";
-}) {
-  const valueColor =
-    accent === "primary"
-      ? "text-primary"
-      : accent === "muted"
-        ? "text-foreground"
-        : "text-foreground";
-  return (
-    <article className="border border-white/10 bg-white/[0.035] p-4">
-      <div className="flex items-center gap-2 text-muted-foreground">
-        <Icon className="h-4 w-4 text-primary" />
-        <p className="text-xs font-semibold">{label}</p>
-      </div>
-      <p className={`mt-4 text-xl font-bold ${valueColor}`}>{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-    </article>
   );
 }
 

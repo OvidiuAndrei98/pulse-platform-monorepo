@@ -10,6 +10,7 @@ import { ActionIcon } from "../ui/ActionIcon";
 import { FormInput as TextInput } from "../ui/FormInput";
 import { useEffect } from "react";
 import { Modal, RefreshControl, ScrollView, View } from "react-native";
+import { usePullRefresh } from "../ui/usePullRefresh";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useRoute } from "@react-navigation/native";
@@ -103,6 +104,7 @@ function AdminOperationsScreen(
     visible,
   } = model;
 
+  const pullRefresh = usePullRefresh(refresh);
   if (!allowed)
     return (
       <View
@@ -133,10 +135,7 @@ function AdminOperationsScreen(
       <ScrollView
         refreshControl={
           <RefreshControl
-            refreshing={loading && !organizers.isPending}
-            onRefresh={() => {
-              void refresh();
-            }}
+            {...pullRefresh}
             tintColor={colors.accent}
           />
         }
