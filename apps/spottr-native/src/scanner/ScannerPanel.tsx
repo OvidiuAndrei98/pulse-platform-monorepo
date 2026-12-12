@@ -103,6 +103,7 @@ export function ScannerPanel({
   const resultKey: Record<Admission["status"], string> = {
     valid: "scanner.validTicket",
     invalid: "validation.invalidTicket",
+    wrong_event: "validation.invalidTicket",
     already_validated: "scanner.usedTicket",
     accepted: "validation.offlineValid",
     duplicate: "validation.offlineDuplicate",

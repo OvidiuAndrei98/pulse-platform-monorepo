@@ -67,6 +67,7 @@ type EventResponse struct {
 	PublishAt                  *time.Time           `json:"publishAt,omitempty"`
 	IsLive                     bool                 `json:"isLive"`
 	CreatedAt                  time.Time            `json:"createdAt"`
+	UpdatedAt                  *time.Time           `json:"updatedAt,omitempty"`
 	TicketTypes                []TicketTypeResponse `json:"ticketTypes"`
 	TicketTypesRevision        string               `json:"ticketTypesRevision,omitempty"`
 	Lineup                     []ArtistResponse     `json:"lineup"`
@@ -226,6 +227,10 @@ func MapFromDBListEventsWithStats(row db.ListEventsWithStatsRow) EventResponse {
 	if row.PublishAt.Valid {
 		publishAt = &row.PublishAt.Time
 	}
+	var updatedAt *time.Time
+	if row.EditorSavedAt.Valid {
+		updatedAt = &row.EditorSavedAt.Time
+	}
 
 	return EventResponse{
 		ID:                         common.UUIDToString(row.ID),
@@ -251,6 +256,7 @@ func MapFromDBListEventsWithStats(row db.ListEventsWithStatsRow) EventResponse {
 		PublishAt:                  publishAt,
 		IsLive:                     common.PgBoolToBool(row.IsLive),
 		CreatedAt:                  row.CreatedAt.Time,
+		UpdatedAt:                  updatedAt,
 		TicketTypes:                tickets,
 		TicketTypesRevision:        ticketTypesRevision(tickets, row.ExternalTicketUrl.String, row.OrganizerAbsorbsServiceFee, vatResponse(row.VatPercentage)),
 		Lineup:                     lineup,
@@ -324,6 +330,10 @@ func MapFromDBGetEventWithStats(row db.GetEventWithStatsRow) EventResponse {
 	if row.PublishAt.Valid {
 		publishAt = &row.PublishAt.Time
 	}
+	var updatedAt *time.Time
+	if row.EditorSavedAt.Valid {
+		updatedAt = &row.EditorSavedAt.Time
+	}
 
 	return EventResponse{
 		ID:                         common.UUIDToString(row.ID),
@@ -349,6 +359,7 @@ func MapFromDBGetEventWithStats(row db.GetEventWithStatsRow) EventResponse {
 		PublishAt:                  publishAt,
 		IsLive:                     common.PgBoolToBool(row.IsLive),
 		CreatedAt:                  row.CreatedAt.Time,
+		UpdatedAt:                  updatedAt,
 		TicketTypes:                tickets,
 		TicketTypesRevision:        ticketTypesRevision(tickets, row.ExternalTicketUrl.String, row.OrganizerAbsorbsServiceFee, vatResponse(row.VatPercentage)),
 		Lineup:                     lineup,

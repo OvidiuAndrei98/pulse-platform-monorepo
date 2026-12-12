@@ -1,0 +1,115 @@
+namespace Pulse;
+
+model StudioScans {
+  @doc("Eligible issued tickets and active invitations.")
+  totalTickets: int64;
+  totalScanned: int64;
+  @doc("Most recent eligible admission in this edition, without credentials or identities.")
+  latest?: { at: utcDateTime; ticketType: string; } | null;
+  @doc("Confirmed entries in the last fifteen consecutive 60-second windows ending at asOf, oldest first.")
+  @minItems(15)
+  @maxItems(15)
+  minutes: int32[];
+  @doc("Start of coverage for recorded rejections. Historical editions without coverage have null totals.")
+  recordedSince?: utcDateTime;
+  @doc("Duplicate attempts recorded since recordedSince.")
+  duplicates: int64 | null;
+  @doc("Rejected attempts other than duplicates. Excludes technical failures.")
+  refusals: int64 | null;
+  @doc("Active accounts assigned to validation, excluding the owner and temporary links. Does not indicate presence.")
+  staff: int64;
+}
+
+model StudioCloakroom {
+  @doc("Open capacity plus property still held in disabled zones. Subtract occupied and reserved to get assignable slots.")
+  capacity: int64;
+  @doc("Slots holding stored property. Reservations are counted separately.")
+  occupied: int64;
+  reserved: int64;
+  storedItems: int64;
+  zones: int64;
+  staff: int64;
+}
+
+model StudioSocialImpact {
+  @doc("Explicit event shares sent to friend groups.")
+  shares: int64;
+  @doc("Distinct friend groups in which the edition was proposed.")
+  groups: int64;
+  @doc("Distinct people explicitly going, independent of tickets and admission.")
+  confirmations: int64;
+  @doc("One attribution per paid ticket, using the buyer's latest group share or affirmative outing response in the 7 days before checkout.")
+  attributedTickets: int64 | null;
+  attributedRevenueBani: int64 | null;
+}
+
+model StudioOperations {
+  eventId: string;
+  asOf: utcDateTime;
+  totalTicketsSold: int64;
+  @doc("Completed ticket revenue after discounts, excluding refunded orders and service fees. External checkout is unknown.")
+  totalRevenueBani: int64 | null;
+  scans: StudioScans;
+  cloakroom: StudioCloakroom;
+  social: StudioSocialImpact;
+}
+
+alias StudioDocumentCollection = "buyer" | "commission" | "promotion";
+alias StudioDocumentProvider = "oblio" | "smartbill";
+alias StudioDocumentKind = "invoice" | "credit_note";
+
+model StudioDocumentQuery {
+  collection?: StudioDocumentCollection;
+  @maxLength(160) query?: string;
+  @doc("Pending includes processing and dispatching. Needs review includes failed documents.")
+  state?: "issued" | "pending" | "needs_review";
+  kind?: StudioDocumentKind;
+  provider?: StudioDocumentProvider;
+  eventId?: string;
+  @doc("Inclusive start of a Europe/Bucharest calendar day. Issued documents use issue date, others use request date.")
+  from?: plainDate;
+  @doc("Exclusive start of a Europe/Bucharest calendar day.")
+  until?: plainDate;
+  @maxLength(256) cursor?: string;
+  @minValue(1) @maxValue(100) limit?: int32;
+  countOnly?: boolean;
+}
+
+model StudioDocument {
+  id: string;
+  collection: StudioDocumentCollection;
+  kind: StudioDocumentKind;
+  provider: StudioDocumentProvider;
+  status: "pending" | "processing" | "dispatching" | "issued" | "failed" | "needs_review";
+  createdAt: utcDateTime;
+  issuedAt?: utcDateTime;
+  series?: string;
+  number?: string;
+  @doc("RON in bani, including the customer ticketing fee on buyer documents. Credit notes are negative.")
+  amountBani: int64;
+  documentUrl?: string;
+  orderId?: string;
+  eventId?: string;
+  eventTitle?: string;
+  @doc("Billing invoice ID accepted by the existing retry endpoint, including retries of its credit note.")
+  invoiceId?: string;
+  originalSeries?: string;
+  originalNumber?: string;
+  originalDocumentUrl?: string;
+  campaignId?: string;
+  campaignPlan?: string;
+  periodStart?: plainDate;
+  periodEnd?: plainDate;
+  transactionCount?: int32;
+  canRetry: boolean;
+}
+
+model StudioDocumentPage {
+  items: StudioDocument[];
+  total: int64;
+  @doc("Document count in the requested collection without search or filters.")
+  unfilteredTotal: int64;
+  @doc("Providers in the entire authorized collection, including disconnected providers.")
+  providers: StudioDocumentProvider[];
+  nextCursor?: string;
+}

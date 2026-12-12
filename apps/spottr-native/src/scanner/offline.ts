@@ -2,8 +2,8 @@ import { parseSnapshot, record, ticketCode, uuid, type Snapshot, type SyncBatch,
 import { observeOperation, observeStorage } from '../diagnostics/handled';
 
 export type OfflineScan = { clientScanId: string; snapshotId: string; deviceId: string; validationHash: string; scannedAt: string; ticketId: string; ticketType: string; status: 'pending' | 'synced' | 'conflict'; serverStatus?: SyncResult['status'] };
-export type OfflineState = { version: 1; eventId: string; snapshot?: Snapshot; event?: ValidationEvent; revoked: boolean; scans: OfflineScan[]; online: Record<string, { ticketId: string; ticketType: string; validatedAt: string }>; attempts: Record<string, true> };
-export type OfflineResult = { status: 'accepted' | 'duplicate'; ticketType: string; ticketId: string } | { status: 'unknown' | 'expired' | 'unprepared' | 'revoked' | 'uncertain' };
+export type OfflineState = { version: 1; eventId: string; snapshot?: Snapshot; event?: ValidationEvent; revoked: boolean; scans: OfflineScan[]; online: Record<string, { ticketId: string; ticketType: string; validatedAt: string; rejection?: 'invalid' | 'revoked' }>; attempts: Record<string, true> };
+export type OfflineResult = { status: 'accepted' | 'duplicate'; ticketType: string; ticketId: string } | { status: 'unknown' | 'expired' | 'unprepared' | 'revoked' | 'invalid' | 'uncertain' };
 export type ScannerStorage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; getAllKeys(): Promise<readonly string[]> };
 export type Exclusive = <T>(key: string, task: () => Promise<T>) => Promise<T>;
 const PREFIX = 'spottr-native:scanner:v1:';
@@ -51,6 +51,9 @@ export function createOfflineScanner(storage: ScannerStorage, randomUUID: () => 
       const current = await read(userId, event.id);
       if (current.scans.some(scan => scan.status === 'pending')) throw new Error('OFFLINE_SCANS_PENDING');
       if (Date.parse(validated.expiresAt) <= now()) throw new Error('OFFLINE_PACKAGE_EXPIRED');
+        if (Date.parse(validated.generatedAt) > now()) throw new Error('OFFLINE_PACKAGE_NOT_YET_VALID');
+        if (current.snapshot && Date.parse(current.snapshot.generatedAt) > Date.parse(validated.generatedAt))
+          throw new Error('OFFLINE_PACKAGE_OUTDATED');
       // Retain the consumed-ticket ledger across package refreshes.
       await write(userId, event.id, { ...current, snapshot: validated, event, revoked: false });
     });
@@ -64,7 +67,11 @@ export function createOfflineScanner(storage: ScannerStorage, randomUUID: () => 
       if (!snapshot) return { status: 'unprepared' };
       const time = now();
       if (time >= Date.parse(snapshot.expiresAt) || time < Date.parse(snapshot.generatedAt)) return { status: 'expired' };
-      const duplicate = current.scans.find(scan => scan.validationHash === hash) ?? current.online[hash];
+      // A stale local snapshot must keep a known rejection blocked. Earlier
+      // journal versions treat every online record as already used.
+      const online = current.online[hash];
+      if (online?.rejection === 'invalid' || online?.rejection === 'revoked') return { status: online.rejection };
+      const duplicate = current.scans.find(scan => scan.validationHash === hash) ?? online;
       if (duplicate) return { status: 'duplicate', ticketType: duplicate.ticketType, ticketId: duplicate.ticketId };
       if (current.attempts[hash]) return { status: 'uncertain' };
       const ticket = snapshot.tickets.find(ticket => ticket.validationHash === hash);
@@ -83,7 +90,8 @@ export function createOfflineScanner(storage: ScannerStorage, randomUUID: () => 
       // in the device package, also block its QR from a second local entry.
       hash ??= current.snapshot?.tickets.find(ticket => ticket.ticketId === result.ticketId)?.validationHash;
       if (!hash) return;
-      current.online[ticketCode(hash)] = { ticketId: result.ticketId, ticketType: result.ticketType, validatedAt: result.validatedAt };
+      const rejection = result.status === 'invalid' || result.status === 'revoked' ? result.status : undefined;
+      current.online[ticketCode(hash)] = { ticketId: result.ticketId, ticketType: result.ticketType, validatedAt: result.validatedAt, rejection };
       delete current.attempts[ticketCode(hash)];
       await write(userId, eventId, current);
     });
@@ -99,11 +107,24 @@ export function createOfflineScanner(storage: ScannerStorage, randomUUID: () => 
       delete current.snapshot; await write(userId, eventId, current); return true;
     });
   }
+  async function storedEventIds(userId: string) {
+    const prefix = scope(userId);
+    const keys = await observeStorage('scanner_storage', () => storage.getAllKeys());
+    return keys.filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)).filter(id => uuid.test(id));
+  }
+  // An expired or revoked gate can still have local entries waiting to sync.
+  async function pendingCount(userId: string) {
+    let count = 0;
+    for (const eventId of await storedEventIds(userId)) {
+      const current = await state(userId, eventId);
+      for (const scan of current.scans) if (scan.status === 'pending') count++;
+    }
+    return count;
+  }
   async function events(userId: string) {
-    const prefix = scope(userId), result: ValidationEvent[] = [];
-    for (const key of await observeStorage('scanner_storage', () => storage.getAllKeys())) {
-      if (!key.startsWith(prefix) || !uuid.test(key.slice(prefix.length))) continue;
-      const current = await state(userId, key.slice(prefix.length)), snapshot = current.snapshot;
+    const result: ValidationEvent[] = [];
+    for (const eventId of await storedEventIds(userId)) {
+      const current = await state(userId, eventId), snapshot = current.snapshot;
       if (!snapshot || !current.event || current.revoked || Date.parse(snapshot.expiresAt) <= now() && !current.scans.some(scan => scan.status === 'pending')) continue;
       result.push(current.event);
     }
@@ -135,5 +156,5 @@ export function createOfflineScanner(storage: ScannerStorage, randomUUID: () => 
     }).finally(() => syncing.delete(key));
     syncing.set(key, task); return task;
   }
-  return { state, save, scan, beginOnline, rememberOnline, revoke, remove, events, sync };
+  return { state, save, scan, beginOnline, rememberOnline, revoke, remove, events, pendingCount, sync };
 }

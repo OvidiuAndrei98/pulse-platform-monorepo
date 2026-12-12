@@ -3,7 +3,10 @@ import { manualEntryCode } from '@packages/app-core/tickets/wallet';
 import { isConnectivityError, ticketCode, type ValidationResult } from './data';
 import type { createOfflineScanner, OfflineResult } from './offline';
 
-export type Admission = ValidationResult | OfflineResult | { status: "invalid" };
+export type Admission = ValidationResult | OfflineResult | { status: "wrong_event" };
+export function isWrongEdition(error: unknown) {
+  return error instanceof ApiError && error.status === 404 && error.code === "TICKET_WRONG_EVENT";
+}
 export const SCAN_COOLDOWN_MS = 1500;
 export const SAME_QR_CLEAR_MS = 1500;
 export type ScanSource = 'camera' | 'manual';

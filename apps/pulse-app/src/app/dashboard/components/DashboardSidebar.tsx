@@ -130,7 +130,7 @@ function StudioNavigation() {
     const value = query.get(name);
     if (value) source.set(name, value);
   }
-  const back = !isOrganizer ? "/users/me" : backToEvent
+  const back = !isOrganizer ? "/users/me" : query.get("from") === "studio-account" ? "/studio/account" : backToEvent
     ? routeForPlatform("/dashboard/events/" + encodeURIComponent(eventId) + (source.size ? "?" + source : ""))
     : pathname === "/dashboard/company" ? "/dashboard/profile"
     : active === "studio" && pathname !== "/dashboard/studio" && !query.has("new") ? "/dashboard/studio" : "/dashboard";

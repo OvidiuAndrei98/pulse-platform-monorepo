@@ -53,6 +53,9 @@ function EventSummaryContent({ user, id }: { user: User; id: string }) {
       if (value) list.set(key, value);
     }
     if (source.get("from") === "dashboard") setBackHref("/dashboard");
+    else if (source.get("from") === "studio") setBackHref("/studio");
+    else if (source.get("from") === "studio-events") setBackHref("/studio/events");
+    else if (source.get("from") === "studio-account") setBackHref("/studio/account");
     else if (list.size) setBackHref("/dashboard/events?" + list);
   }, []);
   useEffect(() => {

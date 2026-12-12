@@ -56,19 +56,20 @@ func parseScanHistoryPage(r *http.Request) (string, int, *scanHistoryCursor, err
 // Preserve the existing Next.js endpoint while offering both scopes and
 // cursor pagination on /scans. A supplied user ID never controls "mine".
 func (h *Handler) HandleListMyValidationScans(w http.ResponseWriter, r *http.Request) {
-	h.listValidationScans(w, r, "mine", 20, nil)
+	h.listValidationScans(w, r, "mine", 20, nil, historyFilters{})
 }
 
 func (h *Handler) HandleListValidationScans(w http.ResponseWriter, r *http.Request) {
 	scope, limit, cursor, err := parseScanHistoryPage(r)
-	if err != nil {
+	filters, valid := parseHistoryFilters(r.URL.Query())
+	if err != nil || !valid {
 		router.RespondWithError(w, http.StatusBadRequest, "Pagina de istoric este invalida")
 		return
 	}
-	h.listValidationScans(w, r, scope, limit, cursor)
+	h.listValidationScans(w, r, scope, limit, cursor, filters)
 }
 
-func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, scope string, limit int, cursor *scanHistoryCursor) {
+func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, scope string, limit int, cursor *scanHistoryCursor, filters historyFilters) {
 	ctx := r.Context()
 	userString, err := auth.GetUserIDFromContext(ctx)
 	var userID, eventID pgtype.UUID
@@ -103,28 +104,41 @@ func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, sc
 	// The stable (timestamp, UUID) cursor avoids skips/duplicates when another
 	// scanner validates a ticket while the user is scrolling older results.
 	rows, err := h.DB.Query(ctx, `
-		WITH matching AS NOT MATERIALIZED (
-			SELECT t.id, t.ticket_type_id, t.validated_at, t.validated_by_user_id, t.validated_by_scanner_access_id
+		WITH `+acceptedOfflineSQL+`, admissions AS (
+			SELECT t.id, t.ticket_type_id, t.validated_at, t.validated_by_user_id, t.validated_by_scanner_access_id,
+			       'ticket' AS kind, `+ticketSourceSQL+` AS source
 			FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id
+			JOIN orders o ON o.id = t.order_id AND o.event_id = $1
+			LEFT JOIN offline ovr ON ovr.validation_hash=t.validation_hash
 			WHERE tt.event_id = $1 AND t.is_validated = TRUE AND t.validated_at IS NOT NULL
 			  AND ($2::boolean = FALSE OR t.validated_by_user_id = $3)
 			UNION ALL
-			SELECT i.id, i.ticket_type_id, i.validated_at, i.validated_by_user_id, NULL::uuid
-			FROM invitation_tickets i WHERE i.event_id = $1 AND i.validated_at IS NOT NULL
+			SELECT i.id, i.ticket_type_id, i.validated_at, i.validated_by_user_id, NULL::uuid,
+			       'invitation', `+invitationSourceSQL+`
+			FROM invitation_tickets i
+			LEFT JOIN offline ovr ON ovr.validation_hash=i.validation_hash
+			WHERE i.event_id = $1 AND i.validated_at IS NOT NULL
 			  AND ($2::boolean = FALSE OR i.validated_by_user_id = $3)
+		), matching AS (
+			SELECT * FROM admissions
+			WHERE ($7::uuid IS NULL OR ticket_type_id=$7)
+			  AND ($8::text='' OR kind=$8) AND ($9::text='' OR source=$9)
+			  AND ($10::timestamptz IS NULL OR validated_at >= $10)
+			  AND ($11::timestamptz IS NULL OR validated_at < $11)
 		), page AS (
 			SELECT * FROM matching
 			WHERE $4::timestamptz IS NULL OR (validated_at, id) < ($4, $5::uuid)
 			ORDER BY validated_at DESC, id DESC LIMIT $6
 		)
 		SELECT total.n, p.id, COALESCE(tt.name, 'Invitație'), p.validated_at, p.validated_by_user_id,
-		       p.validated_by_scanner_access_id, COALESCE(u.username, a.label, '')
+		       a.id, COALESCE(u.username, a.label, ''), tt.id, p.kind, p.source
 		FROM (SELECT COUNT(*) AS n FROM matching) total
 		LEFT JOIN page p ON TRUE
-		LEFT JOIN ticket_types tt ON tt.id = p.ticket_type_id
+		LEFT JOIN ticket_types tt ON tt.id = p.ticket_type_id AND tt.event_id=$1
 		LEFT JOIN users u ON u.id = p.validated_by_user_id
-		LEFT JOIN event_scanner_access a ON a.id = p.validated_by_scanner_access_id
-		ORDER BY p.validated_at DESC, p.id DESC`, eventID, scope == "mine", userID, beforeAt, beforeID, limit+1)
+		LEFT JOIN event_scanner_access a ON a.id = p.validated_by_scanner_access_id AND a.event_id=$1
+		ORDER BY p.validated_at DESC, p.id DESC`, eventID, scope == "mine", userID, beforeAt, beforeID, limit+1,
+		filters.tier, filters.kind, filters.source, filters.from, filters.until)
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Istoricul scanarilor nu a putut fi incarcat")
 		return
@@ -133,11 +147,11 @@ func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, sc
 	response := ValidationScanHistoryResponse{Scans: []ValidationScanHistoryItem{}}
 	var last scanHistoryCursor
 	for rows.Next() {
-		var ticketID, actorID, accessID pgtype.UUID
-		var ticketType pgtype.Text
+		var ticketID, actorID, accessID, tierID pgtype.UUID
+		var ticketType, kind, source pgtype.Text
 		var at pgtype.Timestamptz
 		var name string
-		if err := rows.Scan(&response.TotalScans, &ticketID, &ticketType, &at, &actorID, &accessID, &name); err != nil {
+		if err := rows.Scan(&response.TotalScans, &ticketID, &ticketType, &at, &actorID, &accessID, &name, &tierID, &kind, &source); err != nil {
 			router.RespondWithError(w, http.StatusInternalServerError, "Istoricul scanarilor nu a putut fi citit")
 			return
 		}
@@ -161,6 +175,7 @@ func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, sc
 		last = scanHistoryCursor{At: at.Time, ID: common.UUIDToString(ticketID)}
 		response.Scans = append(response.Scans, ValidationScanHistoryItem{
 			TicketID: last.ID, TicketType: ticketType.String,
+			TicketTypeID: common.UUIDToString(tierID), Kind: kind.String, Source: source.String,
 			ValidatedAt: at.Time.UTC().Format(time.RFC3339Nano), ScannedBy: actor,
 		})
 	}

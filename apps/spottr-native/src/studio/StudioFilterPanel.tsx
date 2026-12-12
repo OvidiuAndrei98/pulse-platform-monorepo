@@ -1,0 +1,199 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Keyboard, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ViewInstance,
+} from "react-native";
+import BottomSheet, { BottomSheetBackdrop, BottomSheetScrollView, type BottomSheetBackdropProps } from "@gorhom/bottom-sheet";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ChevronLeft, ChevronRight, X } from "lucide-react-native";
+import {
+  changeStudioFilter, normalizeStudioSearch, type StudioFilterGroup, type StudioFilterValues,
+} from "@packages/app-core/studio/filters";
+import { usePreferences } from "../usePreferences";
+import { FormInput } from "../ui/FormInput";
+import { MotionPressable } from "../ui/MotionPressable";
+import { Text } from "../ui/Text";
+import { useReducedMotionPreference } from "../ui/useReducedMotionPreference";
+import { StudioFilterDates } from "./StudioFilterDates";
+import { flowColors as c } from "./flowTheme";
+
+export type StudioFilterPanelProps = {
+  anchor: React.RefObject<ViewInstance | null>;
+  title: string;
+  groups: readonly StudioFilterGroup[];
+  values: StudioFilterValues;
+  /** null for server-paginated registries that disclose counts only on Apply. */
+  count(values: StudioFilterValues): number | "loading" | "error" | null;
+  resultLabel?: (total: number) => string;
+  onApply(next: StudioFilterValues): void;
+  onRetry?: (draft: StudioFilterValues) => void;
+  onPreview?: (draft: StudioFilterValues) => void;
+  onCancelPreview?: () => void;
+  onClose(): void;
+};
+
+function Backdrop(props: BottomSheetBackdropProps) {
+  return <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} opacity={.56} pressBehavior="close" />;
+}
+
+export function StudioFilterPanel({ anchor, groups, values, count, title, resultLabel, onApply, onClose, onRetry, onPreview, onCancelPreview }: StudioFilterPanelProps) {
+  const { copy } = usePreferences("copy");
+  const { width, height, fontScale } = useWindowDimensions();
+  const safe = useSafeAreaInsets();
+  const reduced = useReducedMotionPreference();
+  const [draft, setDraft] = useState(values);
+  const [sublist, setSublist] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [position, setPosition] = useState({ right: 24, top: 88 });
+  const cancel = useRef<ViewInstance>(null);
+  const sheet = useRef<BottomSheet>(null);
+  const wide = width >= 700;
+  const documents = !!onPreview;
+  const panelWidth = documents ? 418 : 382;
+  useEffect(() => {
+    onPreview?.(draft);
+    return onCancelPreview;
+  }, [draft, onPreview, onCancelPreview]);
+  const selected = groups.find(group => group.key === sublist);
+  const total = count(draft);
+  const disabled = total === "loading" || total === 0 || (total === "error" && !onRetry);
+  const action = total === null ? copy("studioFlow.regApply") : total === "loading" ? copy("common.loading") : total === "error" ? copy("common.retry")
+    : total === 0 ? copy("studioFlow.filter.noResults") : resultLabel?.(total) ?? copy("studioFlow.filter.show", { count: total });
+  const bottom = Math.max(safe.bottom, 8);
+  const available = height - safe.top - bottom - 8;
+  // Fit three choices on a 320px phone. With larger text, wrap and reserve room for each row.
+  const choiceWidth = width < 330 ? 84 * Math.max(1, fontScale) : Math.max(88, 85 * fontScale);
+  const columns = Math.max(1, Math.floor((width - 54 + 6) / (choiceWidth + 6)));
+  const extraRows = groups.reduce((sum, group) => sum + (group.options.length > 6 ? 0 :
+    Math.max(0, Math.ceil(group.options.length / columns) - 1)), 0);
+  const heightTarget = draft.period === "custom" ? available : selected ? height * .78 :
+    (documents ? 637 : 195 + groups.length * 103 + extraRows * 52) * fontScale;
+  const snapPoints = React.useMemo(() => [Math.max(1, Math.min(heightTarget, available))], [heightTarget, available]);
+  const resetSublist = () => { Keyboard.dismiss(); setSublist(undefined); setQuery(""); };
+  const dismiss = () => {
+    if (selected) resetSublist();
+    else if (!wide && sheet.current) sheet.current.close();
+    else onClose();
+  };
+  useEffect(() => {
+    if (!wide) return;
+    anchor.current?.measureInWindow((x, y, w, h) => {
+      const top = Math.max(safe.top + 8, Math.min(y + h + 8, height - bottom - 320));
+      setPosition({ top, right: Math.max(safe.right + 8, Math.min(width - x - w, width - panelWidth - safe.left - 8)) });
+    });
+  }, [wide, width, height, anchor, safe, bottom, panelWidth]);
+  const visible = selected ? [selected] : groups;
+  const Body = wide ? ScrollView : BottomSheetScrollView;
+  const content = <>
+    <View style={s.header}>
+      <Pressable ref={cancel} testID="studio-filters-close" accessibilityRole="button"
+        accessibilityLabel={copy(selected ? "common.back" : "common.close")} onPress={dismiss} style={s.cancel}>
+        {selected ? <ChevronLeft size={20} color={c.ink} /> : <X size={20} color={c.ink} />}
+      </Pressable>
+      <View style={s.heading}>
+        <Text accessibilityRole="header" style={s.title}>{copy("common.filters")}</Text>
+        {(selected || !documents) && <Text style={s.subtitle}>{selected?.label ?? title}</Text>}
+      </View>
+      <Pressable testID="studio-filters-reset" accessibilityRole="button" style={s.reset}
+        onPress={() => { setDraft({}); resetSublist(); }}>
+        <Text style={s.resetText}>{copy("common.reset")}</Text>
+      </Pressable>
+    </View>
+    <Body key={selected?.key ?? ""} keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}
+      showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: wide ? 19 : documents ? 22 : 28 }}>
+      {selected && <FormInput inSheet={!wide} value={query} onChangeText={setQuery} autoCorrect={false}
+        accessibilityLabel={selected.label} placeholder={selected.label} returnKeyType="search" />}
+      {visible.map(group => {
+        const current = draft[group.key] ?? "";
+        const options = selected ? group.options.filter(option =>
+          normalizeStudioSearch(option.label).includes(normalizeStudioSearch(query))) : group.options;
+        const single = !selected && options.length > 6;
+        return <View style={{ gap: 11 }} key={group.key}>
+          {!selected && <Text style={s.label}>{group.label}</Text>}
+          {single ? <Pressable accessibilityRole="button" onPress={() => setSublist(group.key)} style={[s.choice, s.field]}>
+            <Text style={s.choiceText}>{options.find(option => option.value === current)?.label}</Text>
+            <ChevronRight size={18} color={c.ink} />
+          </Pressable> : <View style={selected ? { gap: 6 } : s.options}>
+            {options.map(option => {
+              const checked = option.value === current;
+              return <MotionPressable key={option.value} testID={"studio-choice-" + group.key + "-" + (option.value || "all")}
+                accessibilityRole="button" accessibilityState={{ selected: checked }} aria-pressed={checked}
+                accessibilityLabel={group.label + ", " + option.label}
+                style={[s.choice, !selected && (documents ? { flexGrow: 1, minWidth: 48, paddingHorizontal: 10 } :
+                  { flexGrow: 1, flexBasis: 0, minWidth: choiceWidth }),
+                  checked && s.checked]}
+                onPress={() => {
+                  setDraft(old => changeStudioFilter(old, group.key, option.value));
+                  if (selected) resetSublist();
+                }}>
+                <Text style={[s.choiceText, checked && s.checkedText]}>{option.label}</Text>
+              </MotionPressable>;
+            })}
+            {!options.length && <Text style={s.subtitle}>{copy("studioFlow.filter.noResults")}</Text>}
+          </View>}
+          {group.key === "period" && current === "custom" && <StudioFilterDates
+            from={draft.from} to={draft.to} onChange={(from, to) => setDraft(old => ({ ...old, from, to }))} />}
+        </View>;
+      })}
+    </Body>
+    {!selected && <View style={[s.footer, { marginTop: wide || documents ? 17 : 30 }]}>
+      <MotionPressable testID="studio-apply-filters" accessibilityRole="button" disabled={disabled}
+        accessibilityState={{ disabled, busy: total === "loading" }}
+        onPress={() => {
+          if (total === "error") return onRetry?.(draft);
+          if (total !== null && (typeof total !== "number" || total < 1)) return;
+          onApply(draft);
+          onClose();
+        }} style={[s.action, disabled && { backgroundColor: "#33343C" }]}>
+        <Text accessibilityLiveRegion="polite" style={s.actionText}>{action}</Text>
+      </MotionPressable>
+    </View>}
+  </>;
+
+  return <Modal transparent visible animationType="none" statusBarTranslucent onRequestClose={dismiss}
+    onShow={() => { if (wide) cancel.current?.focus(); }}>
+    {wide ? <View style={StyleSheet.absoluteFill}>
+      <Pressable testID="studio-filters-outside" accessible={false} style={s.backdrop} onPress={onClose} />
+      <View testID="studio-filter-popover" accessibilityViewIsModal style={[s.surface, s.popover, { width: panelWidth }, position,
+        { maxHeight: Math.max(1, height - position.top - bottom) }]}>
+        {content}
+      </View>
+    </View> : <GestureHandlerRootView style={{ flex: 1 }}>
+      <BottomSheet ref={sheet} snapPoints={snapPoints} index={0} detached bottomInset={bottom}
+        enableDynamicSizing={false} enableOverDrag={false} enablePanDownToClose
+        animateOnMount={!reduced} onClose={onClose} backdropComponent={Backdrop}
+        keyboardBlurBehavior="restore" keyboardBehavior="interactive" android_keyboardInputMode="adjustResize"
+        style={{ marginHorizontal: 8 }} backgroundStyle={[s.surface, { borderRadius: 36 }]}
+        handleStyle={{ height: 28, paddingTop: 9 }} handleIndicatorStyle={s.handle}>
+        <View testID="studio-filter-sheet" style={s.sheet}>{content}</View>
+      </BottomSheet>
+    </GestureHandlerRootView>}
+  </Modal>;
+}
+
+const s = StyleSheet.create({
+  surface: { borderWidth: 1, borderColor: "#FBFBFC24", backgroundColor: "#19191F", borderCurve: "continuous" },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "#0D0D1266" },
+  popover: { position: "absolute", width: 382, paddingHorizontal: 21, paddingVertical: 16, borderRadius: 24, backgroundColor: "#18181E" },
+  handle: { width: 38, height: 5, borderRadius: 3, backgroundColor: "#777782" },
+  sheet: { flex: 1, minHeight: 0, paddingHorizontal: 18, paddingBottom: 35, justifyContent: "space-between" },
+  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 19, minHeight: 44 },
+  heading: { flex: 1, gap: 2, alignItems: "center", marginLeft: 26 },
+  title: { color: c.ink, fontSize: 19, lineHeight: 24, fontWeight: "700", letterSpacing: -.57 },
+  subtitle: { color: "#A8A8B3", fontSize: 12.5, lineHeight: 16, fontWeight: "500", letterSpacing: -.375, textAlign: "center" },
+  cancel: { backgroundColor: "#2B2B32", borderColor: "#FBFBFC2E", borderWidth: .75, width: 44, height: 44,
+    borderRadius: 22, justifyContent: "center", alignItems: "center" },
+  reset: { width: 70, minHeight: 44, justifyContent: "center", alignItems: "flex-end" },
+  resetText: { color: "#FF3663", fontWeight: "600", fontSize: 15, lineHeight: 19, letterSpacing: -.345 },
+  label: { fontWeight: "600", fontSize: 16, lineHeight: 20, color: c.ink, letterSpacing: -.37 },
+  options: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  choice: { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 23, paddingHorizontal: 6,
+    paddingVertical: 6, backgroundColor: "#29292F", borderWidth: .75, borderColor: "#FBFBFC14" },
+  field: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14 },
+  checked: { backgroundColor: "#F5F5F7" },
+  choiceText: { color: "#E0E0E6", fontSize: 13.5, lineHeight: 17, fontWeight: "500", letterSpacing: -.405, textAlign: "center", flexShrink: 1 },
+  checkedText: { color: "#0D0E11", fontWeight: "600" },
+  footer: { paddingTop: 12, borderTopColor: "#FBFBFC17", borderTopWidth: 1 },
+  action: { borderRadius: 99, minHeight: 53, justifyContent: "center", alignItems: "center", backgroundColor: c.pink },
+  actionText: { color: c.ink, fontSize: 16, lineHeight: 20, letterSpacing: -.4, fontWeight: "600" },
+});

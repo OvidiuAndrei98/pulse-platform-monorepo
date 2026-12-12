@@ -465,6 +465,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/events/{id}/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operațiunile și impactul agregat ale unei ediții, exclusiv pentru organizatorul ei */
+        get: operations["DashboardOperations_getStudioOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard/events/{id}/promo-codes": {
         parameters: {
             query?: never;
@@ -557,6 +574,23 @@ export interface paths {
         get: operations["DashboardOperations_getFinance"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/finance/documents/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Search the authenticated organizer's documents, including separate credit notes. Matching counts cover all pages. */
+        post: operations["DashboardOperations_searchDocuments"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2840,6 +2874,11 @@ export interface components {
             isLive: boolean;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * Format: date-time
+             * @description Organizer views only. Last saved edit, omitted for historical editions without a recorded save.
+             */
+            updatedAt?: string;
             ticketTypes: components["schemas"]["TicketTypeResponse"][];
             /** @description Organizer views only. Echo this opaque configuration revision when editing. Inventory holds are checked separately under lock. */
             ticketTypesRevision?: string;
@@ -3172,6 +3211,11 @@ export interface components {
             clientScanId: string;
             /** @enum {string} */
             status: "accepted" | "already_validated" | "invalid" | "wrong_event";
+            /**
+             * @description Revoked invitations retain the invalid status for older offline journals.
+             * @enum {string}
+             */
+            reason?: "revoked";
             ticketId?: string;
             ticketType?: string;
             eventTitle?: string;
@@ -3274,6 +3318,16 @@ export interface components {
             eventTitle: string;
             /** Format: date-time */
             startTime: string;
+            /**
+             * Format: int64
+             * @description Gross customer charges in bani including the ticket fee and subsequently refunded orders.
+             */
+            grossCollectedBani?: number;
+            /**
+             * Format: int64
+             * @description Recorded customer refunds in bani. Missing when historical refund amounts are incomplete.
+             */
+            refundedBani?: number;
             /** Format: int64 */
             grossRevenueRon: number;
             /** Format: int64 */
@@ -3667,6 +3721,11 @@ export interface components {
         PromotionPlanResponse: {
             /** @description True when checkout accepts expectedTotalBani and verifies it before reserving the campaign. */
             acceptsExpectedTotal?: boolean;
+            /**
+             * Format: int32
+             * @description Configured checkout reservation duration. Actual availability depends on server reconciliation.
+             */
+            reservationSeconds?: number;
             /** @enum {string} */
             id: "one_day" | "thu_sat" | "full_week";
             /** @enum {string} */
@@ -3893,6 +3952,184 @@ export interface components {
         StripeAccountLinkResponse: {
             url: string;
         };
+        StudioCloakroom: {
+            /**
+             * Format: int64
+             * @description Open capacity plus property still held in disabled zones. Subtract occupied and reserved to get assignable slots.
+             */
+            capacity: number;
+            /**
+             * Format: int64
+             * @description Slots holding stored property. Reservations are counted separately.
+             */
+            occupied: number;
+            /** Format: int64 */
+            reserved: number;
+            /** Format: int64 */
+            storedItems: number;
+            /** Format: int64 */
+            zones: number;
+            /** Format: int64 */
+            staff: number;
+        };
+        StudioDocument: {
+            id: string;
+            /** @enum {string} */
+            collection: "buyer" | "commission" | "promotion";
+            /** @enum {string} */
+            kind: "invoice" | "credit_note";
+            /** @enum {string} */
+            provider: "oblio" | "smartbill";
+            /** @enum {string} */
+            status: "pending" | "processing" | "dispatching" | "issued" | "failed" | "needs_review";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            issuedAt?: string;
+            series?: string;
+            number?: string;
+            /**
+             * Format: int64
+             * @description RON in bani, including the customer ticketing fee on buyer documents. Credit notes are negative.
+             */
+            amountBani: number;
+            documentUrl?: string;
+            orderId?: string;
+            eventId?: string;
+            eventTitle?: string;
+            /** @description Billing invoice ID accepted by the existing retry endpoint, including retries of its credit note. */
+            invoiceId?: string;
+            originalSeries?: string;
+            originalNumber?: string;
+            originalDocumentUrl?: string;
+            campaignId?: string;
+            campaignPlan?: string;
+            /** Format: date */
+            periodStart?: string;
+            /** Format: date */
+            periodEnd?: string;
+            /** Format: int32 */
+            transactionCount?: number;
+            canRetry: boolean;
+        };
+        StudioDocumentPage: {
+            items: components["schemas"]["StudioDocument"][];
+            /** Format: int64 */
+            total: number;
+            /**
+             * Format: int64
+             * @description Document count in the requested collection without search or filters.
+             */
+            unfilteredTotal: number;
+            /** @description Providers in the entire authorized collection, including disconnected providers. */
+            providers: ("oblio" | "smartbill")[];
+            nextCursor?: string;
+        };
+        StudioDocumentQuery: {
+            /** @enum {string} */
+            collection?: "buyer" | "commission" | "promotion";
+            query?: string;
+            /**
+             * @description Pending includes processing and dispatching. Needs review includes failed documents.
+             * @enum {string}
+             */
+            state?: "issued" | "pending" | "needs_review";
+            /** @enum {string} */
+            kind?: "invoice" | "credit_note";
+            /** @enum {string} */
+            provider?: "oblio" | "smartbill";
+            eventId?: string;
+            /**
+             * Format: date
+             * @description Inclusive start of a Europe/Bucharest calendar day. Issued documents use issue date, others use request date.
+             */
+            from?: string;
+            /**
+             * Format: date
+             * @description Exclusive start of a Europe/Bucharest calendar day.
+             */
+            until?: string;
+            cursor?: string;
+            /** Format: int32 */
+            limit?: number;
+            countOnly?: boolean;
+        };
+        StudioOperations: {
+            eventId: string;
+            /** Format: date-time */
+            asOf: string;
+            /** Format: int64 */
+            totalTicketsSold: number;
+            /**
+             * Format: int64
+             * @description Completed ticket revenue after discounts, excluding refunded orders and service fees. External checkout is unknown.
+             */
+            totalRevenueBani: number | null;
+            scans: components["schemas"]["StudioScans"];
+            cloakroom: components["schemas"]["StudioCloakroom"];
+            social: components["schemas"]["StudioSocialImpact"];
+        };
+        StudioScans: {
+            /**
+             * Format: int64
+             * @description Eligible issued tickets and active invitations.
+             */
+            totalTickets: number;
+            /** Format: int64 */
+            totalScanned: number;
+            /** @description Most recent eligible admission in this edition, without credentials or identities. */
+            latest?: {
+                /** Format: date-time */
+                at: string;
+                ticketType: string;
+            } | null;
+            /** @description Confirmed entries in the last fifteen consecutive 60-second windows ending at asOf, oldest first. */
+            minutes: number[];
+            /**
+             * Format: date-time
+             * @description Start of coverage for recorded rejections. Historical editions without coverage have null totals.
+             */
+            recordedSince?: string;
+            /**
+             * Format: int64
+             * @description Duplicate attempts recorded since recordedSince.
+             */
+            duplicates: number | null;
+            /**
+             * Format: int64
+             * @description Rejected attempts other than duplicates. Excludes technical failures.
+             */
+            refusals: number | null;
+            /**
+             * Format: int64
+             * @description Active accounts assigned to validation, excluding the owner and temporary links. Does not indicate presence.
+             */
+            staff: number;
+        };
+        StudioSocialImpact: {
+            /**
+             * Format: int64
+             * @description Explicit event shares sent to friend groups.
+             */
+            shares: number;
+            /**
+             * Format: int64
+             * @description Distinct friend groups in which the edition was proposed.
+             */
+            groups: number;
+            /**
+             * Format: int64
+             * @description Distinct people explicitly going, independent of tickets and admission.
+             */
+            confirmations: number;
+            /**
+             * Format: int64
+             * @description One attribution per paid ticket, using the buyer's latest group share or affirmative outing response in the 7 days before checkout.
+             */
+            attributedTickets: number | null;
+            /** Format: int64 */
+            attributedRevenueBani: number | null;
+        };
         SubmitOrganizerProfilePayload: {
             cui: string;
             companyName: string;
@@ -3912,12 +4149,24 @@ export interface components {
         TicketRegistryItem: {
             ticketId: string;
             ticketType: string;
+            ticketTypeId?: string;
+            /** @enum {string} */
+            kind?: "ticket" | "invitation";
+            /** @enum {string} */
+            source?: "online" | "offline";
             holder: string;
             /** Format: date-time */
             validatedAt?: string;
         };
         TicketRegistryRequest: {
             query?: string;
+            /** @enum {string} */
+            status?: "all" | "checked_in" | "unused";
+            ticketTypeId?: string;
+            /** @enum {string} */
+            kind?: "ticket" | "invitation";
+            /** @enum {string} */
+            source?: "online" | "offline";
             /** Format: int32 */
             limit?: number;
             cursor?: string;
@@ -3927,8 +4176,19 @@ export interface components {
             totalTickets: number;
             /** Format: int32 */
             totalScanned: number;
+            /**
+             * Format: int32
+             * @description Total across all pages matching the text and filters. Omitted on totalsOnly requests.
+             */
+            matchedTickets?: number;
+            /** @description Distinct types in the authorized edition's eligible roster, independent of filters or pagination. Omitted on totalsOnly requests. */
+            ticketTypes?: components["schemas"]["TicketRegistryType"][];
             tickets: components["schemas"]["TicketRegistryItem"][];
             nextCursor?: string;
+        };
+        TicketRegistryType: {
+            id: string;
+            name: string;
         };
         TicketTransfer: {
             /** @enum {string} */
@@ -3961,10 +4221,23 @@ export interface components {
             /** Format: int32 */
             ticketsSold?: number;
         };
+        TicketValidationError: {
+            error: string;
+            /**
+             * @description Known QR for a different edition. No other edition or ticket details are returned.
+             * @enum {string}
+             */
+            code?: "TICKET_WRONG_EVENT";
+        };
         TicketValidationResponse: {
-            /** @enum {string} */
-            status: "valid" | "already_validated";
+            /**
+             * @description Only valid confirms a new admission. Invitations can also be revoked or invalid.
+             * @enum {string}
+             */
+            status: "valid" | "already_validated" | "revoked" | "invalid";
             holder?: string;
+            eventId?: string;
+            invitationLabel?: string;
             ticketId: string;
             ticketType: string;
             eventTitle: string;
@@ -3978,6 +4251,11 @@ export interface components {
         };
         UpdateEventPayload: {
             id?: string;
+            /**
+             * Format: date-time
+             * @description Echo updatedAt exactly from the organizer edition, or null when absent. A concurrent editor save returns HTTP 409 EVENT_CONFIGURATION_CHANGED. Omit only for older clients.
+             */
+            expectedUpdatedAt?: string | null;
             title: string;
             description?: string;
             category: string;
@@ -4172,6 +4450,11 @@ export interface components {
         ValidationScanHistoryItem: {
             ticketId: string;
             ticketType: string;
+            ticketTypeId?: string;
+            /** @enum {string} */
+            kind?: "ticket" | "invitation";
+            /** @enum {string} */
+            source?: "online" | "offline";
             validatedAt: string;
             scannedBy: components["schemas"]["ValidationScanActor"];
         };
@@ -4303,6 +4586,18 @@ export interface components {
             deposits: components["schemas"]["WardrobeDeposit"][];
             nextCursor: string;
             audit: components["schemas"]["WardrobeAudit"][];
+            /**
+             * Format: int32
+             * @description Matching deposits before pagination when counts are requested.
+             */
+            matchedDeposits?: number;
+            /**
+             * Format: int32
+             * @description Matching activity entries before pagination when audit and counts are requested.
+             */
+            matchedAudit?: number;
+            /** @description Pass as auditBefore to continue the activity list independently of deposit pagination. */
+            nextAuditCursor?: string;
         };
         WardrobeStaff: {
             id: string;
@@ -5106,6 +5401,28 @@ export interface operations {
             };
         };
     };
+    DashboardOperations_getStudioOperations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioOperations"];
+                };
+            };
+        };
+    };
     DashboardOperations_listPromoCodes: {
         parameters: {
             query?: never;
@@ -5291,6 +5608,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrganizerFinanceEventResponse"][];
+                };
+            };
+        };
+    };
+    DashboardOperations_searchDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioDocumentQuery"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioDocumentPage"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
                 };
             };
         };
@@ -5984,6 +6402,13 @@ export interface operations {
         parameters: {
             query?: {
                 scope?: "all" | "mine";
+                ticketTypeId?: string;
+                kind?: "ticket" | "invitation";
+                source?: "online" | "offline";
+                /** @description Inclusive start of the validation interval. */
+                from?: string;
+                /** @description Exclusive end of the validation interval. */
+                until?: string;
                 limit?: number;
                 cursor?: string;
             };
@@ -6251,7 +6676,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -6260,7 +6703,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
                 };
             };
             /** @description Server error */
@@ -6269,7 +6721,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
                 };
             };
         };
@@ -8406,7 +8867,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
                 };
             };
             /** @description The server cannot find the requested resource. */
@@ -8415,7 +8894,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
                 };
             };
             /** @description Server error */
@@ -8424,7 +8912,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
                 };
             };
         };
@@ -8848,6 +9345,14 @@ export interface operations {
                 unclaimed?: boolean;
                 before?: string;
                 includeAudit?: boolean;
+                counts?: boolean;
+                zoneId?: string;
+                status?: "reserved" | "stored" | "returned" | "cancelled";
+                item?: "coat" | "bag" | "backpack";
+                minutes?: 15 | 60;
+                activity?: "drop" | "pickup";
+                outcome?: "completed" | "cancelled";
+                auditBefore?: string;
             };
             header?: never;
             path: {

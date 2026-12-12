@@ -1,0 +1,296 @@
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import {
+  ChevronLeft, ChevronRight, CircleAlert, Clock3, Files, FileText, Megaphone, ReceiptText,
+  Search, Settings, SlidersHorizontal, Tickets, type LucideIcon,
+} from "lucide-react-native";
+import {
+  DocumentFeed, documentAmount, documentDate, documentFilters, documentNumber, documentStatus, type Collection,
+} from "@packages/app-core/studio/documents";
+import { STUDIO_DOCUMENTS_PATH, type StudioDocument, type StudioDocumentPage } from "@packages/app-core/studio/finance";
+import { accountApi, useAuth } from "../auth/AuthProvider";
+import type { DashboardEvent } from "../dashboard/data";
+import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
+import { usePreferences } from "../usePreferences";
+import { EventImage, useOpenLink } from "../ui/common";
+import { MotionPressable } from "../ui/MotionPressable";
+import { Text } from "../ui/Text";
+import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
+import { HubNavigation } from "./FlowHub";
+import { StudioFilterChips, StudioFilters } from "./StudioFilters";
+import { flowColors as c, useFlowLayout } from "./flowTheme";
+
+type Props = {
+  collection?: Collection;
+  active?: boolean;
+  dock?: React.ReactNode;
+  events?: readonly DashboardEvent[];
+  open?(page: "profile" | "purchases" | "promotions" | "finance" | "invoicing"): void;
+  onOverview?(): void;
+  exit(): void;
+};
+
+function documentProvider(item: StudioDocument) {
+  return item.provider === "oblio" ? "Oblio" : "SmartBill";
+}
+
+function DocumentLine({ item, onPress }: { item: StudioDocument; onPress(): void }) {
+  const { t, language } = useFlowText();
+  const { wide, desktop } = useFlowLayout();
+  const state = documentStatus(item.status);
+  const Icon = state === "issued" ? ReceiptText : state === "pending" ? Clock3 : CircleAlert;
+  const number = documentNumber(item);
+  const order = item.orderId && t("docs.order") + " " + item.orderId;
+  const date = documentDate(item, language);
+  const caption = item.kind === "credit_note" ? [t("docs.credit"), documentProvider(item)] :
+    [item.eventTitle, number ? order : documentAmount(item.amountBani, language), item.periodStart || item.campaignPlan];
+  return <MotionPressable accessibilityRole="button" testID={"flow-document-" + item.id}
+    style={[s.line, { gap: 14 }]} onPress={onPress}>
+    <View style={s.documentIcon}><Icon size={21} color={c.pink} strokeWidth={1.8} /></View>
+    <View style={[s.line, s.row, { minHeight: desktop ? 102 : wide ? 88 : 102 }]}>
+      <View style={{ flex: 1, gap: 7 }}>
+        <Text style={[s.name, wide && { fontSize: 18 }]}>{number || order || t("docs." + item.collection)}</Text>
+        <Text style={s.muted}>{caption.filter(Boolean).join("   ·   ")}</Text>
+        {state !== "issued" && !!date && <Text style={s.muted}>{t("docs.requested")} · {date}</Text>}
+      </View>
+      <Text style={[s.status, { color: state === "issued" ? c.green : state === "review" ? "#FF4774" : "#FFBB70" }]}>
+        {t("docs." + state)}
+      </Text>
+      <ChevronRight size={17} color="#898994" />
+    </View>
+  </MotionPressable>;
+}
+
+function DocumentDetail({ item, event, feed }: { item: StudioDocument; event?: DashboardEvent; feed: DocumentFeed }) {
+  const { t, language } = useFlowText();
+  const { copy } = usePreferences("copy");
+  const { wide } = useFlowLayout();
+  const link = useOpenLink();
+  const [retry, setRetry] = useState<"idle" | "busy" | "sent" | "error">("idle");
+  const lock = useRef(false);
+  const resend = async () => {
+    if (lock.current || !item.invoiceId || !item.canRetry || item.collection !== "buyer") return;
+    lock.current = true;
+    setRetry("busy");
+    try {
+      await accountApi("/dashboard/invoicing/invoices/" + encodeURIComponent(item.invoiceId) + "/retry", { method: "POST" });
+      setRetry("sent");
+    } catch { setRetry("error"); }
+    feed.refresh();
+  };
+  const credit = item.kind === "credit_note";
+  const links = [
+    ...(credit && (item.originalDocumentUrl || item.originalNumber) ? [{
+      title: [item.originalSeries, item.originalNumber].filter(Boolean).join(" "), label: t("docs.original"),
+      url: item.originalDocumentUrl, amount: undefined, state: "issued", Icon: ReceiptText,
+    }] : []),
+    { title: documentNumber(item), label: t(credit ? "docs.credit" : "docs.invoice"), url: item.documentUrl,
+      amount: documentAmount(item.amountBani, language), state: documentStatus(item.status), Icon: FileText },
+  ];
+  return <View style={{ gap: wide ? 28 : 33 }}>
+    {item.eventTitle && <View style={[s.cover, { minHeight: wide ? 165 : 190 }]}>
+      <EventImage style={StyleSheet.absoluteFill} uri={event?.bannerUrl} fadeIn={false} fallback="neutral" />
+      <LinearGradient style={StyleSheet.absoluteFill} colors={["#07070922", "#070709EB"]} />
+      <PosterTitle title={item.eventTitle} size={wide ? 56 : 49} />
+      {!!item.orderId && <Text style={s.muted}>{t("docs.order")} {item.orderId}</Text>}
+    </View>}
+    <Text style={s.section}>{t("docs.documents")}</Text>
+    <View style={s.group}>
+      {links.map(({ title, label, url, amount, state, Icon }) =>
+        <MotionPressable key={label} accessibilityRole={url ? "link" : "text"} disabled={!url}
+          style={[s.line, { gap: 14, paddingHorizontal: 15 }]} onPress={() => url && void link.open(url)}>
+          <Icon color={c.green} size={20} />
+          <View style={[s.line, s.row, { minHeight: wide ? 86 : 100 }]}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={s.name}>{title || label}</Text>
+              <Text style={s.muted}>{label} · {t("docs." + state)}</Text>
+              {!url && <Text style={s.muted}>{t("docs.unavailable")}</Text>}
+            </View>
+            {!!amount && <Text style={s.muted}>{amount}</Text>}
+          </View>
+        </MotionPressable>)}
+    </View>
+    <View style={{ gap: 8 }}>
+      <Text style={s.muted}>{[documentProvider(item), item.status === "issued" ? t("docs.date") : t("docs.requested"),
+        documentDate(item, language) || "—"].join("   ·   ")}</Text>
+      {credit && !!item.originalDocumentUrl && <Text style={s.muted}>{t("docs.originalHint")}</Text>}
+      {link.error && <Text style={s.muted}>{copy("feedback.loadFailed")}</Text>}
+      {retry === "sent" && <Text style={s.muted}>{copy("invoicing.retryQueued")}</Text>}
+      {retry === "error" && <Text style={s.muted}>{t("docs.retryFailed")}</Text>}
+      {item.canRetry && item.invoiceId && item.collection === "buyer" && retry === "idle" &&
+        <MotionPressable accessibilityRole="button" style={s.button} onPress={() => void resend()}>
+          <Text style={s.name}>{copy("invoicing.retry")}</Text>
+        </MotionPressable>}
+      {retry === "busy" && <ActivityIndicator color={c.pink} />}
+    </View>
+  </View>;
+}
+
+export function FlowDocuments(props: Props) {
+  const { user } = useAuth("account");
+  if (!user || (user.role !== "organizer" && user.role !== "admin")) return <FlowBack onPress={props.exit} />;
+  return <DocumentWorkspace key={JSON.stringify([user.id, user.role, props.collection])}
+    {...props} account={user.username || ""} />;
+}
+
+function DocumentWorkspace({ account, exit, active = true, dock, open, onOverview, events, collection: initial }: Props & { account: string }) {
+  const { wide, desktop, top, bottom, pad, width, inset, height } = useFlowLayout();
+  const { t, language } = useFlowText();
+  const { copy } = usePreferences("copy");
+  const [stack, setStack] = useState<(Collection | undefined)[]>([initial]);
+  const collection = stack[stack.length - 1];
+  const [feeds] = useState(() => new Map<Collection | undefined, DocumentFeed>());
+  if (!feeds.has(collection)) feeds.set(collection, new DocumentFeed(collection, (body, signal) =>
+    accountApi<StudioDocumentPage>(STUDIO_DOCUMENTS_PATH, { method: "POST", body, signal })));
+  const feed = feeds.get(collection)!;
+  const { query, values, page, busy, error, providers, recent } = useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getSnapshot);
+  const list = useRef<ScrollViewInstance>(null);
+  const opener = useRef<() => void>(null);
+  const [id, select] = useState<string>();
+  const [foreground, setForeground] = useState(AppState.currentState !== "background");
+  const item = page?.items.find(doc => doc.id === id);
+  const groups = documentFilters(language, collection, providers, values);
+  const filtered = Object.keys(values).length > 0;
+  const criteria = filtered || !!query.trim();
+  const matched = t("docs.matched", { count: page?.total ?? 0 });
+  const sidebar = wide && open && onOverview;
+  const heading = item ? [t(item.kind === "credit_note" ? "docs.credit" : "docs.invoice"), documentNumber(item)].join(" ") :
+    t("docs." + (collection ?? "title"));
+  const subtitle = item ? [item.orderId && t("docs.order") + " " + item.orderId, item.eventTitle].filter(Boolean).join("   ·   ") :
+    criteria && page ? matched : t("docs." + (collection ? collection + "Hint" : "hint"));
+  const back = () => {
+    if (id) return select(undefined);
+    if (stack.length > 1) return setStack(stack.slice(0, -1));
+    exit();
+  };
+  const boundary = useStudioBack(active, back);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", state => setForeground(state === "active"));
+    return () => subscription.remove();
+  }, []);
+  useEffect(() => {
+    if (active && foreground) feed.refresh();
+    return feed.stop;
+  }, [feed, active, foreground]);
+  useEffect(() => {
+    if (!active || !foreground || busy || error || page?.nextCursor || (page?.items.length ?? 0) > 25 ||
+      !page?.items.some(doc => documentStatus(doc.status) === "pending")) return;
+    const timer = setTimeout(feed.refresh, 10000);
+    return () => clearTimeout(timer);
+  }, [active, foreground, feed, page, busy, error]);
+  const reset = () => list.current?.scrollTo({ y: 0, animated: false });
+  const search = (value: string) => { reset(); feed.search(value); };
+  const filters = { values, groups, onApply: (next: typeof values) => { reset(); feed.apply(next); } };
+  const goTo = (kind: Collection) => {
+    const index = stack.indexOf(kind);
+    setStack(index === -1 ? [...stack, kind] : stack.slice(0, index + 1));
+  };
+  const footer = (label: string, Icon: LucideIcon, press: () => void) =>
+    <MotionPressable accessibilityRole="button" style={[s.line, s.button]} testID="flow-documents-footer" onPress={press}>
+      <Icon size={20} color={c.ink} /><Text style={s.name}>{t(label)}</Text>
+    </MotionPressable>;
+  const offset = wide ? desktop ? top : Math.max(8, top - 6) : top + 6;
+  const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
+  const titleStyle = [s.title, wide && { fontSize: desktop ? 37 : 33, lineHeight: 47 }];
+  const header = <View style={[s.line, { minHeight: wide ? 96 : 68, alignItems: "flex-start", gap: 9 }]}>
+    {!sidebar && <FlowBack onPress={boundary.back} />}
+    <View style={{ flex: 1, gap: 2, paddingBottom: 8 }}>
+      <Text accessibilityRole="header" style={titleStyle}>{heading}</Text>
+      <Text style={[s.muted, wide && { fontSize: 15.5, lineHeight: 20 }]}>{subtitle}</Text>
+    </View>
+  </View>;
+  const recentVisible = !criteria && recent.length > 0;
+  const types = ["commission", "promotion", "buyer"] as const;
+  return <StudioBackBoundary {...boundary} enabled={active}>
+    <View style={{ flex: 1, backgroundColor: c.bg }} testID="flow-documents">
+      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: offset, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
+        {sidebar && <ScrollView showsVerticalScrollIndicator={false} style={{ width: Math.min(desktop ? 378 : 328, width * .31), flexGrow: 0 }}
+          contentContainerStyle={{ minHeight: height - offset - foot }}>
+          <HubNavigation current={collection === "buyer" ? "invoicing" : collection === "promotion" ? "promotions" : "finance"}
+            account={account || t("account")} open={open} overview={onOverview} close={boundary.back} />
+        </ScrollView>}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {header}
+          <View style={{ flex: 1, display: item ? "none" : "flex" }}>
+            <StudioFilters {...filters} title={heading} query={query} onQueryChange={search}
+              placeholder={t("docs." + (collection === "promotion" || collection === "commission" ? collection + "Search" : "search"))}
+              opener={opener} count={feed.count} onPreview={feed.previewCount} onRetry={feed.previewCount} onCancelPreview={feed.cancelPreview} />
+            {filtered && <View style={{ marginTop: 16 }}><StudioFilterChips {...filters} /></View>}
+            <ScrollView ref={list} testID="flow-documents-list" showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}
+              contentContainerStyle={{ paddingTop: filtered ? 18 : wide ? desktop ? 42 : 27 : 37, paddingBottom: 14 }}>
+              {recentVisible && <>
+                <View style={[s.line, { justifyContent: "space-between" }]}>
+                  <Text style={s.section}>{t("docs.searches")}</Text>
+                  <MotionPressable accessibilityRole="button" style={s.plain} onPress={feed.clearRecent}><Text style={s.pink}>{t("filter.clear")}</Text></MotionPressable>
+                </View>
+                {recent.map(value => <MotionPressable accessibilityRole="button" key={value} onPress={() => search(value)} style={[s.line, s.row]}>
+                  <Search size={19} color={c.pink} /><Text style={s.name}>{value}</Text>
+                </MotionPressable>)}
+              </>}
+              <View style={[s.line, { justifyContent: "space-between", gap: 8, minHeight: 44, marginBottom: 7 }]}>
+                <Text accessibilityLiveRegion="polite" style={s.section}>
+                  {criteria ? wide && page ? matched : t("docs.documents") : t("docs.recent")}
+                </Text>
+                {!busy && <MotionPressable accessibilityRole="button" onPress={feed.refresh} style={s.plain}>
+                  <Text style={s.pink}>{t(error ? "retry" : "docs.refresh")}</Text>
+                </MotionPressable>}
+              </View>
+              {error && <Text style={s.muted}>{t("docs.failed")}</Text>}
+              {page?.items.map(doc => <DocumentLine key={doc.id} item={doc} onPress={() => { feed.remember(); select(doc.id); }} />)}
+              {busy && <ActivityIndicator color={c.pink} />}
+              {!busy && page?.total === 0 && <View style={{ gap: 14, paddingVertical: 18 }}>
+                <Text style={s.name}>{t(page.unfilteredTotal ? "docs.noMatches" : collection === "commission" ? "docs.emptyMonth" : "docs.empty")}</Text>
+                {!page.unfilteredTotal && collection === "commission" && <Text style={s.muted}>{t("docs.previous")}</Text>}
+              </View>}
+              {page?.nextCursor && !busy && <MotionPressable accessibilityRole="button" testID="flow-documents-more" style={s.button} onPress={feed.more}>
+                <Text style={s.name}>{t("docs.more")}</Text>
+              </MotionPressable>}
+              {!criteria && <View style={{ gap: 19, marginTop: 33 }}>
+                <Text style={s.section}>{t("docs.other")}</Text>
+                <View style={[s.group, wide && { flexDirection: "row" }]}>
+                  {types.filter(kind => kind !== collection).map(kind => {
+                    const Icon = kind === "buyer" ? Tickets : kind === "commission" ? Files : Megaphone;
+                    return <MotionPressable key={kind} testID={"flow-documents-" + kind} accessibilityRole="button" onPress={() => goTo(kind)}
+                      style={[s.line, { gap: 14, minHeight: wide ? 66 : 56, paddingHorizontal: 16 }, wide && { flex: 1 }]}>
+                      <Icon color={c.pink} size={20} /><Text style={[s.name, { flex: 1 }]}>{t("docs." + kind)}</Text>
+                      <ChevronRight size={16} color={c.muted} />
+                    </MotionPressable>;
+                  })}
+                </View>
+              </View>}
+            </ScrollView>
+            {!item && (filtered ? footer("docs.edit", SlidersHorizontal, () => opener.current?.()) :
+              collection === "buyer" ? footer("docs.settings", Settings, () => open ? open("invoicing") : exit()) :
+              collection === "promotion" && open ? footer("docs.promotionHint", Files, () => open("promotions")) :
+              footer("docs.finance", ChevronLeft, back))}
+          </View>
+          {item && <>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }} showsVerticalScrollIndicator={false}>
+              <DocumentDetail key={item.id} {...{ item, feed }} event={events?.find(e => e.id === item.eventId)} />
+            </ScrollView>
+            {footer("docs.back", ChevronLeft, back)}
+          </>}
+        </View>
+      </View>
+      {wide && dock}
+    </View>
+  </StudioBackBoundary>;
+}
+
+const s = StyleSheet.create({
+  line: { flexDirection: "row", alignItems: "center" },
+  title: { color: c.ink, fontSize: 23, lineHeight: 29, letterSpacing: -.92, fontWeight: "700" },
+  section: { color: c.ink, fontSize: 19, lineHeight: 24, letterSpacing: -.8, fontWeight: "700", flexShrink: 1 },
+  name: { color: c.ink, fontSize: 15.5, lineHeight: 20, fontWeight: "600", letterSpacing: -.45, flexShrink: 1 },
+  muted: { color: c.muted, fontSize: 13, lineHeight: 17, letterSpacing: -.2, flexShrink: 1 },
+  row: { flex: 1, minHeight: 48, borderBottomWidth: 1, borderColor: c.line, gap: 10, paddingVertical: 9 },
+  documentIcon: { width: 42, height: 46, borderRadius: 13, backgroundColor: "#1C1C21", alignItems: "center", justifyContent: "center" },
+  status: { fontWeight: "600", fontSize: 13, letterSpacing: -.24 },
+  plain: { minHeight: 44, justifyContent: "center", paddingHorizontal: 3 },
+  pink: { color: "#FF3663", fontSize: 14, fontWeight: "600" },
+  group: { backgroundColor: c.panel, borderRadius: 21, borderCurve: "continuous", borderWidth: 1, borderColor: c.line, overflow: "hidden" },
+  cover: { overflow: "hidden", justifyContent: "flex-end", borderCurve: "continuous", borderRadius: 22, padding: 18, gap: 15 },
+  button: { minHeight: 54, gap: 8, borderRadius: 28, paddingHorizontal: 18, justifyContent: "center", alignItems: "center", backgroundColor: "#24242A" },
+});

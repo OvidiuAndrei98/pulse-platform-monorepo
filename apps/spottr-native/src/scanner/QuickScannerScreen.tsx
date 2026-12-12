@@ -8,7 +8,7 @@ import { ApiError } from '../data/http';
 import { Feedback, IconButton, Loading } from '../ui/common';
 import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
-import { AdmissionGate, type Admission, type ScanSource } from './admission';
+import { AdmissionGate, isWrongEdition, type Admission, type ScanSource } from './admission';
 import { isConnectivityError, type QuickSession } from './data';
 import { scannerApi } from './runtime';
 import { ScannerPanel, s } from './ScannerPanel';
@@ -47,6 +47,7 @@ export function QuickScannerScreen({ route }: { route?: { params?: { token?: str
     const version = revision.current;
     void gate.current.run(hash, async () => { setBusy(true); setError(''); setResult(undefined); try { return await scannerApi.quickValidate(session, hash); } finally { if (version === revision.current) setBusy(false); } }, source).then(value => { if (version === revision.current && value) setResult(value); }).catch(cause => {
       if (version !== revision.current) return;
+      if (isWrongEdition(cause)) { setResult({ status: 'wrong_event' }); return; }
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) { cachedSession = undefined; setSession(undefined); }
       setError(isConnectivityError(cause) ? (language === 'ro' ? 'Rezultat neconfirmat. Verifică din nou online înainte de acces.' : 'Unconfirmed result. Verify again online before admitting.') : copy(cause instanceof ApiError && (cause.status === 401 || cause.status === 403) ? 'scanner.sessionUnavailable' : 'validation.invalidTicket'));
     });

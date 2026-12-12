@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { manualEntryCode } from "@packages/app-core/tickets/wallet";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
-import { rememberOnlineValidation } from "@/features/tickets/offlineValidationStore";
+import { confirmedOfflineCount, rememberOnlineValidation } from "@/features/tickets/offlineValidationStore";
 import { ApiClient, ApiError } from "@packages/api-client/client";
 import { sortValidationEvents } from "@packages/api-client/validation-event-selection";
 import { useDataProvider } from "@/core/DataProviderContext";
@@ -17,7 +17,8 @@ import { clearExpiredOfflineData, clearOfflineEventData, getOfflineConflictScans
 
 import { ScannerResult, ValidationStaff, ScannerAccess, CreatedScannerAccess, OfflineSnapshotResponse, apiHealthUrl, OfflineSyncResponse, isValidationEventActive, toDateTimeLocal } from "./useTicketValidation.contracts";
 
-export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
+export function useTicketValidation({ selectedEventId, setSelectedEventId, studio = false }: {
+  studio?: boolean;
   selectedEventId: string;
   setSelectedEventId: React.Dispatch<React.SetStateAction<string>>;
 }) {
@@ -56,6 +57,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   const [offlineSnapshot, setOfflineSnapshot] =
     useState<OfflineSnapshotResponse>();
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const [offlineConfirmed, setOfflineConfirmed] = useState(0);
   const [offlineConflicts, setOfflineConflicts] = useState<OfflineTicketScan[]>(
     [],
   );
@@ -100,8 +102,15 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       if (revision === totalsRequest.current && eventId === selectedEventIdRef.current) {
         setTotals({ eventId, userId: user.properties.id, totalScanned, totalTickets });
       }
-    } catch {
-      if (revision === totalsRequest.current) setTotals(undefined);
+    } catch (reason) {
+      if (revision === totalsRequest.current) {
+        setTotals(undefined);
+        if (studio && reason instanceof ApiError && [401, 403].includes(reason.status)) {
+          setEvents([]);
+          setSelectedEventId("");
+          request.again = false;
+        }
+      }
     } finally {
       if (totalsInFlight.current === request) {
         totalsInFlight.current = null;
@@ -136,16 +145,19 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     if (!user || !eventId) {
       setOfflineSnapshot(undefined);
       setOfflinePendingCount(0);
+      setOfflineConfirmed(0);
       setOfflineConflicts([]);
       return;
     }
-    const [state, conflicts] = await Promise.all([
+    const [state, conflicts, confirmed] = await Promise.all([
       getOfflineValidationState(user.properties.id, eventId),
       getOfflineConflictScans(user.properties.id, eventId),
+      studio ? confirmedOfflineCount(user.properties.id, eventId) : 0,
     ]);
     if (selectedEventIdRef.current !== eventId) return;
     setOfflineSnapshot(state.snapshot);
     setOfflinePendingCount(state.pendingCount);
+    setOfflineConfirmed(confirmed);
     setOfflineConflicts(conflicts);
   };
 
@@ -195,7 +207,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
   };
 
   const prepareOffline = async () => {
-    if (!user || !selectedEventId || !isOnline) return;
+    if (!user || !selectedEvent || !selectedEventId || !isOnline || preparingOffline || syncingOffline) return;
     setPreparingOffline(true);
     setError("");
     setNotice("");
@@ -204,6 +216,11 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
         "/dashboard/ticket-validation/events/{id}/offline-snapshot",
         { params: { path: { id: selectedEventId } } },
       )) as OfflineSnapshotResponse;
+      if (snapshot.eventId !== selectedEventId || !snapshot.snapshotId || snapshot.ticketCount !== snapshot.tickets.length ||
+        !Number.isFinite(Date.parse(snapshot.generatedAt)) || !(Date.parse(snapshot.expiresAt) > Date.now()) ||
+        snapshot.tickets.some(item => !item.ticketId || !/^[a-f0-9]{64}$/i.test(item.validationHash)) ||
+        new Set(snapshot.tickets.map(item => item.validationHash)).size !== snapshot.ticketCount ||
+        selectedEventIdRef.current !== selectedEventId) throw new Error("INVALID_OFFLINE_SNAPSHOT");
       await saveOfflineSnapshot(user.properties.id, snapshot, selectedEvent);
       // The worker is disabled in development and may be unavailable in a
       // browser. Waiting for `ready` would leave a saved package loading forever.
@@ -216,11 +233,12 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
           .map((entry) => entry.name)
           .filter((url) => url.startsWith(window.location.origin + "/_next/"));
         const cache = await caches.open("glow-offline-scanner-v3");
-        const pageResponse = await fetch("/dashboard/ticket-validation", {
+        const route = studio ? "/studio/scan" : "/dashboard/ticket-validation";
+        const pageResponse = await fetch(route, {
           cache: "reload",
         });
         if (pageResponse.ok)
-          await cache.put("/dashboard/ticket-validation", pageResponse.clone());
+          await cache.put(route, pageResponse.clone());
         await Promise.allSettled(
           assets.map(async (url) => {
             const response = await fetch(url, { cache: "reload" });
@@ -296,7 +314,8 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       try {
         const response = await currentUser.getValidationEvents();
         if (cancelled) return;
-        const offlineEvents = await getOfflineValidationEvents(currentUser.properties.id).catch(() => []);
+        // A successful role check supersedes previously cached offline permissions.
+        const offlineEvents = studio ? [] : await getOfflineValidationEvents(currentUser.properties.id).catch(() => []);
         if (cancelled) return;
         const activeEvents = sortValidationEvents([...new Map([
           ...offlineEvents.map(event => ({ ...event, canManage: false })),
@@ -318,7 +337,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
         }
         const offlineEvents = await getOfflineValidationEvents(
           currentUser.properties.id,
-        );
+        ).catch(() => []);
         if (cancelled) return;
         const activeOfflineEvents = sortValidationEvents(offlineEvents.map(event => ({ ...event, canManage: false })));
         if (activeOfflineEvents.length) {
@@ -329,6 +348,10 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
               : "",
           );
         } else {
+          if (studio) {
+            setEvents([]);
+            setSelectedEventId("");
+          }
           setError(t("validation.eventsLoadFailed"));
         }
       } finally {
@@ -341,7 +364,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     return () => {
       cancelled = true;
     };
-  }, [user, reload]);
+  }, [user, reload, studio]);
 
   useEffect(() => {
     setStaff([]);
@@ -468,9 +491,15 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
       else if (scanError instanceof ApiError && [401, 403].includes(scanError.status)) {
         setError(t("scanner.sessionUnavailable"));
         setTotals(undefined);
+        if (studio) {
+          setEvents([]);
+          setSelectedEventId("");
+        }
         setReload(value => value + 1);
       } else if (scanError instanceof ApiError && [400, 404].includes(scanError.status)) {
-        setResult({ status: "invalid" });
+        const wrongEvent = scanError.status === 404 && typeof scanError.data === "object" && scanError.data &&
+          "code" in scanError.data && scanError.data.code === "TICKET_WRONG_EVENT";
+        setResult({ status: wrongEvent ? "wrong_event" : "invalid" });
       } else setError(labels.uncertain);
     } finally {
       admissionBusy.current = false;
@@ -604,12 +633,14 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId }: {
     eventHeading,
     events,
     eventsLoading,
+    setEventsLoading,
     i18n,
     isOnline,
     isOrganizer,
     latestScannerAccess,
     notice,
     offlineConflicts,
+    offlineConfirmed,
     offlinePendingCount,
     offlineSnapshot,
     prepareOffline,

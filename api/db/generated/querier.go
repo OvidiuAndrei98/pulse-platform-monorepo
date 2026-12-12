@@ -55,6 +55,7 @@ type Querier interface {
 	CountActiveOrganizerUpdates(ctx context.Context, organizerID pgtype.UUID) (int64, error)
 	CountCompletedOrdersForEvent(ctx context.Context, eventID pgtype.UUID) (int64, error)
 	CountEventOrders(ctx context.Context, eventID pgtype.UUID) (int64, error)
+	CountOnlineRejection(ctx context.Context, arg CountOnlineRejectionParams) error
 	CountUnreadNotifications(ctx context.Context, userID pgtype.UUID) (int64, error)
 	CreateBillingInvoiceForOrder(ctx context.Context, id pgtype.UUID) (BillingInvoices, error)
 	CreateBillingInvoiceRefundForOrder(ctx context.Context, orderID pgtype.UUID) (BillingInvoiceRefunds, error)
@@ -157,6 +158,9 @@ type Querier interface {
 	GetScannerAccessByTokenHash(ctx context.Context, tokenHash string) (GetScannerAccessByTokenHashRow, error)
 	GetStandardCommission(ctx context.Context) (PlatformCommissionSettings, error)
 	GetStripeEventVATRate(ctx context.Context, arg GetStripeEventVATRateParams) (string, error)
+	// One statement snapshot. All aggregates depend on the authorized edition.
+	// There are no joins from a customer, a message or a group into the output.
+	GetStudioOperations(ctx context.Context, arg GetStudioOperationsParams) ([]byte, error)
 	GetTicketByHash(ctx context.Context, validationHash string) (GetTicketByHashRow, error)
 	GetTicketTypeForUpdate(ctx context.Context, id pgtype.UUID) (TicketTypes, error)
 	GetTicketTypesForEvent(ctx context.Context, eventID pgtype.UUID) ([]TicketTypes, error)
@@ -286,6 +290,9 @@ type Querier interface {
 	ScheduleAllUnreferencedEventBannerAssets(ctx context.Context) (int64, error)
 	ScheduleEventBannerAssetDeletionIfUnreferenced(ctx context.Context, arg ScheduleEventBannerAssetDeletionIfUnreferencedParams) (int64, error)
 	SearchProfiles(ctx context.Context, arg SearchProfilesParams) ([]SearchProfilesRow, error)
+	// Exact counts, provider options and cursor page share one snapshot.
+	// Limit access at each source, before searching, counting or paginating.
+	SearchStudioDocuments(ctx context.Context, arg SearchStudioDocumentsParams) (SearchStudioDocumentsRow, error)
 	// Legacy queries retained until the old handlers can be removed in a dedicated cleanup.
 	SendFriendRequest(ctx context.Context, arg SendFriendRequestParams) error
 	SetEventStatus(ctx context.Context, arg SetEventStatusParams) error

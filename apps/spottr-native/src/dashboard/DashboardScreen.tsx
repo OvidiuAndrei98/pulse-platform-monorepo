@@ -54,6 +54,8 @@ const ScannerScreen = React.memo(Scanner);
 const WardrobeScreen = React.memo(Wardrobe);
 
 export type DashboardScreenProps = {
+  onDocuments?(collection?: "buyer" | "commission" | "promotion"): void;
+  onExitModule?(): void;
   onClose(): void;
   onSignIn?(): void;
   onExitEditorLink?(): void;
@@ -193,6 +195,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
   const selectTab = useStudioAction((value: string) => go(value, true));
   const finishEdit = () => {
     setEditorDirty(false);
+    if (props.onExitModule) return props.onExitModule();
     // Drop a direct editor URL so reopening the page cannot replay the form.
     if (props.onExitEditorLink) props.onExitEditorLink();
     else navigateTo("events", true);
@@ -215,6 +218,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
   const current = publicDocument || organizer ? section : "scanner";
   const studio = organizer && !props.standaloneScanner;
   const pop = useStudioAction(() => askToLeave(() => {
+    if (props.onExitModule && section === props.initialSection) return props.onExitModule();
     if (!studio) return props.onClose();
     if (!parent && !operationEvent) return;
     if (section === "edit" || section === "new") {
@@ -296,12 +300,12 @@ export function DashboardScreen(props: DashboardScreenProps) {
     const showHeader = !documentPage && !["overview","studio","events","event","edit","new","scanner","wardrobe"].includes(actualSection);
     return (
       <View style={{ flex: 1, minWidth: 0 }}>
-        {showHeader && (!desktop || (operating && parent === "event")) && (
+        {showHeader && (!desktop || !!props.onExitModule || (operating && parent === "event")) && (
           <DashboardHeader
             onAdmin={onAdmin}
             section={actualSection}
             creatingPromotion={actualSection === "promotions" && operationSelected}
-            canGoBack={!studio || !!parent || (visible && operationSelected)}
+            canGoBack={!studio || !!parent || !!props.onExitModule || (visible && operationSelected)}
             onNavigate={go}
             onBack={back}
             validator={!organizer}
@@ -424,7 +428,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
                 )
               ) : actualSection === "finance" ? (
                 <>
-                  <Finance />
+                  <Finance onDocuments={props.onDocuments} />
                   <StripeAccountPanel
                     profile={profile.data ?? undefined}
                     loading={profile.isPending}
@@ -437,7 +441,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
                   />
                 </>
               ) : actualSection === "invoicing" ? (
-                <Invoicing />
+                <Invoicing onDocuments={props.onDocuments} />
               ) : actualSection === "promotions" ? (
                 <Promotions
                   key={auth.user?.id}
@@ -511,7 +515,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
         flexDirection: desktop ? "row" : "column",
       }}
     >
-      {desktop && !publicDocument && (
+      {desktop && !publicDocument && !props.onExitModule && (
         <DashboardSidebar
           onAdmin={onAdmin}
           section={current}
@@ -523,7 +527,7 @@ export function DashboardScreen(props: DashboardScreenProps) {
       {Platform.OS === "ios" && studio && !desktop && !parent && isStudioTab(current) && !operationEvent
         ? <StudioScenes key={auth.user?.id} active={current} width={width}>{renderPage}</StudioScenes>
         : renderPage(current)}
-      {dock && <StudioDock section={current} onNavigate={selectTab} />}
+      {dock && !props.onExitModule && <StudioDock section={current} onNavigate={selectTab} />}
       <AppModal open={!!exitAction} title={copy("dashboardNav.unsavedTitle")} onClose={() => setExitAction(undefined)}
         footer={<>
           <ActionButton tone="secondary" title={copy("dashboardNav.keepEditing")} onPress={() => setExitAction(undefined)} />

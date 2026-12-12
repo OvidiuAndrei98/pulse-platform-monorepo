@@ -822,10 +822,10 @@ func (q *Queries) GetEventStatusForCheckoutUpdate(ctx context.Context, id pgtype
 
 const getInvitationForValidation = `-- name: GetInvitationForValidation :one
 SELECT i.id, i.label, COALESCE(tt.name, '') AS ticket_type,
-       i.validated_at, i.revoked_at, e.status AS event_status,e.end_time
+       i.validated_at, i.revoked_at, e.status AS event_status,e.end_time, e.title AS event_title
 FROM invitation_tickets i
 JOIN events e ON e.id=i.event_id
-LEFT JOIN ticket_types tt ON tt.id = i.ticket_type_id
+LEFT JOIN ticket_types tt ON tt.id = i.ticket_type_id AND tt.event_id = i.event_id
 WHERE i.event_id = $1 AND i.validation_hash = $2
 `
 
@@ -842,6 +842,7 @@ type GetInvitationForValidationRow struct {
 	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
 	EventStatus string             `json:"event_status"`
 	EndTime     pgtype.Timestamptz `json:"end_time"`
+	EventTitle  string             `json:"event_title"`
 }
 
 func (q *Queries) GetInvitationForValidation(ctx context.Context, arg GetInvitationForValidationParams) (GetInvitationForValidationRow, error) {
@@ -855,6 +856,7 @@ func (q *Queries) GetInvitationForValidation(ctx context.Context, arg GetInvitat
 		&i.RevokedAt,
 		&i.EventStatus,
 		&i.EndTime,
+		&i.EventTitle,
 	)
 	return i, err
 }
@@ -1306,9 +1308,12 @@ func (q *Queries) GetOrderItems(ctx context.Context, orderID pgtype.UUID) ([]Ord
 }
 
 const getScannerAccessByID = `-- name: GetScannerAccessByID :one
-SELECT id, event_id, label, starts_at, ends_at, revoked_at
-FROM event_scanner_access
-WHERE id = $1
+SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+       LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at,
+       (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
+FROM event_scanner_access a
+JOIN events e ON e.id = a.event_id
+WHERE a.id = $1
 `
 
 type GetScannerAccessByIDRow struct {
@@ -1318,6 +1323,7 @@ type GetScannerAccessByIDRow struct {
 	StartsAt  pgtype.Timestamptz `json:"starts_at"`
 	EndsAt    pgtype.Timestamptz `json:"ends_at"`
 	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
+	Eligible  bool               `json:"eligible"`
 }
 
 func (q *Queries) GetScannerAccessByID(ctx context.Context, id pgtype.UUID) (GetScannerAccessByIDRow, error) {
@@ -1330,12 +1336,15 @@ func (q *Queries) GetScannerAccessByID(ctx context.Context, id pgtype.UUID) (Get
 		&i.StartsAt,
 		&i.EndsAt,
 		&i.RevokedAt,
+		&i.Eligible,
 	)
 	return i, err
 }
 
 const getScannerAccessByTokenHash = `-- name: GetScannerAccessByTokenHash :one
-SELECT a.id, a.event_id, a.label, a.starts_at, a.ends_at, a.revoked_at, e.title AS event_title, e.location_name
+SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+       LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at, e.title AS event_title, e.location_name,
+       (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
 FROM event_scanner_access a
 JOIN events e ON e.id = a.event_id
 WHERE a.token_hash = $1
@@ -1350,6 +1359,7 @@ type GetScannerAccessByTokenHashRow struct {
 	RevokedAt    pgtype.Timestamptz `json:"revoked_at"`
 	EventTitle   string             `json:"event_title"`
 	LocationName string             `json:"location_name"`
+	Eligible     bool               `json:"eligible"`
 }
 
 func (q *Queries) GetScannerAccessByTokenHash(ctx context.Context, tokenHash string) (GetScannerAccessByTokenHashRow, error) {
@@ -1364,6 +1374,7 @@ func (q *Queries) GetScannerAccessByTokenHash(ctx context.Context, tokenHash str
 		&i.RevokedAt,
 		&i.EventTitle,
 		&i.LocationName,
+		&i.Eligible,
 	)
 	return i, err
 }
@@ -1850,39 +1861,29 @@ SELECT
     e.id AS event_id,
     e.title AS event_title,
     e.start_time,
-    COALESCE((
-        SELECT SUM(o.total_amount)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.status = 'completed'
-    ), 0)::bigint AS gross_revenue_ron,
-    COALESCE((
-        SELECT SUM(o.customer_ticketing_fee_bani)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.status = 'completed'
-    ), 0)::bigint AS customer_ticketing_fee_bani,
-    COALESCE((
-        SELECT SUM(o.platform_fee_bani - o.platform_fee_refunded_bani)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.status IN ('completed', 'refunded') AND o.platform_fee_status = 'earned'
-    ), 0)::bigint AS platform_fee_bani,
-    COALESCE((
-        SELECT SUM(o.invoice_service_fee_bani)::bigint FROM orders o
-        WHERE o.event_id=e.id AND o.status IN ('completed','refunded')
-          AND o.platform_fee_status='earned' AND o.invoice_service_fee_state IN ('held','earned','refund_pending')
-    ),0)::bigint AS invoice_service_fee_bani,
+    coalesce(sum(o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani)
+        FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS gross_collected_bani,
+    coalesce(sum(o.stripe_amount_refunded_bani) FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS refunded_bani,
+    (NOT coalesce(bool_or(o.status='refunded' AND
+        o.stripe_amount_refunded_bani <> o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani), false))::boolean AS refunds_known,
+    coalesce(sum(o.total_amount) FILTER (WHERE o.status='completed'), 0)::bigint AS gross_revenue_ron,
+    coalesce(sum(o.customer_ticketing_fee_bani) FILTER (WHERE o.status='completed'), 0)::bigint AS customer_ticketing_fee_bani,
+    coalesce(sum(o.platform_fee_bani - o.platform_fee_refunded_bani)
+        FILTER (WHERE o.status IN ('completed','refunded') AND o.platform_fee_status='earned'), 0)::bigint AS platform_fee_bani,
+    coalesce(sum(o.invoice_service_fee_bani)
+        FILTER (WHERE o.status IN ('completed','refunded') AND o.platform_fee_status='earned'
+            AND o.invoice_service_fee_state IN ('held','earned','refund_pending')), 0)::bigint AS invoice_service_fee_bani,
     COALESCE((
         SELECT COUNT(*)::bigint
         FROM tickets t
         JOIN orders o ON o.id = t.order_id
         WHERE o.event_id = e.id AND o.status = 'completed'
     ), 0)::bigint AS tickets_sold,
-    COALESCE((
-        SELECT COUNT(*)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.stripe_refund_needs_attention = TRUE
-    ), 0)::bigint AS refunds_needing_attention
+    count(*) FILTER (WHERE o.stripe_refund_needs_attention)::bigint AS refunds_needing_attention
 FROM events e
+LEFT JOIN orders o ON o.event_id=e.id
 WHERE e.organizer_id = $1
+GROUP BY e.id
 ORDER BY e.start_time DESC
 `
 
@@ -1890,6 +1891,9 @@ type ListOrganizerFinanceEventsRow struct {
 	EventID                  pgtype.UUID        `json:"event_id"`
 	EventTitle               string             `json:"event_title"`
 	StartTime                pgtype.Timestamptz `json:"start_time"`
+	GrossCollectedBani       int64              `json:"gross_collected_bani"`
+	RefundedBani             int64              `json:"refunded_bani"`
+	RefundsKnown             bool               `json:"refunds_known"`
 	GrossRevenueRon          int64              `json:"gross_revenue_ron"`
 	CustomerTicketingFeeBani int64              `json:"customer_ticketing_fee_bani"`
 	PlatformFeeBani          int64              `json:"platform_fee_bani"`
@@ -1911,6 +1915,9 @@ func (q *Queries) ListOrganizerFinanceEvents(ctx context.Context, organizerID pg
 			&i.EventID,
 			&i.EventTitle,
 			&i.StartTime,
+			&i.GrossCollectedBani,
+			&i.RefundedBani,
+			&i.RefundsKnown,
 			&i.GrossRevenueRon,
 			&i.CustomerTicketingFeeBani,
 			&i.PlatformFeeBani,
@@ -2325,6 +2332,7 @@ LEFT JOIN event_validation_staff staff
        ON staff.event_id = e.id AND staff.user_id = $1
 WHERE (e.organizer_id = $1 OR staff.user_id IS NOT NULL)
   AND e.status = 'published'
+  AND e.external_ticket_url IS NULL
   AND e.end_time > NOW()
 ORDER BY e.start_time DESC
 `

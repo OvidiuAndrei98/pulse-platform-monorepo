@@ -1,0 +1,72 @@
+@font-face {
+  font-family: "Studio Anton";
+  src: url("/fonts/Anton-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+.page {
+  --studio-muted: #b1b1bd;
+  --studio-pink: #ff0045;
+  color: #fbfbfc;
+  display: flex;
+  flex-direction: column;
+  margin-inline: auto;
+  max-width: 1032px;
+  min-height: calc(100dvh - 64px);
+  padding: 0 20px max(24px, var(--native-safe-bottom, 0px));
+  letter-spacing: -.025em;
+}
+.page h1 { font-size: 37px; letter-spacing: -.055em; display: none; }
+.page h2 { font-size: 20px; letter-spacing: -.04em; font-weight: 700; margin-block: 50px 34px; }
+.page header { margin-bottom: 20px; }
+.page p { color: var(--studio-muted); font-size: 14px; }
+.page > p { margin-block: 30px; }
+.page > button { cursor: pointer; }
+.page > button strong { font-size: 14px; font-weight: 600; max-width: 32%; }
+.cover {
+  display: grid;
+  align-content: end;
+  position: relative;
+  isolation: isolate;
+  background: #21212b;
+  border: 1px solid #ffffff14;
+  min-height: 274px;
+  border-radius: 21px;
+  padding: 14px 15px;
+  gap: 10px;
+  overflow: hidden;
+  margin-bottom: 19px;
+}
+.cover img, .cover::after {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.cover::after { content: ""; z-index: -1; background: linear-gradient(0deg,#070709d9,transparent); }
+.cover h3 { font: 400 48px/1.23 "Studio Anton", sans-serif; text-transform: uppercase; overflow-wrap: anywhere; min-width: 0; }
+.cover p { color: #fbfbfc; }
+.viewOrder {
+  display: flex;
+  gap: 9px;
+  justify-content: center;
+  align-items: center;
+  margin-top: auto;
+  min-height: 54px;
+  border-radius: 28px;
+  font-weight: 600;
+  background: #24242a;
+}
+@media (min-width: 1024px) {
+  .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
+  .page h1 { display: block; font-weight: 700; }
+  .page h2 { font-size: 22px; }
+  .cover { padding: 20px 23px; gap: 21px; }
+  .cover h3 { font-size: 69px; }
+}
+@media (min-width: 1024px) and (max-width: 1280px) {
+  .page { padding-top: 24px; }
+  .page h2 { margin-block: 36px 25px; }
+  .cover { min-height: 237px; }
+}

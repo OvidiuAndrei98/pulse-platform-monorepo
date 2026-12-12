@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -123,13 +124,170 @@ func TestTicketRegistryIntegration(t *testing.T) {
 		if status == 200 {
 			var body ticketRegistryResponse
 			if json.Unmarshal(w.Body.Bytes(), &body) != nil || body.Tickets == nil || len(body.Tickets) != 0 ||
-				body.NextCursor != "" || body.TotalTickets != tickets || body.TotalScanned != scanned {
+				body.NextCursor != "" || body.TotalTickets != tickets || body.TotalScanned != scanned || body.TicketTypes != nil {
 				t.Fatal("wrong counters or unexpected roster data")
 			}
 		}
 	}
 	totals(owner, 200, 3, 0)
 	totals(holder, 403, 0, 0)
+	t.Run("temporary access follows current edition hours and revocation", func(t *testing.T) {
+		key, _, err := auth.GenerateSecureToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("JWT_SECRET", key)
+		target := makeEvent()
+		defer pool.Exec(ctx, "DELETE FROM events WHERE id=$1", target)
+		now := time.Now().UTC().Truncate(time.Second)
+		start, end := now.Add(-time.Hour), now.Add(time.Hour)
+		setHours := func(from, to time.Time) {
+			run("UPDATE events SET start_time=$2,end_time=$3 WHERE id=$1", target, from, to)
+		}
+		setHours(start, end)
+		issue := func(actor string, from, to time.Time, want int) CreateScannerAccessResponse {
+			t.Helper()
+			w := call(h.HandleCreateScannerAccess, actor, target, map[string]any{"label": "Poartă", "startsAt": from, "endsAt": to})
+			var data CreateScannerAccessResponse
+			if w.Code != want || (want == 201 && (json.Unmarshal(w.Body.Bytes(), &data) != nil || w.Header().Get("Cache-Control") != "no-store")) {
+				t.Fatalf("issue access got %d want %d", w.Code, want)
+			}
+			return data
+		}
+		issue(holder, start, end, 403)
+		issue(owner, start, now.Add(-time.Minute), 400)
+		issue(owner, start.Add(-time.Second), end, 400)
+		issue(owner, start, end.Add(time.Second), 400)
+		link := issue(owner, start, end, 201)
+		parsed, err := url.Parse(link.URL)
+		if err != nil || parsed.Query().Get("token") == "" {
+			t.Fatal("missing temporary link")
+		}
+		open := func(want int) ScannerSessionResponse {
+			t.Helper()
+			w := call(h.HandleCreateScannerSession, "", target, map[string]any{"token": parsed.Query().Get("token")})
+			var data ScannerSessionResponse
+			if w.Code != want || (want == 200 && (json.Unmarshal(w.Body.Bytes(), &data) != nil || w.Header().Get("Cache-Control") != "no-store")) {
+				t.Fatalf("temporary session got %d want %d", w.Code, want)
+			}
+			return data
+		}
+		session := open(200)
+		if session.ExpiresAt != link.EndsAt {
+			t.Fatal("session does not end at access deadline")
+		}
+		validate := func(want int) {
+			t.Helper()
+			w := call(func(w http.ResponseWriter, r *http.Request) {
+				r.Header.Set("Authorization", "Bearer "+session.SessionToken)
+				auth.ScannerAuthMiddleware(http.HandlerFunc(h.HandleQuickValidateTicket)).ServeHTTP(w, r)
+			}, "", target, map[string]any{"validationHash": strings.Repeat("0", 64)})
+			if w.Code != want {
+				t.Fatalf("temporary validate got %d want %d", w.Code, want)
+			}
+		}
+		validate(404) // Authorized session, unknown QR.
+		setHours(now.Add(time.Minute), end)
+		open(403)
+		validate(403)
+		setHours(start, now.Add(-time.Minute))
+		open(403)
+		validate(403)
+		setHours(start, now.Add(10*time.Minute))
+		if open(200).ExpiresAt != now.Add(10*time.Minute).Format(time.RFC3339) {
+			t.Fatal("temporary session outlives shortened event")
+		}
+		run("UPDATE events SET status='cancel_pending' WHERE id=$1", target)
+		issue(owner, start, end, 409)
+		open(403)
+		validate(403)
+		run("UPDATE events SET status='published' WHERE id=$1", target)
+		w := call(func(w http.ResponseWriter, r *http.Request) {
+			chi.RouteContext(r.Context()).URLParams.Add("accessId", link.ID)
+			h.HandleRevokeScannerAccess(w, r)
+		}, owner, target, nil)
+		if w.Code != 204 {
+			t.Fatal("could not revoke temporary link")
+		}
+		open(403)
+		validate(403)
+	})
+	t.Run("invitation batch boundaries and revocation", func(t *testing.T) {
+		target := makeEvent()
+		defer pool.Exec(ctx, "DELETE FROM events WHERE id=$1", target)
+		tierID := one(`INSERT INTO ticket_types(event_id,name,price_ron,capacity,start_sales,end_sales)
+			VALUES($1,'General',0,200,now(),now()+interval '1 day') RETURNING id::text`, target)
+		create := func(actor, tier string, quantity any, want int) []map[string]any {
+			t.Helper()
+			input := map[string]any{"label": "Friends", "ticketTypeId": tier}
+			if quantity != nil {
+				input["quantity"] = quantity
+			}
+			w := call(h.HandleCreateInvitation, actor, target, input)
+			var result []map[string]any
+			if w.Code != want || (want == 201 && json.Unmarshal(w.Body.Bytes(), &result) != nil) {
+				t.Fatalf("batch size %v got %d want %d", quantity, w.Code, want)
+			}
+			return result
+		}
+		create(holder, tierID, 1, 403)
+		create(owner, tier, 1, 400)
+		for _, invalid := range []any{-1, 0, 1.5, 101} {
+			create(owner, tierID, invalid, 400)
+		}
+		single := create(owner, tierID, nil, 201)
+		batch := create(owner, tierID, 100, 201)
+		if len(single) != 1 || len(batch) != 100 || single[0]["batchId"] == batch[0]["batchId"] {
+			t.Fatal("unexpected invitation grouping")
+		}
+		keys := map[string]bool{}
+		for i, item := range batch {
+			hash, _ := item["validationHash"].(string)
+			if _, ok := parseValidationHash(hash); !ok || keys[hash] || item["batchId"] != batch[0]["batchId"] || item["batchIndex"] != float64(i+1) {
+				t.Fatal("invalid or duplicate batch key")
+			}
+			keys[hash] = true
+		}
+		revoke := func(index int, want int) {
+			t.Helper()
+			w := call(func(w http.ResponseWriter, r *http.Request) {
+				chi.RouteContext(r.Context()).URLParams.Add("invitationId", batch[index]["id"].(string))
+				h.HandleRevokeInvitation(w, r)
+			}, owner, target, nil)
+			if w.Code != want {
+				t.Fatalf("revoke got %d want %d", w.Code, want)
+			}
+		}
+		revoke(0, 204)
+		revoke(0, 409)
+		run("UPDATE invitation_tickets SET validated_at=now() WHERE id=$1", batch[1]["id"])
+		revoke(1, 409)
+	})
+	t.Run("a QR from another edition is rejected without leaking its details", func(t *testing.T) {
+		target := makeEvent()
+		defer pool.Exec(ctx, `DELETE FROM events WHERE id=$1`, target)
+		payload := map[string]any{"validationHash": hash}
+		w := call(h.HandleValidateTicket, owner, target, payload)
+		var errorBody map[string]string
+		if w.Code != 404 || json.Unmarshal(w.Body.Bytes(), &errorBody) != nil ||
+			errorBody["code"] != "TICKET_WRONG_EVENT" || errorBody["error"] == "" || len(errorBody) != 2 {
+			t.Fatal("wrong edition classification missing or private fields returned")
+		}
+		for _, private := range []string{hash, event, a, holder, "VIP", "Registry QA"} {
+			if strings.Contains(w.Body.String(), private) {
+				t.Fatal("wrong edition exposed ticket data")
+			}
+		}
+		if denied := call(h.HandleValidateTicket, staff, target, payload); denied.Code != 403 ||
+			strings.Contains(denied.Body.String(), "TICKET_WRONG_EVENT") {
+			t.Fatal("an unassigned scanner received a ticket verdict")
+		}
+		unknown := call(h.HandleValidateTicket, owner, target, map[string]any{"validationHash": strings.Repeat("0", 64)})
+		if unknown.Code != 404 || strings.Contains(unknown.Body.String(), "TICKET_WRONG_EVENT") {
+			t.Fatal("unknown QR classified as a different edition")
+		}
+		totals(owner, 200, 3, 0)
+	})
 	t.Run("one admission on the same edition", func(t *testing.T) {
 		read := func(query string, totalsOnly bool, want, scanned int) ticketRegistryResponse {
 			t.Helper()
@@ -151,7 +309,7 @@ func TestTicketRegistryIntegration(t *testing.T) {
 			return body
 		}
 		read("", true, 0, 0)
-		if len(read("", false, 0, 0).Tickets) != 0 {
+		if page := read("", false, 0, 0); len(page.Tickets) != 0 || page.TicketTypes == nil || len(*page.TicketTypes) != 0 {
 			t.Fatal("wrong edition returned")
 		}
 		tierID := one(`INSERT INTO ticket_types(event_id,name,price_ron,capacity,tickets_sold,start_sales,end_sales) VALUES($1,'General',50,10,1,now(),now()+interval '1 day') RETURNING id::text`, other)
@@ -229,14 +387,61 @@ func TestTicketRegistryIntegration(t *testing.T) {
 	if counts["valid"] != 1 || counts["already_validated"] != 1 || search("", "").TotalScanned != 1 {
 		t.Fatal("admission was not atomic")
 	}
+	checkRejections := func(edition string, duplicates, refusals int) {
+		t.Helper()
+		var gotDuplicates, gotRefusals int
+		if err := pool.QueryRow(ctx, `SELECT duplicates,refusals FROM event_scan_rejections WHERE event_id=$1`, edition).Scan(&gotDuplicates, &gotRefusals); err != nil ||
+			gotDuplicates != duplicates || gotRefusals != refusals {
+			t.Fatalf("rejected scans for edition: duplicates %d, refusals %d, error %v", gotDuplicates, gotRefusals, err)
+		}
+	}
+	checkRejections(event, 1, 1)
+	checkRejections(other, 0, 1)
 	invite := one(`INSERT INTO invitation_tickets(event_id,created_by,label,validation_hash)
 	 VALUES($1,$2,'Guest QA',md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text)) RETURNING validation_hash`, event, owner)
-	if w := call(h.HandleValidateTicket, staff, event, map[string]any{"validationHash": invite}); w.Code != 200 {
-		t.Fatal("invitation QR failed")
+	var invited TicketValidationResponse
+	if w := call(h.HandleValidateTicket, staff, event, map[string]any{"validationHash": invite}); w.Code != 200 ||
+		json.Unmarshal(w.Body.Bytes(), &invited) != nil || invited.Status != "valid" || invited.EventTitle != "Registry QA" {
+		t.Fatal("missing invitation QR result or edition title")
 	}
 	if page := search("guest", ""); page.TotalScanned != 2 || len(page.Tickets) != 1 || page.Tickets[0].ValidatedAt == "" {
 		t.Fatal("missing invitation admission")
 	}
+	t.Run("filters apply before cursor pagination and preserve event totals", func(t *testing.T) {
+		run(`INSERT INTO ticket_types(event_id,name,price_ron,capacity,tickets_sold,start_sales,end_sales) VALUES($1,'Unissued',50,10,0,now(),now()+interval '1 day')`, event)
+		for _, invalid := range []map[string]any{{"kind": "other"}, {"status": "maybe"}, {"source": "other"}, {"ticketTypeId": "invalid"}} {
+			if call(h.HandleSearchValidationTickets, staff, event, invalid).Code != 400 {
+				t.Fatal("accepted invalid roster criteria")
+			}
+		}
+		filtered := func(params map[string]any, matches int) ticketRegistryResponse {
+			t.Helper()
+			w := call(h.HandleSearchValidationTickets, staff, event, params)
+			var page ticketRegistryResponse
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.TotalScanned != 2 || page.TotalTickets != 4 ||
+				page.MatchedTickets == nil || *page.MatchedTickets != matches {
+				t.Fatalf("wrong filtered count for %v, status %d", params, w.Code)
+			}
+			if page.TicketTypes == nil || len(*page.TicketTypes) != 1 || (*page.TicketTypes)[0] != (ticketRegistryType{ID: tier, Name: "VIP"}) {
+				t.Fatal("filter choices must include only the selected edition's eligible types even on an empty page")
+			}
+			return page
+		}
+		first := filtered(map[string]any{"kind": "ticket", "ticketTypeId": tier, "status": "unused", "limit": 1}, 2)
+		if len(first.Tickets) != 1 || first.Tickets[0].Source != "" || first.Tickets[0].TicketTypeID != tier || first.NextCursor == "" {
+			t.Fatal("unscanned roster did not return a continuation")
+		}
+		second := filtered(map[string]any{"kind": "ticket", "ticketTypeId": tier, "status": "unused", "limit": 1, "cursor": first.NextCursor}, 2)
+		if len(second.Tickets) != 1 || first.Tickets[0].TicketID == second.Tickets[0].TicketID || second.NextCursor != "" {
+			t.Fatal("filtered pagination repeated or omitted an entry")
+		}
+		guest := filtered(map[string]any{"kind": "invitation", "query": "  GUest   QA  ", "source": "online", "status": "checked_in"}, 1)
+		if len(guest.Tickets) != 1 || guest.Tickets[0].Kind != "invitation" || guest.Tickets[0].Source != "online" {
+			t.Fatal("combined invitation filters ignored")
+		}
+		filtered(map[string]any{"kind": "ticket", "source": "online", "status": "unused"}, 0)
+		filtered(map[string]any{"kind": "invitation", "ticketTypeId": tier}, 0)
+	})
 	w := call(h.HandleListValidationScans, staff, event, nil)
 	var history ValidationScanHistoryResponse
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &history) != nil || history.TotalScans != 2 {
@@ -248,11 +453,16 @@ func TestTicketRegistryIntegration(t *testing.T) {
 		}
 	}
 	totals(staff, 200, 4, 2)
+	if w := call(h.HandleValidateTicket, staff, event, map[string]any{"validationHash": invite}); w.Code != http.StatusOK {
+		t.Fatal("repeated invitation request failed")
+	}
+	checkRejections(event, 2, 1)
 	run(`DELETE FROM event_validation_staff WHERE event_id=$1 AND user_id=$2`, event, staff)
 	totals(staff, 403, 0, 0)
 	if manual(staff, event, refund).Code != 403 || call(h.HandleSearchValidationTickets, staff, event, map[string]any{}).Code != 403 {
 		t.Fatal("access retained after removal")
 	}
+	checkRejections(event, 2, 1)
 	run(`UPDATE orders SET stripe_refund_needs_attention=true WHERE id=$1`, order)
 	totals(owner, 200, 1, 1)
 	if manual(owner, event, refund).Code != 404 {

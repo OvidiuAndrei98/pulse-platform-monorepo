@@ -1,0 +1,150 @@
+.page {
+  --studio-muted: #b1b1bd;
+  --studio-pink: #ff0045;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 64px);
+  max-width: 1032px;
+  margin-inline: auto;
+  padding: 0 20px max(24px, var(--native-safe-bottom, 0px));
+  color: #fbfbfc;
+  letter-spacing: -.025em;
+}
+.page > header, .activity button, .primary, .back, .sales button, .money > div, .metrics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.page > header {
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.page > header button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #222226;
+  border: 1px solid #ffffff3d;
+}
+.page > header h1 { font-size: 23px; font-weight: 700; letter-spacing: -.045em; }
+.page > header p, .activity small, .sales small, .metrics p, .refunds > p, .page > p {
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--studio-muted);
+}
+.page > header p { margin-top: 3px; }
+.page > h2, .sales h2, .refunds h2 { font-size: 20px; letter-spacing: -.045em; font-weight: 700; margin-block: 24px 23px; }
+.page > p { margin-block: 24px; }
+.page button { cursor: pointer; min-height: 44px; }
+.money, .activity, .more, .metrics {
+  background: #19191d;
+  border: 1px solid #ffffff14;
+  border-radius: 19px;
+  overflow: hidden;
+}
+.money {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  padding: 19px;
+  gap: 8px;
+  min-height: 267px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(110deg, #211b25, #2b1f29, #60182d);
+}
+.money::before {
+  content: "";
+  width: 272px;
+  height: 272px;
+  pointer-events: none;
+  border-radius: 100%;
+  position: absolute;
+  right: -112px;
+  top: -170px;
+  background: repeating-radial-gradient(circle, transparent 0 11px, #ffffff17 11px 12px);
+}
+.money h2 { font-size: 42px; letter-spacing: -.05em; font-weight: 700; line-height: 1.15; }
+.money small { font-size: 16px; letter-spacing: normal; }
+.money > div { justify-content: space-between; }
+.money > p { color: #ebe0e7; font-size: 14px; }
+.money strong { font-weight: 600; }
+.money .bar { background: #f786ab; border-radius: 8px; margin-block: 4px; }
+.bar span { display: block; height: 8px; background: var(--studio-pink); border-radius: 8px; }
+.money[data-compact=true] { min-height: 0; margin-bottom: 20px; }
+.money[data-compact=true] h2 { font-size: 25px; }
+.activity { padding-inline: 16px; margin-bottom: 26px; }
+.activity button, .sales button {
+  width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 68px;
+  text-align: left;
+  padding-block: 8px;
+}
+.activity button + button { border-top: 1px solid #ffffff17; }
+.activity svg, .sales svg { flex: none; color: var(--studio-muted); }
+.activity svg:first-child, .sales svg:first-child { color: var(--studio-pink); }
+.activity button:nth-child(2) svg:first-child { color: #ffc384; }
+.activity button:last-child svg:first-child { color: #79ebc8; }
+.activity button span, .sales button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.activity button small, .sales button strong { max-width: 32%; font-size: 14px; font-weight: 500; }
+.page .primary, .page .back {
+  justify-content: center;
+  margin-top: auto;
+  min-height: 54px;
+  border-radius: 28px;
+  padding: 9px 16px;
+  font-weight: 600;
+  gap: 8px;
+  background: #24242a;
+}
+.page .primary { color: #08080b; background: #f7f7fa; }
+.refunds, .sales { margin-block: 48px 26px; }
+.refunds { margin-top: 58px; }
+.refunds > p { margin-top: 57px; }
+.sales h2, .refunds h2 { margin-block: 0 28px; }
+.page .refundRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 15px;
+  width: 100%;
+  min-height: 102px;
+  padding-block: 8px;
+  border-bottom: 1px solid #ffffff17;
+}
+.refundRow > svg { flex: none; color: var(--studio-muted); }
+.refundRow > svg:first-child { width: 42px; height: 46px; padding: 11px; color: var(--studio-pink); background: #1c1c21; border-radius: 13px; }
+.refundRow span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.refundRow small { display: block; margin-top: 7px; color: var(--studio-muted); font-weight: 500; font-size: 13.5px; }
+.refundRow strong { max-width: 35%; font-size: 13.5px; font-weight: 500; color: #ffc384; }
+.sales img { width: 72px; height: 96px; border-radius: 15px; object-fit: cover; }
+.sales small { display: block; margin-top: 8px; font-weight: 500; }
+.sales .more { padding-inline: 16px; margin-top: 8px; }
+.metrics { margin-top: 30px; min-height: 120px; padding: 16px; flex-wrap: wrap; }
+.metrics p { flex: 1 1 25%; }
+.metrics strong { display: block; color: white; font-size: 25px; margin-top: 12px; }
+@media (max-width: 1023px) {
+  [data-testid="dashboard-header"] ~ .page > header h1[data-overview=true] { display: none; }
+}
+@media (min-width: 1024px) {
+  .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
+  .page > header h1 { font-size: 37px; }
+  .sales img { width: 120px; height: 99px; }
+  .metrics strong { font-size: 33px; }
+}
+@media (min-width: 1024px) and (max-width: 1280px) {
+  .page { padding-top: 24px; }
+  .page > h2 { margin-block: 18px 12px; }
+  .money { min-height: 228px; gap: 3px; }
+  .activity button { min-height: 59px; }
+  .page .refundRow { min-height: 88px; }
+  .sales img { height: 84px; }
+  .metrics { min-height: 104px; }
+}

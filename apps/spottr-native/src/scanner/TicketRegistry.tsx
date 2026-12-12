@@ -11,6 +11,7 @@ import { Feedback, webListScrollProps } from "../ui/common";
 import { scannerApi } from "./runtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { registryProblem, scannerTotalsKey, type RegistryPage } from "./data";
+import type { RegistryFilters } from "./data";
 
 export function TicketRegistry({
   eventId,
@@ -19,6 +20,8 @@ export function TicketRegistry({
   token,
   active,
   query,
+  filters,
+  onResult,
 }: {
   eventId: string;
   userId: string;
@@ -26,6 +29,8 @@ export function TicketRegistry({
   token: string;
   active: boolean;
   query: string;
+  filters?: RegistryFilters;
+  onResult?: (page: RegistryPage | undefined) => void;
 }) {
   const { language, copy } = usePreferences();
   const labels = scannerLabels(language === "ro");
@@ -60,17 +65,19 @@ export function TicketRegistry({
     const timer = setTimeout(
       async () => {
         try {
-          const response = await scannerApi.registry(eventId, token, query.trim(), cursor, controller.signal);
+          const response = await scannerApi.registry(eventId, token, query.trim(), cursor, controller.signal, 30, filters);
           if (controller.signal.aborted) return;
           const { totalScanned, totalTickets } = response;
           client.setQueryData(scannerTotalsKey(userId, eventId), { totalScanned, totalTickets });
           onTotals({ totalScanned, totalTickets });
+          onResult?.(response);
           setPage((previous) => cursor && previous
             ? { ...response, tickets: [...previous.tickets, ...response.tickets] }
             : response);
         } catch (error) {
           if (!controller.signal.aborted) {
             const problem = registryProblem(error, language === "ro");
+            onResult?.(undefined);
             if (problem.denied) onTotals(null);
             setFailure(problem);
             setPage(undefined);
@@ -85,11 +92,11 @@ export function TicketRegistry({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [client, userId, eventId, token, query, cursor, active, retry, language, onTotals]);
+  }, [client, userId, eventId, token, query, cursor, active, retry, language, onTotals, filters, onResult]);
 
   if (!active) return <Feedback title={copy("validation.historyOffline")} />;
   return (
-    <View style={{ flex: 1, paddingHorizontal: 20 }}>
+    <View style={{ flex: 1, paddingHorizontal: filters ? 0 : 20 }}>
       {failure ? (
         <Feedback
           title={failure.title}
@@ -109,6 +116,8 @@ export function TicketRegistry({
           testID="scanner-roster-list"
           contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
           ListHeaderComponent={
+            filters ? page.matchedTickets != null && page.matchedTickets !== page.totalTickets ?
+              <Text style={s.muted}>{copy("studioFlow.regTotal", {count:page.matchedTickets})}</Text> : undefined :
             <View style={s.header}>
               <Text style={[s.title, { fontSize: 18 }]}>{labels.all}</Text>
               <Text style={s.muted}>

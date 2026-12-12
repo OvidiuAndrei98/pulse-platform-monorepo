@@ -124,39 +124,29 @@ SELECT
     e.id AS event_id,
     e.title AS event_title,
     e.start_time,
-    COALESCE((
-        SELECT SUM(o.total_amount)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.status = 'completed'
-    ), 0)::bigint AS gross_revenue_ron,
-    COALESCE((
-        SELECT SUM(o.customer_ticketing_fee_bani)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.status = 'completed'
-    ), 0)::bigint AS customer_ticketing_fee_bani,
-    COALESCE((
-        SELECT SUM(o.platform_fee_bani - o.platform_fee_refunded_bani)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.status IN ('completed', 'refunded') AND o.platform_fee_status = 'earned'
-    ), 0)::bigint AS platform_fee_bani,
-    COALESCE((
-        SELECT SUM(o.invoice_service_fee_bani)::bigint FROM orders o
-        WHERE o.event_id=e.id AND o.status IN ('completed','refunded')
-          AND o.platform_fee_status='earned' AND o.invoice_service_fee_state IN ('held','earned','refund_pending')
-    ),0)::bigint AS invoice_service_fee_bani,
+    coalesce(sum(o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani)
+        FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS gross_collected_bani,
+    coalesce(sum(o.stripe_amount_refunded_bani) FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS refunded_bani,
+    (NOT coalesce(bool_or(o.status='refunded' AND
+        o.stripe_amount_refunded_bani <> o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani), false))::boolean AS refunds_known,
+    coalesce(sum(o.total_amount) FILTER (WHERE o.status='completed'), 0)::bigint AS gross_revenue_ron,
+    coalesce(sum(o.customer_ticketing_fee_bani) FILTER (WHERE o.status='completed'), 0)::bigint AS customer_ticketing_fee_bani,
+    coalesce(sum(o.platform_fee_bani - o.platform_fee_refunded_bani)
+        FILTER (WHERE o.status IN ('completed','refunded') AND o.platform_fee_status='earned'), 0)::bigint AS platform_fee_bani,
+    coalesce(sum(o.invoice_service_fee_bani)
+        FILTER (WHERE o.status IN ('completed','refunded') AND o.platform_fee_status='earned'
+            AND o.invoice_service_fee_state IN ('held','earned','refund_pending')), 0)::bigint AS invoice_service_fee_bani,
     COALESCE((
         SELECT COUNT(*)::bigint
         FROM tickets t
         JOIN orders o ON o.id = t.order_id
         WHERE o.event_id = e.id AND o.status = 'completed'
     ), 0)::bigint AS tickets_sold,
-    COALESCE((
-        SELECT COUNT(*)::bigint
-        FROM orders o
-        WHERE o.event_id = e.id AND o.stripe_refund_needs_attention = TRUE
-    ), 0)::bigint AS refunds_needing_attention
+    count(*) FILTER (WHERE o.stripe_refund_needs_attention)::bigint AS refunds_needing_attention
 FROM events e
+LEFT JOIN orders o ON o.event_id=e.id
 WHERE e.organizer_id = $1
+GROUP BY e.id
 ORDER BY e.start_time DESC;
 
 -- name: UpdateOrderCheckoutSession :exec
@@ -338,6 +328,7 @@ LEFT JOIN event_validation_staff staff
        ON staff.event_id = e.id AND staff.user_id = $1
 WHERE (e.organizer_id = $1 OR staff.user_id IS NOT NULL)
   AND e.status = 'published'
+  AND e.external_ticket_url IS NULL
   AND e.end_time > NOW()
 ORDER BY e.start_time DESC;
 
@@ -376,15 +367,20 @@ WHERE event_id = $1
 ORDER BY created_at DESC;
 
 -- name: GetScannerAccessByTokenHash :one
-SELECT a.id, a.event_id, a.label, a.starts_at, a.ends_at, a.revoked_at, e.title AS event_title, e.location_name
+SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+       LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at, e.title AS event_title, e.location_name,
+       (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
 FROM event_scanner_access a
 JOIN events e ON e.id = a.event_id
 WHERE a.token_hash = $1;
 
 -- name: GetScannerAccessByID :one
-SELECT id, event_id, label, starts_at, ends_at, revoked_at
-FROM event_scanner_access
-WHERE id = $1;
+SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+       LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at,
+       (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
+FROM event_scanner_access a
+JOIN events e ON e.id = a.event_id
+WHERE a.id = $1;
 
 -- name: RevokeScannerAccess :exec
 UPDATE event_scanner_access
@@ -565,10 +561,10 @@ ORDER BY o.created_at DESC;
 
 -- name: GetInvitationForValidation :one
 SELECT i.id, i.label, COALESCE(tt.name, '') AS ticket_type,
-       i.validated_at, i.revoked_at, e.status AS event_status,e.end_time
+       i.validated_at, i.revoked_at, e.status AS event_status,e.end_time, e.title AS event_title
 FROM invitation_tickets i
 JOIN events e ON e.id=i.event_id
-LEFT JOIN ticket_types tt ON tt.id = i.ticket_type_id
+LEFT JOIN ticket_types tt ON tt.id = i.ticket_type_id AND tt.event_id = i.event_id
 WHERE i.event_id = $1 AND i.validation_hash = $2;
 
 -- name: MarkInvitationValidated :one

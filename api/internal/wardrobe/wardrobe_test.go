@@ -268,6 +268,40 @@ func TestAutomaticAllocationConcurrencyAndRetry(t *testing.T) {
 		t.Fatal("cancel did not free first slot")
 	}
 }
+func TestMixedPickupKeepsTheSamePlaceForTheSecondCoat(t *testing.T) {
+	f := seed(t)
+	reserve := f.reserve(f.customer)
+	reserve.Items = Items{Coat: 2, Backpack: 1}
+	d := f.cmd(t, f.staff, reserve, 200)
+	number := d.Number
+	d = f.cmd(t, f.staff, Command{Action: "store", DepositID: d.ID, Revision: d.Revision}, 200)
+
+	for i, items := range []Items{{Coat: 1, Backpack: 1}, {Coat: 1}} {
+		before := d.Remaining
+		d = f.cmd(t, f.staff, Command{Action: "request-pickup", DepositID: d.ID, Revision: d.Revision, Items: items}, 200)
+		if d.PickupItems != items || d.Number != number {
+			t.Fatalf("pickup %d changed the items or the storage place", i+1)
+		}
+		response := f.request(f.customer, "POST", "/mine/"+d.ID+"/confirm", map[string]any{
+			"pickupId": d.PickupID, "approve": true,
+		})
+		if response.Code != 200 {
+			t.Fatalf("approval failed with HTTP %d", response.Code)
+		}
+		d = f.get(t, d.ID)
+		if !d.PickupApproved || d.Status != "stored" || d.Remaining != before {
+			t.Fatal("customer approval must not release any items")
+		}
+		d = f.cmd(t, f.staff, Command{Action: "return", DepositID: d.ID, Revision: d.Revision, PickupID: d.PickupID}, 200)
+		if i == 0 && (d.Status != "stored" || d.Number != number || d.Remaining != (Items{Coat: 1})) {
+			t.Fatal("the second coat must remain in the original place")
+		}
+	}
+	if d.Status != "returned" || d.Remaining != (Items{}) {
+		t.Fatal("the last handover must end custody")
+	}
+}
+
 func TestCustodyApprovalPartialReturnAndIsolation(t *testing.T) {
 	f := seed(t)
 	assertStock := func(wantItems, wantOccupied int) {

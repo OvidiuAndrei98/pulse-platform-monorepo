@@ -19,6 +19,11 @@ import (
 )
 
 func TestScanHistoryPageValidation(t *testing.T) {
+	for _, query := range []string{"from=missing", "until=", "from=2026-10-10T09:00:00Z&until=2026-10-10T09:00:00Z", "kind=invalid", "source=invalid", "ticketTypeId=no"} {
+		if _, ok := parseHistoryFilters(httptest.NewRequest("GET", "/?"+query, nil).URL.Query()); ok {
+			t.Errorf("accepted %s", query)
+		}
+	}
 	for _, query := range []string{"scope=other", "limit=0", "limit=101", "limit=-1", "limit=no", "cursor=", "cursor=broken", "cursor=" + base64.RawURLEncoding.EncodeToString([]byte(`{"id":"wrong","at":"2026-10-14T10:00:00Z"}`))} {
 		if _, _, _, err := parseScanHistoryPage(httptest.NewRequest("GET", "/?"+query, nil)); err == nil {
 			t.Errorf("accepted %s", query)
@@ -151,6 +156,15 @@ func TestScanHistoryIntegration(t *testing.T) {
 	_, mine := request(staff, event, "scope=mine&userId="+owner, false)
 	if mine.TotalScans != 18 || len(mine.Scans) != 18 {
 		t.Fatalf("wrong personal total: %#v", mine)
+	}
+	_, mineFiltered := request(staff, event, "scope=mine&source=online&kind=ticket&ticketTypeId="+tier+"&from=2026-10-14T01:00:00.123456Z&until=2026-10-14T01:00:01Z&limit=5", false)
+	if mineFiltered.TotalScans != 18 || len(mineFiltered.Scans) != 5 || mineFiltered.NextCursor == "" || mineFiltered.Scans[0].Source != "online" || mineFiltered.Scans[0].TicketTypeID != tier {
+		t.Fatal("combined scan filters or pagination changed the personal scope")
+	}
+	for _, query := range []string{"kind=invitation", "source=offline", "ticketTypeId=" + event, "until=2026-10-14T01:00:00.123456Z"} {
+		if status, page := request(staff, event, query, false); status != 200 || page.TotalScans != 0 || len(page.Scans) != 0 {
+			t.Fatalf("unmatched history criteria returned results: %s", query)
+		}
 	}
 	for _, scan := range mine.Scans {
 		if scan.ScannedBy.UserID != staff {

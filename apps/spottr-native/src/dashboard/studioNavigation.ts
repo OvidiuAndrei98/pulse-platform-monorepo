@@ -38,5 +38,6 @@ export function studioReducer(path: StudioPage[], action: StudioAction): StudioP
 }
 
 export function acceptsStudioSwipe(x: number, y: number, velocityX: number) {
+  "worklet";
   return x > Math.abs(y) * 1.5 && velocityX >= 0 && (x >= 72 || (x >= 32 && velocityX > 550));
 }

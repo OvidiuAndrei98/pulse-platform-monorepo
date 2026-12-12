@@ -5,6 +5,7 @@ import "./wardrobe.tsp";
 import "./outings.tsp";
 import "./groups.tsp";
 import "./event-feed.tsp";
+import "./studio.tsp";
 
 using TypeSpec.Http;
 using TypeSpec.Rest;
@@ -337,6 +338,8 @@ model EventResponse {
   publishAt?: utcDateTime;
   isLive: boolean;
   createdAt: utcDateTime;
+  @doc("Organizer views only. Last saved edit, omitted for historical editions without a recorded save.")
+  updatedAt?: utcDateTime;
 
   // Răspunsul include întotdeauna colecțiile dedicate, controlate intern prin pointeri în Go
   ticketTypes: TicketTypeResponse[];
@@ -511,6 +514,8 @@ model CreateEventPayload {
 
 model UpdateEventPayload {
   id?: string;
+  @doc("Echo updatedAt exactly from the organizer edition, or null when absent. A concurrent editor save returns HTTP 409 EVENT_CONFIGURATION_CHANGED. Omit only for older clients.")
+  expectedUpdatedAt?: utcDateTime | null;
   title: string;
   description?: string;
   category: string;
@@ -539,6 +544,8 @@ model UpdateEventPayload {
 model CreateInvitationPayload {
   label: string;
   ticketTypeId: string;
+  @minValue(1)
+  @maxValue(100)
   quantity?: int32;
 }
 
@@ -565,6 +572,8 @@ model PromoCodeResponse {
 model PromotionPlanResponse {
   @doc("True when checkout accepts expectedTotalBani and verifies it before reserving the campaign.")
   acceptsExpectedTotal?: boolean;
+  @doc("Configured checkout reservation duration. Actual availability depends on server reconciliation.")
+  reservationSeconds?: int32;
   id: "one_day" | "thu_sat" | "full_week";
   placement: "home_banner" | "feed";
   name: string;
@@ -863,30 +872,55 @@ model ReconcileCheckoutResponse {
 // --- REQUESTS RESPONSE PAYLOADS ---
 
 model TicketValidationResponse {
-	status: "valid" | "already_validated";
+	@doc("Only valid confirms a new admission. Invitations can also be revoked or invalid.")
+	status: "valid" | "already_validated" | "revoked" | "invalid";
 	holder?: string;
+	eventId?: string;
+	invitationLabel?: string;
 	ticketId: string;
 	ticketType: string;
 	eventTitle: string;
 	validatedAt: utcDateTime;
 }
 
+model TicketValidationError {
+  error: string;
+  @doc("Known QR for a different edition. No other edition or ticket details are returned.")
+  code?: "TICKET_WRONG_EVENT";
+}
+
 model TicketRegistryItem {
   ticketId: string;
   ticketType: string;
+  ticketTypeId?: string;
+  kind?: "ticket" | "invitation";
+  source?: "online" | "offline";
   holder: string;
   validatedAt?: utcDateTime;
+}
+
+model TicketRegistryType {
+  id: string;
+  name: string;
 }
 
 model TicketRegistryResponse {
   totalTickets: int32;
   totalScanned: int32;
+  @doc("Total across all pages matching the text and filters. Omitted on totalsOnly requests.")
+  matchedTickets?: int32;
+  @doc("Distinct types in the authorized edition's eligible roster, independent of filters or pagination. Omitted on totalsOnly requests.")
+  ticketTypes?: TicketRegistryType[];
   tickets: TicketRegistryItem[];
   nextCursor?: string;
 }
 
 model TicketRegistryRequest {
   @maxLength(64) query?: string;
+  status?: "all" | "checked_in" | "unused";
+  ticketTypeId?: string;
+  kind?: "ticket" | "invitation";
+  source?: "online" | "offline";
   @minValue(1) @maxValue(100) limit?: int32;
   @maxLength(36) cursor?: string;
 }
@@ -922,6 +956,8 @@ model SyncOfflineTicketScansPayload {
 model OfflineTicketSyncResult {
   clientScanId: string;
   status: "accepted" | "already_validated" | "invalid" | "wrong_event";
+  @doc("Revoked invitations retain the invalid status for older offline journals.")
+  reason?: "revoked";
   ticketId?: string;
   ticketType?: string;
   eventTitle?: string;
@@ -989,6 +1025,10 @@ model OrganizerFinanceEventResponse {
   eventId: string;
   eventTitle: string;
   startTime: utcDateTime;
+  @doc("Gross customer charges in bani including the ticket fee and subsequently refunded orders.")
+  grossCollectedBani?: int64;
+  @doc("Recorded customer refunds in bani. Missing when historical refund amounts are incomplete.")
+  refundedBani?: int64;
   grossRevenueRon: int64;
   customerTicketingFeeBani: int64;
   platformFeeBani: int64;
@@ -1615,6 +1655,14 @@ interface DashboardOperations {
   @summary("Situația financiară a evenimentelor organizatorului, bazată pe comenzi finalizate")
   getFinance(): OrganizerFinanceEventResponse[];
 
+  @post
+  @route("/finance/documents/search")
+  @doc("Search the authenticated organizer's documents, including separate credit notes. Matching counts cover all pages.")
+  searchDocuments(@body payload: StudioDocumentQuery): StudioDocumentPage | {
+    @statusCode statusCode: 400 | 401 | 403 | 413 | 429 | 500 | 503;
+    @body response: {error: string};
+  };
+
   @get
   @route("/finance/refunds-attention")
   @summary("Refundurile parțiale sau neclare care necesită verificare pentru organizator")
@@ -1718,6 +1766,11 @@ interface DashboardOperations {
   @route("/events/{id}")
   @summary("Obține detaliile administrative complete ale unui singur eveniment din dashboard (GetEventWithStats)")
   getEventWithStats(@path id: string): EventResponse;
+
+  @get
+  @route("/events/{id}/operations")
+  @summary("Operațiunile și impactul agregat ale unei ediții, exclusiv pentru organizatorul ei")
+  getStudioOperations(@path id: string): StudioOperations;
 
   @delete
   @route("/events/{id}")
@@ -1843,6 +1896,11 @@ interface TicketValidationOperations {
   listValidationScans(
     @path id: string,
     @query scope?: "all" | "mine",
+    @query ticketTypeId?: string,
+    @query kind?: "ticket" | "invitation",
+    @query source?: "online" | "offline",
+    @doc("Inclusive start of the validation interval.") @query from?: utcDateTime,
+    @doc("Exclusive end of the validation interval.") @query until?: utcDateTime,
     @query @minValue(1) @maxValue(100) limit?: int32,
     @query @maxLength(256) cursor?: string,
   ): ValidationScanHistoryResponse | {
@@ -1935,16 +1993,8 @@ interface TicketValidationOperations {
         @body response: TicketValidationResponse;
       }
     | {
-        @statusCode statusCode: 404;
-        @body response: ApiError;
-      }
-    | {
-        @statusCode statusCode: 400;
-        @body response: ApiError;
-      }
-    | {
-        @statusCode statusCode: 500;
-        @body response: ApiError;
+        @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
+        @body response: TicketValidationError;
       };
 }
 
@@ -1957,6 +2007,9 @@ model ValidationScanHistoryResponse {
 model ValidationScanHistoryItem {
   ticketId: string;
   ticketType: string;
+  ticketTypeId?: string;
+  kind?: "ticket" | "invitation";
+  source?: "online" | "offline";
   validatedAt: string;
   scannedBy: ValidationScanActor;
 }
@@ -2065,15 +2118,7 @@ interface QuickScannerOperations {
         @body response: TicketValidationResponse;
       }
     | {
-        @statusCode statusCode: 404;
-        @body response: ApiError;
-      }
-    | {
-        @statusCode statusCode: 400;
-        @body response: ApiError;
-      }
-    | {
-        @statusCode statusCode: 500;
-        @body response: ApiError;
+        @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
+        @body response: TicketValidationError;
       };
 }

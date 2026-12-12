@@ -30,3 +30,28 @@ test('history requests filter on the server, carry authentication/cancellation, 
   await assert.rejects(api.historyPage(id, 'qa-only', 'all', '&scope=mine'));
   assert.equal(requests.length, 2);
 });
+
+test('registry and history preserve server filters, filtered totals and source without moving search terms into URLs', async () => {
+  const requests: {url: URL; body?: unknown}[] = [];
+  const entry = { ...scan, ticketTypeId: id, kind: 'ticket', source: 'offline' };
+  const api = createScannerApi(createHttp('https://example.invalid', async (url, options) => {
+    requests.push({ url: new URL(String(url)), body: options?.body ? JSON.parse(String(options.body)) : undefined });
+    if (options?.method === 'POST') {
+      return Response.json({ totalTickets: 100, totalScanned: 10, matchedTickets: 5, tickets: [{ ...entry, holder: 'Guest' }] });
+    }
+    return Response.json({ totalScans: 5, scans: [entry] });
+  }));
+  const filters = { ticketTypeId: id, kind: 'ticket', source: 'offline' } as const;
+  const page = await api.registry(id, 'fixture', 'private-search', undefined, undefined, 1, { ...filters, status: 'checked_in' });
+  assert.equal(page.matchedTickets, 5);
+  assert.equal(page.tickets[0]?.source, 'offline');
+  assert.equal(requests[0]?.url.search, '');
+  assert.deepEqual(requests[0]?.body, { ...filters, status: 'checked_in', query: 'private-search', limit: 1 });
+  const from = '2026-10-14T01:00:00+02:00';
+  const history = await api.historyPage(id, 'fixture', 'mine', undefined, undefined, { ...filters, from });
+  assert.equal(history.scans[0]?.ticketTypeId, id);
+  assert.equal(requests[1]?.url.searchParams.get('from'), from);
+  assert.equal(requests[1]?.url.searchParams.get('scope'), 'mine');
+  assert.equal(requests[1]?.url.searchParams.get('source'), 'offline');
+  assert.throws(() => parseScanHistory({ totalScans: 1, scans: [{ ...entry, source: 'invented' }] }));
+});

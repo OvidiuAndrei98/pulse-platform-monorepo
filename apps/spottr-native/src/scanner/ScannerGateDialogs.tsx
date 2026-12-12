@@ -23,7 +23,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIsFocused } from "@react-navigation/native";
-import { ArrowLeft, Pencil, ScanLine, Users, Vibrate, Volume2, VolumeX, X } from "lucide-react-native";
+import { ArrowLeft, KeyboardOff, Pencil, ScanLine, Users, Vibrate, Volume2, VolumeX, X } from "lucide-react-native";
+import { useScanKeyboard } from "./useScanKeyboard";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import { usePreferences } from "../usePreferences";
 import { AccentPressable } from "../ui/AccentPressable";
@@ -78,6 +79,15 @@ function ScanLineSweep() {
       <View testID="scanner-scan-line" style={[s.laser, s.sweep]} />
     </Animated.View>
   );
+}
+
+export function ScannerFrame({ active }: { active: boolean }) {
+  return <View testID="scanner-camera-frame" style={s.frame}>
+    {[s.topLeft, s.topRight, s.bottomLeft, s.bottomRight].map((style, i) => (
+      <View key={i} style={[s.corner, style]} />
+    ))}
+    {active && <ScanLineSweep />}
+  </View>;
 }
 
 type Props = {
@@ -145,6 +155,7 @@ export function ScannerGateDialogs(props: Props) {
   const [code, setCode] = useState(""),
     [returnToCamera, setReturnToCamera] = useState(false);
   const scanning = useRef(false);
+  const keyboard = useScanKeyboard();
   const liveSubmit = useRef<((value: string) => void) | undefined>(undefined);
   const visible = (camera || manual) && focused,
     liveCamera = camera && !manual && permission?.granted && !cameraError && foreground;
@@ -186,7 +197,7 @@ export function ScannerGateDialogs(props: Props) {
   };
   // Expo Web's decoder can retain the callback from the first camera frame.
   // Resolve connectivity, busy status and the current event at scan time.
-  liveSubmit.current = liveCamera && visible && !code ? (value) => submit(value, "camera") : undefined;
+  liveSubmit.current = liveCamera && visible && !code && !keyboard.typing ? (value) => submit(value, "camera") : undefined;
   if (!visible) return null;
   const permissionScreen = camera && !manual && (!permission?.granted || cameraError);
   const settingsOnly = permission && !permission.canAskAgain && !permission.granted && Platform.OS !== "web";
@@ -206,7 +217,7 @@ export function ScannerGateDialogs(props: Props) {
   const compact = height < 580;
   const frameHeight = Math.min(scannerFrameSize(width - 2 * COLUMN_PADDING, height), height * 0.42);
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={keyboard.typing ? keyboard.dismiss : close}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.screen}>
         {liveCamera && (
           <CameraView
@@ -305,7 +316,7 @@ export function ScannerGateDialogs(props: Props) {
               <IconButton
                 accessibilityRole="button"
                 accessibilityLabel={copy("common.close")}
-                onPress={close}
+                onPress={keyboard.typing ? keyboard.dismiss : close}
                 style={s.round}
               >
                 <ArrowLeft size={20} color="white" />
@@ -360,12 +371,7 @@ export function ScannerGateDialogs(props: Props) {
                     justifyContent: "center",
                   }}
                 >
-                  <View testID="scanner-camera-frame" style={s.frame}>
-                    {[s.topLeft, s.topRight, s.bottomLeft, s.bottomRight].map((style, i) => (
-                      <View key={i} style={[s.corner, style]} />
-                    ))}
-                    {active && !busy && !cooling && !code && <ScanLineSweep />}
-                  </View>
+                  <ScannerFrame active={active && !busy && !cooling && !code && !keyboard.typing} />
                 </View>
               ) : manual && !compact ? (
                 <ScanLine size={60} color={colors.accent} />
@@ -408,6 +414,13 @@ export function ScannerGateDialogs(props: Props) {
             )}
             {manual && offline && allowShortCode && <Text style={s.warn}>{labels.onlineOnly}</Text>}
             <GlassInputSurface style={s.form} tintColor="rgba(0,0,0,0.28)">
+              {keyboard.typing && (
+                <Pressable testID="scanner-hide-keyboard" accessibilityRole="button"
+                  accessibilityLabel={copy("studioFlow.dismissKeyboard")} onPress={keyboard.dismiss}
+                  style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+                  <KeyboardOff size={20} color="white" />
+                </Pressable>
+              )}
               <FormInput
                 testID="scanner-code-input"
                 variant="bare"
@@ -426,8 +439,8 @@ export function ScannerGateDialogs(props: Props) {
                 autoCorrect={false}
                 autoCapitalize="none"
                 spellCheck={false}
-                returnKeyType="done"
-                onSubmitEditing={() => submit(code, "manual")}
+                ref={keyboard.ref}
+                {...keyboard.inputProps}
                 style={{ height: 48, minWidth: 0, flex: 1, fontSize: 16, color: "white" }}
               />
               <LabelButton

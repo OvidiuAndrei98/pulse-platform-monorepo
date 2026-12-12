@@ -387,6 +387,11 @@ type EventCancellationRequests struct {
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
+type EventEditorSaves struct {
+	EventID pgtype.UUID        `json:"event_id"`
+	SavedAt pgtype.Timestamptz `json:"saved_at"`
+}
+
 type EventJoins struct {
 	ID        pgtype.UUID        `json:"id"`
 	EventID   pgtype.UUID        `json:"event_id"`
@@ -437,6 +442,13 @@ type EventSafetyMessages struct {
 	Content   string             `json:"content"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type EventScanRejections struct {
+	EventID       pgtype.UUID        `json:"event_id"`
+	RecordedSince pgtype.Timestamptz `json:"recorded_since"`
+	Duplicates    int64              `json:"duplicates"`
+	Refusals      int64              `json:"refusals"`
 }
 
 type EventScannerAccess struct {

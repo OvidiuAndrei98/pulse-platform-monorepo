@@ -3,6 +3,7 @@ import test from "node:test";
 import { deskCountdown, deskStatus, occupiedPlaces, wardrobeTaskGroups } from "@packages/app-core/wardrobe/flow";
 import {
   WardrobeStore,
+  wardrobeListPath,
   wardrobeError,
   wardrobeText,
   readProfileQR,
@@ -16,6 +17,22 @@ import {
 } from "@packages/app-core/wardrobe/model";
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+test("wardrobe query preserves label zeros and keeps inventory and activity paging independent", () => {
+  const params = { q: " A001   &  Ana ", minutes: 15 as const, zoneId: id(2), item: "bag" as const,
+    status: "stored" as const, before: id(3), activity: "pickup" as const, outcome: "completed" as const, auditBefore: "99999999999999999" };
+  const list = (history: boolean, unclaimed = false) => new URL(wardrobeListPath(id(1), { ...params, history, unclaimed }), "https://example.invalid");
+  assert.equal(list(false).pathname, "/wardrobe/events/" + id(1));
+  assert.deepEqual(Object.fromEntries(list(false).searchParams), {
+    counts: "true", history: "false", includeAudit: "false", q: "A001 & Ana", minutes: "15",
+    zoneId: id(2), item: "bag", status: "stored", before: id(3),
+  });
+  assert.deepEqual(Object.fromEntries(list(true).searchParams), {
+    counts: "true", history: "true", includeAudit: "true", q: "A001 & Ana", minutes: "15",
+    activity: "pickup", outcome: "completed", auditBefore: "99999999999999999",
+  });
+  assert.equal(list(true, true).searchParams.get("includeAudit"), "false");
+});
 const zone: Zone = {
   id: id(2),
   name: "A",

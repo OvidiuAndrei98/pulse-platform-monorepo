@@ -90,6 +90,24 @@ func TestOfflineSyncAfterExpiryIntegration(t *testing.T) {
 		requestCtx := context.WithValue(ctx, auth.UserIDKey, userID)
 		return r.WithContext(context.WithValue(requestCtx, chi.RouteCtxKey, route))
 	}
+	t.Run("external checkout cannot enter the gate list or lock transfers for an offline pack", func(t *testing.T) {
+		external := id(`INSERT INTO events(organizer_id,title,category,location_name,city,vibe,latitude,longitude,start_time,end_time,google_place_id,status,external_ticket_url)
+		    VALUES($1,'External','House','Test','Test','Test',44,26,now(),now()+interval '1 hour','test','published','https://example.invalid/tickets') RETURNING id::text`, owner)
+		defer func() { _, _ = pool.Exec(ctx, `DELETE FROM events WHERE id=$1`, external) }()
+		r := gateRequest(owner, nil)
+		list := httptest.NewRecorder()
+		handler.HandleListValidationEvents(list, r)
+		var events []ValidationEventResponse
+		if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &events) != nil || len(events) != 0 {
+			t.Error("completed or external event is selectable for validation")
+		}
+		chi.RouteContext(r.Context()).URLParams.Values[0] = external
+		response := httptest.NewRecorder()
+		handler.HandleCreateOfflineSnapshot(response, r)
+		if response.Code != http.StatusConflict || id(`SELECT ticket_transfers_locked::text FROM events WHERE id=$1`, external) != "false" {
+			t.Error("external checkout received or locked an offline pack")
+		}
+	})
 	request := func(scans []OfflineTicketScanPayload) *httptest.ResponseRecorder {
 		payload, err := json.Marshal(SyncOfflineTicketScansRequest{SnapshotID: snapshot, DeviceID: "test-device", Scans: scans})
 		if err != nil {
@@ -208,6 +226,76 @@ func TestOfflineSyncAfterExpiryIntegration(t *testing.T) {
 		}
 		if counts["valid"] != 1 || counts["already_validated"] != 99 {
 			t.Fatalf("double consumption or scan failure: %v", counts)
+		}
+	})
+	t.Run("four entries reconcile to three confirmations and one conflict, then an invitation is revoked", func(t *testing.T) {
+		exec(`INSERT INTO tickets(order_id,ticket_type_id,user_id,validation_hash)
+		    SELECT $1,$2,$3,md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text) FROM generate_series(1,4)`, order, tier, owner)
+		invite := id(`INSERT INTO invitation_tickets(event_id,created_by,label,validation_hash)
+		    VALUES($1,$2,'test',md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text)) RETURNING validation_hash`, event, owner)
+		w := httptest.NewRecorder()
+		handler.HandleCreateOfflineSnapshot(w, gateRequest(owner, nil))
+		var pack OfflineValidationSnapshotResponse
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &pack) != nil {
+			t.Fatalf("offline preparation failed: %d", w.Code)
+		}
+		snapshot = pack.SnapshotID
+		var scans []OfflineTicketScanPayload
+		var revoked OfflineTicketScanPayload
+		for _, ticket := range pack.Tickets {
+			entry := OfflineTicketScanPayload{ClientScanID: id(`SELECT gen_random_uuid()::text`), ValidationHash: ticket.ValidationHash, ScannedAt: pack.GeneratedAt}
+			if ticket.ValidationHash == invite {
+				revoked = entry
+			} else if ticket.ValidationHash != hash {
+				scans = append(scans, entry)
+			}
+		}
+		if len(scans) != 4 || revoked.ClientScanID == "" {
+			t.Fatal("incomplete offline pack")
+		}
+		exec(`UPDATE tickets SET is_validated=true,validated_at=now() WHERE validation_hash=$1`, scans[3].ValidationHash)
+		exec(`UPDATE invitation_tickets SET revoked_at=now() WHERE validation_hash=$1`, invite)
+		for range 2 {
+			var sync SyncOfflineTicketScansResponse
+			response := request(scans)
+			if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &sync) != nil || len(sync.Results) != 4 {
+				t.Fatalf("batch reconciliation failed: %d", response.Code)
+			}
+			for i, result := range sync.Results {
+				if result.ClientScanID != scans[i].ClientScanID || (i < 3 && result.Status != "accepted") || (i == 3 && result.Status != "already_validated") {
+					t.Fatal("reconciliation lost or duplicated a confirmation")
+				}
+			}
+			response = request([]OfflineTicketScanPayload{revoked})
+			var verdict struct {
+				Results []struct{ Status, Reason string }
+			}
+			if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &verdict) != nil || len(verdict.Results) != 1 ||
+				verdict.Results[0].Status != "invalid" || verdict.Results[0].Reason != "revoked" {
+				t.Fatalf("revoked invitation must reconcile as an invalid entry with a reason, HTTP %d", response.Code)
+			}
+		}
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM offline_ticket_validations WHERE snapshot_id=$1`, snapshot).Scan(&count); err != nil || count != 5 {
+			t.Fatal("retry duplicated reconciliation rows")
+		}
+		roster := httptest.NewRecorder()
+		handler.HandleSearchValidationTickets(roster, gateRequest(owner, []byte(`{"source":"offline","status":"checked_in","limit":1}`)))
+		var page ticketRegistryResponse
+		if roster.Code != 200 || json.Unmarshal(roster.Body.Bytes(), &page) != nil || page.MatchedTickets == nil ||
+			*page.MatchedTickets < 3 || len(page.Tickets) != 1 || page.Tickets[0].Source != "offline" {
+			t.Fatal("confirmed offline admissions missing from registry")
+		}
+		history, request := httptest.NewRecorder(), gateRequest(owner, nil)
+		request.URL.RawQuery = "scope=all&source=offline&kind=ticket"
+		handler.HandleListValidationScans(history, request)
+		var result ValidationScanHistoryResponse
+		if history.Code != 200 || json.Unmarshal(history.Body.Bytes(), &result) != nil || result.TotalScans != int64(*page.MatchedTickets) {
+			t.Fatal("registry and scan history disagree on offline confirmations")
+		}
+		for _, row := range result.Scans {
+			if row.Source != "offline" || row.Kind != "ticket" {
+				t.Fatal("wrong source on confirmed offline entry")
+			}
 		}
 	})
 }

@@ -15,7 +15,7 @@ export const localHomeCopy = {
     invalidGenres: 'One of your saved genres is no longer available. Edit your selection.',
     saveError: 'Your genres couldn’t be saved. Try again.',
     empty: 'No upcoming or live events in {{city}} right now.', explore: 'Explore events',
-    bannerDescription: 'Feature your event in the Home banner for its city. Up to five banner campaigns can run at once across all cities.',
+    bannerDescription: 'Feature your event in the Home banner for its city. Banner positions are shared across cities.',
     feedDescription: 'Show your event in relevant Home lists in its city and in matching Discover results.',
   },
   ro: {
@@ -34,7 +34,7 @@ export const localHomeCopy = {
     invalidGenres: 'Unul dintre genurile salvate nu mai este disponibil. Editează selecția.',
     saveError: 'Genurile nu au fost salvate. Încearcă din nou.',
     empty: 'Momentan nu sunt evenimente în desfășurare sau viitoare în {{city}}.', explore: 'Explorează evenimentele',
-    bannerDescription: 'Evenimentul apare în bannerul Home din orașul său. Pot rula simultan cel mult cinci campanii de banner, în toate orașele la un loc.',
+    bannerDescription: 'Evenimentul apare în bannerul Home din orașul său. Locurile din banner sunt comune tuturor orașelor.',
     feedDescription: 'Evenimentul apare în listele Home relevante din orașul său și în rezultatele corespunzătoare din Discover.',
   },
 };

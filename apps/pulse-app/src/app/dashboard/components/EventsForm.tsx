@@ -174,14 +174,15 @@ type EventFormProps = {
 const formatToISO = (value: string) =>
   value ? new Date(value).toISOString() : "";
 
-function getDefaultValues(
+export function getDefaultValues(
   values?: EventFormProps["initialValues"],
+  formatTime: typeof formatToDatetimeLocal = formatToDatetimeLocal,
 ): EventFormValues {
   return {
     title: values?.title || "",
     category: values?.category || eventCategories[0] || "",
-    startTime: formatToDatetimeLocal(values?.startTime),
-    endTime: formatToDatetimeLocal(values?.endTime),
+    startTime: formatTime(values?.startTime),
+    endTime: formatTime(values?.endTime),
     locationName: values?.locationName || "",
     city: values?.city || "",
     vibe: values?.vibe || "",
@@ -191,7 +192,7 @@ function getDefaultValues(
     description: values?.description || "",
     bannerUrl: values?.bannerUrl || undefined,
     status: values?.status || "draft",
-    publishAt: formatToDatetimeLocal(values?.publishAt),
+    publishAt: formatTime(values?.publishAt),
     ticketingMode: values?.externalTicketUrl ? "external" : "spottr",
     externalTicketUrl: values?.externalTicketUrl || "",
     organizerAbsorbsServiceFee: values?.organizerAbsorbsServiceFee ?? false,
@@ -206,8 +207,8 @@ function getDefaultValues(
         capacity: ticket.capacity ?? 100,
         description: ticket.description || "",
         ticketsSold: ticket.ticketsSold ?? 0,
-        startSales: formatToDatetimeLocal(ticket.startSales),
-        endSales: formatToDatetimeLocal(ticket.endSales),
+        startSales: formatTime(ticket.startSales),
+        endSales: formatTime(ticket.endSales),
       })) || [],
     lineup:
       values?.lineup?.map((artist) => ({
@@ -220,6 +221,33 @@ function getDefaultValues(
         isHeadliner: artist.isHeadliner ?? false,
         source: artist.source || "MANUAL",
       })) || [],
+  };
+}
+
+export function eventSubmission(data: EventFormValues, isCreate: boolean) {
+  const { ticketingMode, ticketTypesRevision, removedTicketTypeIds, ...eventData } = data;
+  return {
+    ...eventData,
+    ...(!isCreate && ticketTypesRevision && { ticketTypesRevision, removedTicketTypeIds }),
+    status: data.status,
+    startTime: formatToISO(data.startTime),
+    endTime: formatToISO(data.endTime),
+    publishAt:
+      data.status === "scheduled" && data.publishAt
+        ? formatToISO(data.publishAt)
+        : undefined,
+    externalTicketUrl: ticketingMode === "external" ? data.externalTicketUrl : undefined,
+    vatPercentage: ticketingMode === "external" ? undefined : data.vatPercentage,
+    organizerAbsorbsServiceFee: ticketingMode === "external" ? false : data.organizerAbsorbsServiceFee,
+    ticketTypes:
+      ticketingMode === "external"
+        ? []
+        : data.ticketTypes.map(({ ticketsSold, ...ticket }) => ({
+            ...ticket,
+            startSales: formatToISO(ticket.startSales),
+            endSales: formatToISO(ticket.endSales),
+          })),
+    lineup: data.lineup.map(({ id: _id, ...artist }) => artist),
   };
 }
 
@@ -282,30 +310,7 @@ export default function EventForm({
 
   const handleFormSubmit = async (data: EventFormValues) => {
     if (readOnly || data.status === "completed") return;
-    const { ticketingMode, ticketTypesRevision, removedTicketTypeIds, ...eventData } = data;
-    await onSubmit({
-      ...eventData,
-      ...(!isCreate && ticketTypesRevision && { ticketTypesRevision, removedTicketTypeIds }),
-      status: data.status,
-      startTime: formatToISO(data.startTime),
-      endTime: formatToISO(data.endTime),
-      publishAt:
-        data.status === "scheduled" && data.publishAt
-          ? formatToISO(data.publishAt)
-          : undefined,
-      externalTicketUrl: ticketingMode === "external" ? data.externalTicketUrl : undefined,
-      vatPercentage: ticketingMode === "external" ? undefined : data.vatPercentage,
-      organizerAbsorbsServiceFee: ticketingMode === "external" ? false : data.organizerAbsorbsServiceFee,
-      ticketTypes:
-        ticketingMode === "external"
-          ? []
-          : data.ticketTypes.map(({ ticketsSold, ...ticket }) => ({
-              ...ticket,
-              startSales: formatToISO(ticket.startSales),
-              endSales: formatToISO(ticket.endSales),
-            })),
-      lineup: data.lineup.map(({ id: _id, ...artist }) => artist),
-    });
+    await onSubmit(eventSubmission(data, isCreate));
   };
 
   const scrollToNavigation = () =>

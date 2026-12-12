@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/auth"
@@ -107,13 +108,13 @@ func (h *CheckoutHandler) HandleCreateEventCancellationRequest(w http.ResponseWr
 	}
 	request.Reason = strings.TrimSpace(request.Reason)
 	request.EvidenceURL = strings.TrimSpace(request.EvidenceURL)
-	if len(request.Reason) < 10 || len(request.Reason) > 4000 {
+	if length := utf8.RuneCountInString(request.Reason); length < 10 || length > 4000 {
 		router.RespondWithError(w, http.StatusBadRequest, "Motivul anularii trebuie sa aiba intre 10 si 4000 de caractere")
 		return
 	}
 	if request.EvidenceURL != "" {
 		parsed, err := url.ParseRequestURI(request.EvidenceURL)
-		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" || parsed.User != nil {
 			router.RespondWithError(w, http.StatusBadRequest, "Linkul documentului justificativ este invalid")
 			return
 		}

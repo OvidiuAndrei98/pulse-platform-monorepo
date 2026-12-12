@@ -13,7 +13,7 @@ import { ApiError } from "../data/http";
 
 import type { OrganizerProfile } from "../dashboard/data";
 
-import { AdmissionGate, admitTicket, type Admission, type ScanSource } from "./admission";
+import { AdmissionGate, admitTicket, isWrongEdition, type Admission, type ScanSource } from "./admission";
 import { getScannerConnection, watchScannerConnection } from './connection';
 import { isConnectivityError, mergeValidationEvents, scannerTotalsKey, uuid, type ValidationEvent } from "./data";
 import { scannerApi, offlineScanner } from "./runtime";
@@ -321,7 +321,7 @@ export function useScannerController({
           return;
         if ((cause instanceof Error && cause.message === "INVALID_TICKET_CODE") ||
             (cause instanceof ApiError && (cause.status === 400 || cause.status === 404))) {
-          setResult({ status:"invalid" });
+          setResult(isWrongEdition(cause) ? { status: "wrong_event" } : { status: "invalid" });
           return;
         }
         if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {

@@ -1,0 +1,79 @@
+.page {
+  --accent: #ff275e;
+  --muted: #b1b1bd;
+  color: #fbfbfc;
+  display: flex;
+  flex-direction: column;
+  margin-inline: auto;
+  max-width: 1032px;
+  min-height: calc(100dvh - 64px);
+  padding: 0 20px max(24px, var(--native-safe-bottom, 0px));
+  letter-spacing: -.025em;
+}
+.page h1, .page h2, .page p { margin: 0; }
+.page h1 { font-size: 37px; letter-spacing: -.055em; display: none; }
+.page h2 { font-size: 20px; letter-spacing: -.045em; }
+.page p { color: var(--muted); line-height: 1.35; font-size: 14px; }
+.page button { cursor: pointer; min-height: 44px; }
+.line, .providers button, .documents { display: flex; align-items: center; gap: 14px; }
+.line { justify-content: space-between; margin-block: 14px 23px; }
+.line button { color: var(--accent); font-weight: 600; font-size: 14px; }
+.banner, .providers {
+  border-radius: 19px;
+  background: #19191d;
+  border: 1px solid #ffffff14;
+  overflow: hidden;
+}
+.banner {
+  position: relative;
+  background: linear-gradient(110deg, #211b25, #2b1f29, #60182d);
+  display: grid;
+  gap: 12px;
+  min-height: 171px;
+  padding: 19px;
+  margin-bottom: 24px;
+  align-content: space-between;
+}
+.banner::before {
+  content: "";
+  width: 272px;
+  height: 272px;
+  pointer-events: none;
+  border-radius: 100%;
+  position: absolute;
+  right: -112px;
+  top: -170px;
+  background: repeating-radial-gradient(circle, transparent 0 11px, #ffffff17 11px 12px);
+}
+.banner svg, .providers button svg:first-child { color: var(--accent); }
+.banner p { color: #ebe0e7; }
+.providers { margin-block: 28px 36px; padding-inline: 16px; }
+.providers button { width: 100%; min-height: 102px; padding: 8px 0; text-align: left; }
+.providers button + button { border-top: 1px solid #ffffff12; }
+.providers span { flex: 1; display: grid; gap: 5px; }
+.providers small, .providers svg { color: var(--muted); }
+.providers small + small { color: #79ebc8; }
+.providers button:hover { color: #ff6d97; }
+.page > p { margin-bottom: 38px; }
+.page .documents {
+  margin-top: auto;
+  min-height: 54px;
+  background: #24242a;
+  justify-content: center;
+  border-radius: 28px;
+  font-weight: 600;
+}
+@media (min-width: 1024px) {
+  .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
+  .page h1 { display: block; }
+  .page h2 { font-size: 22px; }
+  .banner h2 { font-size: 25px; }
+  .line { margin-block: 28px 23px; }
+}
+@media (min-width: 1024px) and (max-width: 1280px) {
+  .page { padding-top: 24px; }
+  .banner { min-height: 148px; }
+  .line { margin-block: 17px 13px; }
+  .providers { margin-block: 19px 28px; }
+  .providers button { min-height: 89px; }
+}

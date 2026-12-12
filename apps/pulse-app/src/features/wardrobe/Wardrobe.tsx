@@ -13,6 +13,10 @@ import { WardrobeTabs } from "./WardrobeTabs";
 import { ThemedSelect } from '@/features/events/form/ThemedSelect';
 import { useWardrobe } from "./useWardrobe";
 import { WardrobeSetup } from "./WardrobeSetup";
+import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
+import type { DeskProps } from "@/features/studio/StudioDesk";
+import { StudioTransaction } from "@/features/studio/StudioTransaction";
+import { StudioInventory, type InventoryState } from "@/features/studio/StudioInventory";
 import { wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
 import {
   actionLabel,
@@ -108,16 +112,22 @@ function Counters({
 export function WardrobePage({
   initialStaff = false,
   initialEventId,
+  studio,
 }: {
   initialStaff?: boolean;
   initialEventId?: string;
+  studio?: { back: string; render: (props: DeskProps) => React.ReactNode };
 }) {
+  const [deskVisible, setDeskVisible] = useState(!!studio);
   const { isOrganizer,isAdmin } = useDataProvider(), operatorOnly=isOrganizer||isAdmin;
   const [staffChoice, setStaff] = useState(initialStaff), staff=operatorOnly||staffChoice;
-  const { store, state, user } = useWardrobe(staff),
+  const [inventory, rememberInventory] = useState<InventoryState>({});
+  const [task,setTask] = useState<WardrobeTask>("receive");
+  const list = task === "stored" || task === "history" || task === "unclaimed";
+  const { store, state, user, request } = useWardrobe(staff,5000,!!studio && list),
     { i18n, t } = useTranslation(),
     router = useRouter();
-  const [task,setTask]=useState<WardrobeTask>('receive'),[intakeStep,setIntakeStep]=useState(0),[clientCode,setClientCode]=useState(''),[flowError,setFlowError]=useState(''),[advanced,setAdvanced]=useState(false),[setupTab,setSetupTab]=useState('zones');
+  const [intakeStep,setIntakeStep]=useState(0),[clientCode,setClientCode]=useState(''),[flowError,setFlowError]=useState(''),[advanced,setAdvanced]=useState(false),[setupTab,setSetupTab]=useState('zones');
   const ro = i18n.language.startsWith("ro"), flow=wardrobeFlow(ro),
     c = wardrobeText(ro),
     overview=state.overview, o = overview,
@@ -198,6 +208,7 @@ export function WardrobePage({
     setTask('receive');setIntakeStep(0);setClientCode('');setFlowError('');setAdvanced(false);
     setPickupLookup(null);
     setTab('operations');
+    rememberInventory({});
     setSearch("");
   }, [state.eventId]);
   useEffect(() => {
@@ -280,9 +291,10 @@ export function WardrobePage({
     setTab(value === "receive" || value === "pickup" || value === "stored" ? "operations" : value);
     setManualCode(""); setProfileName(""); setClientCode(""); setSearch(""); setPickupLookup(null);
     setIntakeStep(0); setFlowError(""); setAdvanced(false); setAdding(false);
-    setItems({ coat: 0, bag: 0, backpack: 0 }); setZone(""); setMoveZone("");
+    setItems({ coat: studio && value === "receive" ? 1 : 0, bag: 0, backpack: 0 }); setZone(""); setMoveZone("");
     setPickupItems({ coat: 0, bag: 0, backpack: 0 }); setReason(""); setRecovery(false);
-    void store.change({ history: value === "history", unclaimed: value === "unclaimed", search: "" });
+    if (studio && (value === "stored" || value === "history" || value === "unclaimed") && o) store.select(undefined);
+    else void store.change({ history: value === "history", unclaimed: value === "unclaimed", search: "" });
     document.querySelector('[data-testid="wardrobe-page"]')?.scrollIntoView({block:"start"});
   };
   useEffect(()=>{if(task==='setup'&&!canManage){setTask('receive');setTab('operations');}},[task,canManage]);
@@ -320,13 +332,13 @@ export function WardrobePage({
     if (view === "archive") {
       setTask("unclaimed");
       setTab("unclaimed");
-      void store.change({ unclaimed: true, history: false, search: "" });
+      if (!studio) void store.change({ unclaimed: true, history: false, search: "" });
     } else {
       if (entryView === "archive") void store.change({ unclaimed:false, history:false, search:"" });
       setTask("receive");
       setTab("operations");
     }
-  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected]);
+  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected, studio]);
   const setupFinished = (kind: "saved" | "existing" | "incomplete") => {
     setEntry({ id: state.eventId, view: "operations" });
     setSetupNotice(t(`wardrobeSetup.${kind}`));
@@ -339,7 +351,16 @@ export function WardrobePage({
     initialSelection.current = initialEventId;
     void store.change({ eventId: initialEventId, history: false, unclaimed: false, search: "" });
   }, [initialEventId, staff, state.eventId, state.busy, state.events, store]);
-  const leaveEvent=()=>{if(!busy&&!locked)void store.change({eventId:'',history:false,unclaimed:false,search:''});};
+  const leaveEvent = () => {
+    if (busy || locked) return;
+    if (studio) {
+      if (deskVisible || entryView !== "operations") return router.push(studio.back);
+      setDeskVisible(true);
+      beginTask("receive");
+      return;
+    }
+    void store.change({eventId:"",history:false,unclaimed:false,search:""});
+  };
   useEffect(()=>{
     if(!staff||!user)return;
     const heading=document.getElementById(state.eventId?'wardrobe-event-heading':'wardrobe-events-heading');heading?.setAttribute('tabindex','-1');if(heading)heading.style.outline='none';heading?.focus({preventScroll:true});
@@ -392,9 +413,42 @@ export function WardrobePage({
         </ActionLink>
       </main>
     );
+  if (studio && (deskVisible || list) && (!state.eventId || !o || !entryView)) {
+    const unavailable = !state.loading && !state.events.some(row => row.id === initialEventId);
+    return <main className="mx-auto max-w-lg space-y-6 p-6">
+      <Link href={studio.back} className="inline-flex min-h-11 items-center gap-2"><ArrowLeft />{c.back}</Link>
+      {state.error || state.syncError || unavailable ?
+        <RequestError message={unavailable ? c.noEvents : undefined} onRetry={() => {
+          initialSelection.current = undefined;
+          void store.refresh(true);
+        }} /> : <RequestProgress />}
+    </main>;
+  }
+  if (studio && list && o && event && !d && !handover && runningWorkspace) {
+    return <StudioInventory key={event.id} mode={task} event={event} initial={o} archive={entryView === "archive"}
+      request={request} owner={canManage} state={inventory} change={rememberInventory} exit={leaveEvent}
+      select={item => { if (!busy && !locked) store.select(item); }}/>;
+  }
+  if (studio && deskVisible && entryView === "operations" && o && event) {
+    return studio.render({
+      overview: o, edition: event, failed: !!state.syncError || !!state.error,
+      refresh: () => void store.refresh(true),
+      open: (value, item) => {
+        if (busy || locked) return;
+        if (item) { setTask("stored"); setTab("operations"); store.select(item); }
+        else beginTask(value);
+        setDeskVisible(false);
+      },
+    });
+  }
+  if (studio && !deskVisible && entryView === "operations" && event && (task === "receive" || task === "pickup")) {
+    return <StudioTransaction key={task} store={store} state={state} event={event} mode={task} back={leaveEvent}
+      inventory={item => { if (item) { setTask("stored"); setTab("operations"); store.select(item); } else beginTask("stored"); }} />;
+  }
   if (staff && state.eventId && entryView === "setup" && o) {
     const event = state.events.find(item => item.id === state.eventId);
     return <WardrobeSetup key={user.properties.id + state.eventId} account={user.properties.id}
+      studio={studio ? event : undefined}
       eventId={state.eventId} title={o.title} metadata={event ? wardrobeEventDescription(event, ro) : ""}
       store={store} onExit={leaveEvent} onFinished={setupFinished} />;
   }
@@ -415,7 +469,7 @@ export function WardrobePage({
         <h1>{c.title}</h1>
       </div>}
       {!staff&&<p>{c.hint}</p>}
-      {!operatorOnly && (state.mine?.staffAccess || initialStaff) && (
+      {!studio && !operatorOnly && (state.mine?.staffAccess || initialStaff) && (
         <div className={s.tabs}>
           {button(c.mine, () => setStaff(false), staff)}
           {button(c.staff, () => setStaff(true), !staff)}

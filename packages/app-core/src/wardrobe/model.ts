@@ -53,6 +53,9 @@ export type Overview = {
   staff: { id: string; name: string; role: "operator" | "supervisor" }[];
   deposits: Deposit[];
   nextCursor: string;
+  matchedDeposits?: number;
+  matchedAudit?: number;
+  nextAuditCursor?: string;
   audit: {
     id: string;
     action: string;
@@ -62,6 +65,41 @@ export type Overview = {
     at: string;
   }[];
 };
+export type WardrobeListFilters = {
+  history: boolean;
+  q?: string;
+  minutes?: 15 | 60;
+  zoneId?: string;
+  status?: Deposit["status"];
+  item?: keyof Items;
+  unclaimed?: boolean;
+  before?: string;
+  activity?: "drop" | "pickup";
+  outcome?: "completed" | "cancelled";
+  auditBefore?: string;
+};
+
+/** Separate from the transactional desk so list browsing never changes a pending handover. */
+export function wardrobeListPath(eventId: string, filters: WardrobeListFilters) {
+  const history = filters.history && !filters.unclaimed;
+  const params = new URLSearchParams({ counts: "true", history: String(history), includeAudit: String(history) });
+  const query = filters.q?.trim().replace(/\s+/g, " ");
+  if (query) params.set("q", query);
+  if (filters.minutes) params.set("minutes", String(filters.minutes));
+  if (history) {
+    if (filters.activity) params.set("activity", filters.activity);
+    if (filters.outcome) params.set("outcome", filters.outcome);
+    if (filters.auditBefore) params.set("auditBefore", filters.auditBefore);
+  } else {
+    if (filters.unclaimed) params.set("unclaimed", "true");
+    if (filters.zoneId) params.set("zoneId", filters.zoneId);
+    if (filters.item) params.set("item", filters.item);
+    if (filters.status) params.set("status", filters.status);
+    if (filters.before) params.set("before", filters.before);
+  }
+  return "/wardrobe/events/" + encodeURIComponent(eventId) + "?" + params.toString();
+}
+
 export type Command = {
   action:
     | "lookup"

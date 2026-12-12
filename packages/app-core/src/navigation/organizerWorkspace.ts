@@ -36,5 +36,6 @@ export function studioTabFor(section: string) {
 }
 
 export function isOrganizerWorkspacePath(path: string) {
-  return path === '/dashboard' || path.startsWith('/dashboard/');
+  return path === '/dashboard' || path.startsWith('/dashboard/') ||
+    path === '/studio' || path.startsWith('/studio/');
 }

@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/auth"
@@ -315,6 +317,7 @@ type SyncOfflineTicketScansRequest struct {
 type OfflineTicketSyncResult struct {
 	ClientScanID string `json:"clientScanId"`
 	Status       string `json:"status"`
+	Reason       string `json:"reason,omitempty"`
 	TicketID     string `json:"ticketId,omitempty"`
 	TicketType   string `json:"ticketType,omitempty"`
 	EventTitle   string `json:"eventTitle,omitempty"`
@@ -360,6 +363,7 @@ func parseValidationHash(value string) (string, bool) {
 }
 
 func (h *Handler) HandleListValidationEvents(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	userIDString, err := auth.GetUserIDFromContext(ctx)
 	if err != nil || userIDString == "" {
@@ -387,6 +391,7 @@ func (h *Handler) HandleListValidationEvents(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) HandleListValidationStaff(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	userIDString, err := auth.GetUserIDFromContext(ctx)
 	if err != nil || userIDString == "" {
@@ -531,6 +536,7 @@ func (h *Handler) HandleRemoveValidationStaff(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Handler) HandleCreateScannerAccess(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	userIDString, err := auth.GetUserIDFromContext(ctx)
 	if err != nil || userIDString == "" {
@@ -558,13 +564,17 @@ func (h *Handler) HandleCreateScannerAccess(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if (event.Status != "published" && event.Status != "scheduled") || event.ExternalTicketUrl.Valid || !event.EndTime.Time.After(time.Now()) {
+		router.RespondWithError(w, http.StatusConflict, "Evenimentul nu acceptă acces temporar la scanare")
+		return
+	}
 	var req CreateScannerAccessRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		router.RespondWithError(w, http.StatusBadRequest, "Request body invalid")
 		return
 	}
 	req.Label = strings.TrimSpace(req.Label)
-	if req.Label == "" || len(req.Label) > 80 {
+	if req.Label == "" || utf8.RuneCountInString(req.Label) > 80 {
 		router.RespondWithError(w, http.StatusBadRequest, "Numele punctului de acces este invalid")
 		return
 	}
@@ -578,7 +588,7 @@ func (h *Handler) HandleCreateScannerAccess(w http.ResponseWriter, r *http.Reque
 		router.RespondWithError(w, http.StatusBadRequest, "Ora de sfarsit este invalida")
 		return
 	}
-	if !endsAt.After(startsAt) || startsAt.Before(event.StartTime.Time) || endsAt.After(event.EndTime.Time) {
+	if !endsAt.After(startsAt) || !endsAt.After(time.Now()) || startsAt.Before(event.StartTime.Time) || endsAt.After(event.EndTime.Time) {
 		router.RespondWithError(w, http.StatusBadRequest, "Intervalul trebuie sa fie inclus in perioada evenimentului")
 		return
 	}
@@ -620,6 +630,7 @@ func (h *Handler) HandleCreateScannerAccess(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) HandleListScannerAccess(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	userIDString, err := auth.GetUserIDFromContext(ctx)
 	if err != nil || userIDString == "" {
@@ -694,6 +705,7 @@ func (h *Handler) HandleRevokeScannerAccess(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) HandleCreateScannerSession(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var req CreateScannerSessionRequest
 	if !router.DecodeJSON(w, r, &req, 4<<10) {
 		return
@@ -710,7 +722,7 @@ func (h *Handler) HandleCreateScannerSession(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	now := time.Now()
-	if access.RevokedAt.Valid || now.Before(access.StartsAt.Time) || !now.Before(access.EndsAt.Time) {
+	if !access.Eligible || access.RevokedAt.Valid || now.Before(access.StartsAt.Time) || !now.Before(access.EndsAt.Time) {
 		router.RespondWithError(w, http.StatusForbidden, "Linkul de scanare nu este activ in acest interval")
 		return
 	}
@@ -742,6 +754,7 @@ func (h *Handler) HandleCreateScannerSession(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) HandleQuickValidateTicket(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	accessIDString, accessErr := auth.GetScannerAccessIDFromContext(ctx)
 	eventIDString, eventErr := auth.GetScannerEventIDFromContext(ctx)
@@ -761,7 +774,7 @@ func (h *Handler) HandleQuickValidateTicket(w http.ResponseWriter, r *http.Reque
 	}
 
 	access, err := h.Queries.GetScannerAccessByID(ctx, accessID)
-	if err != nil || access.EventID != eventID || access.RevokedAt.Valid || time.Now().Before(access.StartsAt.Time) || !time.Now().Before(access.EndsAt.Time) {
+	if err != nil || !access.Eligible || access.EventID != eventID || access.RevokedAt.Valid || time.Now().Before(access.StartsAt.Time) || !time.Now().Before(access.EndsAt.Time) {
 		router.RespondWithError(w, http.StatusForbidden, "Accesul temporar de scanare nu mai este activ")
 		return
 	}
@@ -773,8 +786,9 @@ func (h *Handler) HandleQuickValidateTicket(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	response, statusCode, message := h.validateTicketForEvent(ctx, eventID, req.ValidationHash, pgtype.UUID{}, accessID)
+	h.recordOnlineRejection(ctx, eventID, response.Status, statusCode)
 	if message != "" {
-		router.RespondWithError(w, statusCode, message)
+		respondValidationError(w, response.Status, statusCode, message)
 		return
 	}
 	router.RespondWithJSON(w, statusCode, response)
@@ -828,7 +842,8 @@ func (h *Handler) HandleCreateOfflineSnapshot(w http.ResponseWriter, r *http.Req
 	// A pending payment may still issue a new, unexposed ticket after this pack.
 	var lockedID pgtype.UUID
 	err = tx.QueryRow(ctx, `UPDATE events SET ticket_transfers_locked=TRUE
-	    WHERE id=$1 AND status IN ('published','scheduled') AND end_time>CURRENT_TIMESTAMP RETURNING id`, eventID).Scan(&lockedID)
+	    WHERE id=$1 AND status IN ('published','scheduled') AND external_ticket_url IS NULL
+	      AND end_time>CURRENT_TIMESTAMP RETURNING id`, eventID).Scan(&lockedID)
 	if err != nil {
 		router.RespondWithError(w, 409, "Evenimentul nu mai accepta pregatire offline")
 		return
@@ -1133,9 +1148,37 @@ func (h *Handler) HandleSyncOfflineScans(w http.ResponseWriter, r *http.Request)
 			router.RespondWithError(w, http.StatusServiceUnavailable, "Sincronizarea este temporar indisponibila. Reincearca fara a sterge scanarile.")
 			return
 		}
+		if result.Status == "revoked" {
+			// Existing installed journals only accept the four original statuses.
+			// Supply the same specific reason on first delivery and replay.
+			result = OfflineTicketSyncResult{ClientScanID: result.ClientScanID, Status: "invalid", Reason: "revoked"}
+		}
 		results = append(results, result)
 	}
 	router.RespondWithJSON(w, http.StatusOK, SyncOfflineTicketScansResponse{Results: results})
+}
+
+// Only completed, authorized admission attempts contribute. A telemetry
+// failure cannot change the gate decision. Never log a submitted code.
+func (h *Handler) recordOnlineRejection(ctx context.Context, eventID pgtype.UUID, verdict string, status int) {
+	if status != http.StatusNotFound && verdict != "already_validated" && verdict != "invalid" && verdict != "revoked" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if err := h.Queries.CountOnlineRejection(ctx, db.CountOnlineRejectionParams{
+		EventID: eventID, Duplicate: verdict == "already_validated",
+	}); err != nil {
+		slog.Warn("Could not count rejected admission")
+	}
+}
+
+func respondValidationError(w http.ResponseWriter, verdict string, status int, message string) {
+	if status == http.StatusNotFound && verdict == "wrong_event" {
+		router.RespondWithJSON(w, status, map[string]string{"code": "TICKET_WRONG_EVENT", "error": message})
+		return
+	}
+	router.RespondWithError(w, status, message)
 }
 
 func (h *Handler) validateTicketForEvent(ctx context.Context, eventID pgtype.UUID, validationHash string, validatedByUserID, validatedByScannerAccessID pgtype.UUID) (TicketValidationResponse, int, string) {
@@ -1160,7 +1203,7 @@ func (h *Handler) validateTicketForEvent(ctx context.Context, eventID pgtype.UUI
 		return TicketValidationResponse{}, http.StatusServiceUnavailable, "Validarea este temporar indisponibila"
 	}
 	if ticketRow.EventID != eventID {
-		return TicketValidationResponse{}, http.StatusNotFound, "Biletul nu apartine acestui eveniment"
+		return TicketValidationResponse{Status: "wrong_event"}, http.StatusNotFound, "Biletul nu apartine acestui eveniment"
 	}
 	if ticketRow.IsValidated {
 		response := MapTicketValidationResponse(ticketRow)
@@ -1267,13 +1310,16 @@ func (h *Handler) HandleValidateTicket(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusInternalServerError, "Invitatia nu a putut fi validata")
 		return
 	} else if handled {
+		verdict, _ := invitation["status"].(string)
+		h.recordOnlineRejection(ctx, eventID, verdict, http.StatusOK)
 		router.RespondWithJSON(w, http.StatusOK, invitation)
 		return
 	}
 
 	response, status, message := h.validateTicketForEvent(ctx, eventID, req.ValidationHash, userID, pgtype.UUID{})
+	h.recordOnlineRejection(ctx, eventID, response.Status, status)
 	if status != http.StatusOK {
-		router.RespondWithError(w, status, message)
+		respondValidationError(w, response.Status, status, message)
 		return
 	}
 	router.RespondWithJSON(w, http.StatusOK, response)

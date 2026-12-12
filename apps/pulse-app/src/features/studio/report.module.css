@@ -1,0 +1,138 @@
+.report {
+  padding: max(56px,var(--top)) var(--edge) max(24px,var(--floor));
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+.report > header, .circle, .rows > div, .rows > div > span, .how, .related > *, .explain > div, .explain span,
+.privacy h3, .graph > div:first-child, .graph a, .gates h3, .recent article, .actions, .actions button { display: flex; align-items: center; gap: 12px; }
+.report > header > div { flex: 1; }
+.report h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.05em; }
+.report h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.04em; }
+.report > header p, .rows small, .recent small, .privacy p, .gates p, .refusals p { margin-top: 3px; color: var(--studio-muted); font-size: .875rem; }
+.circle, .scan, .how, .actions button { border-radius: 50px; min-height: 44px; min-width: 44px; background: var(--studio-panel); justify-content: center; font-size: .9375rem; font-weight: 550; }
+.circle { border: 1px solid #ffffff20; }
+.report aside, .scan, .how svg:first-child, .contacts small, .recent { display: none; }
+.income, .rows, .sales > div, .privacy, .explain, .graph, .refusals > div {
+  padding: 18px; border-radius: 24px; background: var(--studio-panel); min-width: 0;
+}
+.income, .explain {
+  min-height: 194px;
+  background: repeating-radial-gradient(circle at 98% 0%, transparent 0 11px,#f8749e22 11px 12px) right top / 62% 100% no-repeat,
+    linear-gradient(117deg,#24151d,#3e1a2a 64%,#85203d);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.income p { font-size: .875rem; color: #f7e3ea; }
+.income strong { font-size: clamp(2.25rem,12vw,3rem); font-weight: 650; letter-spacing: -.055em; margin: 10px 0 auto; }
+.income small { font-size: 1.125rem; letter-spacing: -.035em; }
+.report progress { display: block; width: 100%; height: 6px; border-radius: 10px; overflow: hidden; background: #303035; accent-color: var(--studio-pink); margin-top: 15px; }
+.report progress::-webkit-progress-bar { background: #303035; }
+.report progress::-webkit-progress-value { background: linear-gradient(90deg, #ff0446,#ff5078); border-radius: inherit; }
+.rows { padding-block: 0; margin-top: 16px; }
+.rows > div { min-height: 61px; font-size: .9375rem; font-weight: 550; }
+.rows > div + div, .related > * + *, .recent article + article { border-top: 1px solid #ffffff12; }
+.rows > div > span { justify-content: center; color: var(--studio-pink); }
+.rows strong { margin-left: auto; font-size: .875rem; font-weight: 500; color: var(--studio-muted); }
+.sales > div { margin-top: 16px; min-height: 98px; }
+.sales p { font-size: .875rem; color: #e4e4ea; }
+.sales strong { font-size: 1.625rem; color: white; margin-right: 8px; }
+.how { margin-top: -14px; color: #ff4070; background: transparent; gap: 5px; }
+.explain { min-height: 268px; gap: 20px; padding: 20px; }
+.explain span { height: 48px; width: 48px; justify-content: center; border-radius: 50%; background: #56303e; border: 1px solid #ffffff35; }
+.explain span:nth-child(3) { background: var(--studio-pink); }
+.explain i { flex: 1; border-top: 1px dashed #fbfbfcb0; }
+.explain p { padding: 12px; background: #07070970; font-size: .875rem; border-radius: 18px; line-height: 1.45; }
+.method > h2 { margin-top: 28px; }
+.method .rows { padding: 0; margin: 8px 0 13px; background: transparent; }
+.method .rows > div { min-height: 70px; }
+.method .rows span { height: 40px; width: 40px; border-radius: 14px; flex: none; background: #2e121e; }
+.method .rows strong { color: white; font-size: 1rem; }
+.method .rows small, .recent small { display: block; font-size: .8125rem; }
+.privacy svg, .recent svg { color: var(--studio-green); }
+.privacy p { margin-top: 10px; }
+.graph, .refusals > div { border: 1px solid #ffffff14; padding: 16px; }
+.graph > div:first-child { font-size: .9375rem; justify-content: space-between; }
+.graph a { font-size: .8125rem; color: var(--studio-muted); min-height: 44px; margin-block: -10px; gap: 6px; }
+.graph p { display: flex; align-items: baseline; gap: 10px; font-size: .9375rem; color: var(--studio-muted); margin-top: 12px; }
+.graph p strong { font-size: 2.5rem; color: white; letter-spacing: -.05em; }
+.gates h3 { margin-top: 20px; justify-content: space-between; }
+.gates p { margin-top: 14px; }
+.refusals > div { display: grid; grid-template-columns: 1fr 1fr; min-height: 90px; }
+.refusals > div p + p { padding-left: 16px; border-left: 1px solid #ffffff22; }
+.refusals strong { display: block; font-size: 1.625rem; color: white; margin-top: 6px; }
+.refusals > p { margin-top: 16px; }
+.actions { margin-top: auto; }
+.actions button { flex: 1; min-height: 55px; border: 1px solid #ffffff16; gap: 8px; }
+.actions button + button { background: var(--studio-pink); }
+@media (min-width: 760px) {
+  .report { display: grid; grid-template-columns: minmax(0,1.22fr) minmax(0,1fr); grid-template-rows: auto minmax(330px,1.74fr) minmax(190px,1fr);
+    gap: 20px 24px; padding-block: max(36px,var(--top)) 6px; min-height: calc(100dvh - 110px); }
+  .report > header { grid-column: 1/-1; margin-bottom: 12px; }
+  .report > header > div { display: flex; justify-content: space-between; align-items: center; }
+  .report > header p { font-size: 1rem; }
+  .report h1 { font-size: 2rem; }
+  .report h2 { font-size: 1.5rem; }
+  .circle { width: 48px; height: 48px; }
+  .report[data-report=social] header a:last-child { display: none; }
+  .income, .sales, .contacts, .graph, .refusals, .gates, .method { border: 1px solid #ffffff12; padding: 26px; border-radius: 28px; }
+  .income p { font-size: 1.125rem; }
+  .income strong { font-size: clamp(3rem,6.25vw,5rem); margin-top: 30px; }
+  .income small { font-size: 1.5rem; }
+  .income progress { margin-block: 20px 12px; }
+  .contacts, .gates, .method { grid-area: 2 / 2 / 4 / 3; background: #121215; padding-bottom: 94px; }
+  .contacts .rows, .sales > div, .refusals > div { background: transparent; padding: 0; border: 0; }
+  .contacts .rows > div { min-height: 126px; }
+  .contacts .rows span { width: 46px; height: 46px; background: #30141e; flex: none; border-radius: 14px; }
+  .contacts small { display: block; }
+  .contacts strong { color: white; font-size: 1.625rem; }
+  .sales, .refusals { grid-area: 3 / 1; background: #121215; }
+  .sales h2 { font-size: 1.25rem; }
+  .sales strong { font-size: 2.75rem; }
+  .sales progress { margin-top: 30px; }
+  .how, .actions { grid-area: 2 / 2 / 4 / 3; align-self: end; margin: 0 24px 24px; }
+  .how { gap: 10px; min-height: 56px; background: #26262d; color: white; }
+  .how svg:first-child { display: block; }
+  .how svg:last-child { display: none; }
+  .report[data-report=method] { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); grid-template-rows: auto 1fr; padding-top: var(--edge); }
+  .report[data-report=method] > header { grid-area: 1 / 2; padding: 12px 24px 0; z-index: 1; }
+  .report[data-report=method] header .circle { display: none; }
+  .report[data-report=method] header > div { display: block; }
+  .report[data-report=method] h1 { font-size: 1.5rem; }
+  .report[data-report=method] header p { font-size: .8125rem; }
+  .method { grid-area: 1 / 2 / 3 / 3; padding: 80px 20px 20px; }
+  .method h2 { font-size: 1.125rem; }
+  .method .rows > div { min-height: 60px; }
+  .explain { min-height: 235px; }
+  .report aside { display: flex; flex-direction: column; grid-area: 1 / 1 / 3 / 2; gap: 22px; }
+  .cover { display: flex; flex-direction: column; position: relative; overflow: hidden; isolation: isolate; min-height: 305px; padding: 18px 22px; border-radius: 26px; }
+  .cover img, .cover::after { position: absolute; inset: 0; object-fit: cover; width: 100%; height: 100%; z-index: -2; }
+  .cover::after { content: ""; z-index: -1; background: linear-gradient(transparent,#070709); }
+  .cover h2 { margin-top: auto; font: 400 clamp(2.5rem,5vw,4.5rem)/1.2 "Studio Anton",sans-serif; text-transform: uppercase; }
+  .cover p { margin-top: 18px; }
+  .related { display: flex; flex-direction: column; flex: 1; background: var(--studio-panel); border-radius: 23px; padding-inline: 18px; }
+  .related > * { min-height: 70px; flex: 1; }
+  .related svg { color: var(--studio-pink); width: 20px; }
+  .related svg:last-child { margin-left: auto; color: var(--studio-muted); }
+  .graph { background: #121215; }
+  .graph p strong { font-size: 3.25rem; }
+  .graph p { margin-block: 20px 38px; }
+  .graph > div:first-child { font-size: 1.125rem; }
+  .recent { display: block; margin-top: 40px; }
+  .recent h2 { font-size: 1.25rem; margin-bottom: 14px; }
+  .recent article { min-height: 57px; font-size: .9375rem; }
+  .recent svg { margin-left: auto; }
+  .refusals strong { font-size: 2.5rem; }
+  .scan { display: flex; align-items: center; gap: 10px; padding: 16px 36px; background: var(--studio-pink); }
+  .actions button, .actions button + button { background: #26262d; }
+}
+@media (min-width: 1300px) {
+  .report { padding-block: max(44px,var(--top)) 20px; gap: 24px 30px; min-height: calc(100dvh - 112px); }
+  .contacts .rows > div { min-height: 140px; }
+  .cover { min-height: 380px; }
+  .method { padding: 94px 26px 24px; }
+  .method .rows > div { min-height: 70px; }
+  .explain { min-height: 270px; }
+}

@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ExternalLink,
   RefreshCw,
+  Search,
 } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import { accountApi } from "../auth/AuthProvider";
@@ -28,7 +29,7 @@ const money = (value: number) =>
     maximumFractionDigits: 2,
   }).format(value);
 
-export function Finance() {
+export function Finance({onDocuments}: {onDocuments?: (collection?: "buyer" | "commission" | "promotion") => void}) {
   const { copy, language } = usePreferences(),
     { width, fontScale = 1 } = useWindowDimensions(),
     desktop = width >= 768;
@@ -74,6 +75,7 @@ export function Finance() {
   ];
   return (
     <View style={{ gap: 20 }} testID="dashboard-finance">
+      {onDocuments && <SmallButton title={copy("studioFlow.docs.title")} icon={Search} onPress={() => onDocuments()} />}
       {(width >= 1024 || stripeReady) && (
         <View
           style={{
@@ -552,6 +554,10 @@ export function Finance() {
       )}
       <View style={{ gap: 12 }}>
         <Text style={fin.heading}>{copy("finance.glowInvoices")}</Text>
+        {onDocuments && <View style={[p.row, {flexWrap:"wrap", gap:8}]}>
+          {(["commission", "promotion", "buyer"] as const).map(kind =>
+            <SmallButton key={kind} title={copy("studioFlow.docs." + kind)} icon={Search} onPress={() => onDocuments(kind)} />)}
+        </View>}
         <Text style={fin.muted}>{copy("finance.invoiceHint")}</Text>
         {invoices.isPending ? (
           <Loading />

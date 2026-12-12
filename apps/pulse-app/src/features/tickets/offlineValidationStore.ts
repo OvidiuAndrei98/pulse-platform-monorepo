@@ -43,6 +43,7 @@ export type OfflineTicketScan = {
   scannedAt: string;
   syncStatus: OfflineScanStatus;
   serverStatus?: "accepted" | "already_validated" | "invalid" | "wrong_event";
+  reason?: "revoked";
 };
 
 type StoredSnapshot = OfflineValidationSnapshot & {
@@ -145,6 +146,18 @@ export async function getOfflineValidationState(userId: string, eventId: string)
     IDBKeyRange.only([snapshot.cacheKey, "pending"]),
   );
   return { snapshot, pendingCount: pending.length };
+}
+
+// Count even expired packages at sign-out without loading any ticket hashes.
+export async function pendingAdmissionsForUser(userId: string) {
+  const db = await getDb();
+  const tx = db.transaction(["snapshots", "scans"], "readonly");
+  const keys = await tx.objectStore("snapshots").getAllKeys();
+  const pending = tx.objectStore("scans").index("by-cache-status");
+  const counts = await Promise.all(keys.filter(key => key.startsWith(userId + ":"))
+    .map(key => pending.count([key, "pending"])));
+  await tx.done;
+  return counts.reduce((total, count) => total + count, 0);
 }
 
 export async function clearOfflineEventData(userId: string, eventId: string) {
@@ -283,8 +296,14 @@ export async function getOfflineConflictScans(userId: string, eventId: string) {
   return scans.sort((a, b) => b.scannedAt.localeCompare(a.scannedAt));
 }
 
+export async function confirmedOfflineCount(userId: string, eventId: string) {
+  const db = await getDb();
+  return db.countFromIndex("scans", "by-cache-status", [cacheKey(userId, eventId), "synced"]);
+}
+
 export type OfflineSyncResult = {
   clientScanId: string;
+  reason?: "revoked";
   status: "accepted" | "already_validated" | "invalid" | "wrong_event";
   ticketId?: string;
   ticketType?: string;
@@ -306,6 +325,7 @@ export async function applyOfflineSyncResults(
     if (!scan || scan.cacheKey !== snapshot.cacheKey) continue;
     scan.syncStatus = result.status === "accepted" ? "synced" : "conflict";
     scan.serverStatus = result.status;
+    scan.reason = result.reason;
     await tx.store.put(scan);
   }
   await tx.done;

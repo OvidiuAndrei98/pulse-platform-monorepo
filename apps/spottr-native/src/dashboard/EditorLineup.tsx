@@ -4,6 +4,7 @@ import {
   Pressable,
   Switch,
   View,
+  type ViewInstance,
   useWindowDimensions,
 } from "react-native";
 import {
@@ -46,6 +47,7 @@ export function EditorLineup({
   disabled,
   showHeading = true,
   errors,
+  target,
   onBusy,
 }: {
   value: Artist[];
@@ -53,6 +55,7 @@ export function EditorLineup({
   disabled: boolean;
   showHeading?: boolean;
   errors: EditorErrors;
+  target?: { index: number; ref: React.Ref<ViewInstance> };
   onBusy: (busy: boolean) => void;
 }) {
   const { copy } = usePreferences();
@@ -68,6 +71,7 @@ export function EditorLineup({
         {value.map((artist, i) => (
           <View
             testID={`editor-artist-${i}`}
+            ref={target?.index === i ? target.ref : undefined}
             key={artist.id || i}
             style={{
               paddingVertical: 20,

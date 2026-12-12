@@ -73,6 +73,7 @@ function TicketValidationWorkspace(props: Parameters<typeof useTicketValidation>
     if (validationTab !== "scan") return setActiveTab("scan");
     if (model.result || error && selectedEvent) return model.clearResult();
     const params = new URLSearchParams(location.search);
+    if (params.get("from") === "studio") return router.push(isOrganizer ? "/studio" : "/studio?choose=1");
     if (selectedEventId && selectedEventId !== params.get("eventId")) return setSelectedEventId("");
     if (params.get("from") === "event" && params.get("eventId")) {
       const query = new URLSearchParams();

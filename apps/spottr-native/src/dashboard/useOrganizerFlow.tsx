@@ -113,19 +113,14 @@ export function useOrganizerFlow() {
               onPress={() => void refresh(state.expected!)}
             />
           )}
-        {state.expected && state.checkoutUrl && (
+        {state.expected?.flow === "promotion" && state.checkoutUrl && (
           <Action
             title={copy("promotions.resumePayment")}
             disabled={state.busy}
-            onPress={() =>
-              void flow.current!.start(
-                async () => ({
-                  url: state.checkoutUrl!,
-                  expected: state.expected!,
-                }),
-                reconcile,
-              )
-            }
+            onPress={() => {
+              if (state.expected?.flow === "promotion")
+                void flow.current!.resume(state.expected, reconcile);
+            }}
           />
         )}
       </>

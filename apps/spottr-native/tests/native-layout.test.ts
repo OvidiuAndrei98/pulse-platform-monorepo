@@ -3,6 +3,8 @@ import {checkoutTotals} from '@packages/app-core/checkout/totals';
 import * as financialStudio from '@packages/app-core/dashboard/financialStudio';
 import * as polling from '@packages/app-core/dashboard/polling';
 import { createPromotionCheckoutGuard } from '@packages/app-core/promotions/checkout';
+import * as studioPromotions from '@packages/app-core/studio/promotions';
+import { promotionDates } from '@packages/app-core/promotions/promotionDates';
 import * as eventConstants from '@packages/app-core/events/constants';
 import * as editorModel from '../src/dashboard/editorModel';
 import { emptyEvent, draftFromEvent } from '../src/dashboard/data';
@@ -43,6 +45,8 @@ function loadUI(relative: string, overrides: Record<string, any> = {}, platform 
     '@packages/app-core/dashboard/polling': polling,
     '@packages/app-core/dashboard/financialStudio': financialStudio,
     '@packages/app-core/promotions/checkout': { createPromotionCheckoutGuard },
+    '@packages/app-core/studio/promotions': studioPromotions,
+    '../data/useEventClock': { useEventClock: Date.now },
     './usePromotionBilling': { usePromotionBilling: () => ({ details: {}, saved: { address: 'Test street', city: 'Test city' }, source: 'saved' }) },
     '@packages/app-core/promotions/promotionBilling': { isPromotionBucharestAddress: () => false },
     ...overrides,
@@ -167,7 +171,7 @@ function gridCardHeight(cardStyle: any, contentHeight: number, viewportHeight: n
   const height = card.getComputedHeight(); root.freeRecursive(); return height;
 }
 test('native invoicing provider cards fit their text instead of filling the phone height', () => {
-  const tree = loadUI('dashboard/Finance.tsx').Invoicing();
+  const tree = loadUI('dashboard/Finance.tsx').Invoicing({});
   const providers = elements(tree).filter(el => el.props.accessibilityRole === 'radio');
   assert.equal(providers.length, 2);
   for (const card of providers) for (const viewport of [568, 844, 932]) {
@@ -209,7 +213,7 @@ test('long native event sheets expose fixed actions and reserve scroll space for
   }
 });
 test('native finance metric cards remain compact at small and large phone heights', () => {
-  const tree = loadUI('dashboard/FinanceSummary.tsx').Finance();
+  const tree = loadUI('dashboard/FinanceSummary.tsx').Finance({});
   const grid = elements(tree).find(el => el.props.testID === 'finance-metrics');
   assert.ok(grid);
   for (const card of React.Children.toArray(grid.props.children) as any[]) {
@@ -284,6 +288,24 @@ test('all promotion choices and organizer profile panels size to content on nati
       assert.ok(short < 230 && tall < 230, `${name} card grew to ${short}/${tall}px`);
       assert.equal(short, tall, `${name} card depends on viewport height`);
     }
+  }
+});
+
+test('promotion creation binds only to an explicitly selected eligible edition', () => {
+  const selected = { id: 'target', title: 'Same title', startTime: '2035-02-01T22:00:00Z', endTime: '2035-02-02T03:00:00Z', status: 'published' };
+  const plans = [{ id: 'one_day', days: 1, amountRon: 50, placement: 'home_banner' }];
+  const { Promotions } = loadUI('dashboard/Promotions.tsx', {
+    './data': { promotionDates },
+    '../data/useEventClock': { useEventClock: () => Date.parse('2035-01-30T12:00:00Z') },
+    './common': { dColors: {}, useDashboardQuery: (path: string) => ({ data: path.endsWith('/plans') ? plans : [] }), Action: 'Action', Field: 'Field', Select: 'Select' },
+  });
+  for (const id of [undefined, 'draft', 'missing', 'target']) {
+    const tree = Promotions({ initialCreate: true, initialEventId: id, events: [
+      { ...selected, id: 'other' }, { ...selected, id: 'draft', status: 'draft' }, selected,
+    ] });
+    const picker = elements(tree).find(el => el.type === 'Select' && el.props.label === 'promotions.event');
+    assert.equal(picker.props.value, id === 'target' ? 'target' : '');
+    assert.equal(picker.props.options.length, 2);
   }
 });
 

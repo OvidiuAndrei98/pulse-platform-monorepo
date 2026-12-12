@@ -138,6 +138,7 @@ export function createOrganizerFlow(options: {
     ) => Promise<OrganizerReconciliation>,
     expected?: OrganizerExpectation,
     create?: () => Promise<{ url: string; expected: OrganizerExpectation }>,
+    resume = false,
   ) {
     const session = options.session();
     if (busy || !session) return;
@@ -146,6 +147,20 @@ export function createOrganizerFlow(options: {
       current = () => attempt === version && session === options.session();
     publish({ busy: true, error: false, expected });
     try {
+      if (resume && expected?.flow === "promotion") {
+        browser = options.prepare();
+        const latest = await reconcile(expected);
+        if (!current()) return;
+        if (typeof latest === "string" || latest.status !== "pending_payment" || !latest.checkoutUrl) {
+          publish({
+            busy: false, error: false, expected,
+            status: typeof latest === "string" ? latest : latest.status,
+          });
+          return;
+        }
+        await browser.open(validateOrganizerURL(latest.checkoutUrl, "promotion"), expected);
+        if (!current()) return;
+      }
       if (create) {
         // Web must reserve its popup in the click handler before the network request.
         browser = options.prepare();
@@ -192,6 +207,10 @@ export function createOrganizerFlow(options: {
         expected: OrganizerExpectation,
       ) => Promise<OrganizerReconciliation>,
     ) => execute(reconcile, expected),
+    resume: (
+      expected: Extract<OrganizerExpectation, { flow: "promotion" }>,
+      reconcile: (expected: OrganizerExpectation) => Promise<OrganizerReconciliation>,
+    ) => execute(reconcile, expected, undefined, true),
     cancel() {
       version++;
       busy = false;

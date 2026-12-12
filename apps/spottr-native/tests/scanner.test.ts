@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createHttp, ApiError } from '../src/data/http';
 import { createScannerApi, mergeValidationEvents, parseSnapshot, parseValidation, ticketCode, type Snapshot, type ValidationEvent } from '../src/scanner/data';
 import { createOfflineScanner, serialLock, type ScannerStorage } from '../src/scanner/offline';
-import { AdmissionGate, admitTicket, SCAN_COOLDOWN_MS, SAME_QR_CLEAR_MS } from '../src/scanner/admission';
+import { AdmissionGate, admitTicket, isWrongEdition, SCAN_COOLDOWN_MS, SAME_QR_CLEAR_MS } from '../src/scanner/admission';
+import { scannerOutcome } from '@packages/app-core/tickets/scanner';
 import { scannerFrameSize } from '../src/scanner/cameraFrame';
 import { manualEntryCode, walletDisplayCode } from '@packages/app-core/tickets/wallet';
 import { parseRegistry, registryProblem, scannerTotalsKey } from '../src/scanner/data';
@@ -20,6 +21,33 @@ function fixture() {
   const store = createOfflineScanner(storage, () => id(next++), () => now, serialLock());
   return { store, memory, storage, setTime: (value: number) => { now = value; }, failWrites: (value: boolean) => { fail = value; } };
 }
+
+test('sign out checks all local journals for this account even after gate revocation', async () => {
+  const {store, setTime, memory} = fixture();
+  await store.save(user, snapshot(), event);
+  await store.scan(user, eventId, hash(1));
+  await store.scan(user, eventId, hash(2));
+  await store.revoke(user, eventId);
+  setTime(Date.parse(event.endTime) + 1);
+  assert.deepEqual(await store.events(user), []);
+  assert.equal(await store.pendingCount(user), 2);
+  assert.equal(await store.pendingCount(id(8)), 0);
+  const journal = [...memory.keys()].find(key => key.endsWith(eventId))!;
+  memory.set(journal, '{}');
+  await assert.rejects(store.pendingCount(user), /OFFLINE_STORAGE_CORRUPT/);
+  assert.equal(await store.pendingCount(id(8)), 0);
+});
+
+test('a clock-skewed or out-of-order refresh cannot replace a working offline package', async () => {
+  const {store} = fixture();
+  const valid = snapshot();
+  await store.save(user, valid, event);
+  for (const generatedAt of ['2026-10-10T12:00:00Z', '2026-10-10T19:00:00Z']) {
+    await assert.rejects(store.save(user, {...snapshot(1), snapshotId:id(7), generatedAt}, event), /OFFLINE_PACKAGE/);
+    assert.deepEqual((await store.state(user, eventId)).snapshot, valid);
+  }
+  assert.equal((await store.scan(user, eventId, hash(3))).status, 'accepted');
+});
 
 test('manual credential is online only, displayed in short groups and never persisted by the scanner', async () => {
   const {store,memory} = fixture();
@@ -78,6 +106,12 @@ test('registry distinguishes denied, unavailable, offline and failed reads', () 
 test('roster rejects invalid totals and drops any unexpected credential fields', () => {
   const page = {totalScanned:1,totalTickets:1,tickets:[{ticketId:id(10),ticketType:'General',holder:'Alex P.',validationHash:hash(5),manualCode:'123456789012'}]};
   assert.throws(()=>parseRegistry({...page,totalScanned:2}));
+  assert.throws(() => parseRegistry({ ...page, ticketTypes: "invalid" }));
+  assert.throws(() => parseRegistry({ ...page, ticketTypes: [{ id: "invalid", name: "General" }] }));
+  assert.equal(parseRegistry(page).ticketTypes, undefined);
+  assert.deepEqual(parseRegistry({ ...page, tickets: [], matchedTickets: 0,
+    ticketTypes: [{ id: id(8), name: "General", price: 600, validationHash: hash(4) }] }).ticketTypes,
+    [{ id: id(8), name: "General" }]);
   const row = parseRegistry(page).tickets[0]!;
   assert.equal(row.holder,'Alex P.');
   assert.ok(!('validationHash' in row) && !('manualCode' in row));
@@ -97,6 +131,31 @@ test('existing invitation response is recognized after consumption and revoked i
   assert.equal(parseValidation({ ...invitation, status: 'revoked' }).status, 'revoked');
   assert.equal(parseValidation({ ...invitation, status: 'valid' }).invitationLabel, 'Guest list');
   assert.throws(() => parseValidation({ ...invitation, eventId: undefined, status: 'valid' }));
+});
+test('a refused invitation remains refused with an old offline package, including after restart', async () => {
+  for (const status of ['invalid', 'revoked'] as const) {
+    const f = fixture();
+    await f.store.save(user, snapshot(), event);
+    const result = parseValidation({ ticketId: id(1000), eventId, eventTitle: event.title, status,
+      ticketType: 'VIP', invitationLabel: 'Guest list', validatedAt: '0001-01-01T00:00:00Z' });
+    assert.equal(result.status, status);
+    await f.store.rememberOnline(user, eventId, hash(1), result);
+    const restarted = createOfflineScanner(f.storage, () => id(92), () => time);
+    assert.equal((await restarted.scan(user, eventId, hash(1))).status, status);
+    assert.equal((await restarted.state(user, eventId)).scans.length, 0);
+  }
+});
+test('wrong edition is distinct from unknown QR and authorization failures', async () => {
+  const api = createScannerApi(createHttp('https://mock/api/v1', async () =>
+    new Response(JSON.stringify({ error: 'Rejected', code: 'TICKET_WRONG_EVENT' }), { status: 404 })));
+  await assert.rejects(api.validate(eventId, hash(1), 'fixture'), isWrongEdition);
+  assert.equal(isWrongEdition(new ApiError(403, 'TICKET_WRONG_EVENT')), false);
+  assert.equal(isWrongEdition(new ApiError(404, 'UNKNOWN')), false);
+  for (const ro of [true, false]) {
+    const outcome = scannerOutcome('wrong_event', ro);
+    assert.equal(outcome.icon, 'error');
+    assert.notEqual(outcome.title, scannerOutcome('invalid', ro).title);
+  }
 });
 test('100 concurrent scans on one device durably accept exactly once, including after restart', async () => {
   const f = fixture(); await f.store.save(user, snapshot(), event);

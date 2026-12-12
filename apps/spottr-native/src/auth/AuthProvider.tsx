@@ -19,6 +19,7 @@ import { purchaseCompletion } from "../checkout/purchaseCompletion";
 import { ticketCache } from "../data/ticketStorage";
 import { clearGroupSession } from "../groups/session";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { studioDraftPrefix } from "../studio/editorDraftKey";
 import { wardrobeSetupStoragePrefix } from "@packages/app-core/wardrobe/setup";
 
 export const accountApi = createHttp(API_URL);
@@ -41,7 +42,8 @@ export const sessionController = new SessionController(
       void ticketCache.remove(previousAccount).catch(() => {});
       const prefix = wardrobeSetupStoragePrefix(previousAccount);
       void AsyncStorage.getAllKeys().then(keys => {
-        const drafts = keys.filter(key => key.startsWith(prefix));
+        const editorPrefix = studioDraftPrefix(previousAccount);
+        const drafts = keys.filter(key => key.startsWith(prefix) || key.startsWith(editorPrefix));
         if (drafts.length) return AsyncStorage.multiRemove(drafts);
       }).catch(() => {});
     }

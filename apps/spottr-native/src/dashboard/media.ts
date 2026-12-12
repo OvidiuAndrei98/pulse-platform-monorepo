@@ -19,7 +19,12 @@ export async function uploadDashboardImage(
   const size =
     asset.fileSize ??
     (Platform.OS === "web" ? asset.file?.size : new File(asset.uri).size);
-  if (size && size > 12 * 1024 * 1024) throw new Error("Image too large");
+  if (kind === "organizer-update") {
+    const mime = asset.mimeType || asset.file?.type;
+    if (mime ? !/^image\/(jpeg|png|webp)$/i.test(mime) : !/\.(jpe?g|png|webp)$/i.test(asset.fileName ?? asset.uri))
+      throw new Error("Unsupported update image");
+    if (!size || size > 2 * 1024 * 1024) throw new Error("Invalid update image size");
+  } else if (size && size > 12 * 1024 * 1024) throw new Error("Image too large");
   const image = await ImageManipulator.manipulateAsync(
     asset.uri,
     [

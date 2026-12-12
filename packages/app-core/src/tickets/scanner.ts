@@ -108,6 +108,8 @@ export function scannerOutcome(status: string, ro: boolean) {
       return { title: copy.used, hint: copy.usedHint, color: "#eac074", icon: "warning" };
     case "invalid":
       return { title: copy.invalid, hint: copy.invalidHint, color: "#ff255c", icon: "error" };
+    case "wrong_event":
+      return { title: ro ? "Bilet pentru alt eveniment" : "Ticket for a different event", hint: copy.invalidHint, color: "#ff255c", icon: "error" };
     case "revoked":
       return { title: ro ? "Bilet revocat" : "Ticket revoked", hint: copy.invalidHint, color: "#ff255c", icon: "error" };
     default:

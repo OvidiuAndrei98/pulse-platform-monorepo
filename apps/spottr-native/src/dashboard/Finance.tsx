@@ -6,6 +6,7 @@ import {
   ReceiptText,
   RefreshCw,
   Check,
+  Search,
 } from "lucide-react-native";
 import { Grid, SmallButton, SectionTitle, Status, p } from "./managementUi";
 import { invoiceStats } from "./managementData";
@@ -47,7 +48,7 @@ const defaults: InvoiceSettings = {
   sendEmail: true,
   sendToSpv: true,
 };
-export function Invoicing() {
+export function Invoicing({onDocuments}: {onDocuments?: (collection?: "buyer" | "commission" | "promotion") => void}) {
   const [tab, setTab] = useState<"integration" | "history">("integration");
   const { copy, language } = usePreferences(),
     labels = studioCopy(language),
@@ -150,6 +151,7 @@ export function Invoicing() {
     <View testID="dashboard-invoicing" style={{ gap: 16 }}>
       {desktop && <Text style={p.title}>{copy("invoicing.title")}</Text>}
       <Text style={fin.muted}>{labels.buyerInvoices}</Text>
+      {onDocuments && <SmallButton title={copy("studioFlow.docs.show")} icon={Search} onPress={() => onDocuments("buyer")} />}
       {savedProvider && tab === "integration" && (
         <Pressable
           accessibilityRole="button"

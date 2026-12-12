@@ -508,7 +508,7 @@ func (q *Queries) GetEventForCheckout(ctx context.Context, id pgtype.UUID) (Even
 }
 
 const getEventForValidation = `-- name: GetEventForValidation :one
-SELECT id, organizer_id, title, start_time, end_time, external_ticket_url
+SELECT id, organizer_id, title, start_time, end_time, external_ticket_url, status
 FROM events WHERE id = $1
 `
 
@@ -519,6 +519,7 @@ type GetEventForValidationRow struct {
 	StartTime         pgtype.Timestamptz `json:"start_time"`
 	EndTime           pgtype.Timestamptz `json:"end_time"`
 	ExternalTicketUrl pgtype.Text        `json:"external_ticket_url"`
+	Status            string             `json:"status"`
 }
 
 func (q *Queries) GetEventForValidation(ctx context.Context, id pgtype.UUID) (GetEventForValidationRow, error) {
@@ -531,12 +532,14 @@ func (q *Queries) GetEventForValidation(ctx context.Context, id pgtype.UUID) (Ge
 		&i.StartTime,
 		&i.EndTime,
 		&i.ExternalTicketUrl,
+		&i.Status,
 	)
 	return i, err
 }
 
 const getEventWithStats = `-- name: GetEventWithStats :one
 SELECT
+    (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked,
@@ -623,6 +626,7 @@ WHERE e.id = $1 LIMIT 1
 `
 
 type GetEventWithStatsRow struct {
+	EditorSavedAt              pgtype.Timestamptz `json:"editor_saved_at"`
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
 	ID                         pgtype.UUID        `json:"id"`
@@ -664,6 +668,7 @@ func (q *Queries) GetEventWithStats(ctx context.Context, id pgtype.UUID) (GetEve
 	row := q.db.QueryRow(ctx, getEventWithStats, id)
 	var i GetEventWithStatsRow
 	err := row.Scan(
+		&i.EditorSavedAt,
 		&i.CommissionRateBps,
 		&i.CommissionPerTicketBani,
 		&i.ID,
@@ -1047,6 +1052,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 
 const listEventsWithStats = `-- name: ListEventsWithStats :many
 SELECT
+    (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked,
@@ -1124,6 +1130,7 @@ ORDER BY e.start_time DESC
 `
 
 type ListEventsWithStatsRow struct {
+	EditorSavedAt              pgtype.Timestamptz `json:"editor_saved_at"`
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
 	ID                         pgtype.UUID        `json:"id"`
@@ -1173,6 +1180,7 @@ func (q *Queries) ListEventsWithStats(ctx context.Context, organizerID pgtype.UU
 	for rows.Next() {
 		var i ListEventsWithStatsRow
 		if err := rows.Scan(
+			&i.EditorSavedAt,
 			&i.CommissionRateBps,
 			&i.CommissionPerTicketBani,
 			&i.ID,
@@ -1244,6 +1252,17 @@ const publishDueEvents = `-- name: PublishDueEvents :many
 UPDATE events
 SET status = 'published', publish_at = NULL, was_published = TRUE
 WHERE status = 'scheduled' AND publish_at <= clock_timestamp() AND end_time > clock_timestamp()
+  -- Verification and Stripe eligibility can change between scheduling and
+  -- publication. Leave blocked editions scheduled for the next worker pass.
+  AND EXISTS (
+    SELECT 1
+    FROM organizer_profiles p JOIN users u ON u.id = p.user_id
+    WHERE p.user_id = events.organizer_id AND u.is_active AND u.role IN ('organizer','admin')
+      AND p.is_verified AND p.verification_status = 'approved'
+      AND (events.external_ticket_url IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM ticket_types tt WHERE tt.event_id = events.id AND tt.price_ron > 0)
+        OR (p.stripe_charge_type = 'direct' AND p.stripe_charges_enabled AND p.stripe_payouts_enabled))
+  )
 RETURNING id
 `
 

@@ -16,17 +16,27 @@ import (
 )
 
 type ticketRegistryItem struct {
-	TicketID    string `json:"ticketId"`
-	TicketType  string `json:"ticketType"`
-	Holder      string `json:"holder"`
-	ValidatedAt string `json:"validatedAt,omitempty"`
+	TicketID     string `json:"ticketId"`
+	TicketType   string `json:"ticketType"`
+	TicketTypeID string `json:"ticketTypeId,omitempty"`
+	Kind         string `json:"kind"`
+	Source       string `json:"source,omitempty"`
+	Holder       string `json:"holder"`
+	ValidatedAt  string `json:"validatedAt,omitempty"`
+}
+
+type ticketRegistryType struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type ticketRegistryResponse struct {
-	TotalTickets int                  `json:"totalTickets"`
-	TotalScanned int                  `json:"totalScanned"`
-	Tickets      []ticketRegistryItem `json:"tickets"`
-	NextCursor   string               `json:"nextCursor,omitempty"`
+	TotalTickets   int                   `json:"totalTickets"`
+	TotalScanned   int                   `json:"totalScanned"`
+	MatchedTickets *int                  `json:"matchedTickets,omitempty"`
+	TicketTypes    *[]ticketRegistryType `json:"ticketTypes,omitempty"`
+	Tickets        []ticketRegistryItem  `json:"tickets"`
+	NextCursor     string                `json:"nextCursor,omitempty"`
 }
 
 func normalizeEntryCode(input string) string {
@@ -85,6 +95,7 @@ func (h *Handler) HandleValidateManualTicket(w http.ResponseWriter, r *http.Requ
  JOIN tickets t ON t.id=c.ticket_id JOIN ticket_types tt ON tt.id=t.ticket_type_id
  WHERE c.code=$1 AND tt.event_id=$2`, code, event).Scan(&hash)
 	if errors.Is(err, pgx.ErrNoRows) {
+		h.recordOnlineRejection(r.Context(), event, "invalid", http.StatusNotFound)
 		router.RespondWithError(w, 404, "Biletul nu este valid pentru acest eveniment")
 		return
 	}
@@ -95,6 +106,7 @@ func (h *Handler) HandleValidateManualTicket(w http.ResponseWriter, r *http.Requ
 	// QR and short code compete for the same conditional update. A transfer
 	// rotates both credentials and also invalidates a previously resolved hash.
 	result, status, message := h.validateTicketForEvent(r.Context(), event, hash, user, pgtype.UUID{})
+	h.recordOnlineRejection(r.Context(), event, result.Status, status)
 	if status != http.StatusOK {
 		router.RespondWithError(w, status, message)
 		return
@@ -134,7 +146,9 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
 		return
 	}
 	var input struct {
+		admissionFilters
 		Query  string `json:"query"`
+		Status string `json:"status"`
 		Limit  int    `json:"limit"`
 		Cursor string `json:"cursor"`
 	}
@@ -143,11 +157,13 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
 		return
 	}
 	var after pgtype.UUID
-	if input.Limit < 1 || input.Limit > 100 || utf8.RuneCountInString(input.Query) > 64 || strings.ContainsRune(input.Query, 0) || (input.Cursor != "" && (after.Scan(input.Cursor) != nil || !after.Valid)) {
+	tierID, valid := input.admissionFilters.parse()
+	if !valid || (input.Status != "" && input.Status != "all" && input.Status != "checked_in" && input.Status != "unused") ||
+		input.Limit < 1 || input.Limit > 100 || utf8.RuneCountInString(input.Query) > 64 || strings.ContainsRune(input.Query, 0) || (input.Cursor != "" && (after.Scan(input.Cursor) != nil || !after.Valid)) {
 		router.RespondWithError(w, 400, "Pagina de bilete este invalida")
 		return
 	}
-	query := strings.TrimSpace(input.Query)
+	query := strings.Join(strings.Fields(input.Query), " ")
 	if r.URL.Query().Get("totalsOnly") == "true" {
 		result := ticketRegistryResponse{Tickets: []ticketRegistryItem{}}
 		if err := h.DB.QueryRow(r.Context(), validationTotalsSQL, event).Scan(&result.TotalTickets, &result.TotalScanned); err != nil {
@@ -159,28 +175,45 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
 	}
 	// The same snapshot provides progress even when the search has no hits.
 	// Cursor order does not change when a ticket is scanned or transferred.
+	// Derive filter choices only from eligible admissions. Send the aggregate
+	// once, including on an empty page, without returning the sales catalog.
 	rows, err := h.DB.Query(r.Context(), `
-  WITH roster AS (
+  WITH `+acceptedOfflineSQL+`, roster AS (
     SELECT t.id, tt.name AS tier, u.username AS holder, t.validated_at,
-           ($3::text<>'' AND c.code=$3) AS code_match
+           ($3::text<>'' AND c.code=$3) AS code_match, tt.id AS tier_id,
+           'ticket' AS kind, `+ticketSourceSQL+` AS source
     FROM tickets t JOIN ticket_types tt ON tt.id=t.ticket_type_id
     JOIN orders o ON o.id=t.order_id LEFT JOIN users u ON u.id=t.user_id
     LEFT JOIN ticket_entry_codes c ON c.ticket_id=t.id AND $3::text<>''
+    LEFT JOIN offline ovr ON ovr.validation_hash=t.validation_hash
     WHERE tt.event_id=$1 AND o.event_id=$1 AND o.status='completed'
       AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
     UNION ALL
-    SELECT i.id, COALESCE(tt.name, 'Invitație'), i.label, i.validated_at, false
-    FROM invitation_tickets i LEFT JOIN ticket_types tt ON tt.id=i.ticket_type_id
+    SELECT i.id, COALESCE(tt.name, 'Invitație'), i.label, i.validated_at, false, tt.id,
+           'invitation', `+invitationSourceSQL+`
+    FROM invitation_tickets i LEFT JOIN ticket_types tt ON tt.id=i.ticket_type_id AND tt.event_id=i.event_id
+    LEFT JOIN offline ovr ON ovr.validation_hash=i.validation_hash
     WHERE i.event_id=$1 AND i.revoked_at IS NULL
+  ), matching AS (
+    SELECT id, tier, holder, validated_at, tier_id, kind, source FROM roster
+    WHERE ($2::text='' OR strpos(lower(regexp_replace(holder, '\s+', ' ', 'g')),lower($2))>0 OR code_match OR id::text=lower($2))
+      AND ($6::text IN ('','all') OR (validated_at IS NOT NULL) = ($6='checked_in'))
+      AND ($7::uuid IS NULL OR tier_id=$7)
+      AND ($8::text='' OR kind=$8) AND ($9::text='' OR source=$9)
   ), page AS (
-    SELECT id, tier, holder, validated_at FROM roster
-    WHERE ($2::text='' OR strpos(lower(holder),lower($2))>0 OR code_match OR id::text=lower($2))
-      AND ($4::uuid IS NULL OR id > $4)
+    SELECT * FROM matching
+    WHERE $4::uuid IS NULL OR id > $4
     ORDER BY id LIMIT $5
   )
-  SELECT counts.total, counts.scanned, p.id, p.tier, p.holder, p.validated_at
+  SELECT counts.total, counts.scanned, (SELECT count(*) FROM matching),
+         p.id, p.tier, p.holder, p.validated_at, p.tier_id, p.kind, p.source,
+         CASE WHEN row_number() OVER (ORDER BY p.id)=1 THEN (
+           SELECT COALESCE(jsonb_agg(jsonb_build_object('id', tier_id, 'name', tier) ORDER BY lower(tier), tier_id), '[]'::jsonb)
+           FROM (SELECT DISTINCT tier_id, tier FROM roster WHERE tier_id IS NOT NULL) choices
+         ) END
   FROM (SELECT count(*) AS total,count(validated_at) AS scanned FROM roster) counts
-  LEFT JOIN page p ON TRUE ORDER BY p.id`, event, query, normalizeEntryCode(query), after, input.Limit+1)
+  LEFT JOIN page p ON TRUE ORDER BY p.id`, event, query, normalizeEntryCode(query), after, input.Limit+1,
+		input.Status, tierID, input.Kind, input.Source)
 	if err != nil {
 		router.RespondWithError(w, 503, "Lista nu a putut fi incarcata")
 		return
@@ -188,12 +221,16 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
 	defer rows.Close()
 	res := ticketRegistryResponse{Tickets: []ticketRegistryItem{}}
 	for rows.Next() {
-		var id pgtype.UUID
-		var tier, holder pgtype.Text
+		var id, ticketTypeID pgtype.UUID
+		var tier, holder, kind, source pgtype.Text
 		var validated pgtype.Timestamptz
-		if err := rows.Scan(&res.TotalTickets, &res.TotalScanned, &id, &tier, &holder, &validated); err != nil {
+		var choices []ticketRegistryType
+		if err := rows.Scan(&res.TotalTickets, &res.TotalScanned, &res.MatchedTickets, &id, &tier, &holder, &validated, &ticketTypeID, &kind, &source, &choices); err != nil {
 			router.RespondWithError(w, 500, "Lista nu a putut fi citita")
 			return
+		}
+		if choices != nil {
+			res.TicketTypes = &choices
 		}
 		if !id.Valid {
 			continue
@@ -202,7 +239,10 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
 			res.NextCursor = res.Tickets[len(res.Tickets)-1].TicketID
 			continue
 		}
-		item := ticketRegistryItem{TicketID: common.UUIDToString(id), TicketType: tier.String, Holder: registryHolder(holder.String)}
+		item := ticketRegistryItem{
+			TicketID: common.UUIDToString(id), TicketType: tier.String, Holder: registryHolder(holder.String),
+			TicketTypeID: common.UUIDToString(ticketTypeID), Kind: kind.String, Source: source.String,
+		}
 		if validated.Valid {
 			item.ValidatedAt = common.TimestampToString(validated)
 		}

@@ -19,6 +19,7 @@ import (
 	"pulse-api/internal/common"
 	eventapi "pulse-api/internal/events"
 	"pulse-api/internal/invoicing"
+	organizerapi "pulse-api/internal/organizer"
 	"pulse-api/internal/router"
 	"pulse-api/internal/users"
 
@@ -76,6 +77,7 @@ type Handler struct {
 }
 
 type PlanResponse struct {
+	ReservationSeconds   int32  `json:"reservationSeconds,omitempty"`
 	AcceptsExpectedTotal bool   `json:"acceptsExpectedTotal,omitempty"`
 	ID                   string `json:"id"`
 	Placement            string `json:"placement"`
@@ -163,10 +165,10 @@ func envPrice(name string, fallback int32) int32 {
 
 func plans() []PlanResponse {
 	catalog := []PlanResponse{
-		{ID: "one_day", Placement: "home_banner", Description: "Afișare în banner timp de 24 de ore", AmountRon: envPrice("PROMOTION_ONE_DAY_PRICE_RON", 50), Days: 1},
+		{ID: "one_day", Placement: "home_banner", Description: "Afișare în banner pentru ziua aleasă", AmountRon: envPrice("PROMOTION_ONE_DAY_PRICE_RON", 50), Days: 1},
 		{ID: "thu_sat", Placement: "home_banner", Description: "Afișare în banner în cele trei zile de vârf", AmountRon: envPrice("PROMOTION_THU_SAT_PRICE_RON", 120), Days: 3},
 		{ID: "full_week", Placement: "home_banner", Description: "Afișare în banner timp de șapte zile", AmountRon: envPrice("PROMOTION_FULL_WEEK_PRICE_RON", 200), Days: 7},
-		{ID: "one_day", Placement: "feed", Description: "Afișare prioritară în liste timp de 24 de ore", AmountRon: envPrice("PROMOTION_FEED_ONE_DAY_PRICE_RON", 10), Days: 1},
+		{ID: "one_day", Placement: "feed", Description: "Afișare prioritară în liste pentru ziua aleasă", AmountRon: envPrice("PROMOTION_FEED_ONE_DAY_PRICE_RON", 10), Days: 1},
 		{ID: "thu_sat", Placement: "feed", Description: "Afișare prioritară în liste în cele trei zile de vârf", AmountRon: envPrice("PROMOTION_FEED_THU_SAT_PRICE_RON", 25), Days: 3},
 		{ID: "full_week", Placement: "feed", Description: "Afișare prioritară în liste timp de șapte zile", AmountRon: envPrice("PROMOTION_FEED_FULL_WEEK_PRICE_RON", 50), Days: 7},
 	}
@@ -306,11 +308,13 @@ func (h *Handler) HandleListPlans(w http.ResponseWriter, r *http.Request) {
 	catalog := plans()
 	for i := range catalog {
 		catalog[i].AcceptsExpectedTotal = true
+		catalog[i].ReservationSeconds = int32(promotionReservationDuration / time.Second)
 	}
 	router.RespondWithJSON(w, http.StatusOK, catalog)
 }
 
 func (h *Handler) HandleAvailability(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	plan, exists := planByID(r.URL.Query().Get("plan"), "home_banner")
 	if !exists {
 		router.RespondWithError(w, http.StatusBadRequest, "Plan invalid")
@@ -424,7 +428,7 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	organizerProfile, err := qtx.GetOrganizerProfile(r.Context(), organizerID)
-	if err != nil || organizerProfile.VerificationStatus != db.VerificationStatusTypeApproved {
+	if err != nil || !organizerapi.IsVerified(organizerProfile) {
 		router.RespondWithError(w, http.StatusForbidden, "Firma organizatorului trebuie sa fie verificata")
 		return
 	}
@@ -758,12 +762,16 @@ func (h *Handler) CancelCampaign(ctx context.Context, campaignID, sessionID stri
 }
 
 func (h *Handler) HandleListCampaigns(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	organizerID, ok := authenticatedUserID(r.Context())
 	if !ok {
 		router.RespondWithError(w, http.StatusUnauthorized, "Utilizator neautentificat")
 		return
 	}
-	h.refreshStatuses(r.Context())
+	if err := h.refreshStatuses(r.Context()); err != nil {
+		router.RespondWithError(w, http.StatusServiceUnavailable, "Starea promovarilor nu a putut fi actualizata")
+		return
+	}
 	rows, err := h.queries.ListPromotionCampaigns(r.Context(), organizerID)
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Promovarile nu au putut fi incarcate")

@@ -140,6 +140,14 @@ function Counters({
     </View>
   );
 }
+export type WardrobeDeskProps = {
+  active: boolean;
+  state: ReturnType<typeof useWardrobe>["state"];
+  store: ReturnType<typeof useWardrobe>["store"];
+  event?: WardrobeEvent;
+  start(task: WardrobeTask, item?: Deposit, team?: boolean): void;
+};
+
 export function WardrobeScreen({
   route,
   embedded = false,
@@ -149,7 +157,9 @@ export function WardrobeScreen({
   archive,
   onWorkspaceBusyChange,
   onEventSelectedChange,
+  renderDesk,
 }: {
+  renderDesk?: (props: WardrobeDeskProps) => React.ReactElement;
   route?: { params?: { staff?: boolean } };
   embedded?: boolean;
   visible?: boolean;
@@ -339,6 +349,7 @@ export function WardrobeScreen({
   useEffect(()=>{if(task==='setup'&&!canManage){setTask('receive');setTab('operations');}},[task,canManage]);
   const nextClient = () => beginTask('receive');
   const [eventSearch, setEventSearch] = useState("");
+  const [deskTask, setDeskTask] = useState(false);
   const searchDeposits = () => { setPickupLookup(null); void store.change({ search }); };
   const [entry, setEntry] = useState<{ id: string; view: ReturnType<typeof wardrobeInitialView> }>();
   const [setupNotice, setSetupNotice] = useState("");
@@ -360,7 +371,7 @@ export function WardrobeScreen({
     }
     if (!o || state.loading || state.error || state.syncError) return;
     // Keep an in-progress transaction intact across the event end boundary.
-    if (entryView && (d || handover || busy || secondarySelected ||
+    if (entryView && !(renderDesk && entryView === "setup" && o.zones.length) && (d || handover || busy || secondarySelected ||
       (entryView !== "not-ready" && o.eventEnded === (entryView === "archive")))) return;
     const view = wardrobeInitialView(o);
     if (view === entryView) return;
@@ -374,7 +385,7 @@ export function WardrobeScreen({
       setTask("receive");
       setTab("operations");
     }
-  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected]);
+  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected, renderDesk]);
   const setupFinished = (kind: "saved" | "existing" | "incomplete") => {
     setEntry({ id: state.eventId, view: "operations" });
     setSetupNotice(copy(`wardrobeSetup.${kind}`));
@@ -400,10 +411,14 @@ export function WardrobeScreen({
     if (camera) setCamera(false);
     else if (advanced) setAdvanced(false);
     else if (intakeStep > 0) setIntakeStep(step => step - 1);
+    else if (renderDesk && deskTask) {
+      setDeskTask(false);
+      beginTask(entryView === "archive" ? "unclaimed" : "receive");
+    }
     else if (secondarySelected && entryView === "operations") beginTask("receive");
     else backFromEvent?.();
   };
-  useStudioBackStep(visible && entryView !== "setup" ? stepBack : undefined);
+  useStudioBackStep(visible && entryView !== "setup" && (!renderDesk || deskTask) ? stepBack : undefined);
   const refreshControl = (
     <Pressable accessibilityRole="button" accessibilityLabel={c.refresh}
       accessibilityState={{ disabled: state.loading || busy }} disabled={state.loading || busy}
@@ -493,6 +508,19 @@ export function WardrobeScreen({
         )}
       </View>
     );
+  if (renderDesk && !deskTask) {
+    return renderDesk({ state, store, event, active, start: (next, item, team) => {
+      if (operationLocked || !o) return;
+      setDeskTask(true);
+      if (item) {
+        setTask(next);
+        setTab(next === "unclaimed" ? "unclaimed" : "operations");
+        store.select(item);
+      } else beginTask(next);
+      if (next === "receive") setItems({ coat: 1, bag: 0, backpack: 0 });
+      if (team) setSetupTab("team");
+    } });
+  }
   if (staff && state.eventId && entryView === "setup" && o) {
     const event = state.events.find(item => item.id === state.eventId);
     return <WardrobeSetup key={user.id + state.eventId} account={user.id} eventId={state.eventId}
@@ -624,7 +652,7 @@ export function WardrobeScreen({
               </>:<>
                 <Pressable style={s.eventContext} accessibilityRole="button"
                   accessibilityLabel={copy("wardrobeSetup.changeEvent") + " · " + (overview?.title || event?.title || "")}
-                  disabled={busy || locked} testID="wardrobe-back-events" onPress={leaveEvent}>
+                  disabled={busy || locked} testID="wardrobe-back-events" onPress={renderDesk ? stepBack : leaveEvent}>
                   {event && <OperationThumbnail uri={event.bannerUrl} icon={Shirt}/>}
                   <View style={s.eventContextCopy}>
                     <Text nativeID="wardrobe-event-heading" accessibilityRole="header" style={s.bold}>{overview?.title || event?.title}</Text>

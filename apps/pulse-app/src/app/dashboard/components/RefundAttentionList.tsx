@@ -21,6 +21,7 @@ export function RefundAttentionList({
   admin = false,
   reconcilingOrderId,
   onReconcile,
+  summary,
 }: {
   items: RefundAttentionItem[];
   loading: boolean;
@@ -28,6 +29,7 @@ export function RefundAttentionList({
   admin?: boolean;
   reconcilingOrderId?: string;
   onReconcile: (orderId: string) => void;
+  summary?: (item: RefundAttentionItem, expanded: boolean, toggle: () => void) => React.ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState<string>();
@@ -47,7 +49,7 @@ export function RefundAttentionList({
 
   return (
     <section className={admin ? "border-t border-white/10 pt-6" : ""}>
-      {!admin ? (
+      {summary && !admin ? null : !admin ? (
         <h2 className={financialTitle}>{studioCopy(locale).refunds}</h2>
       ) : (
         <div className="flex items-start gap-3">
@@ -87,11 +89,12 @@ export function RefundAttentionList({
           className={
             admin
               ? "mt-4 grid gap-3 lg:grid-cols-2"
-              : "mt-4 divide-y divide-white/10 rounded-[20px] border border-white/10 bg-[#121214] px-4"
+              : summary ? "" : "mt-4 divide-y divide-white/10 rounded-[20px] border border-white/10 bg-[#121214] px-4"
           }
         >
           {items.map((item) => {
             const checking = reconcilingOrderId === item.orderId;
+            const toggle = () => setExpanded(open => open === item.orderId ? undefined : item.orderId);
             return (
               <article
                 key={item.orderId}
@@ -101,16 +104,12 @@ export function RefundAttentionList({
                     : "min-w-0"
                 }
               >
-                {!admin && (
+                {!admin && (summary ? summary(item, expanded === item.orderId, toggle) : (
                   <button
                     type="button"
                     aria-expanded={expanded === item.orderId}
                     className="flex w-full items-center justify-between gap-3 py-4 text-left text-sm"
-                    onClick={() =>
-                      setExpanded((open) =>
-                        open === item.orderId ? undefined : item.orderId,
-                      )
-                    }
+                    onClick={toggle}
                   >
                     <span className="min-w-0">
                       <span className="block font-semibold">
@@ -127,7 +126,7 @@ export function RefundAttentionList({
                       {formatMoney(item.customerTotalBani)}
                     </span>
                   </button>
-                )}
+                ))}
                 {(admin || expanded === item.orderId) && (
                   <div className={admin ? "" : "pb-4"}>
                     {!admin && (

@@ -1,0 +1,63 @@
+.page {
+  --accent: var(--studio-pink);
+  padding: max(56px,var(--top)) var(--edge) max(30px,var(--floor));
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.page[data-ready=true] { --accent: var(--studio-green); }
+.page[data-warning=true] { --accent: #ffba68; }
+.page header, .page button, .cover span, .summary h3, .summary div, .work h2, .work h2 span, .rows p { display: flex; align-items: center; gap: 12px; }
+.page button { border-radius: 48px; min-height: 44px; min-width: 44px; justify-content: center; background: #1b1b20; border: 1px solid #ffffff14; font-weight: 600; }
+.page header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.05em; }
+.page header p { color: var(--studio-muted); font-size: .875rem; }
+.page header > span, .summary { display: none; }
+.cover {
+  display: flex; flex-direction: column; isolation: isolate; overflow: hidden; position: relative; min-height: 186px; padding: 16px;
+  border-radius: 24px; border: 1px solid #ffffff14;
+}
+.cover img, .cover::after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+.cover::after { content: ""; z-index: -1; background: linear-gradient(transparent 25%,#070709ed); }
+.cover span { align-self: flex-start; background: #0c0c11de; padding: 8px 18px; border-radius: 32px; font-size: .8125rem; }
+.cover span::before { content: ""; height: 7px; width: 7px; border-radius: 100%; background: var(--accent); }
+.cover h2 { margin-top: auto; font: 400 2.375rem/1.2 "Studio Anton",sans-serif; text-transform: uppercase; }
+.cover p { margin-top: 15px; font-size: .875rem; }
+.work { display: flex; flex: 1; flex-direction: column; gap: 16px; }
+.work h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.05em; }
+.work h2 span { color: var(--accent); background: color-mix(in srgb,var(--accent) 15%,transparent); width: 40px; height: 40px; justify-content: center; border-radius: 14px; }
+.work > p, .work article p, .work footer p { font-size: .875rem; line-height: 1.36; color: #bdbdcb; }
+.work > p[role=alert] { color: #ff7196; }
+.work progress { width: 100%; accent-color: var(--studio-pink); height: 8px; }
+.rows { padding-inline: 15px; border-radius: 20px; background: var(--studio-panel); margin-top: 32px; }
+.rows p { font-size: .9375rem; min-height: 54px; }
+.rows p + p { border-top: 1px solid #ffffff12; }
+.rows svg { width: 20px; color: var(--studio-muted); }
+.rows span { margin-left: auto; text-align: right; font-size: .875rem; color: var(--studio-muted); }
+.work footer { margin-top: auto; display: grid; gap: 8px; }
+.work footer p { font-size: .8125rem; }
+.work footer button { background: var(--studio-pink); min-height: 55px; }
+.page[data-ready=true]:not([data-warning=true]) footer button { background: #29292f; }
+.work footer button + button { font-size: .8125rem; min-height: 44px; background: transparent !important; color: #bdbdcb; border: 0; }
+@media (min-width: 760px) {
+  .page { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0,1fr); grid-template-rows: auto minmax(390px,1fr) auto; gap: 22px; padding-block: max(32px,var(--top)) var(--edge); }
+  .page header { grid-column: 1/-1; margin-bottom: 12px; }
+  .page header h1 { font-size: 1.875rem; }
+  .page header p { display: none; }
+  .page header > span { display: flex; align-items: center; gap: 8px; margin-left: auto; padding: 10px 20px; background: #1d1d23; border-radius: 32px; }
+  .cover { padding: 22px; }
+  .cover h2 { font-size: clamp(2.5rem,5.75vw,5rem); }
+  .cover p { font-size: 1.125rem; }
+  .summary { display: block; padding: 24px; background: #17171b; border-radius: 26px; min-height: 190px; }
+  .summary svg { color: var(--accent); }
+  .summary h3 { font-weight: 650; font-size: 1.125rem; }
+  .summary div { margin-top: 24px; }
+  .summary p { flex: 1; color: var(--studio-muted); font-size: .875rem; }
+  .summary strong { display: block; color: white; font-size: 2rem; margin-bottom: 12px; }
+  .work { grid-area: 2/2/4/3; background: #121215; padding: 24px; border-radius: 26px; border: 1px solid #ffffff14; }
+  .work h2 { align-items: flex-start; flex-direction: column; font-size: 1.75rem; gap: 20px; }
+  .work h2 span { height: 52px; width: 52px; }
+  .work > p { font-size: 1rem; }
+  .rows p { min-height: 61px; font-size: 1rem; }
+  .work footer p { border-top: 1px solid #ffffff14; font-size: .9375rem; padding-block: 16px 34px; }
+}

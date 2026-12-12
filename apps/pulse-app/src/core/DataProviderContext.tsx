@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ApiClient, ApiError } from "@packages/api-client/client";
+import { isOrganizerWorkspacePath } from "@packages/app-core/navigation/organizerWorkspace";
 import { clearSessionCaches, User, UserData } from "./DataProvider";
 import { apiRoot } from "./apiRoot";
 import { apiFetch } from "@/lib/native/apiFetch";
@@ -77,7 +78,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const isProtectedRoute =
     pathname?.startsWith("/me") ||
-    pathname?.startsWith("/dashboard") ||
+    isOrganizerWorkspacePath(pathname) ||
     pathname?.startsWith("/ticket-validation") ||
     pathname?.startsWith("/admin");
 

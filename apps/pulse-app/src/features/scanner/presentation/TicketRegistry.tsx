@@ -5,13 +5,18 @@ import { useTranslation } from "react-i18next";
 import { Check, Ticket } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
+import type {registryFilters} from "@packages/app-core/studio/registry";
 import { ActionButton } from "@/components/ui/ActionButton";
 
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 
 type Page = ReadableSchema<"TicketRegistryResponse">;
 
-export function TicketRegistry({ eventId, query }: { eventId: string; query: string }) {
+export function TicketRegistry({ eventId, query, filters, onResult }: {
+  eventId: string; query: string;
+  filters?: ReturnType<typeof registryFilters>;
+  onResult?: (page:Page|undefined)=>void;
+}) {
   const { t, i18n } = useTranslation();
   const labels = scannerLabels(i18n.language.startsWith("ro"));
 
@@ -42,17 +47,20 @@ export function TicketRegistry({ eventId, query }: { eventId: string; query: str
             "/dashboard/ticket-validation/events/{id}/tickets/search",
             {
               params: { path: { id: eventId } },
-              body: { query: query.trim(), cursor, limit: 30 },
+              body: { ...filters, query: query.trim(), cursor, limit: 30 },
             },
           );
-          if (generation.current === id)
+          if (generation.current === id) {
+            onResult?.(response);
             setPage((previous) =>
               cursor && previous
                 ? { ...response, tickets: [...previous.tickets, ...response.tickets] }
                 : response,
             );
+          }
         } catch {
           if (generation.current === id) {
+            onResult?.(undefined);
             setFailed(true);
             setPage(undefined);
           }
@@ -66,7 +74,7 @@ export function TicketRegistry({ eventId, query }: { eventId: string; query: str
       ++generation.current;
       window.clearTimeout(timer);
     };
-  }, [eventId, cursor, query, retry]);
+  }, [eventId, cursor, query, retry, filters, onResult]);
 
   return (
     <section className="space-y-4">
@@ -81,12 +89,14 @@ export function TicketRegistry({ eventId, query }: { eventId: string; query: str
       {!page && loading && <RequestProgress />}
       {page && (
         <>
+          {filters ? page.matchedTickets != null && page.matchedTickets !== page.totalTickets &&
+            <p className="text-sm text-muted-foreground">{t("studioFlow.regTotal",{count:page.matchedTickets})}</p> :
           <header className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-lg font-bold">{labels.all}</h3>
             <span className="text-sm text-muted-foreground">
               {page.totalTickets - page.totalScanned} {labels.pending}
             </span>
-          </header>
+          </header>}
           {!page.tickets.length && <p className="text-sm text-muted-foreground">{labels.empty}</p>}
           <ul className="space-y-0">
             {page.tickets.map((ticket) => (

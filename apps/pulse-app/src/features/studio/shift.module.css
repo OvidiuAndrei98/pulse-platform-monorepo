@@ -1,0 +1,68 @@
+.shift, .list {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: max(56px, var(--top)) var(--edge) max(30px, var(--floor));
+}
+.list { gap: 14px; max-width: 720px; margin-inline: auto; }
+.shift header, .list header, .shift a, .list > a, .name { display: flex; align-items: center; gap: 14px; }
+.shift header, .list header { justify-content: space-between; }
+.shift h1, .list h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.05em; }
+.shift p, .list p { font-size: .875rem; font-weight: 500; color: var(--studio-muted); margin-top: 2px; }
+.avatar { display: grid; width: 44px; height: 44px; border-radius: 100%; overflow: hidden; place-items: center; background: #222226; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.poster {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 218px;
+  padding: 18px 16px;
+  margin-top: 39px;
+  border-radius: 24px;
+  border: 1px solid #ffffff1a;
+  background: #19191d;
+}
+.poster img, .poster::after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+.poster::after { content: ""; z-index: -1; background: linear-gradient(transparent 25%, #070709 100%); }
+.poster span { align-self: flex-start; background: #111116dc; padding: 7px 13px; font-size: .75rem; border-radius: 30px; }
+.poster span::before { content: ""; display: inline-block; margin-right: 7px; border-radius: 100%; width: 7px; height: 7px; background: var(--studio-pink); }
+.poster h2 { margin-top: auto; font: 400 clamp(2.5rem,10vw,3rem)/1.2 "Studio Anton", sans-serif; text-transform: uppercase; }
+.poster p { color: white; margin-top: 16px; }
+.shift aside, .options header, .options h2 { display: none; }
+.options { display: flex; flex-direction: column; flex: 1; }
+.options h3 { margin: 32px 0 26px; font-size: 1.35rem; letter-spacing: -.05em; font-weight: 700; }
+.shift a[data-operation], .list > a { min-height: 94px; background: #1d1d23; border: 1px solid #ffffff18; padding: 14px; border-radius: 20px; margin-bottom: 14px; font-weight: 650; font-size: 1.125rem; }
+.options a[data-operation="scan"] { background: #2e121e; }
+.shift a[data-operation] > span { display: grid; place-items: center; min-width: 48px; height: 48px; border-radius: 15px; background: #f6f6f8; color: #101014; }
+.shift a[data-operation="scan"] > span { background: var(--studio-pink); color: white; }
+.shift a[data-operation] > svg, .list > a svg { margin-left: auto; color: var(--studio-muted); }
+.shift a[data-operation] p { margin-top: 6px; font-size: .9375rem; }
+.events { margin-top: auto; min-height: 55px; border-radius: 50px; border: 1px solid #ffffff14; background: #222226; justify-content: center; gap: 9px; }
+@media (min-width: 760px) {
+  .shift { display: grid; grid-template-columns: minmax(0,522fr) minmax(0,602fr); grid-template-rows: 1.04fr 1fr; gap: 22px; padding-block: var(--edge); }
+  .shift > header { display: none; }
+  .shift aside, .options { display: flex; flex-direction: column; background: #101014; border: 1px solid #ffffff14; padding: 22px 26px 26px; }
+  .shift aside { background: #141418; padding: 24px 20px 20px; }
+  .poster, .shift aside, .options { border-radius: 28px; min-width: 0; }
+  .poster { margin: 0; padding: 20px 24px 26px; }
+  .poster h2 { font-size: clamp(2.5rem,5vw,4.75rem); }
+  .poster p { font-size: 1rem; margin-top: 26px; }
+  .name { font-size: 1.375rem; font-weight: 650; padding: 0 8px 30px; margin-bottom: 24px; border-bottom: 1px solid #ffffff12; }
+  .shift aside .avatar { width: 54px; height: 54px; }
+  .shift aside a[data-operation] { min-height: 65px; padding: 10px 20px; border-radius: 16px; background: #212126; border: 0; margin-bottom: 12px; }
+  .shift aside a[data-operation] > span { background: none; min-width: 24px; height: 24px; color: white; }
+  .shift aside a p { display: none; }
+  .shift aside .events { align-self: flex-end; min-height: 46px; padding-inline: 18px; font-size: .9375rem; }
+  .options { grid-column: 2; grid-row: 1 / -1; }
+  .options header { display: flex; }
+  .shift h1 { font-size: 1.875rem; }
+  .options h2 { display: block; font-size: 2.25rem; font-weight: 700; letter-spacing: -.05em; margin-top: 36px; }
+  .options h3 { font-size: 1.625rem; margin: 56px 0 20px; }
+}
+@media (min-width: 1300px) {
+  .shift { gap: 26px; }
+  .shift a[data-operation] { min-height: 108px; }
+  .options h3 { margin-top: 76px; }
+}

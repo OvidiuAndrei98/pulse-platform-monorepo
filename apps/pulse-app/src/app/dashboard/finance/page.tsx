@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   BookOpenText,
   CalendarDays,
@@ -21,6 +22,12 @@ import { toast } from "sonner";
 import { StripeAccountPanel } from "@/app/dashboard/components/StripeAccountPanel";
 import { RefundAttentionList } from "@/app/dashboard/components/RefundAttentionList";
 import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { StudioDocuments } from "./StudioDocuments";
+import { StudioFinance } from "./StudioFinance";
+import { FinanceFilters } from "./FinanceFilters";
+import { filterFinance, financeFilters } from "@packages/app-core/studio/documents";
+import { studioRevenue } from "@packages/app-core/studio/finance";
+import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import {
   financialPanel,
   financialRoot,
@@ -38,10 +45,11 @@ const SALES_PAGE_SIZE = 10;
 
 export default function FinancePage() {
   const { user } = useDataProvider();
-  return <FinanceAccount key={user?.properties.id} />;
+  return <Suspense fallback={null}><FinanceAccount key={JSON.stringify([user?.properties.id, user?.properties.role])} /></Suspense>;
 }
 
 function FinanceAccount() {
+  const studio = useSearchParams().get("from") === "studio-account";
   const { user } = useDataProvider();
   const { t, i18n } = useTranslation();
   const labels = studioCopy(i18n.language);
@@ -60,6 +68,10 @@ function FinanceAccount() {
   const [refundsLoading, setRefundsLoading] = useState(true);
   const [refundsError, setRefundsError] = useState("");
   const [reconcilingOrderId, setReconcilingOrderId] = useState<string>();
+  const [salesSearch, searchSales] = useState("");
+  const [refundSearch, searchRefunds] = useState("");
+  const [salesFilters, filterSales] = useState<StudioFilterValues>({});
+  const [refundFilters, filterRefunds] = useState<StudioFilterValues>({});
 
   const loadFinance = useCallback(
     async (showLoading = true) => {
@@ -102,7 +114,7 @@ function FinanceAccount() {
   }, [loadRefunds]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || studio) return;
 
     let active = true;
     setInvoicesLoading(true);
@@ -122,7 +134,7 @@ function FinanceAccount() {
     return () => {
       active = false;
     };
-  }, [t, user, invoiceRequest]);
+  }, [t, user, invoiceRequest, studio]);
 
   useEffect(() => {
     const onReturn = () => setStripeDashboardLoading(false);
@@ -164,9 +176,12 @@ function FinanceAccount() {
     }
   };
 
+  const matching = useMemo(() => filterFinance(items, salesSearch, salesFilters), [items, salesSearch, salesFilters]);
+  const matchingRefunds = filterFinance(refunds, refundSearch, refundFilters);
+  const ledger = studioRevenue(matching);
   const totals = useMemo(
     () =>
-      items.reduce(
+      matching.reduce(
         (result, item) => ({
           grossRevenueRon: result.grossRevenueRon + item.grossRevenueRon,
           customerTicketingFeeBani:
@@ -184,19 +199,21 @@ function FinanceAccount() {
           refundsNeedingAttention: 0,
         },
       ),
-    [items],
+    [matching],
   );
   const platformFeeRon = totals.platformFeeBani / 100;
   const invoiceFeeRon =
-    items.reduce((sum, item) => sum + (item.invoiceServiceFeeBani ?? 0), 0) /
+    matching.reduce((sum, item) => sum + (item.invoiceServiceFeeBani ?? 0), 0) /
     100;
   const hasHistoricalInvoiceFees = invoiceFeeRon > 0;
   const customerTotalRon =
     totals.grossRevenueRon + totals.customerTicketingFeeBani / 100;
-  const estimatedPayoutRon = customerTotalRon - platformFeeRon;
-  const sales = items.filter(
-    (item) => item.ticketsSold > 0 || item.platformFeeBani > 0,
-  );
+  const hasSales = (item: OrganizerFinanceEvent) => !!(item.ticketsSold || item.platformFeeBani ||
+    item.grossCollectedBani || item.refundedBani || item.refundsNeedingAttention);
+  const sales = matching.filter(hasSales);
+  const revenueRows = items.filter(hasSales);
+  const salesFiltered = !!salesSearch.trim() || Object.keys(salesFilters).length > 0;
+  const formatBani = (amount: number | null) => amount === null ? "—" : formatRon(amount / 100);
   const salesPageCount = Math.max(1, Math.ceil(sales.length / SALES_PAGE_SIZE));
   const visibleSales = sales.slice(
     (salesPage - 1) * SALES_PAGE_SIZE,
@@ -206,6 +223,14 @@ function FinanceAccount() {
   useEffect(() => {
     setSalesPage((page) => Math.min(page, salesPageCount));
   }, [salesPageCount]);
+
+  if (studio) return <StudioFinance sales={error ? [] : revenueRows} refunds={refundsError ? [] : refunds}
+    salesLoading={loading} salesError={error} refundsLoading={refundsLoading} refundsError={refundsError}
+    refreshSales={() => void loadFinance()} refreshRefunds={() => void loadRefunds()}
+    stripeReady={stripeReady} stripeBusy={stripeDashboardLoading} stripeError={stripeDashboardError}
+    openStripe={() => void openStripeDashboard()} stripe={<StripeAccountPanel onReadyChange={setStripeReady} />}
+    refundList={(rows, summary) => <RefundAttentionList summary={summary} items={rows} loading={false} reconcilingOrderId={reconcilingOrderId}
+      onReconcile={id => void reconcileRefund(id)} />} />;
 
   return (
     <main className={financialRoot}>
@@ -232,6 +257,7 @@ function FinanceAccount() {
           </button>
         )}
       </header>
+      <StudioDocuments />
 
       {stripeDashboardError && (
         <p className="mt-4 border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
@@ -262,11 +288,18 @@ function FinanceAccount() {
       ) : (
         <>
           <section className="mt-4">
+            <div className="mb-4">
+              <FinanceFilters query={salesSearch} placeholder={t("studioFlow.filter.search")}
+                onSearch={value => { setSalesPage(1); searchSales(value); }}
+                values={salesFilters} groups={financeFilters(i18n.language, revenueRows, false, salesFilters)}
+                count={draft => filterFinance(revenueRows, salesSearch, draft).length}
+                onApply={values => { setSalesPage(1); filterSales(values); }} />
+            </div>
             <StudioMetrics
               items={[
                 {
                   label: t("finance.grossRevenue"),
-                  value: formatRon(customerTotalRon),
+                  value: ledger.grossCollectedBani == null ? formatRon(customerTotalRon) : formatBani(ledger.grossCollectedBani),
                   hint: labels.paidByCustomers,
                 },
                 {
@@ -275,8 +308,8 @@ function FinanceAccount() {
                   hint: labels.fees,
                 },
                 {
-                  label: t("finance.estimatedPayout"),
-                  value: formatRon(estimatedPayoutRon),
+                  label: t("studioFlow.ledger.net"),
+                  value: formatBani(ledger.beforeProcessorBani),
                   hint: labels.beforeStripe,
                 },
                 {
@@ -286,6 +319,11 @@ function FinanceAccount() {
                 },
               ]}
             />
+            <p className="mt-3 text-sm text-muted-foreground" aria-live="polite">
+              {t("studioFlow.ledger.returned")} {formatBani(ledger.refundedBani)} ·{" "}
+              {t("studioFlow.ledger.processor")} {formatBani(ledger.processorFeeBani)} ·{" "}
+              {t("studioFlow.ledger.estimated")} {formatBani(ledger.estimatedPayoutBani)}
+            </p>
             {hasHistoricalInvoiceFees && (
               <p className="mt-3 text-sm text-muted-foreground">
                 {t("finance.invoiceServiceFee")} · {formatRon(invoiceFeeRon)} ·{" "}
@@ -311,13 +349,19 @@ function FinanceAccount() {
       <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <div>
-            <RefundAttentionList
-              items={refunds}
+            {!!refunds.length && <div className="mb-4">
+              <FinanceFilters query={refundSearch} placeholder={t("studioFlow.ledger.search")} values={refundFilters}
+                groups={financeFilters(i18n.language, refunds, true, refundFilters)} onSearch={searchRefunds}
+                count={draft => filterFinance(refunds, refundSearch, draft).length} onApply={filterRefunds} />
+            </div>}
+            {!matchingRefunds.length && refunds.length && !refundsError && !refundsLoading ?
+              <p role="status">{t("studioFlow.ledger.noMatches")}</p> : <RefundAttentionList
+              items={matchingRefunds}
               loading={refundsLoading}
               error={refundsError}
               reconcilingOrderId={reconcilingOrderId}
               onReconcile={(orderId) => void reconcileRefund(orderId)}
-            />
+            />}
             {refundsError && (
               <button
                 className="min-h-11 text-sm text-primary"
@@ -355,7 +399,7 @@ function FinanceAccount() {
                     {hasHistoricalInvoiceFees && (
                       <span>{t("finance.invoiceServiceFee")}</span>
                     )}
-                    <span>{t("finance.estimate")}</span>
+                    <span>{t("studioFlow.ledger.net")}</span>
                   </div>
                   <div className="divide-y divide-white/10">
                     {visibleSales.map((item) => {
@@ -383,7 +427,7 @@ function FinanceAccount() {
                           />
                           <FinanceCell
                             label={t("finance.revenue")}
-                            value={formatRon(eventCustomerTotalRon)}
+                            value={item.grossCollectedBani == null ? formatRon(eventCustomerTotalRon) : formatBani(item.grossCollectedBani)}
                           />
                           <FinanceCell
                             label={t("finance.commission")}
@@ -403,10 +447,8 @@ function FinanceAccount() {
                             />
                           )}
                           <FinanceCell
-                            label={t("finance.estimate")}
-                            value={formatRon(
-                              eventCustomerTotalRon - commissionRon,
-                            )}
+                            label={t("studioFlow.ledger.net")}
+                            value={formatBani(studioRevenue([item]).beforeProcessorBani)}
                             primary
                           />
                         </article>
@@ -454,7 +496,7 @@ function FinanceAccount() {
                 <div
                   className={financialPanel + " text-sm text-muted-foreground"}
                 >
-                  {t("finance.noSales")}
+                  {t(salesFiltered ? "studioFlow.ledger.noMatches" : "finance.noSales")}
                 </div>
               )}
             </section>
@@ -470,6 +512,7 @@ function FinanceAccount() {
                 </p>
               </div>
             </div>
+            <StudioDocuments collection="commission" />
             {invoicesLoading ? (
               <div className="mt-4 h-24 animate-pulse border border-white/10 bg-white/[0.025]" />
             ) : invoicesError ? (

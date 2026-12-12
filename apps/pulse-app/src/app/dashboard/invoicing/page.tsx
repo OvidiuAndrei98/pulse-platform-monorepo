@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowLeft,
   ExternalLink,
   Link2Off,
   Loader2,
@@ -8,8 +9,11 @@ import {
   RefreshCw,
   Check,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
+  invoiceConnection,
+  invoiceDraft,
   invoiceSelection,
   invoiceSelectionIssue,
   studioCopy,
@@ -25,6 +29,8 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
   type BillingInvoice,
+  type InvoicingSettings,
+  type OrganizerProfile,
   type InvoicingProviderOptions,
   type InvoicingSettingsPayload,
 } from "@/core/DataProvider";
@@ -36,6 +42,8 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { invoicesPending } from "@packages/app-core/dashboard/polling";
+import { StudioDocuments } from "../finance/StudioDocuments";
+import { StudioInvoicing } from "./StudioInvoicing";
 
 const defaultSettings: InvoicingSettingsPayload = {
   provider: "oblio",
@@ -51,16 +59,25 @@ const defaultSettings: InvoicingSettingsPayload = {
 };
 
 export default function InvoicingPage() {
-  const { user } = useDataProvider();
-  return <InvoicingAccount key={user?.properties.id} />;
+  return <Suspense fallback={<RequestProgress />}><InvoicingRoute /></Suspense>;
 }
 
-function InvoicingAccount() {
+function InvoicingRoute() {
+  const { user } = useDataProvider();
+  const studio = useSearchParams().get("from") === "studio-account";
+  return <InvoicingAccount key={JSON.stringify([user?.properties.id, user?.properties.role, studio])} studio={studio} />;
+}
+
+function InvoicingAccount({ studio }: { studio: boolean }) {
   const { user } = useDataProvider();
   const { t, i18n } = useTranslation();
   const labels = studioCopy(i18n.language);
   const [tab, setTab] = useState<"integration" | "history">("integration");
   const [savedProvider, setSavedProvider] = useState<string>();
+  const [saved, remember] = useState<InvoicingSettings>();
+  const [company, setCompany] = useState<OrganizerProfile>();
+  const [editing, edit] = useState(false);
+  const write = useRef(false);
   const invoiceLoad = useRef(0);
   const [settings, setSettings] =
     useState<InvoicingSettingsPayload>(defaultSettings);
@@ -102,6 +119,12 @@ function InvoicingAccount() {
       .getInvoicingSettings()
       .then(async (current) => {
         if (!active) return;
+        if (studio) {
+          const currentCompany = await user.getOrganizerProfile();
+          if (!active) return;
+          setCompany(currentCompany);
+        }
+        remember(current);
         setConnected(current.connected);
         setSavedProvider(current.connected ? current.provider : undefined);
         const next: InvoicingSettingsPayload = {
@@ -117,7 +140,7 @@ function InvoicingAccount() {
           sendToSpv: current.connected ? current.sendToSpv : true,
         };
         setSettings(next);
-        if (current.connected) {
+        if (current.connected && !studio) {
           try {
             const options = await user.getInvoicingProviderOptions({
               provider: next.provider,
@@ -139,11 +162,11 @@ function InvoicingAccount() {
     return () => {
       active = false;
     };
-  }, [user, settingsAttempt]);
+  }, [user, settingsAttempt, studio]);
 
   useEffect(() => {
-    void loadInvoices();
-  }, [loadInvoices]);
+    if (!studio) void loadInvoices();
+  }, [loadInvoices, studio]);
   const pendingInvoices = invoicesPending(invoices);
   useEffect(() => {
     if (!pendingInvoices) return;
@@ -189,23 +212,21 @@ function InvoicingAccount() {
     setSettings((current) => ({
       ...current,
       [key]: value,
+      ...(studio && (key === "accountEmail" || key === "companyVatCode") ? { apiToken: "" } : {}),
       ...(key === "provider"
         ? { apiToken: "", seriesName: "", vatName: "", vatPercentage: 0 }
         : {}),
     }));
   };
 
+  const connection = invoiceConnection(settings, saved, company);
   const loadProviderOptions = async () => {
-    if (!user || loadingOptions) return;
+    if (!user || loadingOptions || write.current || (studio && !connection.ready)) return;
+    write.current = true;
     setLoadingOptions(true);
     setProviderOptions(null);
     try {
-      const options = await user.getInvoicingProviderOptions({
-        provider: settings.provider,
-        accountEmail: settings.accountEmail.trim(),
-        apiToken: settings.apiToken?.trim() || undefined,
-        companyVatCode: settings.companyVatCode.trim(),
-      });
+      const options = await user.getInvoicingProviderOptions(connection.options);
       setProviderOptions(options);
       setSettings((current) => ({
         ...current,
@@ -213,27 +234,21 @@ function InvoicingAccount() {
       }));
       if (!invoiceSelectionIssue(options, invoiceSelection(options, settings)))
         toast.success(t("invoicing.optionsLoaded"));
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t("invoicing.optionsLoadFailed"),
-      );
+    } catch {
+      toast.error(t("invoicing.optionsLoadFailed"));
     } finally {
+      write.current = false;
       setLoadingOptions(false);
     }
   };
 
   const save = async () => {
-    if (!user || saving) return;
+    if (!user || saving || write.current || !canSave) return;
+    write.current = true;
     setSaving(true);
     try {
-      const result = await user.saveInvoicingSettings({
-        ...settings,
-        accountEmail: settings.accountEmail.trim(),
-        companyVatCode: settings.companyVatCode.trim(),
-        apiToken: settings.apiToken?.trim() || undefined,
-      });
+      const result = await user.saveInvoicingSettings(connection.payload);
+      remember(result);
       setConnected(result.connected);
       setSettings((current) => ({
         ...current,
@@ -241,26 +256,29 @@ function InvoicingAccount() {
         enabled: result.enabled,
       }));
       setSavedProvider(result.connected ? settings.provider : undefined);
-      if (result.connected) {
+      if (studio) edit(false);
+      else if (result.connected) {
         setTab("history");
         void loadInvoices();
       }
       toast.success(t("invoicing.saved"));
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("invoicing.saveFailed"),
-      );
+    } catch {
+      toast.error(t("invoicing.saveFailed"));
     } finally {
+      write.current = false;
       setSaving(false);
     }
   };
 
   const disconnect = async () => {
-    if (!user || disconnecting) return;
+    if (!user || disconnecting || write.current) return;
+    write.current = true;
     setDisconnecting(true);
     try {
       await user.disconnectInvoicing();
       setConnected(false);
+      remember(undefined);
+      edit(false);
       setSavedProvider(undefined);
       setSettings(defaultSettings);
       setProviderOptions(null);
@@ -269,6 +287,7 @@ function InvoicingAccount() {
     } catch {
       toast.error(t("invoicing.disconnectFailed"));
     } finally {
+      write.current = false;
       setDisconnecting(false);
     }
   };
@@ -288,7 +307,7 @@ function InvoicingAccount() {
   };
 
   const busy = saving || loadingOptions || disconnecting;
-  const canLoad =
+  const canLoad = studio ? connection.ready :
     settings.accountEmail.trim() &&
     settings.companyVatCode.trim() &&
     (savedProvider === settings.provider || settings.apiToken?.trim());
@@ -296,18 +315,29 @@ function InvoicingAccount() {
     ? invoiceSelectionIssue(providerOptions, settings)
     : null;
   const canSave = canLoad && providerOptions && !selectionIssue;
+  if (studio && !editing && !loading && !settingsError) {
+    return <StudioInvoicing saved={saved} choose={provider => {
+      setSettings(invoiceDraft(provider, saved, company));
+      setProviderOptions(null);
+      edit(true);
+    }} />;
+  }
   return (
-    <main className={financialRoot}>
+    <main className={financialRoot} data-studio-busy={busy}>
+      {studio && editing && <button type="button" className="mb-4 flex min-h-11 items-center gap-3 text-sm" disabled={busy}
+        onClick={() => { edit(false); setSettings(defaultSettings); setProviderOptions(null); }}>
+        <ArrowLeft size={18} aria-hidden />{labels.integration}
+      </button>}
       <header className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="hidden text-3xl font-bold tracking-tight lg:block">
-            {t("invoicing.title")}
+            {studio && editing ? settings.provider === "oblio" ? "Oblio" : "SmartBill" : t("invoicing.title")}
           </h1>
           <p className="max-w-2xl text-sm leading-5 text-muted-foreground lg:mt-1">
             {labels.buyerInvoices}
           </p>
         </div>
-        {connected && tab === "integration" && (
+        {connected && tab === "integration" && (!studio || savedProvider === settings.provider) && (
           <button
             type="button"
             onClick={() => setConfirmDisconnect(true)}
@@ -319,11 +349,11 @@ function InvoicingAccount() {
           </button>
         )}
       </header>
-      <StudioTabs
+      {!studio && <StudioTabs
         labels={{ integration: labels.integration, history: labels.history }}
         value={tab}
         onChange={setTab}
-      />
+      />}
 
       {tab === "integration" &&
         (loading ? (
@@ -334,10 +364,12 @@ function InvoicingAccount() {
             message={t("invoicing.loadFailed")}
             onRetry={() => setSettingsAttempt((value) => value + 1)}
           />
+        ) : studio && !connection.verified ? (
+          <p role="status">{t("studioFlow.billing.verified")}</p>
         ) : (
           <section className="mt-4 grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <fieldset disabled={busy} className="min-w-0">
-              <h2 className={financialTitle}>{labels.provider}</h2>
+              {!studio && <><h2 className={financialTitle}>{labels.provider}</h2>
               <div className="mt-4 grid gap-2.5">
                 {(["oblio", "smartbill"] as const).map((provider) => (
                   <button
@@ -366,7 +398,7 @@ function InvoicingAccount() {
                     )}
                   </button>
                 ))}
-              </div>
+              </div></>}
 
               <h2 className={financialTitle + " mt-5"}>{labels.credentials}</h2>
               <div className="mt-4 grid items-end gap-4 sm:grid-cols-2">
@@ -379,7 +411,7 @@ function InvoicingAccount() {
                 />
                 <Input
                   label={
-                    savedProvider === settings.provider
+                    (studio ? connection.reuse : savedProvider === settings.provider)
                       ? t("invoicing.apiTokenKeep")
                       : t("invoicing.apiToken")
                   }
@@ -451,6 +483,8 @@ function InvoicingAccount() {
                   </>
                 )}
               </div>
+              {studio && settings.accountEmail && !connection.validEmail && <p role="status">{t("studioFlow.billing.email")}</p>}
+              {studio && settings.companyVatCode && !connection.validCui && <p role="status">{t("studioFlow.billing.cui")}</p>}
               {selectionIssue && (
                 <p role="status" className="mt-3 text-sm text-[#ff899c]">
                   {labels[selectionIssue]}
@@ -492,6 +526,7 @@ function InvoicingAccount() {
               <p className="mt-4 text-sm leading-5 text-muted-foreground">
                 {t("invoicing.integrationHint")} {t("invoicing.subtitle")}
               </p>
+              {studio && <p className="mt-3 text-sm text-muted-foreground">{t("studioFlow.billing.card")}</p>}
               <div className="mt-5 flex flex-col">
                 <UIActionButton
                   type="button"
@@ -535,6 +570,7 @@ function InvoicingAccount() {
             </button>
           </div>
 
+          <StudioDocuments collection="buyer" onRetryQueued={() => void loadInvoices()} />
           {invoiceStatus === "ready" && (
             <div className="mt-4">
               <StudioMetrics

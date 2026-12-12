@@ -45,11 +45,15 @@ import { usePromotionBilling } from "./usePromotionBilling";
 import { useStudioBackStep } from "./StudioBack";
 import { campaignInterval } from "@packages/app-core/dashboard/polling";
 import { useDashboardPolling } from "./useDashboardPolling";
+import { useEventClock } from "../data/useEventClock";
+import { samePromotionOffer, studioPromotionEligibility } from "@packages/app-core/studio/promotions";
 import { dColors as colors } from "./common";
 export function Promotions({
   events,
   initialEventId,
   initialCreate,
+  studioOffer,
+  studioReceiptId,
   onExitCreate,
   onEditingChange,
   profile,
@@ -61,6 +65,8 @@ export function Promotions({
   events: DashboardEvent[];
   initialEventId?: string;
   initialCreate?: boolean;
+  studioOffer?: Pick<Plan, "placement" | "id">;
+  studioReceiptId?: string;
   onExitCreate?(): void;
   onEditingChange?(editing: boolean): void;
   profile?: OrganizerProfile;
@@ -85,7 +91,7 @@ export function Promotions({
   const [creating, setCreating] = useState(
     Boolean(initialCreate || initialEventId),
   );
-  const [detailId, setDetailId] = useState<string>();
+  const [detailId, setDetailId] = useState(studioReceiptId);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<CampaignFilter>("all");
   const currentAction =
@@ -112,10 +118,10 @@ export function Promotions({
     if (action.error) void campaigns.refetch({ cancelRefetch: false });
   }, [action.busy, action.error, currentAction, campaigns.refetch]);
   const [placement, setPlacement] = useState<"home_banner" | "feed">(
-      "home_banner",
+      studioOffer?.placement ?? "home_banner",
     ),
-    [planId, setPlanId] = useState("one_day"),
-    [eventId, setEventId] = useState(""),
+    [planId, setPlanId] = useState<string>(studioOffer?.id ?? "one_day"),
+    [eventId, setEventId] = useState(initialEventId ?? ""),
     [date, setDate] = useState(""),
     [attempted, setAttempted] = useState(false),
     [checkoutMessage, setCheckoutMessage] = useState<string>();
@@ -125,27 +131,26 @@ export function Promotions({
     ? getPromotionBillingFieldErrors(billing)
     : {};
   const bucharest = isPromotionBucharestAddress(billing);
-  const eligible = events.filter(
-      (event) =>
-        event.status === "published" && Date.parse(event.endTime) > Date.now(),
+  const now = useEventClock();
+  const eligible = useMemo(
+      () => events.filter((edition) => !studioPromotionEligibility(edition, plans.data, now)),
+      [events, plans.data, now],
     ),
+    requested = events.find((e) => e.id === eventId),
+    issue = eventId && studioPromotionEligibility(requested, plans.data, now),
     visible = (plans.data ?? []).filter((plan) => plan.placement === placement),
     plan = visible.find((p) => p.id === planId),
     event = eligible.find((e) => e.id === eventId),
     dates = useMemo(
-      () => (plan && event ? promotionDates(plan, event.endTime) : []),
-      [plan, event],
+      () => (plan && event ? promotionDates(plan, event.endTime, new Date(now)) : []),
+      [plan, event, now],
     );
   useEffect(() => {
-    if (!eligible.some((e) => e.id === eventId))
-      setEventId(
-        eligible.find((item) => item.id === initialEventId)?.id ??
-          eligible[0]?.id ??
-          "",
-      );
-  }, [events, eventId, initialEventId]);
+    setEventId(initialEventId ?? "");
+    setCheckoutMessage(undefined);
+  }, [initialEventId]);
   useEffect(() => {
-    if (!visible.some((p) => p.id === planId)) setPlanId(visible[0]?.id ?? "");
+    if (!studioOffer && !visible.some((p) => p.id === planId)) setPlanId(visible[0]?.id ?? "");
   }, [plans.data, placement, planId]);
   useEffect(() => {
     if (!dates.includes(date)) setDate(dates[0] ?? "");
@@ -154,8 +159,10 @@ export function Promotions({
     components["schemas"]["PromotionAvailabilityResponse"]
   >(
     `/dashboard/promotions/availability?plan=${encodeURIComponent(planId)}&startDate=${encodeURIComponent(date)}`,
-    creating && placement === "home_banner" && !!date && !!plan,
+    creating && placement === "home_banner" && !!event && !!plan && dates.includes(date),
   );
+  const verified = !!profile?.isVerified && profile.verificationStatus === "approved" &&
+    !!profile.cui?.trim() && !!profile.companyName?.trim();
   const checkout = () => {
     setAttempted(true);
     if (
@@ -168,8 +175,9 @@ export function Promotions({
         (availability.isPending ||
           availability.isError ||
           !availability.data?.availableSlots)) ||
-      !profile ||
-      profile.verificationStatus !== "approved" ||
+      !verified ||
+      plans.isError ||
+      plans.isFetching ||
       profileError ||
       profileLoading ||
       billingState.loading
@@ -191,6 +199,31 @@ export function Promotions({
         body,
         quotedPrice: plan.acceptsExpectedTotal ? plan.amountRon : undefined,
       });
+      // Reusing an unresolved intent must still work when its own slot is held.
+      // For new checkouts refresh both the offer and the live banner capacity.
+      if (checkoutIntent.current?.payload !== signature) {
+        const [catalog, slots] = await Promise.all([
+          plans.refetch({ cancelRefetch: false }),
+          placement === "home_banner" ? availability.refetch({ cancelRefetch: false }) : undefined,
+        ]);
+        if (token !== controller.getToken()) throw new Error("SESSION_CHANGED");
+        if (catalog.isError || slots?.isError) {
+          setCheckoutMessage("promotions.loadFailed");
+          throw new Error("PROMOTION_OFFER_UNAVAILABLE");
+        }
+        if (!samePromotionOffer(plan, catalog.data)) {
+          setCheckoutMessage("promotions.priceChanged");
+          throw new Error("PROMOTION_PRICE_CHANGED");
+        }
+        if (slots && !slots.data?.availableSlots) {
+          setCheckoutMessage("promotions.noSlots");
+          throw new Error("PROMOTION_SOLD_OUT");
+        }
+        if (!promotionDates(plan, event.endTime).includes(date)) {
+          setCheckoutMessage("promotions.eventTooSoon");
+          throw new Error("PROMOTION_DATE_CHANGED");
+        }
+      }
       checkoutIntent.current = checkoutRequestKey(
         checkoutIntent.current,
         signature,
@@ -236,6 +269,9 @@ export function Promotions({
           ) {
             setCheckoutMessage("promotions.priceChanged");
             await plans.refetch();
+          } else if (error.status === 409) {
+            setCheckoutMessage("promotions.availabilityChanged");
+            if (placement === "home_banner") await availability.refetch();
           } else if (
             error.status === 400 &&
             error.code === "Request body invalid"
@@ -269,7 +305,7 @@ export function Promotions({
   const filtered = filterCampaigns(campaigns.data ?? [], filter, search);
   const closeCampaign = () => {
     if (action.busy) return;
-    if (creating && onExitCreate && !currentAction) return onExitCreate();
+    if (onExitCreate && (studioOffer || studioReceiptId || (creating && !currentAction))) return onExitCreate();
     setCreating(false);
     setDetailId(undefined);
     setCheckoutMessage(undefined);
@@ -449,7 +485,7 @@ export function Promotions({
           <Loading />
         ) : campaigns.data?.length ? (
           <>
-            <StudioMetrics items={metrics(campaigns.data)} />
+            <StudioMetrics items={metrics(filtered, filter === "all" && !search.trim())} />
             <View style={{ gap: 16 }}>
               <Text style={fin.heading}>{labels.campaigns}</Text>
               <StudioTabs
@@ -533,21 +569,44 @@ export function Promotions({
           />
         ) : (
           <>
+            {studioOffer ? (
+              <View style={{ gap: 6 }}>
+                <Text style={p.title}>{requested?.title}</Text>
+                <Text style={fin.label}>
+                  {copy(placement === "home_banner" ? "promotions.bannerName" : "promotions.feedName")} · {copy("promotions.plans." + planId + ".name")}
+                </Text>
+                {!!issue && <Text style={fin.muted}>{copy(issue === "tooShort" ? "promotions.eventTooSoon" : "promotions.ineligible." + issue)}</Text>}
+                {!plan && <Text style={fin.muted}>{copy("promotions.priceChanged")}</Text>}
+                {placement === "home_banner" && !!plan?.reservationSeconds && (
+                  <Text style={p.tiny}>{copy("promotions.reservationTime", { minutes: plan.reservationSeconds / 60 })}</Text>
+                )}
+              </View>
+            ) : <>
             <Text style={fin.heading}>01 · {labels.eventAndPlacement}</Text>
             <View style={{ gap: 8 }}>
               <Select
                 label={copy("promotions.event")}
-                value={eventId}
+                value={event?.id ?? ""}
                 icon={CalendarDays}
                 placeholder={copy("promotions.chooseEvent")}
                 options={eligible.map((event) => ({
                   value: event.id,
-                  label: event.title,
+                  label: event.title + " · " + new Intl.DateTimeFormat(locale, {
+                    dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Bucharest",
+                  }).format(new Date(event.startTime)),
                 }))}
-                onChange={setEventId}
+                onChange={(id) => {
+                  setEventId(id);
+                  setCheckoutMessage(undefined);
+                }}
                 disabled={action.busy}
               />
-              {!eligible.length && (
+              {issue ? (
+                <Text accessibilityLiveRegion="polite" style={[p.tiny, { color: "#fcd34d" }]}>
+                  {requested ? requested.title + " · " : ""}
+                  {copy(issue === "tooShort" ? "promotions.eventTooSoon" : "promotions.ineligible." + issue)}
+                </Text>
+              ) : !eligible.length && (
                 <Text style={[p.tiny, { color: "#fcd34d" }]}>
                   {copy("promotions.noEligibleEvents")}
                 </Text>
@@ -567,7 +626,10 @@ export function Promotions({
                         disabled: action.busy,
                       }}
                       disabled={action.busy}
-                      onPress={() => setPlacement(value)}
+                      onPress={() => {
+                        setPlacement(value);
+                        setCheckoutMessage(undefined);
+                      }}
                       style={[
                         p.panel,
                         p.row,
@@ -603,9 +665,9 @@ export function Promotions({
                   );
                 })}
               </Grid>
-              {placement === "home_banner" && (
+              {placement === "home_banner" && !!plan?.reservationSeconds && (
                 <Text style={p.tiny}>
-                  {copy("promotions.bannerReservationHint")}
+                  {copy("promotions.reservationTime", { minutes: plan.reservationSeconds / 60 })}
                 </Text>
               )}
             </View>
@@ -622,7 +684,10 @@ export function Promotions({
                       disabled: action.busy,
                     }}
                     disabled={action.busy}
-                    onPress={() => setPlanId(item.id)}
+                    onPress={() => {
+                      setPlanId(item.id);
+                      setCheckoutMessage(undefined);
+                    }}
                     style={[
                       fin.panel,
                       p.row,
@@ -651,6 +716,7 @@ export function Promotions({
                 ))}
               </Grid>
             </View>
+            </>}
             <View style={{ gap: 8 }}>
               <Select
                 label={copy("promotions.startDate")}
@@ -666,7 +732,10 @@ export function Promotions({
                     year: "numeric",
                   }).format(new Date(`${value}T12:00:00`)),
                 }))}
-                onChange={setDate}
+                onChange={(value) => {
+                  setDate(value);
+                  setCheckoutMessage(undefined);
+                }}
                 disabled={action.busy}
               />
               {event && !dates.length && (
@@ -693,14 +762,27 @@ export function Promotions({
                   >
                     {availability.isPending
                       ? copy("promotions.checkingAvailability")
-                      : availability.data?.availableSlots === 0
-                        ? copy("promotions.bannerSoldOut")
-                        : copy("promotions.bannerSlotsAvailable", {
-                            count: availability.data?.availableSlots ?? 0,
-                            capacity: availability.data?.capacity ?? 5,
-                          })}
+                      : !availability.data
+                        ? copy("promotions.loadFailed")
+                        : availability.data.availableSlots === 0
+                          ? copy("promotions.noSlots")
+                          : copy("promotions.bannerSlotsAvailable", {
+                              count: availability.data.availableSlots,
+                              capacity: availability.data.capacity,
+                            })}
                   </Text>
                 ))}
+              {placement === "home_banner" && !!date && !availability.isError &&
+                availability.data?.availableSlots === 0 && (
+                  <SmallButton
+                    title={copy("feedback.retry")}
+                    disabled={action.busy || availability.isFetching}
+                    onPress={() => {
+                      setCheckoutMessage(undefined);
+                      void availability.refetch();
+                    }}
+                  />
+                )}
             </View>
             <View style={[p.line, { paddingTop: 20, gap: 16 }]}>
               <View style={{ gap: 4 }}>
@@ -709,14 +791,14 @@ export function Promotions({
                 </Text>
                 {!profileLoading &&
                   !profileError &&
-                  profile?.verificationStatus !== "approved" && (
+                  !verified && (
                     <Text style={{ color: "#fcd34d" }}>
                       {labels.verifiedOnly}
                     </Text>
                   )}
                 {!profileLoading &&
                   !profileError &&
-                  profile?.verificationStatus === "approved" && (
+                  verified && profile && (
                     <Text style={fin.label}>
                       {profile.companyName} · {profile.cui}
                     </Text>
@@ -970,7 +1052,7 @@ export function Promotions({
                     fontSize: 20,
                   }}
                 >
-                  {copy("promotions.amount", { amount: plan?.amountRon ?? 0 })}
+                  {plan ? copy("promotions.amount", { amount: plan.amountRon }) : "—"}
                 </Text>
               </View>
               <Action
@@ -981,9 +1063,9 @@ export function Promotions({
                   billingState.loading ||
                   profileLoading ||
                   profileError ||
-                  !profile ||
-                  profile.verificationStatus !== "approved" ||
-                  !date ||
+                  !verified ||
+                  plans.isFetching ||
+                  !dates.includes(date) ||
                   !event ||
                   !plan ||
                   (placement === "home_banner" &&

@@ -63,10 +63,13 @@ type TicketValidationResponse struct {
 }
 
 type ValidationScanHistoryItem struct {
-	TicketID    string              `json:"ticketId"`
-	TicketType  string              `json:"ticketType"`
-	ValidatedAt string              `json:"validatedAt"`
-	ScannedBy   ValidationScanActor `json:"scannedBy"`
+	TicketID     string              `json:"ticketId"`
+	TicketType   string              `json:"ticketType"`
+	TicketTypeID string              `json:"ticketTypeId,omitempty"`
+	Kind         string              `json:"kind"`
+	Source       string              `json:"source,omitempty"`
+	ValidatedAt  string              `json:"validatedAt"`
+	ScannedBy    ValidationScanActor `json:"scannedBy"`
 }
 
 type ValidationScanActor struct {

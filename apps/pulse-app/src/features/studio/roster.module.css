@@ -1,0 +1,244 @@
+dialog.root[open] {
+  background: #08080b;
+  width: 100%;
+  max-width: none;
+  inset: 0;
+  padding: 0;
+  color: #f8f8fa;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-block: max(16px, env(safe-area-inset-top)) 4px;
+}
+.header div {
+  flex: 1;
+  min-width: 0;
+}
+.header p {
+  font-size: 14px;
+  color: #b9b9c6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.header h2 {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+.header button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #242429;
+}
+.context {
+  display: none;
+}
+@media (min-width: 960px) and (min-height: 580px) {
+  dialog.root[open] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    gap: 24px;
+    padding: 24px;
+  }
+  .context {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .context > section {
+    min-height: 0;
+    flex: 1;
+    border-radius: 24px;
+    overflow: hidden;
+  }
+  .context > div,
+  .context > button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 20px;
+    border-radius: 18px;
+    background: #1a1a1f;
+  }
+  .context > div {
+    background: #421627;
+    color: #ff648a;
+  }
+  .header button:first-child {
+    position: absolute;
+    top: 40px;
+    left: 40px;
+    z-index: 1;
+  }
+  .header button:last-child:not(:first-child) {
+    display: none;
+  }
+  .root .body {
+    background: #101013;
+    border-radius: 24px;
+    padding: 4px 24px 24px;
+  }
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 20px max(16px, env(safe-area-inset-bottom));
+}
+.metrics p {
+  display: flex;
+  align-items: baseline;
+  color: #c0bfca;
+  gap: 10px;
+  font-size: 14px;
+}
+.metrics strong {
+  font-size: 38px;
+  font-weight: 650;
+  color: white;
+  letter-spacing: -0.05em;
+}
+.metrics b {
+  margin-left: auto;
+  color: #ff3b64;
+}
+.metrics progress {
+  width: 100%;
+  height: 5px;
+  border-radius: 4px;
+  overflow: hidden;
+  accent-color: #ff0446;
+}
+.metrics progress::-webkit-progress-bar {
+  background: #313138;
+}
+.metrics progress::-webkit-progress-value {
+  background: #ff0446;
+}
+.bar,
+.bar label,
+.bar button,
+.tabs,
+.action {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.bar label,
+.bar button,
+.tabs {
+  background: #1b1b20;
+  border-radius: 26px;
+}
+.bar label {
+  min-height: 48px;
+  flex: 1;
+  min-width: 0;
+  padding: 0 14px;
+  color: #b9b9c6;
+}
+.bar input {
+  width: 100%;
+  min-width: 0;
+  color: white;
+  background: none;
+  font-size: 0.92rem;
+}
+.bar button {
+  width: 48px;
+  height: 48px;
+  justify-content: center;
+  position: relative;
+}
+.bar b {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  border-radius: 50%;
+  min-width: 18px;
+  background: #ff0446;
+  font-size: 12px;
+}
+.tabs {
+  padding: 4px;
+  gap: 2px;
+}
+.tabs button,
+.choices fieldset button {
+  flex: 1;
+  border-radius: 23px;
+  min-height: 41px;
+  font-size: 0.83rem;
+  color: #c1bfca;
+}
+.tabs button[aria-pressed="true"] {
+  background: #39393f;
+  color: white;
+  font-weight: 600;
+}
+.rows {
+  overflow: auto;
+  min-height: 155px;
+  flex: 1;
+  overscroll-behavior: contain;
+}
+.action {
+  background: #ff0446;
+  border-radius: 28px;
+  min-height: 52px;
+  color: white;
+  font-weight: 600;
+  justify-content: center;
+  width: 100%;
+}
+.choices {
+  padding: 10px 20px 20px;
+  overflow: auto;
+  display: grid;
+  gap: 22px;
+}
+.choices fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.choices legend {
+  padding-bottom: 10px;
+  font-weight: 600;
+}
+.choices fieldset button {
+  background: #242429;
+  padding: 5px 13px;
+  flex-basis: 28%;
+}
+.choices fieldset button[aria-pressed="true"] {
+  color: #121215;
+  background: #f7f7fa;
+}
+.choices > button:first-child {
+  justify-self: end;
+  color: #ff3e68;
+  font-weight: 600;
+}
+@media (max-height: 580px) {
+  .body {
+    overflow: auto;
+  }
+  .metrics {
+    display: none;
+  }
+  .rows {
+    overflow: visible;
+    flex: none;
+  }
+}

@@ -29,6 +29,8 @@ func NewHandler(queries *db.Queries) *Handler {
 }
 
 type FinanceEventResponse struct {
+	GrossCollectedBani       int64  `json:"grossCollectedBani"`
+	RefundedBani             *int64 `json:"refundedBani,omitempty"`
 	EventID                  string `json:"eventId"`
 	EventTitle               string `json:"eventTitle"`
 	StartTime                string `json:"startTime"`
@@ -41,6 +43,7 @@ type FinanceEventResponse struct {
 }
 
 func (h *Handler) HandleGetOrganizerFinance(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	userIDString, err := auth.GetUserIDFromContext(r.Context())
 	if err != nil || userIDString == "" {
 		router.RespondWithError(w, http.StatusUnauthorized, "Utilizator neautentificat")
@@ -61,7 +64,13 @@ func (h *Handler) HandleGetOrganizerFinance(w http.ResponseWriter, r *http.Reque
 
 	result := make([]FinanceEventResponse, 0, len(rows))
 	for _, row := range rows {
+		var refunded *int64
+		if row.RefundsKnown {
+			refunded = &row.RefundedBani
+		}
 		result = append(result, FinanceEventResponse{
+			GrossCollectedBani:       row.GrossCollectedBani,
+			RefundedBani:             refunded,
 			EventID:                  common.UUIDToString(row.EventID),
 			EventTitle:               row.EventTitle,
 			StartTime:                common.TimestampToString(row.StartTime),

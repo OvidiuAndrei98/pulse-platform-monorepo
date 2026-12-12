@@ -86,7 +86,27 @@ test('an abandoned promotion can resume its existing Stripe session without anot
   const states: OrganizerFlowState[] = []; let opened = '';
   const flow = createOrganizerFlow({ session: () => 'token', prepare: () => ({ open: async url => { opened = url; }, dispose() {} }), publish: value => states.push(value) });
   await flow.refresh(expected, async () => response);
-  const saved = states.at(-1)!;
-  await flow.start(async () => ({ url: saved.checkoutUrl!, expected: saved.expected! }), async () => 'scheduled');
+  let checks = 0;
+  await flow.resume(expected, async () => ++checks === 1 ? response : 'scheduled');
+  assert.equal(checks, 2);
   assert.equal(opened, checkout.url); assert.equal(states.at(-1)?.status, 'scheduled');
+});
+
+test('resume checks pending status before opening a link and never reuses a stale URL', async () => {
+  const states: OrganizerFlowState[] = [];
+  let opens = 0, disposed = 0;
+  const flow = createOrganizerFlow({ session: () => 'token', prepare: () => ({
+    open: async () => { opens++; }, dispose() { disposed++; },
+  }), publish: value => states.push(value) });
+  for (const status of ['active', 'scheduled', 'completed', 'cancelled', 'pending_payment'] as const) {
+    await flow.refresh(expected, async () => ({ status: 'pending_payment', checkoutUrl: checkout.url }));
+    await flow.resume(expected, async () => ({ status }));
+    assert.equal(states.at(-1)?.status, status);
+    assert.equal(states.at(-1)?.checkoutUrl, undefined);
+  }
+  await flow.resume(expected, async () => { throw new Error('offline'); });
+  assert.equal(states.at(-1)?.error, true);
+  assert.deepEqual(states.at(-1)?.expected, expected);
+  assert.equal(opens, 0);
+  assert.equal(disposed, 6);
 });

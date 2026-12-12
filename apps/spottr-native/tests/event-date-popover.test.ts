@@ -11,13 +11,19 @@ function fixture(present = true, dateOnly = false) {
   const ui = { Host: 'Host', Popover, RNHostView: 'RNHostView', DatePicker: 'DatePicker', Text: 'Text', Button: 'Button',
     VStack: 'VStack', HStack: 'HStack', GlassEffectContainer: 'GlassEffectContainer', Menu: 'Menu', Image: 'Image' };
   const changes: Date[] = [], presentations: boolean[] = [];
+  const shapes = {
+    roundedRectangle: (params: { cornerRadius?: number }) => ({ shape: 'roundedRectangle', ...params }),
+    capsule: () => ({ shape: 'capsule' }),
+  };
   const adapter = modules({
     react, expo: { requireOptionalNativeModule: () => present ? {} : null },
     'react-native': { useWindowDimensions: () => ({ width: 402 }) },
-    '../ui/theme': { colors: { accent: '#ff0044', text: '#fff' } },
+    '../ui/theme': { colors: { accent: '#ff0044', text: '#fff', profilePanel: '#1c1c1e' } },
     '../ui/GlassSurface': { supportsLiquidGlass: true },
     '@expo/ui/swift-ui': ui,
-    '@expo/ui/swift-ui/modifiers': new Proxy({}, { get: (_target, name: string) => (...args: unknown[]) => ({ name, args }) }),
+    '@expo/ui/swift-ui/modifiers': new Proxy({}, {
+      get: (_target, name: string) => name === 'shapes' ? shapes : (...args: unknown[]) => ({ name, args }),
+    }),
   }).load(path.resolve(__dirname, '../src/dashboard/EventDatePopover.ios.tsx'));
   const props = { children: { type: 'Field', props: {} }, label: 'Start date', value: new Date(2026, 11, 31, 23, 45), locale: 'en-GB', dateOnly,
     isPresented: false, triggerHeight: 42,
@@ -41,6 +47,9 @@ function fixture(present = true, dateOnly = false) {
 test('one Apple date/time picker keeps scrolling local and commits only the final value on Done', () => {
   const f = fixture(); f.props.isPresented = true;
   let tree = f.renderContent(); const p = f.picker(tree);
+  const panel = tree.props.modifiers.find((modifier: any) => modifier.name === 'background');
+  assert.equal(panel.args[0], '#1c1c1e');
+  assert.equal(panel.args[1].shape, 'roundedRectangle');
   assert.deepEqual(Array.from(p.props.displayedComponents), ['date', 'hourAndMinute']);
   assert.equal(find(tree, (n: any) => n.type === 'Picker'), undefined, 'No repeated custom wheel rows');
   assert.equal(f.changes.length, 0);

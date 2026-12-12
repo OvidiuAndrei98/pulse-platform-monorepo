@@ -39,6 +39,8 @@ export async function prepareScanner(options: {
     progress('package', 'checking');
     const snapshot = await options.snapshot();
     current();
+    if (Date.parse(snapshot.generatedAt) > now() || Date.parse(snapshot.expiresAt) <= now())
+      throw new PreparationError('storage');
     await options.save(snapshot, event);
     current();
     const stored = await options.read();

@@ -1,5 +1,5 @@
 -- name: GetEventForValidation :one
-SELECT id, organizer_id, title, start_time, end_time, external_ticket_url
+SELECT id, organizer_id, title, start_time, end_time, external_ticket_url, status
 FROM events WHERE id = $1;
 
 -- name: GetEventForCheckout :one
@@ -115,6 +115,7 @@ LIMIT sqlc.arg(req_limit) OFFSET sqlc.arg(req_offset);
 
 -- name: ListEventsWithStats :many
 SELECT
+    (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
     e.*,
@@ -230,6 +231,17 @@ FOR UPDATE;
 UPDATE events
 SET status = 'published', publish_at = NULL, was_published = TRUE
 WHERE status = 'scheduled' AND publish_at <= clock_timestamp() AND end_time > clock_timestamp()
+  -- Verification and Stripe eligibility can change between scheduling and
+  -- publication. Leave blocked editions scheduled for the next worker pass.
+  AND EXISTS (
+    SELECT 1
+    FROM organizer_profiles p JOIN users u ON u.id = p.user_id
+    WHERE p.user_id = events.organizer_id AND u.is_active AND u.role IN ('organizer','admin')
+      AND p.is_verified AND p.verification_status = 'approved'
+      AND (events.external_ticket_url IS NOT NULL
+        OR NOT EXISTS (SELECT 1 FROM ticket_types tt WHERE tt.event_id = events.id AND tt.price_ron > 0)
+        OR (p.stripe_charge_type = 'direct' AND p.stripe_charges_enabled AND p.stripe_payouts_enabled))
+  )
 RETURNING id;
 
 -- name: CompleteEndedEvents :exec
@@ -311,6 +323,7 @@ WHERE e.id = $2 LIMIT 1;
 
 -- name: GetEventWithStats :one
 SELECT
+    (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
     e.*,

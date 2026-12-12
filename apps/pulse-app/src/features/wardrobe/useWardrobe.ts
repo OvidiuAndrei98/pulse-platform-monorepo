@@ -7,10 +7,10 @@ import { WardrobeStore, type Request } from "@packages/app-core/wardrobe/model";
 import { operatorAccount } from '@packages/app-core/wardrobe/flow';
 import { wardrobeInterval } from "@packages/app-core/dashboard/polling";
 
-export function useWardrobe(staff = false, interval = 5000) {
+export function useWardrobe(staff = false, interval = 5000, readingList = false) {
   const { user, getToken } = useDataProvider();
   const id = user?.properties.id;
-  const store = useMemo(() => {
+  const {store, request} = useMemo(() => {
     const request: Request = async (path, options = {}) => {
       const token = getToken();
       if (!token) throw new Error("UNAUTHORIZED");
@@ -36,19 +36,20 @@ export function useWardrobe(staff = false, interval = 5000) {
       }
       return response.json();
     };
-    return new WardrobeStore(request,{personal:!operatorAccount(user?.properties.role),autoSelectFirst:false});
+    return {request,store:new WardrobeStore(request,{personal:!operatorAccount(user?.properties.role),autoSelectFirst:false})};
   }, [id, getToken, user?.properties.role]);
   const state = useSyncExternalStore(
     store.subscribe,
     store.snapshot,
     store.snapshot,
   );
+  const listOwnsRefresh = readingList && !!state.overview && !state.selected && !state.handover;
   useEffect(() => {
     store.start();
     return store.dispose;
   }, [store]);
   useEffect(() => {
-    if (!id) return;
+    if (!id || listOwnsRefresh) return;
     const refresh = () => {
       if (!document.hidden && navigator.onLine) void store.refresh(staff);
     };
@@ -61,15 +62,15 @@ export function useWardrobe(staff = false, interval = 5000) {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [id, store, staff]);
+  }, [id, store, staff, listOwnsRefresh]);
   const delay = wardrobeInterval(staff, state.eventId, interval);
   useEffect(() => {
-    if (!id) return;
+    if (!id || listOwnsRefresh) return;
     const timer = setInterval(() => {
       if (!document.hidden && navigator.onLine) void store.refresh(staff, { background: true });
     }, delay);
     return () => clearInterval(timer);
-  }, [id, store, staff, delay]);
+  }, [id, store, staff, delay, listOwnsRefresh]);
   // Session-specific instances cannot publish into the next account's state.
-  return { store, state, user };
+  return { store, state, user, request };
 }

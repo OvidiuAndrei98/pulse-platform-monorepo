@@ -4,15 +4,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiClient, ApiError, type ReadableSchema } from "@packages/api-client/client";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { ArrowLeft, Check, RefreshCw, ScanLine, Search } from "lucide-react";
+import { ArrowLeft, Check, RefreshCw, ScanLine, Search, SlidersHorizontal, X } from "lucide-react";
 import { Input } from "@/components/ui/Field";
 import { ModalFrame } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { formatEventDateTime } from "@/features/events/dateFormat";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
+import {
+  changeHistoryScope, changeStudioFilter, studioFilterSelection, studioHistoryCriteria, studioHistoryGroups,
+  type StudioFilterValues, type StudioHistoryCriteria,
+} from "@packages/app-core/studio/filters";
 import { TicketRegistry } from "./TicketRegistry";
+import styles from "./historyFilters.module.css";
 
-type Scope = "all" | "mine";
 type Page = ReadableSchema<"ValidationScanHistoryResponse">;
 
 export function ValidationHistoryDrawer({
@@ -35,11 +39,25 @@ export function ValidationHistoryDrawer({
   const [registry, setRegistry] = useState(false);
   const [query, setQuery] = useState("");
   const ro = i18n.language.startsWith("ro");
-  const [scope, setScope] = useState<Scope>("all");
+  const [criteria, setCriteria] = useState(() => studioHistoryCriteria({}));
+  const { scope, values, range } = criteria;
+  const [draft, setDraft] = useState<StudioFilterValues>();
+  const groups = studioHistoryGroups(i18n.language);
+  const selection = studioFilterSelection(groups, values);
+  const interval = selection.find(option => option.key === "minutes");
   const [page, setPage] = useState<Page>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
+  const retryCursor = useRef<string | undefined>(undefined);
+
+  function apply(next: StudioHistoryCriteria) {
+    request.current++;
+    setPage(undefined);
+    setFailed(false);
+    setCriteria(next);
+    setDraft(undefined);
+  }
 
   const read = useCallback(
     async (cursor?: string) => {
@@ -48,7 +66,8 @@ export function ValidationHistoryDrawer({
       setFailed(false);
       try {
         const result: Page = await ApiClient.instance.get("/dashboard/ticket-validation/events/{id}/scans", {
-          params: { path: { id: eventId }, query: { scope, limit: 30, cursor } },
+          params: { path: { id: eventId }, query: { scope, limit: 30, cursor, ...range } },
+          cache: "no-store",
         });
         if (request.current !== id) return;
         setPage((previous) => {
@@ -61,13 +80,18 @@ export function ValidationHistoryDrawer({
         });
       } catch (error) {
         if (request.current !== id) return;
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) setPage(undefined);
+        const denied = error instanceof ApiError && [401, 403, 404].includes(error.status);
+        if (denied) {
+          setPage(undefined);
+          setDraft(undefined);
+        }
+        retryCursor.current = denied ? undefined : cursor;
         setFailed(true);
       } finally {
         if (request.current === id) setLoading(false);
       }
     },
-    [eventId, scope],
+    [eventId, scope, range],
   );
 
   useEffect(() => {
@@ -77,7 +101,7 @@ export function ValidationHistoryDrawer({
     };
   }, [read]);
 
-  const count = scope === "all" ? (page?.totalScans ?? totals?.totalScanned) : totals?.totalScanned;
+  const count = scope === "all" && !interval ? (page?.totalScans ?? totals?.totalScanned) : totals?.totalScanned;
   const eventDate =
     startTime && Number.isFinite(Date.parse(startTime))
       ? new Date(startTime).toLocaleDateString(i18n.language, { day: "numeric", month: "short" })
@@ -159,38 +183,59 @@ export function ValidationHistoryDrawer({
           <>
             <div className="flex items-baseline justify-between gap-2">
               <h3 className="text-lg font-bold">{ro ? "Ultimele intrări" : "Latest entries"}</h3>
-              <span className="text-sm text-muted-foreground">{ro ? "Ora intrării" : "Entry time"}</span>
+              <span className="text-sm text-muted-foreground">{interval?.label ?? groups[1].label}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4">
+            <div className="flex flex-wrap items-center gap-x-2">
               {(["all", "mine"] as const).map((value) => (
                 <button
                   type="button"
                   key={value}
                   aria-pressed={scope === value}
                   className="min-h-11 text-sm text-muted-foreground aria-pressed:font-semibold aria-pressed:text-white"
-                  onClick={() => {
-                    if (value !== scope) {
-                      request.current++;
-                      setPage(undefined);
-                      setScope(value);
-                    }
-                  }}
+                  onClick={() => { if (value !== scope) apply(changeHistoryScope(criteria, value)); }}
                 >
                   {t(value === "all" ? "validation.historyAll" : "validation.historyMine")}
-                  {value === "mine" && scope === "mine" && page ? " · " + page.totalScans : ""}
+                  {value === scope && page ? " · " + page.totalScans : ""}
                 </button>
               ))}
+              <button type="button" className={round + " relative ml-auto"} data-testid="scanner-history-filters"
+                aria-haspopup="dialog" aria-expanded={!!draft} aria-label={t("common.filters")} onClick={() => setDraft(values)}>
+                <SlidersHorizontal size={20} />
+                {selection.length > 0 && <span className="absolute -top-1 -right-1 grid size-5 place-items-center rounded-full bg-primary text-xs font-semibold">{selection.length}</span>}
+              </button>
               <button
                 type="button"
-                className="ml-auto grid size-11 place-items-center text-muted-foreground"
+                className="grid size-11 place-items-center text-muted-foreground"
+                data-testid="scanner-history-refresh"
                 aria-label={t("validation.historyRefresh")}
                 disabled={loading}
-                onClick={() => void read()}
+                onClick={() => interval ? apply(studioHistoryCriteria(values)) : void read()}
               >
                 <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
               </button>
             </div>
-            {failed && <RequestError onRetry={() => void read(page?.nextCursor)} />}
+            {draft && <ModalFrame open sheet className={styles.filters} testId="studio-history-filters"
+              onClose={() => setDraft(undefined)} label={t("common.filters")}>
+              <header>
+                <button type="button" data-dialog-initial-focus data-testid="studio-filters-close"
+                  aria-label={t("common.close")} onClick={() => setDraft(undefined)}><X size={20} /></button>
+                <div><h3>{t("common.filters")}</h3><p>{ro ? "Intrări" : "Check-ins"}</p></div>
+                <button type="button" data-testid="studio-filters-reset" onClick={() => setDraft({})}>{t("common.reset")}</button>
+              </header>
+              {groups.map(group => <fieldset key={group.key}>
+                <legend>{group.label}</legend>
+                <div>{group.options.map(option => <button type="button" key={option.value}
+                  data-testid={"studio-choice-" + group.key + "-" + (option.value || "all")}
+                  aria-pressed={(draft[group.key] ?? "") === option.value}
+                  onClick={() => setDraft(changeStudioFilter(draft, group.key, option.value))}>{option.label}</button>)}</div>
+              </fieldset>)}
+              <footer>
+                <button type="button" data-testid="studio-apply-filters" onClick={() => apply(studioHistoryCriteria(draft))}>
+                  {t("studioFlow.regApply")}
+                </button>
+              </footer>
+            </ModalFrame>}
+            {failed && <RequestError onRetry={() => void read(retryCursor.current)} />}
             {loading && !page && <RequestProgress />}
             {!!page?.scans.length && (
               <ul>
@@ -234,7 +279,7 @@ export function ValidationHistoryDrawer({
             )}
             {!loading && !failed && page?.scans.length === 0 && (
               <p className="mt-4 text-sm text-muted-foreground">
-                {t(scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
+                {t(interval ? "studioFlow.filter.noResults" : scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
               </p>
             )}
             {page?.nextCursor && !failed && (

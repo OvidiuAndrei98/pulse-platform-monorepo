@@ -33,6 +33,13 @@ withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => 
       const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
       if (route === '/users/me') return reply({ id: id(9), username: 'Buyer QA', email: 'buyer@example.test', role: 'organizer', preferredLanguage: 'en', hasPassword: true, createdAt: '2026-01-01T00:00:00Z' });
       if (route === '/users/me/billing-details') return reply({ details: billing });
+      if (route === '/users/me/tickets') return reply(qa.status === 'completed' ? [{
+        id: id(90), orderId: id(8), eventId: event.id, validationHash: 'a'.repeat(64), isValidated: false,
+        ticketTypeName: 'General QA', eventTitle: event.title, locationName: event.locationName,
+        startTime: event.startTime, endTime: event.endTime, priceRon: 50, ticketPriceBani: 5000,
+        ticketingFeeBani: 400, paidTotalBani: 5400, organizerCompanyName: 'QA Venue',
+        organizerCui: '', organizerFiscalAddress: ''
+      }] : []);
       if (route === '/events' || route === '/dashboard/events' || route === '/dashboard/ticket-validation/events') return reply([event]);
       if (route === '/events/' + id(1)) return reply(event);
       if (route.includes('/organizer/profile/') || route === '/dashboard/stripe/status') return reply({ isVerified: true, verificationStatus: 'approved', companyName: 'QA Venue', stripeChargesEnabled: true, stripePayoutsEnabled: true });
@@ -75,7 +82,7 @@ withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => 
     await until(`document.querySelector('[data-testid="scanner-code-input"]')`);
     await evaluate(`{ const input=document.querySelector('[data-testid="scanner-code-input"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(code.repeat(64))}); input.dispatchEvent(new Event('input',{bubbles:true})); }`);
     await until(`!document.querySelector('[data-testid="scanner-code-input"]').closest('form').querySelector('button').disabled`);
-    await evaluate(`document.querySelector('[data-testid="scanner-code-input"]').closest('form').requestSubmit()`);
+    await evaluate(`document.querySelector('[data-testid="scanner-validate"]').click()`);
     await until(`document.body.textContent.includes(${JSON.stringify(message)})`);
     await until(`!document.querySelector('[data-testid="scanner-code-input"]') && document.querySelector('[data-testid="scanner-next"]') && !document.querySelector('main [aria-label="Back"]').disabled`);
     await evaluate(`document.querySelector('main [aria-label="Back"]').click()`);
@@ -118,7 +125,7 @@ withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => 
   assert.equal(await evaluate('window.__qa.reconciles.length > 0'), true);
   console.log('PASS Next checkout billing, 5% + 1.50 fee, double-click protection, redirect and server-confirmed success');
   for (const status of ['pending', 'failed', 'refunded']) {
-    await open('/checkout/success?session_id=cs_test_flow&event_id=' + eventId + '&outcome=' + status);
+    await open('/checkout/success?session_id=cs_test_flow_' + status + '&event_id=' + eventId + '&outcome=' + status);
     await until(`document.querySelector('[data-testid="checkout-return"]') && window.__qa.reconciles.length>0`, 60000);
     await delay(status === 'pending' ? 5200 : 400);
     assert.equal(await evaluate(`Boolean(document.querySelector('[data-testid="checkout-view-tickets"]'))`), false, status + ' must not show success');

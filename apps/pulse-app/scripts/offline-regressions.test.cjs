@@ -10,6 +10,7 @@ function repository() {
     index === 'by-cache-hash' ? [value.cacheKey, value.validationHash] : [value.cacheKey, value.syncStatus]) === JSON.stringify(key);
   const store = table => ({
     get: async key => tables[table].get(key),
+    getAllKeys: async () => [...tables[table].keys()],
     put: async (value, key) => tables[table].set(key ?? keyOf(table, value), structuredClone(value)),
     add: async value => tables[table].set(keyOf(table, value), structuredClone(value)),
     delete: async key => tables[table].delete(key),
@@ -40,6 +41,8 @@ test('expired snapshots preserve pending admissions through reads, cleanup and e
   tables.snapshots.get('user:event').expiresAt = '2020-01-01T00:00:00Z';
   assert.equal((await api.recordOfflineTicketScan('user', 'event', 'hash')).status, 'expired');
   assert.equal((await api.getPendingOfflineScans('user', 'event')).length, 1);
+  assert.equal(await api.pendingAdmissionsForUser('user'), 1);
+  assert.equal(await api.pendingAdmissionsForUser('use'), 0);
   await api.clearExpiredOfflineData();
   assert.equal(await api.clearOfflineEventData('user', 'event'), false);
   assert.equal((await api.getOfflineValidationEvents('user')).length, 1);
@@ -48,6 +51,7 @@ test('expired snapshots preserve pending admissions through reads, cleanup and e
   await assert.rejects(api.saveOfflineSnapshot('user', manifest()), /OFFLINE_SCANS_PENDING/);
   assert.equal(tables.scans.size, 1);
   await api.applyOfflineSyncResults('user', 'event', [...tables.scans.values()].map(scan => ({ clientScanId: scan.clientScanId, status: 'accepted' })));
+  assert.equal(await api.pendingAdmissionsForUser('user'), 0);
   await api.clearExpiredOfflineData();
   assert.equal(tables.scans.size, 0); assert.equal(tables.snapshots.size, 0);
 });

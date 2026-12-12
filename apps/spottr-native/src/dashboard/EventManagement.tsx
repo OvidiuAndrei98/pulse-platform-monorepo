@@ -660,7 +660,7 @@ function Invitations({
     </>
   );
 }
-function InvitationPreview({
+export function InvitationPreview({
   event,
   invitation,
   onClose,

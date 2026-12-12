@@ -84,6 +84,7 @@ type HandlersConfig struct {
 	SetEventLike                   http.HandlerFunc
 	GetEventByID                   http.HandlerFunc
 	GetEventWithStats              http.HandlerFunc
+	GetStudioOperations            http.HandlerFunc
 	GetLiveEventsInArea            http.HandlerFunc
 	DeleteEvent                    http.HandlerFunc
 	EditEvent                      http.HandlerFunc
@@ -167,6 +168,7 @@ type HandlersConfig struct {
 	ReviewOrganizerVerification http.HandlerFunc
 	AcceptOrganizerAgreement    http.HandlerFunc
 	GetOrganizerFinance         http.HandlerFunc
+	SearchStudioDocuments       http.HandlerFunc
 	ListPlatformInvoices        http.HandlerFunc
 	GetInvoicingSettings        http.HandlerFunc
 	GetInvoicingProviderOptions http.HandlerFunc
@@ -457,6 +459,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 					}
 					r.Post("/{id}", cfg.EditEvent)
 					r.Get("/{id}", cfg.GetEventWithStats)
+					if cfg.GetStudioOperations != nil {
+						r.With(identityLimit("studio_operations", 60, time.Minute)).Get("/{id}/operations", cfg.GetStudioOperations)
+					}
 					r.Get("/{id}/cancellation-request", cfg.GetEventCancellationRequest)
 					r.Post("/{id}/cancellation-request", cfg.CreateEventCancellationRequest)
 					r.Post("/{id}/ticket-types", cfg.CreateTicketType)
@@ -474,6 +479,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 
 				// --- ORGANIZER PROFILE ---
 				r.Get("/dashboard/finance", cfg.GetOrganizerFinance)
+				if cfg.SearchStudioDocuments != nil {
+					r.With(identityLimit("studio_documents", 120, time.Minute)).Post("/dashboard/finance/documents/search", cfg.SearchStudioDocuments)
+				}
 				r.Get("/dashboard/finance/invoices", cfg.ListPlatformInvoices)
 				r.Get("/dashboard/finance/refunds-attention", cfg.ListOrganizerRefundAttention)
 				r.Post("/dashboard/finance/refunds-attention/{id}/reconcile", cfg.ReconcileOrganizerRefund)

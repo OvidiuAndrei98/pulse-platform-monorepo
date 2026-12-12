@@ -4,6 +4,7 @@ import { isNativePlatform } from "@/lib/native/platform";
 
 const accessTokenKey = "glow_access_token";
 const offlineSessionKey = "glow_offline_session";
+export const studioDraftPrefix = "spottr:studio:editor:v1:";
 
 let accessToken: string | null = null;
 let tokenVersion = 0;
@@ -79,6 +80,12 @@ export async function saveOfflineSession(value: unknown) {
 }
 
 export async function clearOfflineSession() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(studioDraftPrefix)) sessionStorage.removeItem(key);
+    }
+  } catch { /* Session storage may be disabled. */ }
   return persist(async () => {
     if (isNativePlatform()) {
       await Preferences.remove({ key: offlineSessionKey });

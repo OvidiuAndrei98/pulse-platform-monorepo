@@ -1,0 +1,113 @@
+.launch, .row, .recent, .heading, .searchBar, .searchBar button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.launch {
+  padding: 10px 18px;
+  margin-top: 16px;
+  border: 1px solid #ffffff25;
+  border-radius: 30px;
+  background: #1d1d21;
+  font-size: .9rem;
+  font-weight: 600;
+}
+dialog.drawer[open] {
+  width: min(840px, 100vw);
+  overflow: hidden;
+  color: #fbfbfc;
+  background: #08080b;
+  letter-spacing: -.025em;
+}
+.controls {
+  --studio-muted: #b1b1bd;
+  --studio-pink: #ff0045;
+  padding: 16px max(20px, var(--ui-safe-right)) 0 max(20px, var(--ui-safe-left));
+  flex: none;
+}
+.searchBar > div { flex: 1; min-width: 0; }
+.optionSearch {
+  display: block;
+  padding: 10px 16px;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 10px;
+  border: 1px solid #ffffff3d;
+  border-radius: 22px;
+  color: #fbfbfc;
+  background: #1d1d21;
+}
+.panel .optionList {
+  max-height: 210px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.panel .optionList button { width: 100%; flex: 0 0 100%; overflow-wrap: anywhere; }
+.searchBar button { width: 44px; justify-content: center; }
+.searchBar > button {
+  width: 49px;
+  height: 49px;
+  background: #1d1d21;
+  border: 1px solid #ffffff3d;
+  border-radius: 50%;
+}
+.searchBar > button:has(span) { background: #410c1d; border-color: #ff4278; }
+.searchBar > div > button { margin-right: -12px; }
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px 32px;
+}
+.list p { margin: 16px 0; color: #bcbcc7; }
+.heading { margin-top: 26px; justify-content: space-between; }
+.heading h3 { font-weight: 650; font-size: 1.18rem; }
+.heading button { min-height: 44px; color: #ff4472; font-size: .9rem; font-weight: 550; }
+.row, .recent {
+  width: 100%;
+  text-align: start;
+  border-bottom: 1px solid #ffffff19;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.row { min-height: 100px; padding-block: 13px; }
+.row > span:first-child {
+  width: 42px;
+  height: 46px;
+  border-radius: 13px;
+  background: #1c1c21;
+  display: grid;
+  place-items: center;
+  color: #ff2059;
+}
+.row > span:nth-child(2) { flex: 1; }
+.row small { display: block; color: #b1b1bd; font-size: .82rem; font-weight: 500; margin-top: 5px; }
+.row > small { margin: 0; font-weight: 600; max-width: 25%; }
+.row [data-state=issued] { color: #42ecc4; }
+.row [data-state=pending] { color: #ffbb70; }
+.row [data-state=review] { color: #ff4774; }
+.row > svg { color: #91919b; }
+.recent { min-height: 56px; padding-block: 6px; }
+.recent svg { color: #ff2660; flex: none; }
+.panel fieldset div button { flex: 1 1 auto; min-width: 48px; }
+dialog.panel fieldset { min-width: 0; }
+.dates { margin-top: 9px; }
+.dates label { flex: 1; color: #c9c9d0; font-size: .875rem; }
+.dates input {
+  display: block;
+  color-scheme: dark;
+  width: 100%;
+  background: #29292e;
+  border-radius: 18px;
+  padding: 6px;
+  min-height: 44px;
+  font-size: 1rem;
+}
+@media (min-width: 760px) and (min-height: 520px) {
+  dialog.panel[open] { width: 418px; right: var(--end, 20px); }
+}
+@media (hover: hover) {
+  .launch:hover, .recent:hover, .row:hover { background: #ffffff10; }
+}

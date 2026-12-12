@@ -47,6 +47,7 @@ import {
   PromotionQuoteError,
 } from "@packages/app-core/promotions/checkout";
 import { promotionDates } from "@packages/app-core/promotions/promotionDates";
+import { samePromotionOffer, studioPromotionEligibility } from "@packages/app-core/studio/promotions";
 import {
   campaignMetrics,
   campaignPayment,
@@ -126,6 +127,7 @@ function OrganizerPromotions() {
     useState<PromotionPlan["placement"]>("home_banner");
   const [planId, setPlanId] = useState<PromotionPlan["id"]>("one_day");
   const [eventId, setEventId] = useState("");
+  const [studioOffer, setStudioOffer] = useState(false);
   const [startDate, setStartDate] = useState("");
   const [loading, setLoading] = useState(true);
   const [checkingOut, setCheckingOut] = useState(false);
@@ -330,8 +332,22 @@ function OrganizerPromotions() {
     } catch {
       /* private browsing */
     }
-    if (!explicit && newCampaign && !returning) setCreating(true);
-    else restore(requested);
+    if (!explicit && !returning && url.searchParams.get("from") === "studio-promotion") {
+      const receipt = url.searchParams.get("receipt");
+      const offer = url.searchParams.get("plan");
+      const space = url.searchParams.get("placement");
+      if (receipt) setDetailId(receipt);
+      if (newCampaign && (offer === "one_day" || offer === "thu_sat" || offer === "full_week") &&
+        (space === "home_banner" || space === "feed")) {
+        setStudioOffer(true);
+        setPlanId(offer);
+        setPlacement(space);
+      }
+    }
+    if (!explicit && newCampaign && !returning) {
+      setEventId(url.searchParams.get("eventId") ?? "");
+      setCreating(true);
+    } else restore(requested);
     function onReturn(event: PageTransitionEvent) {
       if (event.persisted) restore();
     }
@@ -347,6 +363,14 @@ function OrganizerPromotions() {
   }, [checkFailed, detailId, verifyPayment]);
 
   function backToCampaigns() {
+    if (submitting.current || verifying.current) return;
+    if (new URLSearchParams(location.search).get("from") === "studio-promotion") {
+      if (document.referrer && new URL(document.referrer).origin === location.origin &&
+        new URL(document.referrer).pathname === "/studio/promotions" && history.length > 1)
+        history.back();
+      else location.assign("/studio/promotions");
+      return;
+    }
     setCreating(false);
     setDetailId(undefined);
     setCheckFailed(false);
@@ -359,30 +383,20 @@ function OrganizerPromotions() {
   const eligibleEvents = useMemo(
     () =>
       events.filter(
-        (event) =>
-          event.status === "published" && new Date(event.endTime) > new Date(),
+        (event) => !studioPromotionEligibility(event, plans),
       ),
-    [events],
+    [events, plans],
   );
-  useEffect(() => {
-    if (!eligibleEvents.some((event) => event.id === eventId)) {
-      const requested = new URLSearchParams(location.search).get("eventId");
-      setEventId(
-        eligibleEvents.find((event) => event.id === requested)?.id ??
-          eligibleEvents[0]?.id ??
-          "",
-      );
-    }
-  }, [eligibleEvents, eventId]);
+  const issue = eventId && studioPromotionEligibility(events.find(item => item.id === eventId), plans);
   const visiblePlans = plans.filter((plan) => plan.placement === placement);
   const selectedPlan = visiblePlans.find((plan) => plan.id === planId);
   const selectedEvent = eligibleEvents.find((event) => event.id === eventId);
   const campaign = campaigns.find((item) => item.id === detailId);
   const filtered = filterCampaigns(campaigns, filter, search);
   useEffect(() => {
-    if (!visiblePlans.some((plan) => plan.id === planId) && visiblePlans.length)
+    if (!studioOffer && !visiblePlans.some((plan) => plan.id === planId) && visiblePlans.length)
       setPlanId(visiblePlans[0].id);
-  }, [plans, placement, planId]);
+  }, [plans, placement, planId, studioOffer]);
 
   const dateOptions = useMemo(() => {
     if (!selectedPlan || !selectedEvent) return [];
@@ -430,6 +444,7 @@ function OrganizerPromotions() {
       submitting.current ||
       verifying.current ||
       organizerProfile?.verificationStatus !== "approved" ||
+      !organizerProfile.isVerified || !organizerProfile.cui?.trim() || !organizerProfile.companyName?.trim() ||
       billingLoading ||
       (placement === "home_banner" &&
         (!availability?.availableSlots || checkingAvailability)) ||
@@ -463,6 +478,31 @@ function OrganizerPromotions() {
           ? selectedPlan.amountRon
           : undefined,
       });
+      // An existing unresolved intent may be holding the last available position.
+      if (intent.current?.payload !== signature) {
+        const [catalog, slots] = await Promise.all([
+          user.listPromotionPlans(),
+          placement === "home_banner" ? user.getPromotionAvailability(planId, startDate) : null,
+        ]);
+        if (!current()) return;
+        if (!samePromotionOffer(selectedPlan, catalog)) {
+          setPlans(catalog);
+          toast.info(t("promotions.priceChanged"));
+          return;
+        }
+        if (!promotionDates(selectedPlan, selectedEvent.endTime).includes(startDate)) {
+          setPlans(catalog);
+          toast.info(t("promotions.availabilityChanged"));
+          return;
+        }
+        if (slots) {
+          setAvailability(slots);
+          if (!slots.availableSlots) {
+            toast.info(t("promotions.availabilityChanged"));
+            return;
+          }
+        }
+      }
       intent.current = checkoutRequestKey(intent.current, signature);
       const { key } = intent.current;
       if (billingSource === "new" && rememberBilling) {
@@ -820,6 +860,13 @@ function OrganizerPromotions() {
           unavailable
         ) : (
           <div className="space-y-5">
+            {issue && <p role="alert">{t(issue === "tooShort" ? "promotions.eventTooSoon" : "promotions.ineligible." + issue)}</p>}
+            {studioOffer ? <div className="space-y-2">
+              <h2 className={financialTitle}>{selectedEvent?.title}</h2>
+              <p>{t(placement === "home_banner" ? "promotions.bannerName" : "promotions.feedName")} · {t("promotions.plans." + planId + ".name")}</p>
+              {!selectedPlan && <p role="alert">{t("promotions.priceChanged")}</p>}
+              {placement === "home_banner" && !!selectedPlan?.reservationSeconds && <p>{t("promotions.reservationTime", {minutes:selectedPlan.reservationSeconds / 60})}</p>}
+            </div> : <>
             <h2 className={financialTitle}>01 · {labels.eventAndPlacement}</h2>
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">
@@ -832,7 +879,7 @@ function OrganizerPromotions() {
                 icon={CalendarDays}
                 options={eligibleEvents.map((event) => ({
                   value: event.id,
-                  label: event.title,
+                  label: event.title + " · " + new Intl.DateTimeFormat(locale, {dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Bucharest"}).format(new Date(event.startTime)),
                 }))}
               />
               {eligibleEvents.length === 0 && (
@@ -916,6 +963,7 @@ function OrganizerPromotions() {
                 })}
               </div>
             </div>
+            </>}
             <div>
               <p className="mb-2 text-xs font-semibold text-muted-foreground">
                 {t("promotions.startDate")}
@@ -1082,6 +1130,7 @@ function OrganizerPromotions() {
                   !startDate ||
                   !selectedPlan ||
                   organizerProfile?.verificationStatus !== "approved" ||
+                  !organizerProfile.isVerified || !organizerProfile.cui?.trim() || !organizerProfile.companyName?.trim() ||
                   checkingAvailability ||
                   (placement === "home_banner" && !availability?.availableSlots)
                 }

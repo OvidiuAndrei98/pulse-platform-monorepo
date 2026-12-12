@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { Receipt, Ticket } from "lucide-react";
@@ -17,23 +18,33 @@ import { useTranslation } from "react-i18next";
 import { Skeleton } from "@/components/ui/loading";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import { useClientQuery } from "@/lib/useClientQuery";
+import { StudioPurchases } from "./StudioPurchases";
 
 type UserTicket = ReadableSchema<"UserTicketResponse">;
 type UserOrder = ReadableSchema<"UserOrderResponse">;
 type PurchaseTab = "tickets" | "orders";
 
 export default function DashboardPurchasesPage() {
+  const { user } = useDataProvider();
+  return <Suspense fallback={<Skeleton className="h-24" />}>
+    <PurchaseAccount key={JSON.stringify([user?.properties.id, user?.properties.role])} />
+  </Suspense>;
+}
+
+function PurchaseAccount() {
   const { t } = useTranslation();
   const { user } = useDataProvider();
+  const studio = useSearchParams().get("from") === "studio-account";
   const [tab, setTab] = useState<PurchaseTab>("tickets");
   const [ticketId, setTicketId] = useState<string>();
+  const [orderId, setOrderId] = useState<string>();
   const ticketsQuery = useClientQuery<UserTicket[]>(
-    user && tab === "tickets" ? `purchases:tickets:${user.properties.id}` : null,
+    user && (studio || tab === "tickets") ? `purchases:tickets:${user.properties.id}` : null,
     async () => (await ApiClient.instance.get("/users/me/tickets")) ?? [],
     [], 10_000,
   );
   const ordersQuery = useClientQuery<UserOrder[]>(
-    user && tab === "orders" ? `purchases:orders:${user.properties.id}` : null,
+    user && (studio || tab === "orders") ? `purchases:orders:${user.properties.id}` : null,
     async () => ((await ApiClient.instance.get("/users/me/orders")) ?? []).filter(isVisibleTransaction),
     [], 10_000,
   );
@@ -41,6 +52,17 @@ export default function DashboardPurchasesPage() {
   const tickets = ticketsQuery.data;
   const orders = ordersQuery.data;
   const openTicket = tickets.find(item => item.id === ticketId);
+  if (studio) {
+    const order = orders.find(item => item.id === orderId);
+    return <>
+      <StudioPurchases tickets={ticketsQuery.error ? [] : tickets} orders={ordersQuery.error ? [] : orders}
+        loading={ticketsQuery.pending || ordersQuery.pending}
+        ticketRetry={ticketsQuery.error ? ticketsQuery.retry : undefined} orderRetry={ordersQuery.error ? ordersQuery.retry : undefined}
+        onTicket={setTicketId} onOrder={setOrderId} />
+      {openTicket && !ticketsQuery.error && <TicketPreview ticket={openTicket} onClose={() => setTicketId(undefined)} />}
+      {order && !ordersQuery.error && <OrderDetails order={order} onClose={() => setOrderId(undefined)} />}
+    </>;
+  }
   return (
     <main className="text-foreground pb-[max(32px,var(--native-safe-bottom))]">
       <div className="mx-auto max-w-[1120px] px-5 pt-2 sm:px-8 lg:pt-8">

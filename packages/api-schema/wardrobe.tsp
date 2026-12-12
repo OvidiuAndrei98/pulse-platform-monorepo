@@ -19,6 +19,12 @@ model WardrobeOverview {
  eventId: string; title: string; canManage: boolean; canRecover: boolean; accepting: boolean;
  eventEnded: boolean; unclaimedCount: int64; unclaimedItems: int64; storedItems?: int64;
  zones: WardrobeZone[]; staff: WardrobeStaff[]; deposits: WardrobeDeposit[]; nextCursor: string; audit: WardrobeAudit[];
+ @doc("Matching deposits before pagination when counts are requested.")
+ matchedDeposits?: int32;
+ @doc("Matching activity entries before pagination when audit and counts are requested.")
+ matchedAudit?: int32;
+ @doc("Pass as auditBefore to continue the activity list independently of deposit pagination.")
+ nextAuditCursor?: string;
 }
 model WardrobeCommand {
  action: "zone" | "staff" | "remove-staff" | "lookup" | "reserve" | "store" | "cancel" | "move" | "request-pickup" | "cancel-pickup" | "return" | "recover";
@@ -33,7 +39,14 @@ model WardrobeCommandResult { deposit?: WardrobeDeposit; deposits?: WardrobeDepo
  @get @route("/mine") myWardrobe(): WardrobeMine | WardrobeError;
  @post @route("/mine/{depositId}/confirm") approveWardrobePickup(@path depositId: string, @body payload: { pickupId: string; approve: boolean; }): { ok: boolean; } | WardrobeError;
  @get @route("/events") wardrobeEvents(): WardrobeEvent[] | WardrobeError;
- @get @route("/events/{eventId}") wardrobeOverview(@path eventId: string, @query q?: string, @query history?: boolean, @query unclaimed?: boolean, @query before?: string, @query includeAudit?: boolean): WardrobeOverview | WardrobeError;
+ @get @route("/events/{eventId}") wardrobeOverview(
+   @path eventId: string, @query q?: string, @query history?: boolean, @query unclaimed?: boolean,
+   @query before?: string, @query includeAudit?: boolean, @query counts?: boolean,
+   @query zoneId?: string, @query status?: "reserved" | "stored" | "returned" | "cancelled",
+   @query item?: "coat" | "bag" | "backpack", @query minutes?: 15 | 60,
+   @query activity?: "drop" | "pickup", @query outcome?: "completed" | "cancelled",
+   @query auditBefore?: string
+ ): WardrobeOverview | WardrobeError;
  @get @route("/events/{eventId}/deposits/{depositId}") wardrobeDeposit(@path eventId: string, @path depositId: string): { deposit: WardrobeDeposit; } | WardrobeError;
  @post @route("/events/{eventId}/commands") wardrobeCommand(@path eventId: string, @body payload: WardrobeCommand): WardrobeCommandResult | WardrobeError;
 }

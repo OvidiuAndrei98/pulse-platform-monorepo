@@ -157,11 +157,19 @@ export function ScannerGateSurface({
           className="flex min-h-16 items-center gap-2 rounded-full border border-white/10 bg-[#101012]/90 py-1.5 pr-2 pl-5 text-left backdrop-blur-md has-[:focus-visible]:border-white/40"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canSubmit) onSubmit(code.trim());
+            event.currentTarget.querySelector("input")?.blur();
           }}
         >
           <input
             data-testid="scanner-code-input"
+            enterKeyHint="done"
+            onKeyDown={event => {
+              if (!event.nativeEvent.isComposing && (event.key === "Escape" || event.key === "Enter")) {
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.blur();
+              }
+            }}
             aria-label={labels.manual}
             placeholder={labels.manual}
             data-dialog-initial-focus={manual ? true : undefined}
@@ -179,7 +187,8 @@ export function ScannerGateSurface({
             className="min-h-11 min-w-0 flex-1 bg-transparent text-base text-white placeholder:text-muted-foreground focus:outline-none"
           />
           <button
-            type="submit"
+            type="button"
+            onClick={() => { if (canSubmit) onSubmit(code.trim()); }}
             data-testid="scanner-validate"
             className="h-12 w-[34%] rounded-full border border-white/10 bg-[var(--ui-action)] text-sm font-bold disabled:bg-[#1d1519]"
             disabled={!canSubmit}

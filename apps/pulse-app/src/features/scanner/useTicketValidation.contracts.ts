@@ -37,6 +37,7 @@ export type ScannerResult =
         | "offline_unknown"
         | "offline_expired"
         | "offline_unprepared"
+        | "wrong_event"
         | "invalid";
       ticketType?: string;
       eventTitle?: string;

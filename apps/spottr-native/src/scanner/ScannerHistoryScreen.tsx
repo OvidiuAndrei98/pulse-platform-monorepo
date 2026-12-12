@@ -1,16 +1,22 @@
 import { GlassPressable } from "../ui/GlassPressable";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
+import {
+  changeHistoryScope, studioFilterSelection, studioHistoryCriteria, studioHistoryGroups,
+} from "@packages/app-core/studio/filters";
 import { TicketRegistry } from "./TicketRegistry";
+import { FlowRoster } from "../studio/FlowRoster";
+import { StudioFilterButton } from "../studio/StudioFilters";
+import { StudioFilterPanel } from "../studio/StudioFilterPanel";
 import { ActionIcon } from "../ui/ActionIcon";
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, AppState, FlatList, StyleSheet, View } from "react-native";
+import { ActivityIndicator, AppState, FlatList, StyleSheet, View, type ViewInstance } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FormInput } from "../ui/FormInput";
 import { hasCameraReturn, requestCameraReturn } from "./scannerCameraReturn";
-import { Check, History, RefreshCw, ScanLine, Search, WifiOff } from "lucide-react-native";
+import { Check, History, RefreshCw, ScanLine, Search, SlidersHorizontal, WifiOff } from "lucide-react-native";
 import { useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import type { RootParamList } from "../navigation/types";
@@ -21,7 +27,7 @@ import { MotionPressable as Pressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
 import { scannerApi } from "./runtime";
-import { isConnectivityError, scannerTotalsKey, uuid, type HistoryScan, type ScanScope } from "./data";
+import { isConnectivityError, scannerTotalsKey, uuid, type HistoryScan } from "./data";
 import { watchScannerConnection } from "./connection";
 
 function ScanRow({ scan }: { scan: HistoryScan }) {
@@ -78,7 +84,7 @@ export function ScannerHistoryScreen({
   const { user, controller } = useAuth("account"),
     { copy, language } = usePreferences();
   const labels = scannerLabels(language === "ro");
-  const [section, setSection] = useState<"history" | "tickets">("history");
+  const [section, setSection] = useState<"history" | "tickets">(route.params.initialSection === "tickets" ? "tickets" : "history");
   const client = useQueryClient();
   const [rosterTotals, setRosterTotals] = useState<typeof route.params.totals | null>();
   const totals = rosterTotals === null ? undefined :
@@ -86,7 +92,13 @@ export function ScannerHistoryScreen({
   const token = controller.getToken(),
     insets = useSafeAreaInsets(),
     focused = useIsFocused();
-  const [scope, setScope] = useState<ScanScope>("all");
+  const [criteria, setCriteria] = useState(() => studioHistoryCriteria({}));
+  const { scope, values, range } = criteria;
+  const groups = studioHistoryGroups(language);
+  const selection = studioFilterSelection(groups, values);
+  const interval = selection.find(option => option.key === "minutes");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const anchor = React.useRef<ViewInstance>(null);
   const [connected, setConnected] = useState<boolean | null>(null);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   useEffect(() => {
@@ -96,11 +108,11 @@ export function ScannerHistoryScreen({
   const active = focused && foreground;
   useEffect(() => { if (active) return watchScannerConnection(setConnected); }, [active]);
   const history = useInfiniteQuery({
-    queryKey: ["scanner-history", user?.id, eventId, scope],
+    queryKey: ["scanner-history", user?.id, eventId, scope, range],
     enabled: !!user && !!token && uuid.test(eventId) && active && section === "history" && connected !== false,
     refetchOnWindowFocus: false,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => scannerApi.historyPage(eventId, token!, scope, pageParam, signal),
+    queryFn: ({ pageParam, signal }) => scannerApi.historyPage(eventId, token!, scope, pageParam, signal, range),
     getNextPageParam: (page) => page.nextCursor,
     retry: false,
     staleTime: 0,
@@ -141,6 +153,12 @@ export function ScannerHistoryScreen({
   const retry = () => {
     void history.refetch();
   };
+  if(route.params.studio && section === "tickets" && user && token && uuid.test(eventId)) {
+    return <FlowRoster key={user.id + ":" + eventId} userId={user.id} token={token} eventId={eventId}
+      active={active && connected !== false} title={eventTitle} exit={back}
+      startTime={startTime} locationName={route.params.locationName} bannerUrl={route.params.bannerUrl}
+      history={() => setSection("history")} scan={route.params.fromCamera ? back : undefined} onTotals={setRosterTotals}/>;
+  }
   return (
     <View testID="scanner-history-screen" style={[s.screen, { paddingTop: insets.top }]}>
       <View style={s.body}>
@@ -188,7 +206,7 @@ export function ScannerHistoryScreen({
                   const label = value === "history" ? labels.scanned : labels.all;
                   const count =
                     value === "history"
-                      ? scope === "all" && section === "history"
+                      ? scope === "all" && !interval && section === "history"
                         ? (total ?? totals?.totalScanned)
                         : totals?.totalScanned
                       : totals?.totalTickets;
@@ -257,10 +275,10 @@ export function ScannerHistoryScreen({
               <Text style={[s.ticketType, { fontSize: 18 }]}>
                 {language === "ro" ? "Ultimele intrări" : "Latest entries"}
               </Text>
-              <Text style={s.muted}>{language === "ro" ? "Ora intrării" : "Entry time"}</Text>
+              <Text style={s.muted}>{interval?.label ?? groups[1].label}</Text>
             </View>
             <View
-              style={[s.row, { paddingHorizontal: 20, flexWrap: "wrap" }]}
+              style={[s.row, { paddingHorizontal: 20, flexWrap: "wrap", gap: 8 }]}
               testID="scanner-history-switch"
             >
               {(["all", "mine"] as const).map((value) => (
@@ -269,7 +287,7 @@ export function ScannerHistoryScreen({
                   testID={"scanner-history-tab-" + value}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: value === scope }}
-                  onPress={() => setScope(value)}
+                  onPress={() => setCriteria(changeHistoryScope(criteria, value))}
                   style={[s.row, { gap: 5, minHeight: 44 }]}
                 >
                   <Text style={[s.muted, scope === value && { color: "white", fontWeight: "600" }]}>
@@ -282,10 +300,12 @@ export function ScannerHistoryScreen({
                   )}
                 </Pressable>
               ))}
-              <View style={{ marginLeft: "auto" }}>
+              <View style={{ marginLeft: "auto", flexDirection: "row" }}>
+                <StudioFilterButton ref={anchor} id="scanner-history-filters" icon={SlidersHorizontal}
+                  label={copy("common.filters")} badge={selection.length} onPress={() => setFilterOpen(true)} />
                 <IconButton
                   label={copy("validation.historyRefresh")}
-                  onPress={retry}
+                  onPress={() => interval ? setCriteria(studioHistoryCriteria(values)) : retry()}
                   disabled={connected === false || history.isFetching}
                 >
                   {history.isFetching && !history.isFetchingNextPage ? (
@@ -296,6 +316,13 @@ export function ScannerHistoryScreen({
                 </IconButton>
               </View>
             </View>
+            {filterOpen && <StudioFilterPanel anchor={anchor} title={language === "ro" ? "Intrări" : "Check-ins"}
+              groups={groups} values={values} count={() => null}
+              onApply={draft => setCriteria(studioHistoryCriteria(draft))}
+              onClose={() => {
+                setFilterOpen(false);
+                requestAnimationFrame(() => anchor.current?.focus());
+              }} />}
             {offline && (
               <View testID="scanner-history-offline" style={s.offline}>
                 <WifiOff size={15} color={colors.muted} />
@@ -305,7 +332,7 @@ export function ScannerHistoryScreen({
               </View>
             )}
             <FlatList<HistoryScan>
-              key={scope}
+              key={scope + (range.until ?? "")}
               testID="scanner-history-list"
               data={scans}
               keyExtractor={(scan) => scan.ticketId}
@@ -333,9 +360,10 @@ export function ScannerHistoryScreen({
                     <View style={s.emptyIcon}>
                       <History size={25} color={colors.accent} />
                     </View>
-                    <Text style={s.emptyTitle}>{copy(scope === "all" ? "validation.noTeamScansYet" : "validation.noScansYet")}</Text>
+                    <Text style={s.emptyTitle}>{interval ? copy("studioFlow.filter.noResults")
+                      : copy(scope === "all" ? "validation.noTeamScansYet" : "validation.noScansYet")}</Text>
                     <Text style={[s.muted, { textAlign: "center" }]}>
-                      {copy(scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
+                      {copy(interval ? "validation.historySyncedOnly" : scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
                     </Text>
                   </View>
                 )

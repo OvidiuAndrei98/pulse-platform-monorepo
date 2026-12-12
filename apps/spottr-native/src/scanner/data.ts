@@ -1,18 +1,23 @@
 import type { createHttp } from '../data/http';
-import type { components } from '@packages/api-client/schema';
+import type { components, operations } from '@packages/api-client/schema';
 import { ApiError } from '../data/http';
 import { observeOperation } from '../diagnostics/handled';
 
 export type ValidationEvent = { id: string; bannerUrl?: string; title: string; startTime: string; endTime: string; status: string; locationName: string; canManage: boolean };
-export type ValidationResult = { status: 'valid' | 'already_validated' | 'revoked'; ticketId: string; ticketType: string; eventTitle: string; validatedAt: string; holder?: string; invitationLabel?: string };
+export type ValidationResult = components['schemas']['TicketValidationResponse'];
 export type Snapshot = { snapshotId: string; eventId: string; eventTitle: string; generatedAt: string; expiresAt: string; ticketCount: number; tickets: { ticketId: string; validationHash: string; ticketType: string }[] };
-export type SyncResult = { clientScanId: string; status: 'accepted' | 'already_validated' | 'invalid' | 'wrong_event' };
+export type SyncResult = Pick<components['schemas']['OfflineTicketSyncResult'], 'clientScanId' | 'status' | 'reason'>;
 export type SyncBatch = { snapshotId: string; deviceId: string; scans: { clientScanId: string; validationHash: string; scannedAt: string }[] };
 export type Staff = { id: string; username: string; email: string };
 export type ScanScope = 'all' | 'mine';
 export type HistoryScan = components['schemas']['ValidationScanHistoryItem'];
 export type ScanHistoryPage = components['schemas']['ValidationScanHistoryResponse'];
 export type RegistryPage = components['schemas']['TicketRegistryResponse'];
+export type RegistryFilters = Omit<components['schemas']['TicketRegistryRequest'], 'query' | 'limit' | 'cursor'>;
+export type HistoryFilters = Omit<
+  NonNullable<operations['TicketValidationOperations_listValidationScans']['parameters']['query']>,
+  'scope' | 'limit' | 'cursor'
+>;
 
 export const scannerTotalsKey = (userId?: string, eventId?: string) =>
   ['scanner-totals', userId, eventId] as const;
@@ -44,14 +49,30 @@ function parseTotals(row: Record<string, unknown>) {
     throw new Error('INVALID_SCANNER_RESPONSE');
   return { totalTickets, totalScanned };
 }
+function entryMetadata(row: Record<string, unknown>): Pick<HistoryScan, 'ticketTypeId' | 'kind' | 'source'> {
+  const { kind, source } = row;
+  if ((kind !== undefined && kind !== 'ticket' && kind !== 'invitation') ||
+      (source !== undefined && source !== 'online' && source !== 'offline')) {
+    throw new Error('INVALID_SCANNER_RESPONSE');
+  }
+  return { kind, source, ticketTypeId: row.ticketTypeId == null ? undefined : id(row.ticketTypeId) };
+}
 export function parseRegistry(value: unknown): RegistryPage {
   const row = record(value);
-  const { tickets } = row;
+  const { tickets, matchedTickets, ticketTypes } = row;
   if (!Array.isArray(tickets) || tickets.length > 100) throw new Error('INVALID_SCANNER_RESPONSE');
-  return { ...parseTotals(row), nextCursor: row.nextCursor ? id(row.nextCursor) : undefined,
+  if (ticketTypes !== undefined && !Array.isArray(ticketTypes)) throw new Error('INVALID_SCANNER_RESPONSE');
+  const totals = parseTotals(row);
+  if (matchedTickets !== undefined && (typeof matchedTickets !== 'number' || !Number.isSafeInteger(matchedTickets) ||
+      matchedTickets < tickets.length || matchedTickets > totals.totalTickets)) throw new Error('INVALID_SCANNER_RESPONSE');
+  return { ...totals, matchedTickets, nextCursor: row.nextCursor ? id(row.nextCursor) : undefined,
+    ticketTypes: ticketTypes?.map(item => {
+      const type = record(item);
+      return { id: id(type.id), name: string(type.name) };
+    }),
     tickets: tickets.map(item => {
       const ticket = record(item);
-      return { ticketId: id(ticket.ticketId), holder: string(ticket.holder), ticketType: string(ticket.ticketType),
+      return { ...entryMetadata(ticket), ticketId: id(ticket.ticketId), holder: string(ticket.holder), ticketType: string(ticket.ticketType),
         validatedAt: ticket.validatedAt ? date(ticket.validatedAt) : undefined };
     }) };
 }
@@ -88,8 +109,9 @@ export function parseSnapshot(value: unknown, eventId: string): Snapshot {
   return { snapshotId: id(row.snapshotId), eventId: id(row.eventId), eventTitle: string(row.eventTitle), generatedAt, expiresAt, ticketCount: tickets.length, tickets };
 }
 export function parseValidation(value: unknown): ValidationResult {
-  const row = record(value); if (row.status !== 'valid' && row.status !== 'already_validated' && row.status !== 'revoked') throw new Error('INVALID_SCANNER_RESPONSE');
-  // Invitations have a distinct existing backend response without eventTitle.
+  const row = record(value);
+  if (row.status !== 'valid' && row.status !== 'already_validated' && row.status !== 'revoked' && row.status !== 'invalid') throw new Error('INVALID_SCANNER_RESPONSE');
+  // Invitations from earlier servers omit eventTitle.
   const invitation = typeof row.invitationLabel === 'string' && typeof row.eventId === 'string' && uuid.test(row.eventId);
   return { status: row.status, ticketId: id(row.ticketId), ticketType: string(row.ticketType), eventTitle: invitation && row.eventTitle === undefined ? '' : string(row.eventTitle), validatedAt: date(row.validatedAt), ...(row.holder ? {holder: string(row.holder)} : {}), invitationLabel: invitation ? row.invitationLabel as string : undefined };
 }
@@ -109,7 +131,7 @@ export function parseScanHistory(value: unknown): ScanHistoryPage {
   return { totalScans: row.totalScans as number, nextCursor, scans: row.scans.map(value => {
     const scan = record(value), actor = record(scan.scannedBy);
     if (!['user', 'access', 'unknown'].includes(String(actor.kind))) throw new Error('INVALID_SCANNER_RESPONSE');
-    return { ticketId: id(scan.ticketId), ticketType: string(scan.ticketType), validatedAt: date(scan.validatedAt), scannedBy: {
+    return { ...entryMetadata(scan), ticketId: id(scan.ticketId), ticketType: string(scan.ticketType), validatedAt: date(scan.validatedAt), scannedBy: {
       userId: actor.userId == null ? undefined : id(actor.userId), scannerAccessId: actor.scannerAccessId == null ? undefined : id(actor.scannerAccessId),
       name: string(actor.name), kind: actor.kind as HistoryScan['scannedBy']['kind'],
     } };
@@ -127,8 +149,10 @@ export function createScannerApi(request: ReturnType<typeof createHttp>) {
         method: 'POST', body: { limit: 1 }, token, signal,
       })));
     }),
-    registry: async (eventId: string, token: string, query = '', cursor?: string, signal?: AbortSignal, limit = 30) =>
-      observeOperation('scanner_events', async () => parseRegistry(await request(path(eventId) + '/tickets/search', { method: 'POST', body: { query, cursor, limit }, token, signal }))),
+    registry: async (eventId: string, token: string, query = '', cursor?: string, signal?: AbortSignal, limit = 30, filters: RegistryFilters = {}) =>
+      observeOperation('scanner_events', async () => parseRegistry(await request(path(eventId) + '/tickets/search', {
+        method: 'POST', body: { ...filters, query, cursor, limit }, token, signal,
+      }))),
     snapshot: (eventId: string, token: string) => observeOperation('scanner_prepare', async () => parseSnapshot(await request(path(eventId) + '/offline-snapshot', { method: 'POST', token }), eventId)),
     sync: (eventId: string, body: SyncBatch, token: string) => request<{ results: SyncResult[] }>(path(eventId) + '/offline-sync', { method: 'POST', token, body }),
     history: async (eventId: string, token: string) => {
@@ -136,9 +160,16 @@ export function createScannerApi(request: ReturnType<typeof createHttp>) {
       if (!Number.isInteger(row.totalScans) || (row.totalScans as number) < 0 || !Array.isArray(row.scans)) throw new Error('INVALID_SCANNER_RESPONSE');
       return { totalScans: row.totalScans as number, scans: row.scans.map(value => { const row = record(value); return { ticketId: id(row.ticketId), ticketType: string(row.ticketType), validatedAt: date(row.validatedAt) }; }) };
     },
-    historyPage: async (eventId: string, token: string, scope: ScanScope, cursor?: string, signal?: AbortSignal) => {
+    historyPage: async (eventId: string, token: string, scope: ScanScope, cursor?: string, signal?: AbortSignal, filters: HistoryFilters = {}) => {
       if (!['all', 'mine'].includes(scope) || cursor !== undefined && (!/^[\w-]+$/.test(cursor) || cursor.length > 256)) throw new Error('INVALID_SCANNER_HISTORY_PAGE');
-      return parseScanHistory(await request(path(eventId) + '/scans?scope=' + scope + '&limit=30' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), { token, signal }));
+      const params = new URLSearchParams({ scope, limit: '30' });
+      if (cursor) params.set('cursor', cursor);
+      if (filters.ticketTypeId) params.set('ticketTypeId', id(filters.ticketTypeId));
+      if (filters.kind) params.set('kind', filters.kind);
+      if (filters.source) params.set('source', filters.source);
+      if (filters.from) params.set('from', date(filters.from));
+      if (filters.until) params.set('until', date(filters.until));
+      return parseScanHistory(await request(path(eventId) + '/scans?' + params.toString(), { token, signal }));
     },
     staff: async (eventId: string, token: string) => { const rows = await request<unknown>(path(eventId) + '/staff', { token }); if (rows === null) return []; if (!Array.isArray(rows)) throw new Error('INVALID_SCANNER_RESPONSE'); return rows.map(value => { const row = record(value); return { id: id(row.id), username: string(row.username), email: string(row.email) }; }); },
     addStaff: (eventId: string, email: string, token: string) => { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 254) throw new Error('INVALID_EMAIL'); return request(path(eventId) + '/staff', { method: 'POST', body: { email: email.trim() }, token }); },

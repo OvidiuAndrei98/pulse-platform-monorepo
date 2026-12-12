@@ -74,6 +74,9 @@ func TestPromotionCatalogAdvertisesCheckoutPriceValidation(t *testing.T) {
 		if !plan.AcceptsExpectedTotal {
 			t.Errorf("price validation not advertised for %s/%s", plan.Placement, plan.ID)
 		}
+		if time.Duration(plan.ReservationSeconds)*time.Second != promotionReservationDuration {
+			t.Errorf("incorrect reservation duration for %s/%s", plan.Placement, plan.ID)
+		}
 	}
 }
 

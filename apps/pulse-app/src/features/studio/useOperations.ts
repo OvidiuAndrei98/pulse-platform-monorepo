@@ -1,0 +1,56 @@
+"use client";
+
+import { useEffect } from "react";
+import { ApiClient } from "@packages/api-client/client";
+import type { Event } from "@/core/DataProvider";
+import { STUDIO_OPERATIONS_PATH, studioScanChart, type StudioOperations } from "@packages/app-core/studio/operations";
+import { getOfflineValidationState } from "@/features/tickets/offlineValidationStore";
+import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
+import { startVisiblePolling } from "@/lib/visiblePolling";
+import { useStudio } from "./StudioWorkspace";
+
+export async function readOperations(id: string) {
+  const data: StudioOperations = await ApiClient.instance.get(STUDIO_OPERATIONS_PATH, {
+    params: { path: { id } }, cache: "no-store",
+  });
+  if (data.eventId !== id) throw new Error("STUDIO_EVENT_MISMATCH");
+  return { ...data, chart: studioScanChart(data) };
+}
+
+export function useOperations(edition?: Event) {
+  const { featured: selected, mode: selectedMode, user, now } = useStudio();
+  const featured = edition ?? selected;
+  const mode = !edition ? selectedMode : edition.status === "draft" ? "draft" :
+    Date.parse(edition.startTime) <= now && Date.parse(edition.endTime) > now ? "live" : "upcoming";
+  const id = featured?.id;
+  const owner = user.properties.id;
+  const internal = !featured?.externalTicketUrl?.trim();
+  const key = owner + ":" + user.properties.role + ":" + id;
+  const live = mode === "live";
+  const operations = useCachedClientQuery(
+    id && (live || mode === "upcoming") ? "studio:operations:" + key : null,
+    () => readOperations(id!), undefined,
+  );
+  const data = operations.error || operations.refreshError ? undefined : operations.data;
+  const offline = useCachedClientQuery(
+    id && !live && internal && mode === "upcoming" ? "studio:prepared:" + key : null,
+    async () => {
+      const { snapshot, pendingCount } = await getOfflineValidationState(owner, id!);
+      return { expires: snapshot ? Date.parse(snapshot.expiresAt) : 0, pendingCount };
+    }, undefined,
+  );
+  const { retryResult } = operations;
+  useEffect(() => {
+    if (id && (live || mode === "upcoming")) return startVisiblePolling(retryResult, live ? 15_000 : 60_000);
+  }, [retryResult, id, mode, live]);
+  return {
+    data, internal, latest: data?.scans.latest,
+    prepared: offline.data ? offline.data.expires > now : undefined,
+    pending: offline.data?.pendingCount,
+    failed: !!(operations.error || operations.refreshError || offline.error || offline.refreshError),
+    refreshing: operations.refreshing || offline.refreshing,
+    retry: () => { void operations.retry(); void offline.retry(); },
+  };
+}
+
+export type Operations = ReturnType<typeof useOperations>;

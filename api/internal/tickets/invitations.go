@@ -23,7 +23,7 @@ import (
 type createInvitationRequest struct {
 	Label        string `json:"label"`
 	TicketTypeID string `json:"ticketTypeId"`
-	Quantity     int32  `json:"quantity"`
+	Quantity     *int32 `json:"quantity"`
 }
 
 func validateInvitation(ctx context.Context, queries *db.Queries, eventID pgtype.UUID, hash string, admissionAt time.Time, scanner pgtype.UUID) (map[string]any, bool, error) {
@@ -69,7 +69,7 @@ func validateInvitation(ctx context.Context, queries *db.Queries, eventID pgtype
 			return nil, true, err
 		}
 	}
-	return map[string]any{"ticketId": common.UUIDToString(invitation.ID), "ticketType": invitation.TicketType, "eventId": common.UUIDToString(eventID), "status": status, "validatedAt": validatedAt.Time, "invitationLabel": invitation.Label}, true, nil
+	return map[string]any{"ticketId": common.UUIDToString(invitation.ID), "ticketType": invitation.TicketType, "eventId": common.UUIDToString(eventID), "eventTitle": invitation.EventTitle, "status": status, "validatedAt": validatedAt.Time, "invitationLabel": invitation.Label}, true, nil
 }
 
 func invitationHash() (string, error) {
@@ -120,10 +120,11 @@ func (h *Handler) HandleCreateInvitation(w http.ResponseWriter, r *http.Request)
 		router.RespondWithError(w, http.StatusBadRequest, "Eticheta invitatiei este obligatorie")
 		return
 	}
-	if req.Quantity == 0 {
-		req.Quantity = 1
+	quantity := int32(1)
+	if req.Quantity != nil {
+		quantity = *req.Quantity
 	}
-	if req.Quantity < 1 || req.Quantity > 100 {
+	if quantity < 1 || quantity > 100 {
 		router.RespondWithError(w, http.StatusBadRequest, "Cantitatea trebuie sa fie intre 1 si 100")
 		return
 	}
@@ -166,8 +167,8 @@ func (h *Handler) HandleCreateInvitation(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	label := strings.TrimSpace(req.Label)
-	items := make([]map[string]any, 0, req.Quantity)
-	for index := int32(1); index <= req.Quantity; index++ {
+	items := make([]map[string]any, 0, quantity)
+	for index := int32(1); index <= quantity; index++ {
 		hash, hashErr := invitationHash()
 		if hashErr != nil {
 			router.RespondWithError(w, http.StatusInternalServerError, "Invitatiile nu au putut fi generate")

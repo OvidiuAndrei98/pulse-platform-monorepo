@@ -44,6 +44,9 @@ func publicationParams(status string, raw *string, endTime time.Time) (string, p
 	if status != "draft" && status != "scheduled" && status != "published" {
 		return "", pgtype.Timestamptz{}, fmt.Errorf("status invalid")
 	}
+	if status == "published" && !endTime.After(time.Now()) {
+		return "", pgtype.Timestamptz{}, fmt.Errorf("un eveniment încheiat nu poate fi publicat")
+	}
 	if status != "scheduled" {
 		return status, pgtype.Timestamptz{}, nil
 	}
@@ -437,6 +440,25 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusConflict, "Evenimentul nu poate fi modificat cat timp anularea sau refundurile sunt procesate")
 		return
 	}
+	// Under the event lock, compare the last editor save, not operational
+	// changes such as a ticket admission or offline snapshot. Legacy clients
+	// omit the field. Explicit null expects an edition with no recorded edit.
+	if req.ExpectedUpdatedAt != nil {
+		var expected *time.Time
+		if err := json.Unmarshal(req.ExpectedUpdatedAt, &expected); err != nil {
+			router.RespondWithError(w, http.StatusBadRequest, "Data ultimei modificări este invalidă")
+			return
+		}
+		var saved pgtype.Timestamptz
+		if err := tx.QueryRow(r.Context(), "SELECT (SELECT saved_at FROM event_editor_saves WHERE event_id=$1)", eventUUID).Scan(&saved); err != nil {
+			router.RespondWithError(w, http.StatusInternalServerError, "Ultima modificare nu a putut fi verificată")
+			return
+		}
+		if saved.Valid != (expected != nil) || (saved.Valid && !saved.Time.Equal(*expected)) {
+			respondTicketConflict(w, "EVENT_CONFIGURATION_CHANGED", "Evenimentul s-a modificat. Redeschide ediția înainte de salvare.")
+			return
+		}
+	}
 	googlePlaceID := req.GooglePlaceID
 	if googlePlaceID == "" {
 		locationChanged := req.LocationName != currentEvent.LocationName ||
@@ -582,6 +604,19 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Evenimentul editat nu a putut fi reîncărcat")
 		return
+	}
+	// Older editors may omit existing tiers. Check the final inventory in
+	// the transaction before publishing or scheduling paid tickets.
+	if status != "draft" && !externalURL.Valid && !organizer.CanSellTickets(profile) {
+		var paid bool
+		if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM ticket_types WHERE event_id=$1 AND price_ron>0)", eventUUID).Scan(&paid); err != nil {
+			router.RespondWithError(w, http.StatusInternalServerError, "Stocul biletelor nu a putut fi verificat")
+			return
+		}
+		if paid {
+			router.RespondWithError(w, http.StatusForbidden, "Configureaza Stripe inainte de a publica bilete cu plata")
+			return
+		}
 	}
 	// 6. Commit Tranzacție
 	if err := tx.Commit(r.Context()); err != nil {

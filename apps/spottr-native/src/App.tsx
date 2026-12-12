@@ -103,6 +103,8 @@ import {
   DashboardScreen,
   type DashboardScreenProps,
 } from "./dashboard/DashboardScreen";
+import { StudioFlow } from "./studio/StudioFlow";
+import { FlowStaff } from "./studio/FlowStaff";
 import { QuickScannerScreen } from "./scanner/QuickScannerScreen";
 import { AdminScreen } from "./admin/AdminScreen";
 import { PublicProfileTabBar } from "./navigation/PublicProfileTabBar";
@@ -511,6 +513,15 @@ function DashboardContent() {
     : undefined;
   if (!user && !publicDocument)
     return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (route.params?.section === "flow" && user && user.role !== "organizer" && user.role !== "admin")
+    return <FlowStaff key={user.id} initialEventId={route.params.eventId}
+      exit={() => navigation.popTo("Tabs", { screen: "Home" })} />;
+  if (route.params?.section === "flow" && user && (user.role === "organizer" || user.role === "admin"))
+    return <StudioFlow key={user.id} initialEventId={route.params.eventId}
+      initialFilter={route.params.filter}
+      close={() => navigation.popTo("Tabs", { screen: "Home" })}
+      admin={user.role === "admin" ? () => navigation.popTo("Admin") : undefined}
+    />;
   return (
     <View style={{ flex: 1 }}>
       <DashboardScreen

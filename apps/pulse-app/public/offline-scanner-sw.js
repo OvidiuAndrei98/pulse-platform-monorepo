@@ -1,5 +1,5 @@
 const CACHE_NAME = "glow-offline-scanner-v3";
-const SCANNER_ROUTE = "/dashboard/ticket-validation";
+const SCANNER_ROUTES = ["/dashboard/ticket-validation", "/studio/scan"];
 
 async function putInCache(request, response) {
   if (!response || !response.ok) return response;
@@ -23,7 +23,7 @@ async function fetchAndCache(request) {
 
 async function cacheScannerShell(assets) {
   const cache = await caches.open(CACHE_NAME);
-  const requests = [SCANNER_ROUTE, "/manifest.json", ...assets];
+  const requests = [...SCANNER_ROUTES, "/manifest.json", ...assets];
   await Promise.allSettled(
     requests.map(async (request) => {
       const response = await fetch(request, { cache: "reload" });
@@ -70,7 +70,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
-  const isScannerPage = url.pathname === SCANNER_ROUTE;
+  const isScannerPage = SCANNER_ROUTES.includes(url.pathname);
   const isNextAsset = url.pathname.startsWith("/_next/");
   const isManifest = url.pathname === "/manifest.json";
   if (!isScannerPage && !isNextAsset && !isManifest) return;
@@ -79,8 +79,8 @@ self.addEventListener("fetch", (event) => {
     const refresh = fetchAndCache(request).catch(() => undefined);
     event.waitUntil(refresh);
     event.respondWith(
-      cachedResponse(SCANNER_ROUTE).then(async (cached) =>
-        cached || await refresh || await cachedResponse(SCANNER_ROUTE) || Response.error(),
+      cachedResponse(url.pathname).then(async (cached) =>
+        cached || await refresh || await cachedResponse(url.pathname) || Response.error(),
       ),
     );
     return;

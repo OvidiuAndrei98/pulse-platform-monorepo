@@ -1,5 +1,7 @@
 package events
 
+import "encoding/json"
+
 type TicketTypeInput struct {
 	Name        string `json:"name"`
 	PriceRon    int32  `json:"priceRon"`
@@ -52,6 +54,7 @@ type EditTicketTypeInput struct {
 }
 
 type EditEventRequest struct {
+	ExpectedUpdatedAt          json.RawMessage       `json:"expectedUpdatedAt,omitempty"`
 	VATPercentage              *float64              `json:"vatPercentage"`
 	Title                      string                `json:"title"`
 	Category                   string                `json:"category"`

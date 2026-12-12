@@ -6,13 +6,15 @@ import { ActionButton } from "@/components/ui/ActionButton";
 import { Field, Input } from "@/components/ui/Field";
 import { CalendarDays } from "lucide-react";
 import { ThemedSelect } from "@/features/events/form/ThemedSelect";
-import { wardrobeText, type WardrobeStore } from "@packages/app-core/wardrobe/model";
+import { wardrobeText, type WardrobeEvent, type WardrobeStore } from "@packages/app-core/wardrobe/model";
+import { StudioSetup } from "@/features/studio/StudioSetup";
 import {
   newWardrobeZone, readWardrobeSetupDraft, saveWardrobeSetup, wardrobeSetupCanContinue, wardrobeSetupStoragePrefix,
   wardrobeZoneIssues, type WardrobeSetupDraft,
 } from "@packages/app-core/wardrobe/setup";
 
-export function WardrobeSetup({ account, eventId, title, metadata, store, onExit, onFinished }: {
+export function WardrobeSetup({ account, eventId, title, metadata, store, onExit, onFinished, studio }: {
+  studio?: WardrobeEvent;
   account: string; eventId: string; title: string; metadata: string; store: WardrobeStore;
   onExit(): void;
   onFinished(kind: "saved" | "existing" | "incomplete"): void;
@@ -24,15 +26,16 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [draftError, setDraftError] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const lock = useRef(false);
   const key = wardrobeSetupStoragePrefix(account) + eventId;
   useEffect(() => {
-    try {
-      setDraft(readWardrobeSetupDraft(localStorage.getItem(key)));
-    } catch {
-      setDraft(readWardrobeSetupDraft(null));
-      setDraftError(true);
-    }
+    let raw = null;
+    try { raw = localStorage.getItem(key); } catch { setDraftError(true); }
+    const saved = readWardrobeSetupDraft(raw);
+    if (studio && !raw) saved.zones[0].name = t("studioFlow.coatRoom");
+    setDraft(saved);
+    setAdvanced(saved.zones.length > 1 || saved.staff.length > 0 || !saved.zones[0].enabled || saved.step > 0);
   }, [key]);
   useEffect(() => {
     if (!draftError && !saving) return;
@@ -60,10 +63,10 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
     setError("");
     persist({ ...draft, step });
   };
-  const next = async () => {
+  const next = async (quick = false) => {
     setShowErrors(true);
     if (!wardrobeSetupCanContinue(draft) || lock.current) return;
-    if (draft.step < 2) {
+    if (!quick && draft.step < 2) {
       go(draft.step === 0 ? 1 : 2);
       return;
     }
@@ -87,6 +90,9 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
     }
   };
   const titles = ["zonesTitle", "teamTitle", "reviewTitle"] as const;
+  if (studio && !advanced) return <StudioSetup event={studio} draft={draft} setCapacity={capacity => changeZone(0, {capacity})}
+    advanced={step => { setAdvanced(true); go(step); }} saving={saving} back={onExit}
+    error={error || (draftError ? t("wardrobeSetup.draftError") : "")} save={() => void next(true)} />;
 
   return <main data-testid="wardrobe-setup-wizard" data-studio-operation="active" data-studio-busy={saving ? "true" : undefined} className="mx-auto w-full max-w-[752px] space-y-6 px-5 pt-6 sm:px-8 sm:pt-8">
     <header className="space-y-4">
@@ -173,6 +179,8 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
     </div>}
     {(error || draftError) && <p role="alert" className="text-sm text-red-300">{error || t("wardrobeSetup.draftError")}</p>}
     <footer className="sticky bottom-0 z-10 flex flex-wrap gap-3 border-t border-white/10 bg-black pt-3 pb-[max(16px,var(--native-safe-bottom))]">
+      {studio && draft.step === 0 && draft.zones.length === 1 && !draft.staff.length && draft.zones[0].enabled &&
+        <ActionButton tone="secondary" disabled={saving} onClick={() => setAdvanced(false)}>{t("common.back")}</ActionButton>}
       {draft.step > 0 && <ActionButton tone="secondary" disabled={saving} onClick={() => go(draft.step === 2 ? 1 : 0)}>{t("common.back")}</ActionButton>}
       <ActionButton size="large" className="flex-1 sm:flex-none" busy={saving} onClick={() => void next()}>
         {t(draft.step === 2 ? "wardrobeSetup.save" : "wardrobeSetup.continue")}

@@ -300,18 +300,24 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	if len(query) > 100 {
+	q := r.URL.Query()
+	filters, err := parseListFilters(q)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	query := strings.Join(strings.Fields(q.Get("q")), " ")
+	if len(query) > 100 || strings.ContainsRune(query, 0) {
 		respond(w, nil, fault{400, "INVALID_SEARCH"})
 		return
 	}
-	before := r.URL.Query().Get("before")
+	before := q.Get("before")
 	if before != "" && !validID(before) {
 		respond(w, nil, fault{400, "INVALID_CURSOR"})
 		return
 	}
-	history := r.URL.Query().Get("history") == "true"
-	unclaimed := r.URL.Query().Get("unclaimed") == "true"
+	history := q.Get("history") == "true"
+	unclaimed := q.Get("unclaimed") == "true"
 	var eventEnded bool
 	var storedCount, storedItems, unclaimedCount, unclaimedItems int64
 	err = tx.QueryRow(ctx, `SELECT e.end_time<=now(),count(d.id),
@@ -325,18 +331,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	// Normal lists keep their newest-first pagination. Unclaimed belongings use
-	// their actual check-in time, oldest first, with the same key for the cursor.
-	cursorFilter := `($4='' OR (d.created_at,d.id)<(SELECT created_at,id FROM wardrobe_deposits WHERE id=nullif($4,'')::uuid AND event_id=$1::uuid))`
-	order := `d.created_at DESC,d.id DESC`
-	if unclaimed {
-		cursorFilter = `($4='' OR (coalesce(d.stored_at,d.created_at),d.id)>(SELECT coalesce(stored_at,created_at),id FROM wardrobe_deposits WHERE id=nullif($4,'')::uuid AND event_id=$1::uuid))`
-		order = `coalesce(d.stored_at,d.created_at) ASC,d.id ASC`
-	}
-	deposits, err := jsonRows(ctx, tx, `SELECT `+depositJSON+depositJoins+`WHERE d.event_id=$1::uuid
- AND (CASE WHEN $5 THEN d.status='stored' AND e.end_time<=now() WHEN $2 THEN d.status IN ('returned','cancelled') ELSE d.status='stored' OR d.status='reserved' AND d.reserved_until>now() END)
- AND ($3='' OR position(lower($3) in lower(coalesce(u.username,'')||' '||z.prefix||lpad(s.number::text,greatest(3,length(s.number::text)),'0')))>0)
- AND `+cursorFilter+` ORDER BY `+order+` LIMIT 61`, event, history, query, before, unclaimed)
+	deposits, matched, err := filters.deposits(ctx, tx, event, query, before, history, unclaimed)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -360,12 +355,33 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	// Existing clients expect the log by default. The operations desk only
 	// needs the current state; its History tab requests the full response.
-	audit := []json.RawMessage{}
-	if r.URL.Query().Get("includeAudit") != "false" {
-		audit, err = jsonRows(ctx, tx, `SELECT jsonb_build_object('id',a.id::text,'action',a.action,'actor',coalesce(u.username,''),'depositId',a.deposit_id,'details',a.details,'at',a.created_at)
- FROM wardrobe_audit a LEFT JOIN users u ON u.id=a.actor_id WHERE a.event_id=$1::uuid ORDER BY a.id DESC LIMIT 50`, event)
+	result := map[string]any{"eventId": event, "title": a.Title, "canManage": a.Manage, "canRecover": a.Recover, "accepting": a.Accepting, "eventEnded": eventEnded, "unclaimedCount": unclaimedCount, "unclaimedItems": unclaimedItems, "storedItems": storedItems, "zones": zones, "staff": staff, "deposits": deposits, "nextCursor": next, "audit": []json.RawMessage{}}
+	if filters.counts {
+		result["matchedDeposits"] = matched
 	}
-	respond(w, map[string]any{"eventId": event, "title": a.Title, "canManage": a.Manage, "canRecover": a.Recover, "accepting": a.Accepting, "eventEnded": eventEnded, "unclaimedCount": unclaimedCount, "unclaimedItems": unclaimedItems, "storedItems": storedItems, "zones": zones, "staff": staff, "deposits": deposits, "nextCursor": next, "audit": audit}, err)
+	if q.Get("includeAudit") != "false" {
+		rows, count, err := filters.audit(ctx, tx, event, query)
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		if filters.counts {
+			result["matchedAudit"] = count
+		}
+		if len(rows) > 50 {
+			rows = rows[:50]
+			var last struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(rows[49], &last); err != nil {
+				respond(w, nil, err)
+				return
+			}
+			result["nextAuditCursor"] = last.ID
+		}
+		result["audit"] = rows
+	}
+	respond(w, result, nil)
 }
 func audit(ctx context.Context, tx pgx.Tx, event, actor, id, action string, details any) error {
 	raw, err := json.Marshal(details)

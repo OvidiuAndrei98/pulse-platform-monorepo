@@ -969,6 +969,34 @@
         }
       }
     },
+    "/dashboard/events/{id}/operations": {
+      "get": {
+        "operationId": "DashboardOperations_getStudioOperations",
+        "summary": "Operațiunile și impactul agregat ale unei ediții, exclusiv pentru organizatorul ei",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioOperations"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboard/events/{id}/promo-codes": {
       "get": {
         "operationId": "DashboardOperations_listPromoCodes",
@@ -1228,6 +1256,161 @@
                     "$ref": "#/components/schemas/OrganizerFinanceEventResponse"
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboard/finance/documents/search": {
+      "post": {
+        "operationId": "DashboardOperations_searchDocuments",
+        "description": "Search the authenticated organizer's documents, including separate credit notes. Matching counts cover all pages.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioDocumentPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioDocumentQuery"
               }
             }
           }
@@ -2076,6 +2259,63 @@
             "explode": false
           },
           {
+            "name": "ticketTypeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ticket",
+                "invitation"
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "online",
+                "offline"
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive start of the validation interval.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "explode": false
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive end of the validation interval.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "explode": false
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2405,7 +2645,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
                 }
               }
             }
@@ -2415,7 +2675,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
                 }
               }
             }
@@ -2425,7 +2695,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
                 }
               }
             }
@@ -5524,7 +5804,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
                 }
               }
             }
@@ -5534,7 +5834,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
                 }
               }
             }
@@ -5544,7 +5854,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
                 }
               }
             }
@@ -6107,6 +6427,101 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            },
+            "explode": false
+          },
+          {
+            "name": "counts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
+          },
+          {
+            "name": "zoneId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reserved",
+                "stored",
+                "returned",
+                "cancelled"
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "coat",
+                "bag",
+                "backpack"
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "enum": [
+                15,
+                60
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "drop",
+                "pickup"
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "cancelled"
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "auditBefore",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             },
             "explode": false
           }
@@ -7573,7 +7988,9 @@
           },
           "quantity": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
           }
         }
       },
@@ -8193,6 +8610,11 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Organizer views only. Last saved edit, omitted for historical editions without a recorded save."
           },
           "ticketTypes": {
             "type": "array",
@@ -9355,6 +9777,13 @@
               "wrong_event"
             ]
           },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "revoked"
+            ],
+            "description": "Revoked invitations retain the invalid status for older offline journals."
+          },
           "ticketId": {
             "type": "string"
           },
@@ -9740,6 +10169,16 @@
           "startTime": {
             "type": "string",
             "format": "date-time"
+          },
+          "grossCollectedBani": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Gross customer charges in bani including the ticket fee and subsequently refunded orders."
+          },
+          "refundedBani": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Recorded customer refunds in bani. Missing when historical refund amounts are incomplete."
           },
           "grossRevenueRon": {
             "type": "integer",
@@ -11037,6 +11476,11 @@
             "type": "boolean",
             "description": "True when checkout accepts expectedTotalBani and verifies it before reserving the campaign."
           },
+          "reservationSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Configured checkout reservation duration. Actual availability depends on server reconciliation."
+          },
           "id": {
             "type": "string",
             "enum": [
@@ -11841,6 +12285,417 @@
           }
         }
       },
+      "StudioCloakroom": {
+        "type": "object",
+        "required": [
+          "capacity",
+          "occupied",
+          "reserved",
+          "storedItems",
+          "zones",
+          "staff"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open capacity plus property still held in disabled zones. Subtract occupied and reserved to get assignable slots."
+          },
+          "occupied": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Slots holding stored property. Reservations are counted separately."
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storedItems": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "zones": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "staff": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StudioDocument": {
+        "type": "object",
+        "required": [
+          "id",
+          "collection",
+          "kind",
+          "provider",
+          "status",
+          "createdAt",
+          "amountBani",
+          "canRetry"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "buyer",
+              "commission",
+              "promotion"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit_note"
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "oblio",
+              "smartbill"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processing",
+              "dispatching",
+              "issued",
+              "failed",
+              "needs_review"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "series": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "amountBani": {
+            "type": "integer",
+            "format": "int64",
+            "description": "RON in bani, including the customer ticketing fee on buyer documents. Credit notes are negative."
+          },
+          "documentUrl": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "invoiceId": {
+            "type": "string",
+            "description": "Billing invoice ID accepted by the existing retry endpoint, including retries of its credit note."
+          },
+          "originalSeries": {
+            "type": "string"
+          },
+          "originalNumber": {
+            "type": "string"
+          },
+          "originalDocumentUrl": {
+            "type": "string"
+          },
+          "campaignId": {
+            "type": "string"
+          },
+          "campaignPlan": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "transactionCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "canRetry": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StudioDocumentPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "unfilteredTotal",
+          "providers"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudioDocument"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unfilteredTotal": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Document count in the requested collection without search or filters."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "oblio",
+                "smartbill"
+              ]
+            },
+            "description": "Providers in the entire authorized collection, including disconnected providers."
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "StudioDocumentQuery": {
+        "type": "object",
+        "properties": {
+          "collection": {
+            "type": "string",
+            "enum": [
+              "buyer",
+              "commission",
+              "promotion"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "issued",
+              "pending",
+              "needs_review"
+            ],
+            "description": "Pending includes processing and dispatching. Needs review includes failed documents."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "credit_note"
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "oblio",
+              "smartbill"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "Inclusive start of a Europe/Bucharest calendar day. Issued documents use issue date, others use request date."
+          },
+          "until": {
+            "type": "string",
+            "format": "date",
+            "description": "Exclusive start of a Europe/Bucharest calendar day."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "countOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StudioOperations": {
+        "type": "object",
+        "required": [
+          "eventId",
+          "asOf",
+          "totalTicketsSold",
+          "totalRevenueBani",
+          "scans",
+          "cloakroom",
+          "social"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "totalTicketsSold": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalRevenueBani": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Completed ticket revenue after discounts, excluding refunded orders and service fees. External checkout is unknown."
+          },
+          "scans": {
+            "$ref": "#/components/schemas/StudioScans"
+          },
+          "cloakroom": {
+            "$ref": "#/components/schemas/StudioCloakroom"
+          },
+          "social": {
+            "$ref": "#/components/schemas/StudioSocialImpact"
+          }
+        }
+      },
+      "StudioScans": {
+        "type": "object",
+        "required": [
+          "totalTickets",
+          "totalScanned",
+          "minutes",
+          "duplicates",
+          "refusals",
+          "staff"
+        ],
+        "properties": {
+          "totalTickets": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Eligible issued tickets and active invitations."
+          },
+          "totalScanned": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "latest": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "ticketType": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "ticketType"
+            ],
+            "nullable": true,
+            "description": "Most recent eligible admission in this edition, without credentials or identities."
+          },
+          "minutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "minItems": 15,
+            "maxItems": 15,
+            "description": "Confirmed entries in the last fifteen consecutive 60-second windows ending at asOf, oldest first."
+          },
+          "recordedSince": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Start of coverage for recorded rejections. Historical editions without coverage have null totals."
+          },
+          "duplicates": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Duplicate attempts recorded since recordedSince."
+          },
+          "refusals": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Rejected attempts other than duplicates. Excludes technical failures."
+          },
+          "staff": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active accounts assigned to validation, excluding the owner and temporary links. Does not indicate presence."
+          }
+        }
+      },
+      "StudioSocialImpact": {
+        "type": "object",
+        "required": [
+          "shares",
+          "groups",
+          "confirmations",
+          "attributedTickets",
+          "attributedRevenueBani"
+        ],
+        "properties": {
+          "shares": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Explicit event shares sent to friend groups."
+          },
+          "groups": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct friend groups in which the edition was proposed."
+          },
+          "confirmations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct people explicitly going, independent of tickets and admission."
+          },
+          "attributedTickets": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "One attribution per paid ticket, using the buyer's latest group share or affirmative outing response in the 7 days before checkout."
+          },
+          "attributedRevenueBani": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          }
+        }
+      },
       "SubmitOrganizerProfilePayload": {
         "type": "object",
         "required": [
@@ -11921,6 +12776,23 @@
           "ticketType": {
             "type": "string"
           },
+          "ticketTypeId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ticket",
+              "invitation"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline"
+            ]
+          },
           "holder": {
             "type": "string"
           },
@@ -11936,6 +12808,31 @@
           "query": {
             "type": "string",
             "maxLength": 64
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "all",
+              "checked_in",
+              "unused"
+            ]
+          },
+          "ticketTypeId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ticket",
+              "invitation"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline"
+            ]
           },
           "limit": {
             "type": "integer",
@@ -11965,6 +12862,18 @@
             "type": "integer",
             "format": "int32"
           },
+          "matchedTickets": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Total across all pages matching the text and filters. Omitted on totalsOnly requests."
+          },
+          "ticketTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketRegistryType"
+            },
+            "description": "Distinct types in the authorized edition's eligible roster, independent of filters or pagination. Omitted on totalsOnly requests."
+          },
           "tickets": {
             "type": "array",
             "items": {
@@ -11972,6 +12881,21 @@
             }
           },
           "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "TicketRegistryType": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -12080,6 +13004,24 @@
           }
         }
       },
+      "TicketValidationError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "TICKET_WRONG_EVENT"
+            ],
+            "description": "Known QR for a different edition. No other edition or ticket details are returned."
+          }
+        }
+      },
       "TicketValidationResponse": {
         "type": "object",
         "required": [
@@ -12094,10 +13036,19 @@
             "type": "string",
             "enum": [
               "valid",
-              "already_validated"
-            ]
+              "already_validated",
+              "revoked",
+              "invalid"
+            ],
+            "description": "Only valid confirms a new admission. Invitations can also be revoked or invalid."
           },
           "holder": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "invitationLabel": {
             "type": "string"
           },
           "ticketId": {
@@ -12152,6 +13103,12 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Echo updatedAt exactly from the organizer edition, or null when absent. A concurrent editor save returns HTTP 409 EVENT_CONFIGURATION_CHANGED. Omit only for older clients."
           },
           "title": {
             "type": "string"
@@ -12739,6 +13696,23 @@
           "ticketType": {
             "type": "string"
           },
+          "ticketTypeId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ticket",
+              "invitation"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "online",
+              "offline"
+            ]
+          },
           "validatedAt": {
             "type": "string"
           },
@@ -13202,6 +14176,20 @@
             "items": {
               "$ref": "#/components/schemas/WardrobeAudit"
             }
+          },
+          "matchedDeposits": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Matching deposits before pagination when counts are requested."
+          },
+          "matchedAudit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Matching activity entries before pagination when audit and counts are requested."
+          },
+          "nextAuditCursor": {
+            "type": "string",
+            "description": "Pass as auditBefore to continue the activity list independently of deposit pagination."
           }
         }
       },

@@ -68,7 +68,8 @@ func (h *Handler) HandleListPromoCodes(w http.ResponseWriter, r *http.Request) {
 		var starts, ends pgtype.Timestamptz
 		var item promoCodeResponse
 		if rows.Scan(&id, &item.Code, &item.DiscountPercent, &max, &item.RedemptionsCount, &starts, &ends, &item.Active, &item.CreatedAt) != nil {
-			continue
+			router.RespondWithError(w, http.StatusInternalServerError, "Codurile promo nu au putut fi incarcate")
+			return
 		}
 		item.ID = id.String()
 		if max.Valid {
@@ -84,6 +85,10 @@ func (h *Handler) HandleListPromoCodes(w http.ResponseWriter, r *http.Request) {
 			item.EndsAt = &value
 		}
 		items = append(items, item)
+	}
+	if rows.Err() != nil {
+		router.RespondWithError(w, http.StatusInternalServerError, "Codurile promo nu au putut fi incarcate")
+		return
 	}
 	router.RespondWithJSON(w, http.StatusOK, items)
 }

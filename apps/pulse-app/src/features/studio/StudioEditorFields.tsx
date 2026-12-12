@@ -1,0 +1,210 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Script from "next/script";
+import { useTranslation } from "react-i18next";
+import type { UseFormReturn } from "react-hook-form";
+import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, MicVocal, Pencil, Send, Ticket } from "lucide-react";
+import { eventCategories } from "@packages/app-core/events/categories";
+import { eventCities, eventVibes } from "@packages/app-core/events/constants";
+import type { Event } from "@/core/DataProvider";
+import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { PlacesAutocomplete } from "@/components/PlacesAutocomplete";
+import { EventBannerUpload } from "@/features/events/form/EventBannerUpload";
+import { LineupSection } from "@/features/events/lineup/LineupSection";
+import { ORGANIZER_AGREEMENT_VERSION } from "@/features/scanner/useTicketValidation.contracts";
+import { eventLabel, useStudio } from "./StudioWorkspace";
+import { EditorTickets } from "./StudioEditorTickets";
+import { editorValidation, steps, type Draft, type Panel } from "./editorData";
+import type { EditorProps } from "./StudioEditor";
+import s from "./editor.module.css";
+
+type Fields = EditorProps & {
+  form:UseFormReturn<Draft>; editing:boolean; source?:string; original?:Event; templates:Event[]; choose(id:string):Promise<void>;
+};
+
+function AgreementNotice() {
+  const { user } = useStudio();
+  const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
+  const [notice, show] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void user.getOrganizerProfile().then(profile => {
+      if (active && profile?.userId === user.properties.id) show(profile.organizerAgreementVersion !== ORGANIZER_AGREEMENT_VERSION);
+    }).catch(() => { /* Submit checks the profile again. */ });
+    return () => { active = false; };
+  },[user]);
+  return notice ? <p><a href="/organizers/agreement?returnTo=%2Fstudio%2Fprofile" target="_blank" rel="noopener noreferrer">{t("agreement")}</a></p> : null;
+}
+
+export function EditorFields({form, original, editing, source, templates, choose, panel, dirty, values, busy, error, go, leave, submit, validate}: Fields) {
+  const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
+  const { t: copy } = useTranslation();
+  const [cover, modal] = useState(false);
+  const [ready, maps] = useState(false);
+  const [selected, select] = useState(templates[0]?.id);
+  const [active, open] = useState<number|"fees">();
+  const {errors} = form.formState;
+  const choice = templates.find(item => item.id === selected);
+  const step = Math.max(0,steps.findIndex(item => item === panel));
+  const price = values.ticketTypes.map(item => item.priceRon);
+  const quantity = values.ticketTypes.reduce((sum,item) => sum + item.capacity,0);
+  const date = values.startTime.replace("T"," ");
+  const info = [values.title,values.category,values.vibe].filter(Boolean).join("　·　");
+  const place = [date,values.locationName].filter(Boolean).join("　·　");
+  const internal = values.ticketingMode === "spottr";
+  const tickets = internal ? t("types",{count:price.length})+"　·　"+t("count",{count:quantity}) : t("external");
+  const summary = [info, place, tickets, t("chooseWhen")];
+  const sub = active != null && panel === "tickets";
+  const heading = sub ? active === "fees" ? "fees" : values.ticketTypes[active!]?.id ? "editTier" : "tier" :
+    panel === "templates" ? "useTemplate" : panel === "review" && values.status === "scheduled" ? "schedule" : panel;
+  function switchTier(next?:number|"fees") {
+    open(next);
+    window.scrollTo({top:0});
+  }
+  function advance() {
+    if (busy) return;
+    if (panel === "templates") return choice && void choose(choice.id);
+    if (sub) {
+      form.clearErrors();
+      const fields = editorValidation(values,original).issues.filter(issue => active === "fees" ? issue.key === "vatPercentage" :
+        issue.key.startsWith("ticketTypes."+active+"."));
+      if (fields.length) {
+        fields.forEach(({key,message}) => form.setError(key,{type:"validate",message}));
+        return;
+      }
+      switchTier();
+      return;
+    }
+    if (panel === "lineup" && !editing) return go("details");
+    if (editing) return dirty ? validate("check") : go("menu");
+    if (panel === "review") return void submit();
+    if (panel === "tickets" && values.status === "draft") form.setValue("status","published",{shouldDirty:true});
+    validate(steps[step+1],true);
+  }
+  function back() {
+    if (busy) return;
+    if (sub) switchTier();
+    else if (editing) go("menu");
+    else if (panel === "lineup" || panel === "templates") go("details");
+    else if (step) go(steps[step-1]);
+    else leave();
+  }
+  const action = panel === "templates" ? choice ? t("use",{name:choice.title}) : t("noPast") : sub ? copy("datePicker.done") :
+    editing ? dirty ? t("check") : t("back") : panel === "lineup" ? t("details") :
+    panel === "review" ? t(values.status === "scheduled" ? "schedule" : "publish") :
+    t(panel === "tickets" ? "reviewEvent" : steps[step+1]);
+  const previous = <button type="button" className={s.back} disabled={busy} onClick={back} aria-label={copy("common.back")}><ChevronLeft size={22}/></button>;
+  const useTemplate = !original && panel === "details" && templates.length > 0 &&
+    <button type="button" data-testid="studio-templates" onClick={()=>go("templates")}><Copy size={16}/>{t("useTemplate")}</button>;
+  const poster = <div className={s.poster}>
+    {values.bannerUrl && <img alt="" src={values.bannerUrl}/>}
+    <div>{useTemplate}
+      {panel === "details" && <button type="button" onClick={()=>modal(true)}><ImagePlus size={16}/>{t(values.bannerUrl ? "editCover" : "addCover")}</button>}
+    </div>
+    <strong>{values.title || t("newEvent")}</strong>
+    <p>{panel === "review" ? place : [values.category,values.vibe].filter(Boolean).join("　·　")}</p>
+  </div>;
+  const icons = [Pencil,CalendarDays,Ticket,Send];
+  const field = (key:"city"|"category"|"vibe", options:readonly string[], label:string) =>
+    <label>{label}<select {...form.register(key)}>
+      <option value="">—</option>
+      {values[key] && !options.includes(values[key]) && <option>{values[key]}</option>}
+      {options.map(item => <option key={item} value={item}>{item}</option>)}
+    </select><small role="alert">{errors[key]?.message}</small></label>;
+  return <main className={s.page} data-testid={"studio-editor-"+panel}>
+    <aside inert={busy}>
+      {poster}{previous}
+      <nav>{steps.map((key,i) => {
+        const Icon = icons[i];
+        return <button type="button" key={key} aria-current={step === i ? "step" : undefined}
+          disabled={!editing && i > step + 1 || editing && key === "review" && !dirty}
+          onClick={()=>{
+            switchTier();
+            if (editing && key === "review") validate("check");
+            else if (!editing && i > step) advance();
+            else go(key);
+          }}>
+          {!editing && i < step ? <Check className={s.complete}/> : <Icon/>}<span>{t(editing && key === "review" ? "check" : key)}<small>{summary[i]}</small></span><ChevronRight size={16}/>
+        </button>;
+      })}</nav>
+    </aside>
+    <section>
+      <header>{previous}<div><h1>{t(heading)}</h1><p>{editing ? original?.title : copy("checkout.stepOf",{step:step+1,total:4})}</p></div>
+        {!editing && <button className={s.text} type="button" data-testid="studio-save-draft" onClick={()=>void submit(true)} disabled={busy}>{t("saveDraft")}</button>}
+      </header>
+      {!editing && <div className={s.progress}>{steps.map((key,i)=><span key={key} data-active={i<=step}/>)}</div>}
+      <fieldset disabled={busy} className={s.fields} data-tier={typeof active === "number"}>
+        {error && <p role="alert">{error}</p>}
+        {panel === "details" && <>
+          <div className={s.wide}><b>{t(source ? "newEdition" : "info")}</b>{source ? <small>{t("from",{name:source})}</small> : useTemplate}</div>
+          {poster}
+          {errors.bannerUrl && <p role="alert">{errors.bannerUrl.message}</p>}
+          <label>{t("name")}<input {...form.register("title")} placeholder={copy("eventForm.titlePlaceholder")}/><small role="alert">{errors.title?.message}</small></label>
+          <div className={s.columns}>{field("category",eventCategories,copy("eventForm.category"))}{field("vibe",eventVibes,copy("filters.vibe"))}</div>
+          <label>{copy("eventForm.description")}<textarea rows={4} {...form.register("description")}/><small role="alert">{errors.description?.message}</small></label>
+          <button type="button" className={s.card} onClick={()=>go("lineup")}><MicVocal size={20}/><span>{t("lineup")}
+            <small>{copy("eventEditor.artistCount",{count:values.lineup.length})} · {t("artists")}</small></span><ChevronRight size={16}/></button>
+          {source && <p className={s.mobile}>{t("from",{name:source})} · {t("freshHint")}</p>}
+        </>}
+        {panel === "templates" && <>
+          <h2>{t("choose")}</h2><p>{t("chooseHint")}</p>
+          {templates.map(item=><button type="button" className={s.poster+" "+s.template} key={item.id} aria-pressed={selected === item.id} onClick={()=>select(item.id)}>
+            {item.bannerUrl && <img src={item.bannerUrl} alt=""/>}<strong>{item.title}</strong><p>{eventLabel(item,true)}</p>
+          </button>)}
+          <div className={s.card}><CalendarDays size={20}/><span>{t("fresh")}<small>{t("freshHint")}</small></span></div>
+          <p>{t("safe")}</p>
+        </>}
+        {panel === "lineup" && <LineupSection form={form} showHeading={false}/>}
+        {panel === "date" && <>
+          <h2>{t("when")}<small>{t("zone")}</small></h2>
+          {(["startTime","endTime"] as const).map(key => <label key={key}>{t(key === "startTime" ? "starts" : "ends")}
+            <input type="datetime-local" {...form.register(key)}/><small role="alert">{errors[key]?.message}</small></label>)}
+          {values.startTime && values.endTime && values.startTime.slice(0,10) < values.endTime.slice(0,10) && <p>{t("tomorrow")}</p>}
+          <h2>{t("where")}</h2>
+          {field("city",eventCities,copy("eventForm.city"))}
+          <label>{copy("eventForm.venue")}
+            <PlacesAutocomplete value={values.locationName} ready={ready} onChange={name=>{
+              form.setValue("locationName",name,{shouldDirty:true});
+              form.setValue("googlePlaceId","",{shouldDirty:true});
+            }} onSelect={location=>{
+              form.setValue("locationName",location.name,{shouldDirty:true});
+              form.setValue("googlePlaceId",location.placeId,{shouldDirty:true});
+              form.setValue("latitude",location.lat,{shouldDirty:true});
+              form.setValue("longitude",location.lng,{shouldDirty:true});
+            }}/><small role="alert">{errors.locationName?.message || errors.latitude?.message || errors.longitude?.message}</small>
+          </label>
+          <Script id="google-maps-places" src={`https://maps.googleapis.com/maps/api/js?key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY}&libraries=places`}
+            strategy="afterInteractive" onReady={()=>maps(true)}/>
+        </>}
+        {panel === "tickets" && <EditorTickets form={form} values={values} active={active} open={switchTier}/>}
+        {panel === "review" && <>
+          {poster}
+          <div className={s.wide}><h2>{t("summary")}</h2></div>
+          <button type="button" className={s.card+" "+s.wide} onClick={()=>go("details")}><Pencil size={20}/><span>{values.title}
+            <small>{copy("eventEditor.artistCount",{count:values.lineup.length})} · {values.category}</small></span><ChevronRight size={16}/></button>
+          <button className={s.card} type="button" onClick={()=>go("date")}><CalendarDays/><span>{date}<small>{values.locationName} · {values.city}</small></span><ChevronRight size={16}/></button>
+          <button className={s.card} type="button" onClick={()=>go("tickets")}><Ticket/><span>{tickets}
+            <small>{internal ? price.length ? Math.min(...price)+" – "+Math.max(...price)+" RON" : copy("eventEditor.noTickets") : values.externalTicketUrl}</small>
+          </span><ChevronRight size={16}/></button>
+          <AgreementNotice/>
+          <h2>{t("timing")}</h2>
+          <div className={s.switch}>{(["published","scheduled"] as const).map(status=>
+            <button type="button" key={status} aria-pressed={values.status === status} data-testid={"studio-"+status}
+              onClick={()=>form.setValue("status",status,{shouldDirty:true})}>{t(status === "published" ? "publishNow" : "scheduled")}</button>)}</div>
+          {values.status === "scheduled" ? <label>{copy("eventForm.publishAt")} · {t("zone")}
+            <input type="datetime-local" {...form.register("publishAt")}/><small role="alert">{errors.publishAt?.message}</small></label> : <p>{t("publishHint")}</p>}
+        </>}
+      </fieldset>
+      <button type="button" className={s.action} data-testid="studio-editor-next" disabled={busy || panel === "templates" && !choice} onClick={advance}>
+        {sub ? <Check size={18}/> : panel === "review" ? <Send size={18}/> : <ArrowRight size={18}/>}{action}
+      </button>
+    </section>
+    {cover && <ModalFrame open label={t("editCover")} onClose={()=>modal(false)}>
+      <ModalHeader title={t("editCover")} onClose={()=>modal(false)}/>
+      <div className={s.dialog}><EventBannerUpload value={values.bannerUrl} onChange={url=>{
+        form.setValue("bannerUrl",url ?? "",{shouldDirty:true});modal(false);
+      }}/></div>
+    </ModalFrame>}
+  </main>;
+}

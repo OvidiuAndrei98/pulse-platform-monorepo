@@ -1,5 +1,6 @@
 import type { components } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "../events/discoveryFilters";
+import { normalizedCUI } from "../promotions/promotionBilling";
 
 type Campaign = components["schemas"]["PromotionCampaignResponse"];
 export type CampaignFilter = "all" | Campaign["status"];
@@ -85,6 +86,39 @@ export function studioCopy(language: string) {
 }
 
 type InvoiceOptions = components["schemas"]["InvoicingProviderOptionsResponse"];
+type InvoicePayload = components["schemas"]["InvoicingSettingsPayload"];
+type SavedSettings = components["schemas"]["InvoicingSettingsResponse"];
+type Company = Pick<components["schemas"]["OrganizerProfile"], "isVerified" | "verificationStatus" | "cui">;
+
+/** Only explicitly published fields can populate a form. Reconnecting always starts with a blank secret. */
+export function invoiceDraft(provider: InvoicePayload["provider"], saved?: SavedSettings, company?: Company): InvoicePayload {
+  const same = saved?.connected && saved.provider === provider;
+  return {
+    provider, apiToken: "", accountEmail: saved?.accountEmail ?? "",
+    companyVatCode: saved?.companyVatCode || company?.cui || "",
+    seriesName: same ? saved.seriesName ?? "" : "", vatName: same ? saved.vatName ?? "" : "",
+    vatPercentage: same ? saved.vatPercentage : 0, enabled: same ? saved.enabled : true,
+    sendEmail: same ? saved.sendEmail : true, sendToSpv: provider === "oblio" && (!same || saved.sendToSpv),
+  };
+}
+
+export function invoiceConnection(draft: InvoicePayload, saved?: SavedSettings, company?: Company) {
+  const accountEmail = draft.accountEmail.trim();
+  const companyVatCode = draft.companyVatCode.toUpperCase().replace(/\s+/g, "");
+  const cui = normalizedCUI(companyVatCode);
+  const apiToken = draft.apiToken?.trim() || undefined;
+  const reuse = !!saved?.connected && saved.credentialsConfigured && saved.provider === draft.provider &&
+    saved.accountEmail === accountEmail && normalizedCUI(saved.companyVatCode ?? "") === cui;
+  const verified = !!company?.isVerified && company.verificationStatus === "approved";
+  const validCui = /^\d{2,10}$/.test(cui) && (!company || normalizedCUI(company.cui) === cui);
+  const validEmail = /^[^@\s]+@[^@\s]+$/.test(accountEmail);
+  const options = { provider: draft.provider, accountEmail, companyVatCode, apiToken };
+  return {
+    validEmail, validCui, reuse, verified, options,
+    ready: verified && validCui && validEmail && (!!apiToken || reuse),
+    payload: { ...draft, ...options, sendToSpv: draft.provider === "oblio" && draft.sendToSpv },
+  };
+}
 type InvoiceSelection = Pick<
   components["schemas"]["InvoicingSettingsPayload"],
   "seriesName" | "vatName" | "vatPercentage"
@@ -190,7 +224,8 @@ export function campaignPeriod(
     { dateStyle: "medium", timeZone: DISCOVERY_TIME_ZONE },
   );
   const start = format.format(new Date(campaign.startsAt));
-  const end = format.format(new Date(campaign.endsAt));
+  // Campaign windows are half-open in Europe/Bucharest.
+  const end = format.format(new Date(Date.parse(campaign.endsAt) - 1));
   return start === end ? start : start + " – " + end;
 }
 
