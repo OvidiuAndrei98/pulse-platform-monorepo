@@ -6,7 +6,16 @@ Spottr folosește exclusiv **Accounts v2** pentru crearea și citirea conturilor
 
 Folosim Direct Charges în RON, companii din România și Stripe-hosted onboarding. La crearea contului cerem `dashboard=express`, `defaults.responsibilities.fees_collector=application` și `losses_collector=stripe`. Verificăm și `requirements_collector=stripe`, calculat de Stripe. La citire solicităm explicit `identity`, `defaults`, `configuration.merchant`, `configuration.recipient` și `requirements`. Verificăm asocierea cu organizatorul, modul test/live, cerințele scadente și capabilitățile active pentru carduri, transferuri și viramente. Checkout-ul plătit recitește contul de la Stripe.
 
-**Înainte de activare**, confirmați eligibilitatea Spottr pentru [Managed Risk](https://docs.stripe.com/connect/risk-management/managed-risk). [Referința API pentru versiunea 2026-05-27.dahlia](https://docs.stripe.com/api/v2/core/accounts/create?api-version=2026-05-27.dahlia) documentează eroarea 400 `account_controller_express_dash_without_application_losses_or_fees` pentru Express fără ambele responsabilități la platformă. Ghidul Managed Risk descrie și acces Express cu risc preluat de Stripe. Testați configurația exactă în sandbox, apoi confirmați cu Stripe că se aplică și în live pentru platforma din România. Dacă este respinsă, opriți activarea și cereți confirmare Stripe. Schimbarea la `losses_collector=application` ar transfera riscul către Spottr și necesită o decizie comercială separată.
+## Versiunea API
+
+Stripe a introdus [Express cu tarife stabilite de platformă și Managed Risk](https://docs.stripe.com/changelog/endive/2026-11-18/express-accounts-v2-stripe-owned-pricing-negative-balance-liability) în `2026-11-18.endive`. Pentru crearea contului, API-ul Spottr trimite această versiune prin `stripe-go/v87 v87.2.0`. Versiunea implicită a contului din Workbench nu suprascrie antetul `Stripe-Version` trimis de SDK.
+
+## Compatibilitate la upgrade
+
+- [Account Links v2](https://docs.stripe.com/changelog/endive/2026-09-30/removes-configurations-parameter-from-v2-core-account-links-api) determină automat configurațiile pentru onboarding. Omiterea câmpului `configurations` este obligatorie pe Endive.
+- Cererile noi pentru [Checkout Sessions](https://docs.stripe.com/changelog/endive/2026-09-30/remove-payment-method-types-checkout-sessions) și [PaymentIntents](https://docs.stripe.com/api/payment_intents/create) trimit `allowed_payment_method_types` cu valoarea `card`. Verificați în sandbox plățile găzduite și cele din aplicație, inclusiv promovările.
+- Rezervările de promovare salvează versiunea API în datele cererii. Doar reluarea unei promovări vechi fără versiune păstrează antetul Dahlia, parametrul `payment_method_types` și cheia de idempotență inițială. O versiune necunoscută oprește retrimiterea. Evitați suprapunerea workerilor vechi cu cei noi.
+- Verificați separat [versiunile destinațiilor webhook](https://docs.stripe.com/webhooks/versioning). Aliniați cele două destinații Snapshot la `2026-11-18.endive` în staging și verificați procesarea înainte de schimbarea din producție. Dacă înlocuiți o destinație, sincronizați și secretul ei de semnare. Notificările Thin nu au versiune de payload.
 
 ## Cele trei destinații din Stripe Workbench
 

@@ -60,6 +60,9 @@ from the root.
 
 - User sessions own ports 8081 and 8082. Agent QA uses 8083 for Expo Web and 8084
   upward as needed. Check the checkout and listener before reuse. See [root rules](../AGENTS.md).
+- Isolate concurrent checkouts by database, service name and artifact path.
+  Before a reset, verify the target is disposable and the reset is authorized.
+  Clean up only the records and files created for the current run.
 - Use the [isolated simulator](../docs/simulator/README.md) for multi-role runs
   with synthetic accounts and simulated external payments. Its documented ports
   are 8090 for the console, 8091 for the API and 55437 for PostgreSQL.
@@ -94,3 +97,33 @@ authoritative on the API. Check idempotency, concurrent calls and delayed webhoo
 when changing checkout or ticketing. Keep app-level cache keys, request
 cancellation and stale-response guards scoped to the current account and
 resource. Use the existing integration owners for timeouts and retry limits.
+
+### Home
+
+Deploy the API before releasing web or native clients that depend on city
+filtering. Both clients require `X-Spottr-Home-City` to match `homeCity` on
+`/api/v1/events` and `/api/v1/promotions/active`. Preserve the header through
+proxies. The API scopes results before pagination and promotion selection.
+For campaigns sold with global exposure, honor the purchased period or agree
+on a change with the organizer before narrowing the audience.
+
+[City resolution](../packages/app-core/src/events/homeCity.ts) runs on the
+device. Closing the initial picker without choosing a city selects București.
+The [WGS84 polygons](../packages/app-core/src/events/homeCityBoundaries.json)
+come from [geo-spatial.org and ANCPI](https://www.geo-spatial.org/descarcare/date/administrative-boundaries/).
+For updates, use the [simplified LAU data with Bucharest merged](https://services.geo-spatial.org/data/administrative_boundaries/lau/ro_admin_lau_simplified_bucharest_merged_polygon.geojson).
+Match municipalities by SIRUTA, preserve multipolygons and interior rings,
+and round coordinates to five decimal places.
+
+### Studio
+
+[Polling intervals](../packages/app-core/src/dashboard/polling.ts) apply to
+visible screens. Dashboard refreshes every 15 seconds from one hour before a
+published event until it ends, and every 60 seconds otherwise. Promotions
+use the faster interval while payment is pending. The wardrobe desk refreshes
+every 5 seconds and the staff event chooser waits at least 15 seconds.
+
+Scans and custody changes refresh immediately. `totalsOnly=true` requests
+scanner counts without ticket details. `includeAudit=false` skips reading the
+wardrobe log while keeping audit writes. The API checks permissions for each
+operation independently of these display options.

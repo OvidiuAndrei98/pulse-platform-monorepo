@@ -2,7 +2,7 @@ package payments
 
 import (
 	"context"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 	db "pulse-api/db/generated"
 	"testing"
 )

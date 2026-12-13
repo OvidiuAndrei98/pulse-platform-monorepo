@@ -27,7 +27,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 )
 
 const (
@@ -292,13 +292,13 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 		return
 	}
 	params := &stripe.CheckoutSessionCreateParams{
-		Mode:               stripe.String("payment"),
-		SuccessURL:         stripe.String(h.checkoutSuccessURL(req.Client, eventIDString, "{CHECKOUT_SESSION_ID}", req.ReturnOrigin)),
-		CancelURL:          stripe.String(h.checkoutCancelURL(req.Client, eventIDString, req.ReturnOrigin)),
-		CustomerEmail:      stripe.String(req.Email),
-		ClientReferenceID:  stripe.String(common.UUIDToString(order.ID)),
-		ExpiresAt:          stripe.Int64(time.Now().Add(checkoutExpiration).Unix()),
-		PaymentMethodTypes: []*string{stripe.String("card")},
+		Mode:                      stripe.String("payment"),
+		SuccessURL:                stripe.String(h.checkoutSuccessURL(req.Client, eventIDString, "{CHECKOUT_SESSION_ID}", req.ReturnOrigin)),
+		CancelURL:                 stripe.String(h.checkoutCancelURL(req.Client, eventIDString, req.ReturnOrigin)),
+		CustomerEmail:             stripe.String(req.Email),
+		ClientReferenceID:         stripe.String(common.UUIDToString(order.ID)),
+		ExpiresAt:                 stripe.Int64(time.Now().Add(checkoutExpiration).Unix()),
+		AllowedPaymentMethodTypes: []*string{stripe.String("card")},
 		Metadata: map[string]string{
 			"spottr_order_id": common.UUIDToString(order.ID),
 			"spottr_event_id": eventIDString,

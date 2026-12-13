@@ -27,7 +27,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 )
 
 const (
@@ -533,13 +533,14 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 	planLabel := common.PromotionPlanLabel(db.PromotionPlan(plan.ID), organizer.PreferredLanguage)
 	placementLabel := common.PromotionPlacementLabel(db.PromotionPlacement(plan.Placement), organizer.PreferredLanguage)
 	stripeRequest := promotionStripeRequest{
-		SuccessURL:    common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "complete", campaignIDString),
-		CancelURL:     common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "cancelled", campaignIDString),
-		CustomerEmail: organizer.Email,
-		Name:          promotionTitle + " · " + planLabel,
-		Description:   event.Title + " · " + placementLabel,
-		AmountBani:    int64(amountBani),
-		AllowLive:     invoiceConfig.Provider != "",
+		StripeAPIVersion: stripe.APIVersion,
+		SuccessURL:       common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "complete", campaignIDString),
+		CancelURL:        common.OrganizerReturnURL(h.appURL, body.Client, "promotion", "cancelled", campaignIDString),
+		CustomerEmail:    organizer.Email,
+		Name:             promotionTitle + " · " + planLabel,
+		Description:      event.Title + " · " + placementLabel,
+		AmountBani:       int64(amountBani),
+		AllowLive:        invoiceConfig.Provider != "",
 	}
 	snapshot, _ := json.Marshal(stripeRequest)
 	var keyedHash []byte

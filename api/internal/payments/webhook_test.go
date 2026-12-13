@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 )
 
 func TestStripeWebhookAcceptsValidSignature(t *testing.T) {

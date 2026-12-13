@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/common"
@@ -23,13 +24,14 @@ var (
 // Snapshot Stripe inputs in the reservation transaction. A recovery attempt
 // must send the same parameters and key, even if catalog or event data changed.
 type promotionStripeRequest struct {
-	SuccessURL    string
-	CancelURL     string
-	CustomerEmail string
-	Name          string
-	Description   string
-	AmountBani    int64
-	AllowLive     bool
+	StripeAPIVersion string
+	SuccessURL       string
+	CancelURL        string
+	CustomerEmail    string
+	Name             string
+	Description      string
+	AmountBani       int64
+	AllowLive        bool
 }
 
 func (h *Handler) publishPromotionCheckout(ctx context.Context, campaignID pgtype.UUID, request promotionStripeRequest, expiresAt time.Time) (*stripe.CheckoutSession, error) {
@@ -38,12 +40,23 @@ func (h *Handler) publishPromotionCheckout(ctx context.Context, campaignID pgtyp
 	params := &stripe.CheckoutSessionCreateParams{
 		Mode: stripe.String("payment"), SuccessURL: stripe.String(request.SuccessURL), CancelURL: stripe.String(request.CancelURL),
 		CustomerEmail: stripe.String(request.CustomerEmail), ExpiresAt: stripe.Int64(expiresAt.Unix()),
-		PaymentMethodTypes: []*string{stripe.String("card")}, Metadata: metadata,
+		Metadata:          metadata,
 		PaymentIntentData: &stripe.CheckoutSessionCreatePaymentIntentDataParams{Metadata: metadata, ReceiptEmail: stripe.String(request.CustomerEmail)},
 		LineItems: []*stripe.CheckoutSessionCreateLineItemParams{{Quantity: stripe.Int64(1), PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
 			Currency: stripe.String("ron"), UnitAmount: stripe.Int64(request.AmountBani),
 			ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{Name: stripe.String(request.Name), Description: stripe.String(request.Description)},
 		}}},
+	}
+	switch request.StripeAPIVersion {
+	case stripe.APIVersion:
+		params.AllowedPaymentMethodTypes = stripe.StringSlice([]string{"card"})
+	case "":
+		// Pre-Endive reservations have no version. A retry must reproduce
+		// the original request for the same Stripe idempotency key.
+		params.Headers = http.Header{"Stripe-Version": {"2026-05-27.dahlia"}}
+		params.AddExtra("payment_method_types[0]", "card")
+	default:
+		return nil, errPromotionSessionPreparation
 	}
 	params.SetIdempotencyKey("pulse-promotion-" + id)
 	providerCtx, cancelProvider := context.WithTimeout(ctx, 20*time.Second)

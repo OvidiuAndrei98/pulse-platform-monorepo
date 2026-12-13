@@ -18,7 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/auth"
@@ -125,6 +125,9 @@ func TestNativeWebPromotionCheckoutWithConfirmedPrice(t *testing.T) {
 		if err := r.ParseForm(); err != nil {
 			t.Error(err)
 		}
+		if r.Form.Get("allowed_payment_method_types[0]") != "card" || r.Form.Has("payment_method_types[0]") {
+			t.Error("expected Endive card-only checkout")
+		}
 		redirect, err := url.Parse(r.Form.Get("success_url"))
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/checkout/sessions" || r.Form.Get("line_items[0][price_data][unit_amount]") != "20000" ||
 			err != nil || redirect.Path != "/organizers/native-return" || redirect.Query().Get("client") != "preview" {
@@ -178,7 +181,7 @@ func TestPromotionCheckoutRecoversOriginalProviderRequest(t *testing.T) {
 				_, _ = w.Write([]byte(`{"error":{"type":"api_error","message":"provider response lost"}}`))
 				return
 			}
-			if original.key != r.Header.Get("Idempotency-Key") || original.form != r.PostForm.Encode() {
+			if r.Header.Get("Stripe-Version") != stripe.APIVersion || original.key != r.Header.Get("Idempotency-Key") || original.form != r.PostForm.Encode() {
 				t.Error("recovery modified the original Stripe request")
 			}
 		}
@@ -212,6 +215,48 @@ func TestPromotionCheckoutRecoversOriginalProviderRequest(t *testing.T) {
 	resumed := callPromotionCheckout(ctx, h, f, key, day, "feed", 1000)
 	if resumed.Code != http.StatusCreated || !strings.Contains(resumed.Body.String(), "https://checkout.stripe.com/c/recovery") || providerCalls.Load() != 2 {
 		t.Fatalf("original checkout wasn't resumed: %d %s; provider calls=%d", resumed.Code, resumed.Body, providerCalls.Load())
+	}
+}
+
+func TestPromotionCheckoutRecoveryAcrossEndiveUpgrade(t *testing.T) {
+	pool := promotionSecurityTestPool(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, versionField string
+		wantCalls          int32
+	}{
+		{"unversioned Dahlia snapshot", "", 1},
+		{"unsupported snapshot", `,"StripeAPIVersion":"unknown"`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := seedPromotionInvoiceFixture(t, pool, false)
+			snapshot := `{"SuccessURL":"https://spottr.test/ok","CancelURL":"https://spottr.test/cancel",
+"CustomerEmail":"qa@example.invalid","Name":"Promotion","Description":"Fixture","AmountBani":5000,"AllowLive":false` + tc.versionField + "}"
+			if _, err := pool.Exec(ctx, `UPDATE promotion_campaigns SET stripe_checkout_request=$2::jsonb,
+stripe_checkout_session_id=NULL, created_at=now()-interval '1 minute', stripe_checkout_expires_at=now()+interval '50 minutes'
+WHERE id=$1`, f.campaignID, snapshot); err != nil {
+				t.Fatal(err)
+			}
+			var calls atomic.Int32
+			h := promotionCheckoutMock(t, pool, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if err := r.ParseForm(); err != nil {
+					t.Error(err)
+				}
+				if r.Method != "POST" || r.URL.Path != "/v1/checkout/sessions" ||
+					r.Header.Get("Idempotency-Key") != "pulse-promotion-"+f.campaignID.String() ||
+					r.Header.Get("Stripe-Version") != "2026-05-27.dahlia" ||
+					r.PostForm.Get("payment_method_types[0]") != "card" || r.PostForm.Has("allowed_payment_method_types[0]") {
+					t.Error("recovery changed the pre-upgrade Stripe request")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"id":%q,"livemode":false}`, f.sessionID)
+			})
+			h.recoverUnpublishedPromotionCheckouts(ctx, pgtype.Timestamptz{Time: time.Now().Add(-promotionReservationDuration), Valid: true})
+			if calls.Load() != tc.wantCalls {
+				t.Fatalf("got %d provider calls, want %d", calls.Load(), tc.wantCalls)
+			}
+		})
 	}
 }
 

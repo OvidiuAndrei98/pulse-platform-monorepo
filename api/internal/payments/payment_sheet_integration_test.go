@@ -18,7 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 )
 
 func useNativeStripeMock(t *testing.T, h *CheckoutHandler, fn http.HandlerFunc) {
@@ -77,7 +77,7 @@ func TestNativePaymentCreationAndIdempotentReplay(t *testing.T) {
 			if r.URL.Path != "/v1/payment_intents" || !strings.HasPrefix(r.Header.Get("Idempotency-Key"), "spottr-native-sheet-") {
 				t.Error("wrong native create/idempotency context")
 			}
-			if r.Form.Get("amount") != "5425" || r.Form.Get("application_fee_amount") != "425" || r.Form.Get("currency") != "ron" || r.Form.Get("capture_method") != "automatic" || r.Form.Get("payment_method_types[0]") != "card" {
+			if r.Form.Get("amount") != "5425" || r.Form.Get("application_fee_amount") != "425" || r.Form.Get("currency") != "ron" || r.Form.Get("capture_method") != "automatic" || r.Form.Get("allowed_payment_method_types[0]") != "card" || r.Form.Has("payment_method_types[0]") {
 				t.Error("native charge amount/fee/method not preserved")
 			}
 			amount, _ := strconv.ParseInt(r.Form.Get("amount"), 10, 64)

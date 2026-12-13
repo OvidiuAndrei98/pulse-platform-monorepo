@@ -14,7 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 )
 
 const checkoutClientNativeSheet = "native_sheet"
@@ -57,12 +57,12 @@ func (h *CheckoutHandler) nativePaymentSheetConfigured() bool {
 
 func (h *CheckoutHandler) nativePaymentIntentParams(order db.Orders, accountID string) *stripe.PaymentIntentCreateParams {
 	params := &stripe.PaymentIntentCreateParams{
-		Amount:               stripe.Int64(int64(order.TotalAmount)*100 + int64(order.CustomerTicketingFeeBani)),
-		Currency:             stripe.String("ron"),
-		ApplicationFeeAmount: stripe.Int64(int64(order.PlatformFeeBani)),
-		CaptureMethod:        stripe.String("automatic"),
-		PaymentMethodTypes:   []*string{stripe.String("card")},
-		ReceiptEmail:         stripe.String(order.Email),
+		Amount:                    stripe.Int64(int64(order.TotalAmount)*100 + int64(order.CustomerTicketingFeeBani)),
+		Currency:                  stripe.String("ron"),
+		ApplicationFeeAmount:      stripe.Int64(int64(order.PlatformFeeBani)),
+		CaptureMethod:             stripe.String("automatic"),
+		AllowedPaymentMethodTypes: []*string{stripe.String("card")},
+		ReceiptEmail:              stripe.String(order.Email),
 		Metadata: map[string]string{
 			"spottr_order_id": common.UUIDToString(order.ID),
 			"spottr_event_id": common.UUIDToString(order.EventID),

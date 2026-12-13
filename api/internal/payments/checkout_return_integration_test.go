@@ -17,7 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 )
 
 func TestCreateCheckoutPreservesReturnClientAndReservationOnRetry(t *testing.T) {
@@ -64,6 +64,9 @@ func TestCreateCheckoutPreservesReturnClientAndReservationOnRetry(t *testing.T) 
 				}
 				if r.Method != http.MethodPost || r.URL.Path != "/v1/checkout/sessions" || r.Header.Get("Stripe-Account") == "" || !strings.HasPrefix(r.Header.Get("Idempotency-Key"), "pulse-checkout-") {
 					t.Errorf("unexpected Stripe checkout context: %s %s", r.Method, r.URL.Path)
+				}
+				if r.Form.Get("allowed_payment_method_types[0]") != "card" || r.Form.Has("payment_method_types[0]") {
+					t.Error("expected Endive card-only checkout")
 				}
 				if got, want := r.Form.Get("success_url"), h.checkoutSuccessURL(clientName, eventID, "{CHECKOUT_SESSION_ID}", origin); got != want {
 					t.Errorf("success URL: got %q want %q", got, want)

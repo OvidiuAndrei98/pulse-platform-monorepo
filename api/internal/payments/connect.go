@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/auth"
@@ -119,9 +119,8 @@ func (h *ConnectHandler) HandleCreateAccountLink(w http.ResponseWriter, r *http.
 		UseCase: &stripe.V2CoreAccountLinkCreateUseCaseParams{
 			Type: stripe.String("account_onboarding"),
 			AccountOnboarding: &stripe.V2CoreAccountLinkCreateUseCaseAccountOnboardingParams{
-				Configurations: stripe.StringSlice([]string{"merchant", "recipient"}),
-				RefreshURL:     stripe.String(common.OrganizerReturnURL(h.appURL, client, "connect", "refresh", "")),
-				ReturnURL:      stripe.String(common.OrganizerReturnURL(h.appURL, client, "connect", "complete", "")),
+				RefreshURL: stripe.String(common.OrganizerReturnURL(h.appURL, client, "connect", "refresh", "")),
+				ReturnURL:  stripe.String(common.OrganizerReturnURL(h.appURL, client, "connect", "complete", "")),
 			},
 		},
 	})

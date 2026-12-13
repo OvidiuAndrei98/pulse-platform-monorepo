@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"pulse-api/internal/promotions"
 
-	"github.com/stripe/stripe-go/v85"
-	"github.com/stripe/stripe-go/v85/webhook"
+	"github.com/stripe/stripe-go/v87"
+	"github.com/stripe/stripe-go/v87/webhook"
 )
 
 const maxWebhookBodyBytes = 1 << 20

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
@@ -38,6 +37,9 @@ func testExpressCreationRetry(t *testing.T, secret string, live bool) {
 	attempts, links := 0, 0
 	useNativeStripeMock(t, h, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if got := r.Header.Values("Stripe-Version"); len(got) != 1 || got[0] != "2026-11-18.endive" {
+			t.Errorf("Express with Stripe-managed losses requires Endive on %s, got %v", r.URL.Path, got)
+		}
 		switch r.URL.Path {
 		case "/v2/core/accounts":
 			attempts++
@@ -87,7 +89,7 @@ func testExpressCreationRetry(t *testing.T, secret string, live bool) {
 			checkIncludes(t, body.Include)
 			if attempts == 1 {
 				w.WriteHeader(400)
-				fmt.Fprint(w, `{"error":{"type":"invalid_request_error","code":"account_controller_express_dash_without_application_losses_or_fees","message":"provider-only diagnostic"}}`)
+				fmt.Fprint(w, `{"error":{"type":"invalid_request_error","code":"account_controller_unsupported_configuration","message":"provider-only diagnostic"}}`)
 				return
 			}
 			fmt.Fprint(w, expressFixtureForMode(account, live))
@@ -98,9 +100,9 @@ func testExpressCreationRetry(t *testing.T, secret string, live bool) {
 				UseCase struct {
 					Type    string
 					Onboard struct {
-						Configurations []string
-						Return         string `json:"return_url"`
-						Refresh        string `json:"refresh_url"`
+						Configurations json.RawMessage `json:"configurations"`
+						Return         string          `json:"return_url"`
+						Refresh        string          `json:"refresh_url"`
 					} `json:"account_onboarding"`
 				} `json:"use_case"`
 			}
@@ -108,7 +110,7 @@ func testExpressCreationRetry(t *testing.T, secret string, live bool) {
 				t.Error(err)
 			}
 			onboard := link.UseCase.Onboard
-			if r.Method != "POST" || link.Account != account || link.UseCase.Type != "account_onboarding" || !slices.Equal(onboard.Configurations, []string{"merchant", "recipient"}) || !strings.Contains(onboard.Return, "complete") || !strings.Contains(onboard.Refresh, "refresh") {
+			if r.Method != "POST" || link.Account != account || link.UseCase.Type != "account_onboarding" || onboard.Configurations != nil || !strings.Contains(onboard.Return, "complete") || !strings.Contains(onboard.Refresh, "refresh") {
 				t.Error("bad onboarding")
 			}
 			fmt.Fprintf(w, `{"object":"v2.core.account_link","account":%q,"livemode":%t,"url":"https://accounts.stripe.com/r/fixture#test"}`, account, live)

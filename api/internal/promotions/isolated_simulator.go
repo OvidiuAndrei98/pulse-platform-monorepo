@@ -3,7 +3,7 @@ package promotions
 import (
 	"context"
 	"errors"
-	"github.com/stripe/stripe-go/v85"
+	"github.com/stripe/stripe-go/v87"
 	"net"
 	"net/http"
 	"net/url"
