@@ -1,0 +1,122 @@
+import React, { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ChevronRight, History, ScanFace, Search, Settings2, Tag } from "lucide-react-native";
+import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app-core/wardrobe/model";
+import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
+import { Text } from "../ui/Text";
+import { FlowButton, useFlowText } from "./FlowControls";
+import { StudioPicker } from "./StudioPicker";
+import { Meter } from "./FlowHome";
+import { flowColors as c, useFlowLayout, studioScrollProps } from "./flowTheme";
+
+export function DesktopRack({overview, zone, choose, open, current}:{
+  overview:Overview; zone:Zone; choose?:(id:string)=>void; open?:(item:Deposit)=>void; current?:string;
+}) {
+  const { t,language } = useFlowText();
+  const ro = language==="ro";
+  const {capacity, occupied, enabled}=zone;
+  const {height,width}=useFlowLayout();
+  const places=cloakroomMap(overview,zone);
+  const items=overview.zones.length===1 ? overview.storedItems : undefined;
+  const label=ro?"Zonă":"Zone";
+  return <View style={[s.card,{flexGrow:1}]} testID="studio-rack">
+    <View style={s.row}>
+      {choose && overview.zones.length>1 ? <View style={{flex:1}}><StudioPicker hideLabel label={label} value={zone.id} placeholder={label}
+        options={overview.zones.map(row=>({value:row.id,label:row.name}))} onChange={choose}/></View> :
+        <Text style={s.head}>{zone.name}</Text>}
+      <Text style={[s.text,{color:c.green}]}>{enabled ? Math.max(0,capacity-occupied)+" "+t("available") : ro?"Închisă":"Closed"}</Text>
+    </View>
+    <View style={s.row}><Text style={s.note}><Text style={s.count}>{occupied} </Text> / {capacity} {t("used")}</Text>
+      {items!=null && <Text style={s.note}>{items} {ro?"obiecte":"items"}</Text>}
+    </View>
+    {places ? <>
+      <View style={s.grid}>
+        {places.map(({number,deposit})=><Pressable accessibilityRole="button" key={number}
+          style={[s.slot,{minHeight:width<980?54:Math.max(54,Math.min(86,height*.1))},!!deposit&&{backgroundColor:"#2A2A31"},current===number&&{borderColor:"#FF4777"}]}
+          disabled={!open || deposit?.status!=="stored"}
+          accessibilityLabel={number+" · "+(deposit?t("used"):!enabled?ro?"Închisă":"Closed":ro?"Liber":"Available")}
+          onPress={()=>deposit && open?.(deposit)}>
+          <Text style={deposit?s.text:s.note} adjustsFontSizeToFit numberOfLines={1}>{number}</Text>
+          {!!deposit && <View style={s.tick}/>}
+        </Pressable>)}
+      </View>
+      <View style={[s.row,{marginTop:"auto",justifyContent:"flex-start",gap:25}]}>
+        <Text style={s.note}><Text style={s.link}>●  </Text>{t("used")}</Text>
+        {enabled && <Text style={s.note}>●  {ro?"Disponibil":"Available"}</Text>}
+      </View>
+    </> : <Meter value={occupied} max={capacity}/>}
+  </View>;
+}
+
+type Props={
+  data:Overview; zone:Zone; chooseZone(id:string):void; exit():void;
+  available:boolean; list(view:"stored"|"history"):void; start(mode:"setup"|"stored",item?:Deposit):void;
+  operation(mode:"receive"|"pickup"):void;
+};
+export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start,operation}:Props) {
+  const { t,language }=useFlowText();
+  const ro=language==="ro";
+  const {width,inset}=useFlowLayout();
+  const stack=width<980;
+  const [query,search]=useState("");
+  const stored=matchStored(data,zone,query);
+  const hint=data.nextCursor ? (ro?"Caută în locurile încărcate":"Search loaded places") : (ro?"Caută numele sau locul":"Search name or place number");
+  const drop=data.accepting && data.zones.some(row=>row.enabled && row.capacity>row.occupied);
+  const settings=ro?"Setări zone":"Zone settings";
+  const openItem=(item:Deposit)=>start("stored",item);
+  return <>
+    <View style={[s.row,{paddingBottom:stack?22:38}]}>
+      <Text accessibilityRole="header" style={[s.head,{fontSize:stack?26:31,letterSpacing:-1.3}]}>{t("wardrobe")}</Text>
+      <Text style={[s.link,{marginRight:"auto",marginLeft:stack?0:20}]} numberOfLines={1}>•  {data.title}</Text>
+      <Pressable accessibilityRole="button" onPress={()=>data.canManage?start("setup"):exit()} style={s.control}>
+        {data.canManage && <Settings2 color={c.ink} size={17}/>}<Text style={s.text}>{data.canManage?settings:t("events")}</Text>
+      </Pressable>
+    </View>
+    <ScrollView {...studioScrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{
+        flexGrow:1,flexDirection:stack?"column":"row",gap:20,paddingBottom:inset+8}}>
+      <View style={!stack&&{flex:.965}}>
+        <DesktopRack overview={data} zone={zone} open={available?openItem:undefined} choose={id=>{chooseZone(id);search("");}}/>
+      </View>
+      <View style={[s.card,!stack&&{flex:1}]}>
+        <View style={[s.row,{marginBottom:8}]}>
+          <FlowButton squircle label={t("drop")} icon={ScanFace} compactStyle={{flex:1,minHeight:49}} disabled={!available||!drop}
+            id="flow-desk-receive" onPress={()=>operation("receive")}/>
+          <FlowButton squircle light label={t("pickup")} icon={Tag} compactStyle={{flex:1,minHeight:49}} disabled={!available}
+            id="flow-desk-pickup" onPress={()=>operation("pickup")}/>
+        </View>
+        <View style={s.row}><Text style={[s.head,{flex:1}]}>{t("inventory")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("deskLog")} testID="flow-desk-log" onPress={()=>list("history")} hitSlop={6}><History size={17} color={c.muted}/></Pressable>
+          <Pressable accessibilityRole="button" testID="flow-desk-list" onPress={()=>list("stored")} hitSlop={6}><Text style={s.link}>{t("all")}</Text></Pressable>
+        </View>
+        <View style={s.search}><Search size={16} color={c.muted}/><TextInput style={s.input} accessibilityLabel={hint} placeholder={hint}
+          placeholderTextColor={c.muted} value={query} onChangeText={search}/></View>
+        <View style={{marginTop:-10}}>
+          {stored.slice(0,6).map((item,i)=><Pressable key={item.id} accessibilityRole="button" style={[s.row,s.item,i>0&&{borderTopWidth:1}]} disabled={!available} onPress={()=>openItem(item)}>
+            <Text style={[s.text,s.label]}>{item.number}</Text>
+            <View style={{flex:1,gap:4}}><Text style={s.text}>{item.customerName}</Text><Text style={s.note}>{itemsText(item.remaining,ro)}</Text></View>
+            <Text style={s.note}>{scanTime(item.storedAt||item.createdAt)}</Text><ChevronRight size={14} color={c.muted}/>
+          </Pressable>)}
+          {!stored.length && (!data.nextCursor || !!query) && <Text style={s.note}>{query?t("matchNone"):t("emptyDesk")}</Text>}
+        </View>
+      </View>
+    </ScrollView>
+  </>;
+}
+
+const s=StyleSheet.create({
+  row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:11},
+  head:{fontSize:18,letterSpacing:-.6,fontWeight:"700",color:c.ink,flexShrink:1},
+  text:{fontSize:14,fontWeight:"600",color:c.ink,flexShrink:1},
+  note:{fontSize:14,color:c.muted,flexShrink:1},
+  link:{fontSize:14,color:"#FF4777",fontWeight:"500",flexShrink:1},
+  count:{fontSize:32,lineHeight:39,color:c.ink,letterSpacing:-1,fontWeight:"600"},
+  control:{borderRadius:999,flexDirection:"row",gap:9,alignItems:"center",justifyContent:"center",paddingHorizontal:21,minHeight:42,backgroundColor:c.panel},
+  card:{paddingHorizontal:21,paddingVertical:22,borderRadius:18,gap:23,backgroundColor:c.panel},
+  grid:{flexDirection:"row",flexWrap:"wrap",rowGap:8,columnGap:"1.25%"},
+  slot:{width:"19%",borderRadius:12,backgroundColor:"#1D1D23",borderColor:"#FFFFFF0F",borderWidth:1,justifyContent:"center",alignItems:"center"},
+  tick:{width:18,height:3,borderRadius:4,backgroundColor:"#FF4777",position:"absolute",bottom:7},
+  search:{flexDirection:"row",alignItems:"center",gap:10,minHeight:42,paddingHorizontal:14,borderRadius:50,borderWidth:1,borderColor:c.line},
+  input:{flex:1,color:c.ink,minHeight:39,fontSize:14},
+  item:{minHeight:68,borderColor:c.line},
+  label:{paddingVertical:9,paddingHorizontal:14,borderRadius:8,backgroundColor:"#26262e"},
+});

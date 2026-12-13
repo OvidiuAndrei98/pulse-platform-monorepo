@@ -1,0 +1,64 @@
+.summary { display:flex; flex:1; flex-direction:column; padding-top:3px; }
+.summary p { font-size:.844rem; line-height:1.26; letter-spacing:-.016em; white-space:pre-wrap; }
+.summary .cover {
+  min-height:228px;
+  padding:15px 15px 13px;
+  border:1px solid #fbfbfc0f;
+  background:#17171c;
+}
+.summary[data-section=lineup] .cover { min-height:221px; }
+.cover::before { background:linear-gradient(transparent,#07070933 45%,#070709); }
+.cover strong { font:400 3.0625rem/1.26 "Studio Anton",sans-serif; letter-spacing:-.022em; }
+.summary .cover p { font-size:.8125rem; color:#fbfbfc; }
+.summary .heading { min-height:24px; font-size:1.1875rem; line-height:1.26; margin-top:34px; }
+.summary[data-section=overview] .heading { margin-top:27px; }
+.about { display:grid; gap:22px; margin:22px 0 44px; }
+.summary .metadata { color:#fbfbfc; }
+.metrics, .rows, .sales { border-radius:18px; border:1px solid #fbfbfc0f; }
+.metrics {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  padding:30px 17px;
+  min-height:138px;
+  background:linear-gradient(100deg,#211b25,#301c29,#68172f);
+  color:#eacfd9;
+  letter-spacing:-.016em;
+  font-size:.78125rem;
+}
+.metrics::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:0;
+  --center:circle at calc(100% - 26px) -17px;
+  background:repeating-radial-gradient(var(--center),transparent 0 5px,#f49eba24 5px 6px,transparent 6px 12px);
+  mask-image:radial-gradient(var(--center),transparent 64px,#000 65px,#0004 175px,transparent 176px);
+}
+.metrics dd { margin-top:13px; font-size:1.5625rem; font-weight:600; color:#fbfbfc; letter-spacing:-.04em; }
+.rows { margin-top:29px; padding-inline:15px; background:#17171c; }
+.summary[data-section=tickets] .rows { margin-top:26px; }
+.row, .sales { display:flex; gap:14px; align-items:center; font-size:.9375rem; }
+.row::-webkit-details-marker { display:none; }
+.row > svg, .sales > svg { color:var(--studio-pink); }
+.row strong, .sales strong { font-weight:600; }
+.contents { flex:1; display:flex; align-items:center; gap:8px; min-height:95px; padding-block:14px; }
+.summary[data-section=tickets] .contents { min-height:100px; }
+.rows li + li .contents { border-top:1px solid #fbfbfc17; }
+.contents > span:first-child { flex:1; }
+.contents small, .value, .contents svg { color:var(--studio-muted); letter-spacing:-.016em; }
+.contents small { display:block; font-size:.75rem; margin-top:4px; }
+.contents .value { font-size:.8125rem; max-width:42%; }
+.rows details[open] .contents svg { transform:rotate(90deg); }
+.rows details p { padding:0 0 20px 35px; }
+.sales { align-items:flex-start; background:#27151f; padding:16px 15px; margin-top:36px; min-height:132px; }
+.sales p { margin-top:8px; color:#d3cad0; font-size:.8125rem; }
+.note { margin-top:28px; }
+.footer { margin-top:auto; padding-top:32px; }
+.footer a { min-height:54px; gap:8px; }
+@media (max-width:359px) {
+  section:has(> .summary) > header h1 { font-size:1.25rem; }
+}

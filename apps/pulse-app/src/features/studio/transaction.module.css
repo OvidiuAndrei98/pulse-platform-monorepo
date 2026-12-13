@@ -99,3 +99,10 @@
 @media (min-width:1300px) {
   .page.page { padding-block:max(36px,var(--top)) max(42px,var(--floor)); }
 }
+.page.page[data-desktop=true] { grid-template-columns:minmax(0,.925fr) minmax(0,1fr); padding:22px clamp(20px,2.5vw,48px) 24px; gap:28px 20px; }
+.page[data-desktop=true] .work { grid-column:2; grid-row:2; background:var(--studio-panel); border:none; border-radius:18px; }
+.page[data-desktop=true] .work > .input,.page[data-desktop=true] .search { background:#232329; }
+@media (max-width:1020px) {
+  .page.page[data-desktop=true] { grid-template-columns:minmax(0,1fr); }
+  .page[data-desktop=true] .work { grid-column:1; grid-row:2; }
+}

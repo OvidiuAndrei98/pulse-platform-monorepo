@@ -1043,6 +1043,42 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "entryMinutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "enum": [
+                15,
+                30,
+                60
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "gateId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "duplicates",
+                "refusals"
+              ]
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -1839,6 +1875,119 @@
         }
       }
     },
+    "/dashboard/places/autocomplete": {
+      "get": {
+        "operationId": "DashboardOperations_searchVenues",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "session",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ro"
+              ]
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VenuePrediction"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/dashboard/places/details": {
+      "get": {
+        "operationId": "DashboardOperations_getVenueDetails",
+        "parameters": [
+          {
+            "name": "placeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "session",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ro"
+              ]
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/dashboard/promotions": {
       "get": {
         "operationId": "DashboardOperations_listPromotionCampaigns",
@@ -2263,6 +2412,49 @@
         }
       }
     },
+    "/dashboard/ticket-validation/events/{id}/presence": {
+      "post": {
+        "operationId": "TicketValidationOperations_touchStudioStation",
+        "description": "Refresh the authenticated staff member's assigned station while it is in use.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "station": {
+                    "type": "string",
+                    "enum": [
+                      "entry",
+                      "desk"
+                    ]
+                  }
+                },
+                "required": [
+                  "station"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboard/ticket-validation/events/{id}/quick-access": {
       "get": {
         "operationId": "TicketValidationOperations_listScannerAccess",
@@ -2378,6 +2570,28 @@
               "enum": [
                 "all",
                 "mine"
+              ]
+            },
+            "explode": false
+          },
+          {
+            "name": "gateId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "midnight",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "before",
+                "after"
               ]
             },
             "explode": false
@@ -6646,6 +6860,16 @@
             "required": false,
             "schema": {
               "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "places",
+            "in": "query",
+            "required": false,
+            "description": "Include the full place inventory for each zone independently of list filters and pagination.",
+            "schema": {
+              "type": "boolean"
             },
             "explode": false
           }
@@ -12873,6 +13097,75 @@
           }
         }
       },
+      "StudioEntryReport": {
+        "type": "object",
+        "required": [
+          "gates",
+          "minutes",
+          "total",
+          "duplicates",
+          "refusals"
+        ],
+        "properties": {
+          "gates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "recent": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "total",
+                "recent"
+              ]
+            },
+            "description": "Each temporary gate link has its own ID. Unassigned entries have no recorded gate."
+          },
+          "minutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "minItems": 15,
+            "maxItems": 15,
+            "description": "15 equal time buckets over entryMinutes, oldest first. Rejections are counted only since recordedSince."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "duplicates": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "refusals": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "recordedSince": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "StudioOperations": {
         "type": "object",
         "required": [
@@ -12982,6 +13275,14 @@
             "type": "integer",
             "format": "int64",
             "description": "Active accounts assigned to validation, excluding the owner and temporary links. Does not indicate presence."
+          },
+          "online": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Assigned validation staff active on this station in the last 75 seconds."
+          },
+          "report": {
+            "$ref": "#/components/schemas/StudioEntryReport"
           }
         }
       },
@@ -13132,6 +13433,23 @@
       "TicketRegistryRequest": {
         "type": "object",
         "properties": {
+          "gateId": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "mine"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
           "query": {
             "type": "string",
             "maxLength": 64
@@ -13181,6 +13499,13 @@
           "tickets"
         ],
         "properties": {
+          "gates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketRegistryType"
+            },
+            "description": "Named scanner links used by eligible admissions. Present on registry pages supporting gate, scope and time filters."
+          },
           "totalTickets": {
             "type": "integer",
             "format": "int32"
@@ -14055,6 +14380,27 @@
           "scans"
         ],
         "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "gates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
           "totalScans": {
             "type": "integer",
             "format": "int64"
@@ -14091,6 +14437,53 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "online": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VenueDetails": {
+        "type": "object",
+        "required": [
+          "placeId",
+          "name",
+          "lat",
+          "lng"
+        ],
+        "properties": {
+          "placeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "lat": {
+            "type": "number",
+            "format": "double"
+          },
+          "lng": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "VenuePrediction": {
+        "type": "object",
+        "required": [
+          "placeId",
+          "name",
+          "description"
+        ],
+        "properties": {
+          "placeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
           }
         }
       },
@@ -14540,6 +14933,9 @@
               "operator",
               "supervisor"
             ]
+          },
+          "online": {
+            "type": "boolean"
           }
         }
       },
@@ -14588,6 +14984,27 @@
           "occupied": {
             "type": "integer",
             "format": "int32"
+          },
+          "storedNumbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "One-based place numbers for all stored deposits in this zone when places is true."
+          },
+          "reservedNumbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "One-based place numbers for all unexpired reservations in this zone when places is true."
+          },
+          "storedItems": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Total items remaining in stored deposits in this zone when places is true."
           }
         }
       }

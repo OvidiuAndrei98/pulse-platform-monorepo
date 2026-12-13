@@ -1,28 +1,9 @@
-import { Metadata } from "next";
-import "./studio.css";
-import { OrganizerHeader, OrganizerSidebar } from "./components/DashboardSidebar";
+import type { Metadata } from "next";
 import { DashboardAccessGuard } from "./components/DashboardAccessGuard";
-import { resources } from "@packages/app-core/i18n/resources";
+import { StudioAccountPage } from "@/features/studio/StudioAccountPage";
 
-export const metadata: Metadata = {
-  title: resources.en.translation.metadata.organizerTitle,
-  description: resources.en.translation.metadata.organizerDescription,
-};
+export const metadata: Metadata = { title: "SPOTTR Studio", robots: "noindex" };
 
-export default function OrganizerLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <DashboardAccessGuard>
-      <div className="min-h-dvh bg-black">
-        <OrganizerSidebar />
-        <div className="studio-content min-w-0 lg:pl-60">
-          <OrganizerHeader />
-          {children}
-        </div>
-      </div>
-    </DashboardAccessGuard>
-  );
+export default function OrganizerLayout({ children }: { children: React.ReactNode }) {
+  return <DashboardAccessGuard><StudioAccountPage>{children}</StudioAccountPage></DashboardAccessGuard>;
 }

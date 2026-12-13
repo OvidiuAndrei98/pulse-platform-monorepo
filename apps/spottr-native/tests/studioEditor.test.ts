@@ -1,7 +1,11 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import type { DashboardEvent } from "../src/dashboard/data";
-import { editorDraft, editionPayload, orderedIssues, orderedPerformers, restoreDraft, validateEdition, venueTime, wallTime } from "../src/studio/editorDraft";
+import {
+  artistCount, editorDraft, editorKeyboard, editionPayload, eventDuration, orderedIssues, orderedPerformers,
+  restoreDraft, templateSources, validateEdition, venueTime, wallTime,
+} from "../src/studio/editorDraft";
+import { productCopy } from "../src/copy";
 
 const source = {
   id: "original", title: "Test show", status: "published", description: "An original description", organizerId: "owner",
@@ -14,6 +18,46 @@ const source = {
   lineup: [{ id: "performer", name: "Artist", source: "MANUAL" as const, performanceTime: "01:00" }],
 } as DashboardEvent;
 const now = Date.parse("2026-12-15T12:00:00Z");
+
+test("the keyboard only displaces the visible form, with one measured action bar and one safe inset", () => {
+  for (const [height, top, safe, bar, keyboard] of [[844, 146, 44, 55, 345], [568, 111, 20, 75, 265], [834, 148, 48, 96, 330]] as const) {
+    const formHeight = height - top - safe - bar;
+    const { bottomOffset, opened, extraKeyboardSpace } = editorKeyboard(safe, bar);
+    const bottom = height - safe - bar - keyboard + opened;
+    assert.equal(formHeight - keyboard - extraKeyboardSpace, bottom - top);
+    assert.equal(height - keyboard - bottomOffset, bottom - 14);
+    for (const progress of [0, .4, .9, .45, 1, .6, .2, 0]) {
+      const gap = progress * (keyboard + extraKeyboardSpace);
+      assert.equal(Math.round(top + formHeight - gap), Math.round(height - safe - bar + progress * (opened - keyboard)));
+    }
+  }
+});
+
+test("editor duration formats whole elapsed days without rounding or shifting either endpoint", () => {
+  assert.equal(eventDuration(960 * 3600000, "en"), "40 days");
+  assert.equal(eventDuration(960 * 3600000, "ro"), "40 de zile");
+  assert.equal(eventDuration(24 * 3600000, "ro"), "1 zi");
+  assert.equal(eventDuration(5 * 3600000 + 30 * 60000, "en"), "5 hours 30 min");
+  assert.equal(eventDuration(23 * 3600000, "ro"), "23 de ore");
+});
+
+test("creation choices are limited to eligible editions owned by this organizer", () => {
+  const past = { ...source, status: "completed" };
+  const foreign = { ...past, organizerId: "other", id: "foreign" };
+  const draft = { ...source, status: "draft", id: "draft", endTime: "2025-01-21T21:00:00Z" };
+  const pending = { ...draft, status: "cancel_pending" };
+  assert.deepEqual(templateSources([source, foreign, draft, pending, past], "owner", now), [past]);
+  assert.deepEqual(templateSources([source, foreign], "owner", now), []);
+});
+
+test("Studio lineup and active update counts use their Romanian and English forms", () => {
+  assert.deepEqual([0, 1, 3, 19, 20, 100, 103].map(count => artistCount("ro", count)),
+    ["0 artiști", "1 artist", "3 artiști", "19 artiști", "20 de artiști", "100 de artiști", "103 artiști"]);
+  assert.deepEqual([0, 1, 3].map(count => artistCount("en", count)), ["0 artists", "1 artist", "3 artists"]);
+  assert.equal(productCopy("ro", "invitations.statusCount.active", { count: 1 }), "1 activă");
+  assert.equal(productCopy("ro", "invitations.statusCount.active", { count: 2 }), "2 active");
+  assert.equal(productCopy("en", "invitations.statusCount.active", { count: 1 }), "1 active");
+});
 
 test("the first invalid field follows visible order, including each ticket's interval", () => {
   const keys = ["title", "category", "vibe", "description", "lineup.1", "startTime", "endTime", "city",

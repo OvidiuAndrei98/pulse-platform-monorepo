@@ -6,6 +6,13 @@ const wallClock = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 
+/** Order wall-clock set times from the start of the show, including sets past midnight. */
+export function orderedPerformers<T extends { performanceTime?: string }>(lineup: readonly T[] | undefined, starts: string) {
+  const origin = starts.slice(11, 16);
+  const rank = (time?: string) => !time ? "2" : (time < origin ? "1" : "0") + time;
+  return [...(lineup ?? [])].sort((a, b) => rank(a.performanceTime).localeCompare(rank(b.performanceTime)));
+}
+
 export function wallTime(value?: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "";
   const parts = wallClock.formatToParts(new Date(value));

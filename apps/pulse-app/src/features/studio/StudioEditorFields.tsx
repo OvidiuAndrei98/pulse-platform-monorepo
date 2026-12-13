@@ -1,20 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Script from "next/script";
 import { useTranslation } from "react-i18next";
 import type { UseFormReturn } from "react-hook-form";
-import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, ImagePlus, MicVocal, Pencil, Send, Ticket } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, ImagePlus, MicVocal, Pencil, Send, Ticket } from "lucide-react";
+import { venueTime } from "@packages/app-core/events/dateTimeValues";
 import { eventCategories } from "@packages/app-core/events/categories";
 import { eventCities, eventVibes } from "@packages/app-core/events/constants";
 import type { Event } from "@/core/DataProvider";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
-import { PlacesAutocomplete } from "@/components/PlacesAutocomplete";
+import { StudioVenue } from "./StudioVenue";
 import { EventBannerUpload } from "@/features/events/form/EventBannerUpload";
-import { LineupSection } from "@/features/events/lineup/LineupSection";
+import { StudioLineup } from "./StudioLineup";
 import { ORGANIZER_AGREEMENT_VERSION } from "@/features/scanner/useTicketValidation.contracts";
 import { eventLabel, useStudio } from "./StudioWorkspace";
 import { EditorTickets } from "./StudioEditorTickets";
+import { StudioChoice } from "./StudioChoice";
+import { StudioWhen } from "./StudioWhen";
 import { editorValidation, steps, type Draft, type Panel } from "./editorData";
 import type { EditorProps } from "./StudioEditor";
 import s from "./editor.module.css";
@@ -39,9 +41,8 @@ function AgreementNotice() {
 
 export function EditorFields({form, original, editing, source, templates, choose, panel, dirty, values, busy, error, go, leave, submit, validate}: Fields) {
   const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
-  const { t: copy } = useTranslation();
+  const { t: copy, i18n } = useTranslation();
   const [cover, modal] = useState(false);
-  const [ready, maps] = useState(false);
   const [selected, select] = useState(templates[0]?.id);
   const [active, open] = useState<number|"fees">();
   const {errors} = form.formState;
@@ -49,7 +50,16 @@ export function EditorFields({form, original, editing, source, templates, choose
   const step = Math.max(0,steps.findIndex(item => item === panel));
   const price = values.ticketTypes.map(item => item.priceRon);
   const quantity = values.ticketTypes.reduce((sum,item) => sum + item.capacity,0);
-  const date = values.startTime.replace("T"," ");
+  const locale = i18n.language === "ro" ? "ro-RO" : "en-GB";
+  const start = venueTime(values.startTime,original?.startTime);
+  const end = venueTime(values.endTime,original?.endTime);
+  const elapsed = (Date.parse(end)-Date.parse(start))/60000;
+  const unit = (value:number,unit:string) => value > 0 && new Intl.NumberFormat(locale,{style:"unit",unit,unitDisplay:"long"}).format(value);
+  const next = new Date(values.startTime.slice(0,10)+"T12:00Z");
+  next.setUTCDate(next.getUTCDate()+1);
+  const tomorrow = start && end && next.toISOString().slice(0,10) === values.endTime.slice(0,10);
+  const date = start ? new Intl.DateTimeFormat(locale,{timeZone:"Europe/Bucharest",weekday:"short",day:"numeric",month:"short"}).format(new Date(start))
+    +"　·　"+values.startTime.slice(11,16) : "";
   const info = [values.title,values.category,values.vibe].filter(Boolean).join("　·　");
   const place = [date,values.locationName].filter(Boolean).join("　·　");
   const internal = values.ticketingMode === "spottr";
@@ -107,11 +117,10 @@ export function EditorFields({form, original, editing, source, templates, choose
   </div>;
   const icons = [Pencil,CalendarDays,Ticket,Send];
   const field = (key:"city"|"category"|"vibe", options:readonly string[], label:string) =>
-    <label>{label}<select {...form.register(key)}>
-      <option value="">—</option>
-      {values[key] && !options.includes(values[key]) && <option>{values[key]}</option>}
-      {options.map(item => <option key={item} value={item}>{item}</option>)}
-    </select><small role="alert">{errors[key]?.message}</small></label>;
+    <div className={s.choice}>{label}<StudioChoice label={label} testId={"studio-"+key} placeholder="—" value={values[key]}
+      options={(values[key] && !options.includes(values[key]) ? [values[key],...options] : options).map(text=>({value:text,label:text}))}
+      invalid={!!errors[key]} onChange={value=>{form.setValue(key,value,{shouldDirty:true});form.clearErrors(key);}}/>
+      <small role="alert">{errors[key]?.message}</small></div>;
   return <main className={s.page} data-testid={"studio-editor-"+panel}>
     <aside inert={busy}>
       {poster}{previous}
@@ -143,7 +152,7 @@ export function EditorFields({form, original, editing, source, templates, choose
           <label>{t("name")}<input {...form.register("title")} placeholder={copy("eventForm.titlePlaceholder")}/><small role="alert">{errors.title?.message}</small></label>
           <div className={s.columns}>{field("category",eventCategories,copy("eventForm.category"))}{field("vibe",eventVibes,copy("filters.vibe"))}</div>
           <label>{copy("eventForm.description")}<textarea rows={4} {...form.register("description")}/><small role="alert">{errors.description?.message}</small></label>
-          <button type="button" className={s.card} onClick={()=>go("lineup")}><MicVocal size={20}/><span>{t("lineup")}
+          <button type="button" className={s.card} data-testid="studio-open-lineup" onClick={()=>go("lineup")}><MicVocal size={20}/><span>{t("lineup")}
             <small>{copy("eventEditor.artistCount",{count:values.lineup.length})} · {t("artists")}</small></span><ChevronRight size={16}/></button>
           {source && <p className={s.mobile}>{t("from",{name:source})} · {t("freshHint")}</p>}
         </>}
@@ -155,27 +164,30 @@ export function EditorFields({form, original, editing, source, templates, choose
           <div className={s.card}><CalendarDays size={20}/><span>{t("fresh")}<small>{t("freshHint")}</small></span></div>
           <p>{t("safe")}</p>
         </>}
-        {panel === "lineup" && <LineupSection form={form} showHeading={false}/>}
+        {panel === "lineup" && <StudioLineup lineup={values.lineup} start={values.startTime}
+          change={lineup=>form.setValue("lineup",lineup,{shouldDirty:true,shouldValidate:true})}/>}
         {panel === "date" && <>
-          <h2>{t("when")}<small>{t("zone")}</small></h2>
-          {(["startTime","endTime"] as const).map(key => <label key={key}>{t(key === "startTime" ? "starts" : "ends")}
-            <input type="datetime-local" {...form.register(key)}/><small role="alert">{errors[key]?.message}</small></label>)}
-          {values.startTime && values.endTime && values.startTime.slice(0,10) < values.endTime.slice(0,10) && <p>{t("tomorrow")}</p>}
+          <h2>{t("when")}</h2>
+          {(["startTime","endTime"] as const).map(key => <StudioWhen id={key} key={key} value={values[key]}
+            label={t(key === "startTime" ? "starts" : "ends")} error={errors[key]?.message}
+            onChange={value=>{form.setValue(key,value,{shouldDirty:true});form.clearErrors(key);}}/>)}
+          {elapsed > 0 && <p className={s.duration}><Clock3 size={15}/>
+            {[unit(Math.floor(elapsed/60),"hour"),unit(Math.floor(elapsed%60),"minute")].filter(Boolean).join(" ")}
+            {tomorrow && "　·　"+t("tomorrow")}</p>}
           <h2>{t("where")}</h2>
           {field("city",eventCities,copy("eventForm.city"))}
-          <label>{copy("eventForm.venue")}
-            <PlacesAutocomplete value={values.locationName} ready={ready} onChange={name=>{
-              form.setValue("locationName",name,{shouldDirty:true});
-              form.setValue("googlePlaceId","",{shouldDirty:true});
-            }} onSelect={location=>{
-              form.setValue("locationName",location.name,{shouldDirty:true});
-              form.setValue("googlePlaceId",location.placeId,{shouldDirty:true});
-              form.setValue("latitude",location.lat,{shouldDirty:true});
-              form.setValue("longitude",location.lng,{shouldDirty:true});
-            }}/><small role="alert">{errors.locationName?.message || errors.latitude?.message || errors.longitude?.message}</small>
-          </label>
-          <Script id="google-maps-places" src={`https://maps.googleapis.com/maps/api/js?key=${process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY}&libraries=places`}
-            strategy="afterInteractive" onReady={()=>maps(true)}/>
+          <div className={s.choice}>{copy("eventForm.venue")}
+            <StudioVenue value={values.locationName} invalid={!!(errors.locationName || errors.latitude || errors.longitude || errors.googlePlaceId)}
+              onSelect={location=>{
+                form.setValue("locationName",location.name,{shouldDirty:true});
+                form.setValue("googlePlaceId",location.placeId,{shouldDirty:true});
+                form.setValue("latitude",location.lat,{shouldDirty:true});
+                form.setValue("longitude",location.lng,{shouldDirty:true});
+                form.clearErrors(["locationName","googlePlaceId","latitude","longitude"]);
+              }}/>
+            <small role="alert">{errors.locationName?.message || errors.latitude?.message || errors.longitude?.message || errors.googlePlaceId?.message}</small>
+          </div>
+          <p>{t("zone")}</p>
         </>}
         {panel === "tickets" && <EditorTickets form={form} values={values} active={active} open={switchTier}/>}
         {panel === "review" && <>
@@ -192,15 +204,16 @@ export function EditorFields({form, original, editing, source, templates, choose
           <div className={s.switch}>{(["published","scheduled"] as const).map(status=>
             <button type="button" key={status} aria-pressed={values.status === status} data-testid={"studio-"+status}
               onClick={()=>form.setValue("status",status,{shouldDirty:true})}>{t(status === "published" ? "publishNow" : "scheduled")}</button>)}</div>
-          {values.status === "scheduled" ? <label>{copy("eventForm.publishAt")} · {t("zone")}
-            <input type="datetime-local" {...form.register("publishAt")}/><small role="alert">{errors.publishAt?.message}</small></label> : <p>{t("publishHint")}</p>}
+          {values.status === "scheduled" ? <StudioWhen id="publishAt" label={copy("eventForm.publishAt")+" · "+t("zone")}
+            value={values.publishAt || ""} error={errors.publishAt?.message}
+            onChange={value=>{form.setValue("publishAt",value,{shouldDirty:true});form.clearErrors("publishAt");}}/> : <p>{t("publishHint")}</p>}
         </>}
       </fieldset>
       <button type="button" className={s.action} data-testid="studio-editor-next" disabled={busy || panel === "templates" && !choice} onClick={advance}>
         {sub ? <Check size={18}/> : panel === "review" ? <Send size={18}/> : <ArrowRight size={18}/>}{action}
       </button>
     </section>
-    {cover && <ModalFrame open label={t("editCover")} onClose={()=>modal(false)}>
+    {cover && <ModalFrame open sheet label={t("editCover")} onClose={()=>modal(false)}>
       <ModalHeader title={t("editCover")} onClose={()=>modal(false)}/>
       <div className={s.dialog}><EventBannerUpload value={values.bannerUrl} onChange={url=>{
         form.setValue("bannerUrl",url ?? "",{shouldDirty:true});modal(false);

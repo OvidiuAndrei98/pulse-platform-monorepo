@@ -2,6 +2,31 @@ import type { components, paths } from "@packages/api-client/schema";
 
 export type StudioOperations = components["schemas"]["StudioOperations"];
 export const STUDIO_OPERATIONS_PATH = "/dashboard/events/{id}/operations" satisfies keyof paths;
+export const STUDIO_PRESENCE_PATH = "/dashboard/ticket-validation/events/{id}/presence" satisfies keyof paths;
+export type StudioStation = "entry" | "desk";
+
+/** Presence expires after 75 seconds on the server. No exit request that could
+ * mark a colleague offline while another device is still in use. */
+export function watchStudioStation(send: (signal: AbortSignal) => Promise<unknown>) {
+  const task = new AbortController();
+  async function refresh() {
+    try {
+      await send(task.signal);
+    } catch (error) {
+      const status = (error as {status?: number} | null)?.status;
+      if (status === 401 || status === 403 || status === 404) return;
+      // Connectivity failures do not interfere with a scan or handover.
+    }
+    if (!task.signal.aborted) timer = setTimeout(refresh, 30000);
+  }
+  // A phone can briefly mount the station twice while resolving its route.
+  // Ignore these transient mounts, including React's development effect replay.
+  let timer = setTimeout(refresh, 350);
+  return () => {
+    task.abort();
+    clearTimeout(timer);
+  };
+}
 
 export function studioOperationsPath(eventId: string) {
   return STUDIO_OPERATIONS_PATH.replace("{id}", encodeURIComponent(eventId));
@@ -42,3 +67,5 @@ export function studioScanChart(data: Pick<StudioOperations, "asOf" | "scans">) 
     bars: minutes.map((count, i) => ({ at: end - (minutes.length - i) * 60_000, count })),
   };
 }
+
+export { cloakroomMap, matchStored, matchEntries, scanTime, type EntryRow } from "./desktopOperations";

@@ -1,5 +1,30 @@
 import type { components, paths } from "@packages/api-client/schema";
+import { stripeAccess } from "../dashboard/financialStudio";
 
+export const ledgerSections = ["revenue", "invoices", "stripe", "refunds"] as const;
+export type LedgerSection = typeof ledgerSections[number];
+
+export function ledgerSection(view?: string | null): LedgerSection {
+  return ledgerSections.find(key => key === view) ?? "revenue";
+}
+
+export function desktopLedger(language: string) {
+  return language.startsWith("ro") ? {
+    event: "Eveniment", sold: "Vândute", all: "Toate", events: "Toate evenimentele", fee: "Comision SPOTTR",
+    gross: "Brut", grossRevenue: "Venit brut", before: "Înainte de comisioane",
+    balance: "Sold estimat", type: "Tip", status: "Stare", date: "Dată",
+    buyer: "Cumpărător", commission: "SPOTTR", promotion: "Promovare",
+    campaign: "Campanii", period: "Perioadă", placement: "Poziționare", search: "Factură, comandă sau eveniment",
+    password: "Parolă și acces", signedIn: "Conectat", searchCampaigns: "Caută campanii",
+  } : {
+    event: "Event", sold: "Sold", all: "All", events: "All events", fee: "Spottr fee",
+    gross: "Gross", grossRevenue: "Gross revenue", before: "Before fees",
+    balance: "Estimated balance", type: "Type", status: "Status", date: "Date",
+    buyer: "Buyer", commission: "Spottr", promotion: "Promotion",
+    campaign: "Campaigns", period: "Period", placement: "Placement", search: "Invoice, order or event",
+    password: "Password & access", signedIn: "Signed in", searchCampaigns: "Search campaigns",
+  };
+}
 type Schemas = components["schemas"];
 export type StudioDocument = Schemas["StudioDocument"];
 export type StudioDocumentQuery = Schemas["StudioDocumentQuery"];
@@ -225,4 +250,24 @@ export function refundLines(q: RefundQuote, ro: boolean, admin: boolean) {
         ]
       : []),
   ];
+}
+
+type StripeProfile = Pick<Schemas["OrganizerProfile"],
+  "companyName" | "verificationStatus" | "isVerified" | "stripeAccountId" | "stripeChargesEnabled" |
+  "stripePayoutsEnabled" | "stripeReconnectRequired" | "organizerAgreementVersion">;
+
+/** An account can exist before Stripe enables either capability. */
+export function studioStripeAccount(profile: StripeProfile | undefined, agreementVersion: string) {
+  const verified = !!profile?.isVerified && profile.verificationStatus === "approved";
+  const access = stripeAccess(profile);
+  const linked = access !== "setup";
+  const reconnect = linked && !!profile?.stripeReconnectRequired;
+  const accepted = profile?.organizerAgreementVersion === agreementVersion;
+  const active = accepted && access === "ready";
+  const status = !verified
+    ? profile?.verificationStatus === "pending" ? "pending" : profile?.verificationStatus === "rejected" ? "rejected" : "missing"
+    : !accepted ? "agreement" : reconnect ? "reconnect" : active ? "active" : linked ? "incomplete" : "connect";
+  // An existing account can still open its history while new sales are blocked.
+  const action = !verified ? "company" : !accepted ? "agreement" : active || reconnect ? "open" : linked ? "resume" : "connect";
+  return { verified, access, linked, reconnect, accepted, active, status, action, name: profile?.companyName?.trim() || undefined } as const;
 }

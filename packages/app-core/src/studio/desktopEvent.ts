@@ -1,0 +1,140 @@
+import { normalizeStudioSearch } from "./filters";
+
+export const eventSections = ["summary", "tickets", "guests", "lineup", "updates", "social"] as const;
+export type EventSection = (typeof eventSections)[number];
+
+export function compactTicketId(id: string) {
+  return id.length > 16 ? id.slice(0, 6) + "…" + id.slice(-8) : id;
+}
+
+export function availableSections(state: { internal: boolean; draft: boolean }) {
+  return eventSections.filter(
+    (section) =>
+      (state.internal || (section !== "tickets" && section !== "guests")) &&
+      (!state.draft || (section !== "social" && section !== "updates" && section !== "tickets")),
+  );
+}
+
+export type TeamRole = "entry" | "desk";
+export type Assignment = { id: string; name: string; role: TeamRole; supervisor?: boolean };
+export type TeamFilter = TeamRole | "both" | "all";
+
+export function teamPeople(rows: readonly Assignment[], filter: TeamFilter, query: string) {
+  // Scanner and cloakroom both return the account id. Never merge by display name.
+  const people = new Map<string, { id: string; name: string; assignments: Assignment[] }>();
+  for (const assignment of rows) {
+    const { id, name } = assignment;
+    const person = people.get(id) ?? { id, name, assignments: [] as Assignment[] };
+    if (!person.assignments.some((item) => item.role === assignment.role)) person.assignments.push(assignment);
+    people.set(id, person);
+  }
+  const q = normalizeStudioSearch(query);
+  return [...people.values()].filter(
+    ({ assignments }) =>
+      (filter === "all" ||
+        (filter === "both" ? assignments.length === 2 : assignments.some((item) => item.role === filter))) &&
+      (!q || assignments.some((item) => normalizeStudioSearch(item.name).includes(q))),
+  );
+}
+
+export function desktopCopy(ro: boolean) {
+  return ro
+    ? {
+        summary: "Rezumat",
+        tickets: "Bilete",
+        guests: "Invitații și coduri",
+        lineup: "Lineup",
+        updates: "Actualizări",
+        social: "Impact social",
+        events: "Evenimente",
+        venue: "La eveniment",
+        before: "Înainte de deschidere",
+        details: "Detalii eveniment",
+        gate: "Acces temporar",
+        live: "Live acum",
+        runningOrder: "Program",
+        editLineup: "Editează lineup",
+        noLineup: "Nu ai adăugat artiști.",
+        search: "Caută după nume sau ID",
+        ticket: "ID bilet",
+        guest: "Participant",
+        type: "Tip bilet",
+        ticketTypes: "Tipuri de bilete",
+        price: "Preț",
+        sold: "Vândute",
+        list: "Lista biletelor",
+        checked: "Validat",
+        unused: "Neutilizat",
+        status: "Stare",
+        station: "Post",
+        team: "Echipă",
+        both: "Ambele",
+        role: "Acces",
+        teammate: "Membru",
+        roles: "Toate rolurile",
+        teamSearch: "Caută în echipă",
+        assigned: "Alocați",
+        eventAccess: "Acces la eveniment",
+        noResults: "Niciun rezultat",
+        more: "Mai multe acțiuni",
+        cancel: "Anulează",
+        discard: "Renunți la modificările nesalvate?",
+        apply: "Aplică",
+        reset: "Resetează",
+        attribution: "Atribuire",
+        included: "Inclus în venitul din bilete",
+        primary: "Plată bilet",
+        partial: "Accesul la scanare a fost acordat. Încearcă din nou doar pentru garderobă.",
+        noStatus: "Starea online nu este disponibilă",
+        noDetails: "Date indisponibile",
+      }
+    : {
+        summary: "Summary",
+        tickets: "Tickets",
+        guests: "Guests & codes",
+        lineup: "Lineup",
+        updates: "Updates",
+        social: "Social impact",
+        events: "Events",
+        venue: "At the venue",
+        before: "Before doors open",
+        details: "Event details",
+        gate: "Gate link",
+        live: "Live now",
+        runningOrder: "Running order",
+        editLineup: "Edit lineup",
+        noLineup: "No artists added yet.",
+        search: "Search name or ticket ID",
+        ticket: "Ticket ID",
+        guest: "Guest",
+        type: "Ticket type",
+        ticketTypes: "Ticket types",
+        price: "Price",
+        sold: "Sold",
+        list: "Ticket list",
+        checked: "Checked in",
+        unused: "Not used",
+        status: "Status",
+        station: "Station",
+        team: "Team",
+        both: "Both",
+        role: "Access",
+        teammate: "Teammate",
+        roles: "All roles",
+        teamSearch: "Search team",
+        assigned: "Assigned",
+        eventAccess: "Event access",
+        noResults: "No results",
+        more: "More actions",
+        cancel: "Cancel",
+        discard: "Discard unsaved changes?",
+        apply: "Apply",
+        reset: "Reset",
+        attribution: "Attribution",
+        included: "Included in ticket revenue",
+        primary: "Paid ticket",
+        partial: "Ticket scan access was granted. Retry only the cloakroom assignment.",
+        noStatus: "Online status not available",
+        noDetails: "Data unavailable",
+      };
+}

@@ -1,10 +1,12 @@
-import React, { useState, useRef } from "react";
+import React, { useLayoutEffect, useState, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, View, Keyboard, type ScrollViewInstance } from "react-native";
 import {
+  CalendarClock,
   CalendarDays,
   ChevronRight,
   PanelsTopLeft,
   GalleryHorizontalEnd,
+  History,
   Plus,
   ChevronLeft,
   RotateCcw,
@@ -39,10 +41,15 @@ import {
   type Plan,
 } from "../dashboard/data";
 import { useStudioBack, StudioBackBoundary } from "../dashboard/StudioBack";
+import { desktopLedger } from "@packages/app-core/studio/finance";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { LedgerRow, d, ledgerInset } from "./DesktopLedger";
+import { StudioPicker } from "./StudioPicker";
 import { StudioSearch, StudioFilters, StudioFilterChips } from "./StudioFilters";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
-import { HubNavigation } from "./FlowHub";
+import { useRailLock } from "./StudioRail";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { StudioPages, type PageActions } from "./StudioPages";
 
 type Screen =
   | { page: "overview" | "insights" | "picker" }
@@ -51,13 +58,14 @@ type Screen =
   | { page: "checkout"; id: string; plan: Plan }
   | { page: "receipt"; campaign: string };
 type Props = {
+  returnCampaignId?: string;
+  receiptId?: string;
+  onReceipt?(id: string): void;
   active: boolean;
   events: DashboardEvent[];
   eventId?: string;
   exit(): void;
   dock?: React.ReactNode;
-  onOverview(): void;
-  open(page: "promotions" | "profile" | "finance" | "invoicing" | "purchases"): void;
 };
 const placements = ["home_banner", "feed"] as const;
 const statuses = ["active", "scheduled", "pending_payment", "completed", "cancelled"] as const;
@@ -65,6 +73,7 @@ function Cover({
   event,
   title,
   short,
+  period,
   top,
   bottom,
   hero = false,
@@ -73,6 +82,7 @@ function Cover({
   event?: DashboardEvent;
   title: string;
   short?: boolean;
+  period?: boolean;
   top: React.ReactNode;
   bottom: React.ReactNode;
 }) {
@@ -98,6 +108,7 @@ function Cover({
                   ? 175
                   : 206,
         },
+        period && { minHeight: wide ? 148 : 172, gap: 12 },
       ]}
     >
       <EventImage uri={event?.bannerUrl} fadeIn={false} style={StyleSheet.absoluteFill} />
@@ -110,10 +121,10 @@ function Cover({
     </View>
   );
 }
-function Results({ rows, plain }: { rows: Campaign[]; plain?: boolean }) {
+function Results({ rows, plain, ledger }: { rows: Campaign[]; plain?: boolean; ledger?: boolean }) {
   const { t, language } = useFlowText();
   const { impressions, clicks, ctr } = studioCampaigns(rows);
-  const { wide } = useFlowLayout(),
+  const { wide, width } = useFlowLayout(),
     vertical = wide && plain;
   const vals = [
     [t("advViews"), impressions],
@@ -143,48 +154,61 @@ function Results({ rows, plain }: { rows: Campaign[]; plain?: boolean }) {
           key={label}
           style={{
             flexShrink: 1,
+            flex: ledger ? 1 : undefined,
             gap: 5,
-            alignItems: vertical
+            alignItems: ledger ? "flex-start" : vertical
               ? "flex-start"
               : !plain || i === 1
                 ? "center"
                 : i === 2
                   ? "flex-end"
                   : "flex-start",
-            flexDirection: plain ? "column" : "column-reverse",
+            flexDirection: ledger || plain ? "column" : "column-reverse",
           }}
         >
           <Text style={s.note}>{label}</Text>
-          <Text style={[s.name, { fontSize: wide ? 30 : 22, fontVariant: ["tabular-nums"] }]}>{value}</Text>
+          <Text style={[s.name, { fontSize: ledger ? width < 980 ? 18 : 24 : wide ? 30 : 22, fontVariant: ["tabular-nums"] }]}>{value}</Text>
         </View>
       ))}
     </View>
   );
 }
-export function FlowPromotions({ active, events, eventId, exit, dock, onOverview, open }: Props) {
+export function FlowPromotions(props: Props) {
+  const { eventId } = props;
+  const receipt = props.returnCampaignId ?? props.receiptId;
+  const initial: Screen = receipt ? { page: "receipt", campaign: receipt } :
+    eventId ? { page: "placement", id: eventId } : { page: "overview" };
+  return <StudioPages<Screen> initial={initial} exit={props.exit}>
+    {pages => <PromotionPage {...props} pages={pages} active={props.active && pages.focused} />}
+  </StudioPages>;
+}
+
+function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, pages, dock }: Props & { pages: PageActions<Screen> }) {
   const { user } = useAuth("account"),
     { t, language } = useFlowText(),
     { copy } = usePreferences("copy");
   const { desktop, width, wide, top, pad, bottom, inset, height } = useFlowLayout();
-  const [stack, setStack] = useState<Screen[]>(() => [
-    eventId ? { page: "placement", id: eventId } : { page: "overview" },
-  ]);
-  const screen = stack[stack.length - 1]!,
-    page = screen.page;
+  const screen = pages.current, page = screen.page;
+  const expandedLayout = useStudioDesktop();
   const [search, query] = useState(""),
     [eventSearch, find] = useState("");
   const [values, apply] = useState<StudioFilterValues>({});
   const list = useRef<ScrollViewInstance>(null);
-  const [offsets] = useState(() => new Map<string, number>());
+  const [receiptTitle, setReceiptTitle] = useState<string>();
+  const showingReceipt = receiptTitle !== undefined;
+  // Checkout and its receipt share a route to preserve the operation and Back target.
+  useLayoutEffect(() => {
+    if (showingReceipt) list.current?.scrollTo({ y: 0, animated: false });
+  }, [showingReceipt]);
   const push = (next: Screen) => {
     Keyboard.dismiss();
-    setStack((prev) => [...prev, next]);
+    pages.push(next);
   };
-  const boundary = useStudioBack(active, () => {
+  const back = () => {
     Keyboard.dismiss();
-    if (stack.length === 1) return exit();
-    setStack((prev) => prev.slice(0, -1));
-  });
+    pages.back();
+  };
+  const boundary = useStudioBack(active, back);
   const now = useEventClock(),
     labels = studioCopy(language);
   const locale = language === "ro" ? "ro-RO" : "en-GB";
@@ -195,13 +219,18 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
       month: "short",
     });
   const windowLabel = (start: string, end: string) => {
-    const a = day(start),
-      b = day(end);
-    return a === b ? a : a + " – " + b;
+    if (start === end) return day(start);
+    // The catalog uses Bucharest calendar days. Leave timestamp-based campaign
+    // periods to the timezone-aware formatter, including month boundaries.
+    if (start.length === 10 && end.length === 10 && start.slice(0,7) === end.slice(0,7))
+      return Number(start.slice(-2)) + "–" + day(end);
+    const first = day(start), last = day(end);
+    return first === last ? first : first + " – " + last;
   };
   const label = (p: Plan["placement"]) => t(p === "home_banner" ? "advBanner" : "advStandard");
   const summary = page === "overview" || page === "insights";
   const payment = page === "checkout" || page === "receipt";
+  useRailLock(active && payment && (!expandedLayout || page === "checkout" || !!returnCampaignId));
   const campaigns = useDashboardQuery<Campaign[] | null>("/dashboard/promotions", active && summary);
   const catalog = useDashboardQuery<Plan[] | null>(
     "/dashboard/promotions/plans",
@@ -216,6 +245,7 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
   const plans = catalog.data ?? [];
   const edition = "id" in screen ? events.find((item) => item.id === screen.id) : undefined;
   const issue = studioPromotionEligibility(edition, plans, now);
+  const noPeriod = !expandedLayout && page === "placement" && !source.isError && issue === "tooShort";
   const eligible = events.filter(
     (e) =>
       !studioPromotionEligibility(e, plans, now) &&
@@ -226,10 +256,10 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
   const results = (filters: StudioFilterValues) =>
     studioCampaigns(campaigns.data ?? [], {
       now,
-      search: page === "overview" ? "" : search,
+      search: page === "overview" && !expandedLayout ? "" : search,
       status: filters.status as CampaignFilter,
     });
-  const { rows, active: live, next, counts } = results(page === "overview" ? {} : values);
+  const { rows, active: live, next, counts } = results(page === "overview" && !expandedLayout ? {} : values);
   const reset = () => list.current?.scrollTo({ y: 0, animated: false });
   const selection = {
     values,
@@ -271,7 +301,10 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
             : page === "picker"
               ? labels.create
               : "";
-  const see = (campaign: Campaign) => push({ page: "receipt", campaign: campaign.id });
+  const see = (campaign: Campaign) => {
+    if (expandedLayout && onReceipt) onReceipt(campaign.id);
+    else push({ page: "receipt", campaign: campaign.id });
+  };
   const campaignCard = (campaign: Campaign, compact = false) => {
     const days = studioCampaignDays(campaign, now),
       n = days.findIndex((d) => d.state === "current") + 1;
@@ -346,18 +379,23 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
     );
   };
   function eventPoster(event: DashboardEvent, preview = false) {
+    const placement = screen.page === "period" ? label(screen.placement) : "";
     return (
       <Cover
         event={event}
         title={event.title}
+        period={!!placement}
         top={
-          <Text style={s.caption}>
-            {preview ? t("advPreview") : t(Date.parse(event.startTime) <= now ? "advLive" : "advFuture")}
-          </Text>
+          <View style={s.badge}>
+            <Text style={s.caption}>
+              {preview ? t(noPeriod ? "advHomePreview" : "advPreview") : t(Date.parse(event.startTime) <= now ? "advLive" : "advFuture")}
+            </Text>
+          </View>
         }
         bottom={
           <Text style={s.caption}>
-            {[day(event.startTime), event.locationName, event.city].filter(Boolean).join("   ·   ")}
+            {(placement ? [event.city, placement] : [day(event.startTime), !noPeriod && event.locationName, event.city])
+              .filter(Boolean).join("   ·   ")}
           </Text>
         }
       />
@@ -367,7 +405,7 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
     screen.page === "period" && screen.placement === "home_banner" ? "feed" : "home_banner";
   const switchPlacement = () => {
     if (screen.page === "period")
-      setStack((prev) => [...prev.slice(0, -1), { ...screen, placement: otherPlacement }]);
+      pages.replace({ ...screen, placement: otherPlacement });
   };
   const footer = summary
     ? ([
@@ -381,17 +419,18 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
     : page === "placement"
       ? ([
           CalendarDays,
-          t("advChange"),
+          t(noPeriod ? "advChooseOther" : "advChange"),
           () => {
-            if (stack.at(-2)?.page === "picker") return boundary.back();
+            if (pages.parent?.page === "picker") return boundary.back();
             find("");
             push({ page: "picker" });
           },
         ] as const)
       : page === "picker"
-        ? ([ChevronLeft, t(stack.length > 2 || eventId ? "goBack" : "advReturn"), boundary.back] as const)
-        : screen.page === "period" && plans.some((p) => p.placement === otherPlacement)
-          ? ([RotateCcw, t("advSwitch", { type: label(otherPlacement) }), switchPlacement] as const)
+        ? ([ChevronLeft, t(pages.depth > 2 || eventId ? "goBack" : "advReturn"), boundary.back] as const)
+        : screen.page === "period" && edition && !issue && plans.some((p) =>
+          p.placement === otherPlacement && promotionDates(p, edition.endTime, new Date(now)).length)
+          ? ([RotateCcw, t("advSwitchTo", { type: label(otherPlacement) }), switchPlacement] as const)
           : null;
   const FooterIcon = footer?.[0];
 
@@ -403,10 +442,20 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
           initialEventId={screen.page === "checkout" ? screen.id : undefined}
           studioOffer={screen.page === "checkout" ? screen.plan : undefined}
           studioReceiptId={screen.page === "receipt" ? screen.campaign : undefined}
-          onExitCreate={() => {
-            if (stack.length === 1) exit();
-            else setStack((prev) => prev.slice(0, -1));
-          }}
+          desktopReceipt={expandedLayout && page === "receipt"}
+          onReceiptTitle={setReceiptTitle}
+          studioPreview={(event, plan, date) => (
+            <Cover event={event} title={event.title} short
+              top={<Text style={s.caption}>{copy(plan.placement === "home_banner" ? "promotions.bannerName" : "promotions.feedName")} · {copy("promotions.plans." + plan.id + ".name")}</Text>}
+              bottom={<>
+                <Text style={[s.caption, { flex: 1 }]}>
+                  {date && windowLabel(date, shiftCalendarDay(date, plan.days - 1)) + " · " + t("advZone")}
+                </Text>
+                <Text style={s.label}>{copy("promotions.amount", { amount: plan.amountRon })}</Text>
+              </>} />
+          )}
+          returnCampaignId={returnCampaignId}
+          onExitCreate={back}
           profile={profile.isError ? undefined : profile.data}
           profileLoading={profile.isPending}
           profileError={profile.isError}
@@ -480,10 +529,9 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
               testID={"flow-adv-edition-" + item.id}
               onPress={() => {
                 Keyboard.dismiss();
-                setStack((prev) => [
-                  ...prev.slice(0, prev.at(-2)?.page === "placement" ? -2 : prev.length),
-                  { page: "placement", id: item.id },
-                ]);
+                const next: Screen = { page: "placement", id: item.id };
+                if (pages.parent?.page === "placement") pages.replace(next, "parent");
+                else pages.push(next);
               }}
             >
               {eventPoster(item)}
@@ -495,6 +543,19 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
           <Text style={s.note}>{t("advHelp")}</Text>
         </>
       );
+    if (noPeriod && edition) return (
+      <>
+        {eventPoster(edition, true)}
+        <View accessibilityRole="alert" style={s.notice} testID="flow-adv-no-period">
+          <CalendarClock color="#ffbf78" size={21} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <Text style={s.label}>{t("advNoPeriod")}</Text>
+            <Text style={[s.note, { color: "#d5cfd3", lineHeight: 17 }]}>{t("advNoPeriodHint")}</Text>
+          </View>
+        </View>
+        <Text style={s.note}>{t("advPrevious")}</Text>
+      </>
+    );
     if (!edition || issue)
       return (
         <Text accessibilityRole="alert" style={s.note}>
@@ -553,7 +614,7 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
       return (
         <>
           {eventPoster(edition, true)}
-          <Text style={s.name}>{t("advChoose")}</Text>
+          <Text style={[s.name, { marginTop: wide ? 0 : 10 }]}>{t("advChoose")}</Text>
           <View style={{ gap: 10 }}>
             {offers.map((p) => {
               const first = promotionDates(p, edition.endTime, new Date(now))[0];
@@ -565,7 +626,7 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
                   disabled={!first}
                   accessibilityState={{ disabled: !first }}
                   onPress={() => push({ page: "checkout", id: edition.id, plan: p })}
-                  style={[s.line, s.option, s.menu, { opacity: first ? 1 : 0.6 }]}
+                  style={[s.line, s.option, s.menu, wide && { minHeight: 76, paddingVertical: 12 }, { opacity: first ? 1 : 0.6 }]}
                 >
                   <CalendarDays color={c.pink} size={20} />
                   <View style={{ flex: 1, gap: 5 }}>
@@ -591,6 +652,95 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
     }
     return null;
   }
+  if (expandedLayout && summary) {
+    const words = desktopLedger(language);
+    const all = studioCampaigns(campaigns.data ?? [], { now });
+    const featured = all.active[0] ?? all.next;
+    const days = featured ? studioCampaignDays(featured, now) : [];
+    const day = days.findIndex(entry => entry.state === "current") + 1;
+    const banners = new Map(events.map(item => [item.id, item.bannerUrl]));
+    const accent = (status: Campaign["status"]) => status === "active" ? "#50edcb" :
+      status === "pending_payment" || status === "scheduled" ? "#FFD080" : c.muted;
+    const compact = width < 1050;
+    return <StudioBackBoundary {...boundary} enabled={active}>
+      <View style={{ flex:1, backgroundColor:c.bg }} testID={"flow-adv-" + page}>
+        <ScrollView ref={list} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal:ledgerInset(width,pad), paddingTop:Math.max(23, top-11), paddingBottom:bottom+12 }}>
+          <View style={d.head}>
+            <Text style={d.title} accessibilityRole="header">{t("hub.promotions")}</Text>
+            <Pressable testID="flow-adv-action" accessibilityRole="button"
+              onPress={() => { find(""); push({page:"picker"}); }} style={[d.line,d.action]}>
+              <Plus color={c.ink} size={17} /><Text style={d.strong}>{t("mNewPromo")}</Text>
+            </Pressable>
+          </View>
+          {source.isPending || source.isError ? body() : <>
+            {featured && <Pressable accessibilityRole="button" onPress={() => see(featured)} testID="flow-campaign-feature"
+              style={{ flexDirection:"row", gap:compact ? 12 : 20 }}>
+              <View style={[d.float,d.panel,{overflow:"hidden"}]}>
+                <EventImage style={StyleSheet.absoluteFill} fadeIn={false} uri={banners.get(featured.eventId)} fallback="neutral" />
+              </View>
+              <View style={[d.float,d.panel,{padding:compact ? 14 : 23,gap:16,minHeight:Math.max(245,Math.min(360,width*.219))}]}>
+                <View style={[d.line,{flexWrap:"wrap"}]}>
+                  <View style={[s.dot,{backgroundColor:accent(featured.status)}]} />
+                  <Text style={[d.caption,d.float,{color:accent(featured.status)}]}>{copy("promotions.status." + featured.status)}</Text>
+                  <Text style={d.caption}>{label(featured.placement)}</Text>
+                </View>
+                <Text style={[d.title,{fontSize:compact ? 22 : 28}]}>{featured.eventTitle}</Text>
+                <View style={[d.line,{justifyContent:"space-between",flexWrap:"wrap"}]}>
+                  <Text style={d.caption}>{campaignPeriod(featured,locale)}</Text>
+                  {day > 0 && <Text style={d.caption}>{t("advDay",{day,total:days.length})}</Text>}
+                </View>
+                <View style={[d.line,{gap:6}]}>
+                  {days.map(entry => <View key={entry.date} style={{flex:1,height:5,borderRadius:4,backgroundColor:entry.state === "upcoming" ? "#3A3A43" : c.pink}} />)}
+                </View>
+                <View style={{flex:1}} />
+                <Results rows={[featured]} ledger />
+              </View>
+            </Pressable>}
+            <View style={d.toolbar}>
+              <Text style={d.heading} accessibilityRole="header">{words.campaign}</Text>
+              <View style={[d.line,{flexWrap:"wrap"}]}>
+                <View style={{width:240,flexDirection:"row"}}>
+                  <StudioSearch query={search} placeholder={words.searchCampaigns} onQueryChange={query} />
+                </View>
+                <View style={{width:182}}>
+                  <StudioPicker testID="flow-campaign-status" label={t("advState")} hideLabel placeholder={t("advState")}
+                    options={[{ value:"all", label:t("advHistory") + " (" + counts.all + ")" },...(selection.groups[0]?.options ?? [])]}
+                    value={values.status || "all"} onChange={value => apply(value === "all" ? {} : {status:value})} />
+                </View>
+              </View>
+            </View>
+            {rows.length ? <>
+              <View style={[d.table,d.panel]}>
+                <LedgerRow kind="campaigns" cells={[words.event,words.placement,words.period,words.status]} />
+                {rows.map(item => <LedgerRow key={item.id} kind="campaigns" testID="flow-adv-campaign"
+                  onPress={() => see(item)} color={accent(item.status)} cells={[
+                    <View key="event" style={d.line}>
+                      <EventImage style={d.photo} uri={banners.get(item.eventId)} fallback="neutral" fadeIn={false} />
+                      <Text style={[d.strong,d.float]}>{item.eventTitle}</Text>
+                    </View>,label(item.placement),campaignPeriod(item,locale),copy("promotions.status." + item.status),
+                  ]} />)}
+              </View>
+              <View style={d.toolbar}><Text style={d.heading}>{t("advInsights")}</Text></View>
+              <View style={[d.panel,{paddingHorizontal:21}]}><Results rows={rows} ledger /></View>
+            </> : <Text style={d.cell}>{search || values.status ? labels.noMatch : t("advEmpty")}</Text>}
+          </>}
+        </ScrollView>
+      </View>
+    </StudioBackBoundary>;
+  }
+  if (expandedLayout && page === "receipt") {
+    return <StudioBackBoundary {...boundary} enabled={active}>
+      <ScrollView ref={list} testID="flow-adv-receipt" style={{ flex: 1, backgroundColor: c.bg }}
+        contentContainerStyle={{ paddingHorizontal: ledgerInset(width, pad), paddingTop: Math.max(23, top - 11), paddingBottom: bottom + 12 }}>
+        {(!showingReceipt || returnCampaignId) && <View style={[d.line, { marginBottom: 16 }]}>
+          <FlowBack onPress={boundary.back} />
+          <Text style={d.heading} accessibilityLiveRegion="polite">{receiptTitle ?? titles[page]}</Text>
+        </View>}
+        {body()}
+      </ScrollView>
+    </StudioBackBoundary>;
+  }
   const foot = wide ? bottom : inset;
   return (
     <StudioBackBoundary {...boundary} enabled={active}>
@@ -605,35 +755,17 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
             gap: desktop ? 37 : 26,
           }}
         >
-          {wide && (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              style={{ width: Math.min(desktop ? 378 : 328, width * 0.31), flexGrow: 0 }}
-              contentContainerStyle={{ minHeight: height - top - foot }}
-            >
-              <HubNavigation
-                disabled={payment}
-                current="promotions"
-                account={user?.username || t("account")}
-                open={(page) => {
-                  if (payment) return;
-                  if (page === "promotions") setStack([{ page: "overview" }]);
-                  else open(page);
-                }}
-                overview={payment ? boundary.back : onOverview}
-                close={boundary.back}
-              />
-            </ScrollView>
-          )}
           <View style={{ flex: 1, minWidth: 0, gap: 12 }}>
             <View style={[s.line, { minHeight: wide ? 78 : 60 }]}>
-              {!wide && <FlowBack onPress={boundary.back} />}
+              {(!wide || page !== "overview") && <FlowBack onPress={boundary.back} />}
               <View style={{ flex: 1, gap: 4 }}>
                 <Text
+                  testID="flow-adv-title"
                   accessibilityRole="header"
+                  accessibilityLiveRegion="polite"
                   style={[s.name, { fontSize: desktop ? 37 : wide ? 33 : width < 360 ? 20 : 23 }]}
                 >
-                  {titles[page]}
+                  {receiptTitle ?? titles[page]}
                 </Text>
                 {!!subtitle && <Text style={s.note}>{subtitle}</Text>}
               </View>
@@ -679,9 +811,6 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
             <ScrollView
               key={page}
               ref={list}
-              contentOffset={{ x: 0, y: offsets.get(page) ?? 0 }}
-              onScroll={(e) => offsets.set(page, e.nativeEvent.contentOffset.y)}
-              scrollEventThrottle={100}
               keyboardShouldPersistTaps="handled"
               automaticallyAdjustKeyboardInsets
               showsVerticalScrollIndicator={false}
@@ -690,6 +819,13 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
             >
               {body()}
             </ScrollView>
+            {noPeriod && (
+              <Pressable accessibilityRole="button" testID="flow-adv-history" style={[s.line, s.history]}
+                onPress={() => push({ page: "insights" })}>
+                <History color={c.ink} size={19} />
+                <Text style={s.label}>{t("advCampaignHistory")}</Text>
+              </Pressable>
+            )}
             {footer && FooterIcon && (
               <Pressable
                 accessibilityRole="button"
@@ -703,7 +839,7 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
                     minHeight: wide ? 59 : 53,
                     borderRadius: 99,
                     padding: 10,
-                    backgroundColor: summary ? c.pink : "#242428",
+                    backgroundColor: summary || noPeriod ? c.pink : "#242428",
                   },
                 ]}
               >
@@ -719,6 +855,9 @@ export function FlowPromotions({ active, events, eventId, exit, dock, onOverview
   );
 }
 const s = StyleSheet.create({
+  notice: { flexDirection: "row", gap: 14, minHeight: 166, padding: 16, marginTop: 35, marginBottom: 16,
+    borderRadius: 18, borderWidth: 1, borderColor: "#fbfbfc0f", backgroundColor: "#261f19" },
+  history: { justifyContent: "center", minHeight: 54, borderRadius: 99, padding: 10, backgroundColor: "#242428" },
   poster: {
     borderRadius: 22,
     borderCurve: "continuous",
@@ -728,6 +867,7 @@ const s = StyleSheet.create({
     padding: 16,
   },
   line: { flexDirection: "row", alignItems: "center", gap: 9 },
+  badge: { borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: "#070709b8", borderWidth: 1, borderColor: "#ffffff22" },
   menu: { borderRadius: 18, borderCurve: "continuous", backgroundColor: c.panel, overflow: "hidden" },
   option: { paddingHorizontal: 16, paddingVertical: 18, minHeight: 88, borderColor: c.line },
   name: { fontWeight: "700", color: c.ink, fontSize: 18, letterSpacing: -0.6 },

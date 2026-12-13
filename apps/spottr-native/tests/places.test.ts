@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHttp } from "../src/data/http";
-import { createPlaceSearch, createPlacesApi, parsePredictions, parseVenue, type PlacePrediction, type Venue } from "../src/dashboard/places";
+import { createPlaceSearch, parsePredictions, parseVenue, type PlacePrediction, type Venue } from "@packages/app-core/events/places";
+import { createPlacesApi } from "../src/dashboard/places";
 import { emptyEvent, eventErrors } from "../src/dashboard/data";
 
 const session = "00000000-0000-4000-8000-000000000001";
@@ -74,6 +75,22 @@ test("failed searches settle loading and support retry; unmount aborts pending r
   search.change("Club"); await sleep(); assert.equal(search.getState().error, true); assert.equal(search.getState().loading, false);
   fails = false; search.retry(); await sleep(); assert.equal(calls, 2);
   search.dispose(); pending.resolve([prediction]); await sleep(); assert.deepEqual(search.getState().predictions, []);
+});
+test("a session creation failure ends loading and a retry starts a fresh search", async () => {
+  let first = true;
+  const search = createPlaceSearch({
+    api: { search: async () => [prediction], details: async () => venue },
+    nonce: () => { if (first) { first = false; throw new Error("Session unavailable"); } return session; },
+    language: "ro", onState: () => {}, onSelect: () => {}, delay: 0,
+  });
+  search.change("Club");
+  await sleep();
+  assert.equal(search.getState().loading, false);
+  assert.equal(search.getState().error, true);
+  search.retry();
+  await sleep();
+  assert.deepEqual(search.getState().predictions, [prediction]);
+  search.dispose();
 });
 test("create-event cannot silently submit text-only venue with stale or default zero coordinates", () => {
   const draft = { ...emptyEvent(), title: "Party", description: "Description", category: "TECHNO", city: "Bucuresti", locationName: "Typed club", vibe: "Energetic", latitude: 44, longitude: 26, startTime: "2099-01-01T20:00", endTime: "2099-01-02T08:00", vatPercentage: 21 as const };

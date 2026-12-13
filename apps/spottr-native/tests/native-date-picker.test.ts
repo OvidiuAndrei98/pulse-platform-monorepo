@@ -115,7 +115,7 @@ test('iOS event fields keep separate local date/time parts inside a fixed, non-s
     '../ui/AccentPressable': { AccentPressable: 'AccentPressable' }, '../ui/GlassSurface': { GlassSurface: 'GlassSurface', supportsLiquidGlass: true },
     '../ui/GlassButtonGroup': { GlassButtonGroup: 'GlassButtonGroup' }, '../ui/FormInput': { FormInput: 'TextInput' }, '../ui/Text': { Text: 'Text' },
     '../ui/theme': { colors: { accent: '#ff0044', text: '#ffffff', muted: '#999999' } },
-    './common': { dColors: { text: '#fff' } }, './EditorControls': { e: { text: {}, error: {} } },
+    './common': { dColors: { text: '#fff' } }, '../studio/editorStyles': { e: { text: {}, error: {} } },
     './NativeDateTimePicker': { NativeDateTimePicker: 'NativePicker', useNativeDateTimePicker: () => ({ available: true, openAndroid: () => false }) },
   }).load(path.resolve(__dirname, '../src/dashboard/DateTimeField.tsx'));
   const changes: string[] = [];

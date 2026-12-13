@@ -452,10 +452,11 @@ type EventSafetyMessages struct {
 }
 
 type EventScanRejections struct {
-	EventID       pgtype.UUID        `json:"event_id"`
-	RecordedSince pgtype.Timestamptz `json:"recorded_since"`
-	Duplicates    int64              `json:"duplicates"`
-	Refusals      int64              `json:"refusals"`
+	EventID        pgtype.UUID        `json:"event_id"`
+	RecordedSince  pgtype.Timestamptz `json:"recorded_since"`
+	Duplicates     int64              `json:"duplicates"`
+	Refusals       int64              `json:"refusals"`
+	BreakdownSince pgtype.Timestamptz `json:"breakdown_since"`
 }
 
 type EventScannerAccess struct {
@@ -1198,6 +1199,21 @@ type StripeRefundObservations struct {
 	AmountBani int64              `json:"amount_bani"`
 	Status     string             `json:"status"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
+type StudioGateRejections struct {
+	EventID    pgtype.UUID        `json:"event_id"`
+	GateID     string             `json:"gate_id"`
+	Bucket     pgtype.Timestamptz `json:"bucket"`
+	Duplicates int64              `json:"duplicates"`
+	Refusals   int64              `json:"refusals"`
+}
+
+type StudioStaffPresence struct {
+	EventID    pgtype.UUID        `json:"event_id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	Station    string             `json:"station"`
+	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
 }
 
 type TicketEntryCodes struct {

@@ -1,6 +1,5 @@
-import { useReducedMotionPreference } from "../ui/useReducedMotionPreference";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { FlowPurchases } from "./FlowPurchases";
 import { FlowProfile } from "./FlowProfile";
 import { FlowInvoicing } from "./FlowInvoicing";
@@ -19,7 +18,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { studioHome, type StudioFlowTab } from "@packages/app-core/studio/flow";
 import { useOperations, accessLost } from "./useOperations";
-import { FlowHub } from "./FlowHub";
 import { useAuth } from "../auth/AuthProvider";
 import { dashboardApi } from "../dashboard/common";
 import { useDashboardPolling } from "../dashboard/useDashboardPolling";
@@ -35,62 +33,96 @@ import { FlowDock, useFlowText } from "./FlowControls";
 import { FlowHome, EditionPicker, type FlowTarget } from "./FlowHome";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
-import { DashboardScreen } from "../dashboard/DashboardScreen";
-import type { StudioPage } from "../dashboard/studioNavigation";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { StudioStack, type Detail, type StudioScene } from "./StudioStack";
+import { RailLock, StudioRail, type RailTarget } from "./StudioRail";
+import { StudioPicker } from "./StudioPicker";
+import { StudioService } from "./StudioService";
+import type { StudioSection } from "./studioEntry";
 
-type FlowProps = { initialEventId?: string; initialFilter?: string; close: () => void; admin?: () => void };
-type Destination = StudioPage | "stripe" | "documents" | "manage" | "scans" | "social" | "offline" | "team";
-type Detail = {
-  page: Destination;
-  template?: boolean;
-  initialStep?: "details" | "tickets" | "lineup";
-  id?: string;
-  collection?: "buyer" | "commission" | "promotion";
-  parent?: Detail;
+type FlowProps = {
+  initialSection?: StudioSection;
+  campaignId?: string;
+  returning?: boolean;
+  initialEventId?: string;
+  initialFilter?: string;
+  close: () => void;
+  admin?: () => void;
+};
+type Destination = Detail["page"];
+
+function entry(section: FlowProps["initialSection"], id?: string): { tab: StudioFlowTab; detail?: Detail } {
+  if (!section || section === "overview") return { tab: "home" };
+  if (section === "profile") return { tab: "studio" };
+  if (section === "events" || section === "studio") return { tab: section };
+  if (section === "template") return { tab: "events", detail: { page: "new", id, template: true } };
+  if (section === "method") return id ? { tab: "events", detail: { page: "social", id, method: true } } : { tab: "events" };
+  if (!id && ["scanner", "offline", "wardrobe", "team", "event", "manage", "edit", "social", "scans"].includes(section))
+    return { tab: "events" };
+  const eventPage = section === "event" || section === "edit" || section === "new";
+  return { tab: eventPage ? "events" : "studio", detail: { page: section, id: section === "new" ? undefined : id } };
+}
+
+export function StudioFlow(props: FlowProps) {
+  const desktop = useStudioDesktop();
+  const [start] = useState(() => {
+    const route = entry(props.initialSection, props.initialEventId);
+    if (desktop && Platform.OS === "web" && route.detail) {
+      const params = new URLSearchParams(window.location.search);
+      route.detail.section = params.get(route.detail.page === "finance" ? "view" : "section") || undefined;
+      if (route.detail.page === "promotions" && !props.campaignId) {
+        route.detail.receipt = params.get("receipt") || undefined;
+      }
+      const collection = params.get("collection");
+      if (route.detail.page === "documents" && (collection === "buyer" || collection === "commission" || collection === "promotion")) {
+        route.detail.collection = collection;
+      }
+      const step = params.get("step");
+      if (route.detail.page === "edit" && (step === "lineup" || step === "tickets" || step === "details")) {
+        route.detail.initialStep = step;
+      }
+    }
+    return route;
+  });
+  const [tab, setTab] = useState<StudioFlowTab>(start.tab);
+  const [picked, pick] = useState(props.initialEventId);
+  const [loaded, fontError] = useFonts({ Anton: require("../../assets/Anton-Regular.ttf") });
+  if (!loaded && !fontError) return <Loading />;
+  return (
+    <StudioStack initial={start.detail} tab={tab} selectTab={setTab} render={scene => (
+      <StudioPane {...props} {...scene} tab={tab} setTab={scene.selectTab ?? setTab} picked={picked} pick={pick} />
+    )} />
+  );
+}
+
+type PaneProps = FlowProps & StudioScene & {
+  tab: StudioFlowTab;
+  setTab(tab: StudioFlowTab): void;
+  picked?: string;
+  pick(id: string): void;
 };
 
-export function StudioFlow({ initialEventId, initialFilter, close, admin }: FlowProps) {
+function StudioPane({
+  initialFilter, close, admin, detail, hidden, push: show, section, pop, root, replace, tab, setTab, picked, pick, campaignId, returning,
+}: PaneProps) {
   const { user } = useAuth("account");
   const { t } = useFlowText();
-  const [loaded, fontError] = useFonts({ Anton: require("../../assets/Anton-Regular.ttf") });
-  const focused = useIsFocused();
-  const [tab, setTab] = useState<StudioFlowTab>("home");
+  const focused = useIsFocused() && !hidden;
   const [catalogFilter, setCatalogFilter] = useState(initialFilter);
-  const [picked, pick] = useState(initialEventId);
   const [picker, showPicker] = useState(false);
-  const [detail, setDetail] = useState<Detail>();
   const [keyboard, setKeyboard] = useState(false);
   const active = focused && !detail;
-  const { wide, width } = useFlowLayout();
-  const reduced = useReducedMotionPreference();
-  const last = useRef<Detail | undefined>(undefined);
-  const offset = useRef(new Animated.Value(0)).current;
+  const { wide } = useFlowLayout();
+  const [locked, lock] = useState(false);
+  const desktop = useStudioDesktop();
+  const railVisible = desktop || (wide && !["scanner", "offline", "new", "edit"].includes(detail?.page ?? ""));
   const [hubVisited, rememberHub] = useState(false);
   useEffect(() => {
     if (tab === "studio") rememberHub(true);
   }, [tab]);
-  useLayoutEffect(() => {
-    const previous = last.current;
-    last.current = detail;
-    if (wide || reduced || previous === detail) {
-      offset.setValue(0);
-      return;
-    }
-    const back = previous !== undefined && previous.parent === detail;
-    offset.setValue(back ? -Math.min(width * 0.24, 104) : width);
-    const transition = Animated.timing(offset, {
-      toValue: 0,
-      duration: back ? 220 : 260,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== "web",
-    });
-    transition.start();
-    return () => transition.stop();
-  }, [detail, reduced, wide, width, offset]);
   const navigation = useNavigation<any>();
-  const statsActive = active && (tab === "home" || (tab === "studio" && wide));
-  const push = (page: Destination, id?: string) => setDetail((parent) => ({ page, id, parent }));
-  const pop = () => setDetail((current) => current?.parent);
+  const statsActive = active && tab === "home";
+  const push = (page: Destination, id?: string) => show({ page, id });
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", () => setKeyboard(true));
     const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboard(false));
@@ -99,9 +131,11 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
       hide.remove();
     };
   }, []);
+  const needsEvents = detail && ["event", "manage", "team", "scans", "social", "edit", "new", "promotions", "finance", "documents"].includes(detail.page);
   const events = useQuery({
     queryKey: ["dashboard", user?.id, "/dashboard/events"],
-    enabled: active,
+    enabled: active || (focused && (railVisible || !!needsEvents)),
+    staleTime: 30000,
     retry: (attempt, error) => !accessLost(error) && attempt < 1,
     queryFn: ({ signal }) => dashboardApi.events(signal),
   });
@@ -114,10 +148,18 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
     return Math.min(next, start > current ? start : Infinity, end > current ? end : Infinity);
   }, Infinity);
   const now = useEventClock(undefined, boundary);
-  const { featured, live, mode, drafts } = studioHome(list, picked, now);
+  const { featured, live, mode, upcoming } = studioHome(list, picked, now);
   const id = featured?.id;
   const isLive = mode === "live";
   const selected = detail?.id ? list.find((item) => item.id === detail.id) : undefined;
+  const history = (initialSection: "tickets" | "history") => {
+    if (!selected || !navigation.isFocused()) return;
+    navigation.navigate("ScannerHistory", {
+      studio: true, eventId: selected.id, eventTitle: selected.title,
+      startTime: selected.startTime, locationName: selected.locationName,
+      bannerUrl: selected.bannerUrl, initialSection,
+    });
+  };
   const prepareFor = detail?.page === "event" ? selected : featured;
   useDashboardPolling(events.refetch, active, 60000);
   const ops = useOperations(id, statsActive && (isLive || mode === "upcoming"), isLive);
@@ -141,46 +183,51 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
       setCatalogFilter("completed");
       return setTab("events");
     }
-    setDetail({ page, id: page === "new" ? undefined : id });
+    if (page === "event" && isLive && !wide) return show({ page, id, fromFeatured: true });
+    push(page, page === "new" ? undefined : id);
   };
-  const switcher = <EditionPicker count={live.length} show={() => showPicker(true)} />;
+  const switcher = desktop && live.length > 1 ?
+    <View style={{width:220}}><StudioPicker eventPicker hideLabel testID="flow-picker" label={t("choose")} placeholder={t("choose")}
+      value={id ?? ""} onChange={pick} options={live.map(item => ({ label:item.title, value:item.id,
+        image:item.bannerUrl ?? undefined, subtitle:[item.locationName || item.city,t("live")].filter(Boolean).join(" · ") }))}/></View> :
+    desktop ? null : <EditionPicker count={live.length} show={() => showPicker(true)} />;
   const account = user?.username || t("account");
   const retry = () => void events.refetch();
-  const detailDock = !keyboard && (
-    <FlowDock
-      tab={tab}
-      select={(next) => {
-        setTab(next);
-        setDetail(undefined);
-      }}
-      account={account}
-      onAccount={() => push("profile")}
-    />
-  );
-  if (!loaded && !fontError) return <Loading />;
+  const page = detail?.page;
+  const railTab: RailTarget = !page ? tab :
+    desktop && (page === "invoicing" || page === "purchases") ? "finance" :
+    desktop && (page === "scanner" || page === "offline") ? "scans" :
+    desktop && (page === "new" || page === "edit") ? "events" :
+    page === "stripe" || page === "stripe-info" || detail.parent?.page === "stripe-info" || detail.parent?.page === "stripe" ||
+      (detail.parent?.page === "finance" && (page === "invoicing" || page === "purchases")) ? "finance" :
+    page === "documents" ? (detail.parent?.page === "invoicing" ? "studio" : detail.parent?.page === "promotions" ? "promotions" : "finance") :
+    page === "promotions" || page === "finance" || page === "team" || page === "wardrobe" || page === "scans" ? page :
+    page === "event" || page === "manage" || page === "social" ? "events" : "studio";
   return (
     <StudioBackBoundary studioRoot enabled={!detail} {...back}>
-      <Animated.View
-        style={{ flex: 1, backgroundColor: c.bg, transform: [{ translateX: offset }] }}
-        testID="studio-flow"
-      >
-        <View style={{ flex: 1, display: detail ? "none" : "flex" }}>
+      <View style={{ flex: 1, backgroundColor: c.bg }} testID={detail ? "studio-detail" : "studio-flow"}>
+        <View style={{ flex: 1, flexDirection: "row" }}>
+          {railVisible && <StudioRail tab={railTab} locked={locked || !focused} account={account}
+            select={target => { setTab(target); if (detail && !replace) root(); }}
+            hasEvent={!!id && (isLive || mode === "upcoming")} internal={!featured?.externalTicketUrl}
+            open={target => {
+              const scope = desktop && selected && !selected.externalTicketUrl && selected.status !== "draft" && Date.parse(selected.endTime) > now ? selected.id : id;
+              const eventId = ["scans", "wardrobe", "team"].includes(target) ? scope : undefined;
+              if (detail?.page === target && detail.id === eventId) return;
+              section({ page: target, id: eventId });
+            }} />}
+          <RailLock.Provider value={lock}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+          {!detail && <>
           {(tab === "studio" || hubVisited) && (
             <View style={{ flex: 1, display: tab === "studio" ? "flex" : "none" }}>
-              <FlowHub
+              <FlowProfile
+                active={active && tab === "studio"}
                 account={account}
-                mode={mode}
-                event={featured}
-                live={live}
-                draftCount={drafts.length}
-                data={ops.data}
-                prepared={prepared.data}
-                open={(page) => push(page, page === "edit" || page === "event" ? id : undefined)}
+                tools={!!id && (isLive || mode === "upcoming") && !featured?.externalTicketUrl}
+                open={page => push(page, page === "team" ? id : undefined)}
                 close={close}
                 admin={admin}
-                onEvents={() => setTab("events")}
-                onEvent={(id) => push("event", id)}
-                onPrepare={open}
               />
             </View>
           )}
@@ -196,6 +243,10 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
             <View style={{ flex: 1, display: tab === "home" ? "flex" : "none" }}>
               <FlowHome
                 event={featured}
+                active={active && tab === "home"}
+                upcoming={upcoming}
+                onEvents={() => setTab("events")}
+                onEvent={(id) => push("event", id)}
                 mode={mode}
                 data={ops.data}
                 retry={() => void ops.refetch()}
@@ -215,29 +266,17 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
                 now={now}
                 active={active && tab === "events"}
                 initialFilter={catalogFilter}
-                onCreate={() => setDetail({ page: "new" })}
-                onEvent={(id) => setDetail({ page: "event", id })}
-                onEditDraft={(id) => setDetail({ page: "edit", id })}
-                onUnclaimed={(id) => setDetail({ page: "wardrobe", id })}
+                onCreate={() => show({ page: "new" })}
+                onEvent={(id) => show({ page: "event", id })}
+                onEditDraft={(id) => show({ page: "edit", id })}
+                onUnclaimed={(id) => show({ page: "wardrobe", id })}
               />
             </View>
           )}
-          {!keyboard && (
-            <FlowDock
-              tab={tab}
-              select={setTab}
-              account={account}
-              onAccount={() => setDetail({ page: "profile" })}
-              switcher={
-                tab === "home" && live.length > 1 ? (
-                  <EditionPicker plain count={live.length} show={() => showPicker(true)} />
-                ) : null
-              }
-            />
-          )}
-        </View>
+          {!wide && !keyboard && <FlowDock enabled={focused && !picker} tab={tab} select={setTab} />}
+          </>}
         {picker && (
-          <AppModal open onClose={() => showPicker(false)} title={t("choose")}>
+          <AppModal presentation="sheet" open onClose={() => showPicker(false)} title={t("choose")}>
             {live.map((item) => (
               <Pressable
                 key={item.id}
@@ -263,43 +302,53 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
             ))}
           </AppModal>
         )}
-        {detail?.page === "event" && selected ? (
+        {needsEvents && !visible ? (
+          events.isPending ? <Loading /> : (
+            <View style={s.center}>
+              <Pressable onPress={retry} accessibilityRole="button">
+                <Text style={s.ink}>{t("loadError")} · {t("retry")}</Text>
+              </Pressable>
+              <Pressable onPress={pop} accessibilityRole="button" style={{ padding: 16 }}>
+                <Text style={s.ink}>{t("goBack")}</Text>
+              </Pressable>
+            </View>
+          )
+        ) : desktop && selected && detail && (detail.page === "event" || detail.page === "manage" || (detail.page === "social" && !detail.method)) ? (
+          <FlowManage
+            key={selected.id} event={selected} active={focused} exit={pop}
+            initialSection={detail.page === "social" ? "social" : detail.section}
+            list={() => { setTab("events"); if (!replace) root(); }}
+            onSection={value => replace?.({ ...detail, page: "event", section: value })}
+            onTemplate={() => show({ page: "new", id: selected.id, template: true })}
+            open={(page, initialStep) => show({ page, id: selected.id, initialStep })}
+          />
+        ) : detail?.page === "event" && selected ? (
           <FlowEdition
             key={selected.id}
             event={selected}
             active={focused}
             prepared={prepared.data}
-            dock={detailDock}
             exit={pop}
             open={(page) => push(page === "event" ? "manage" : page, selected.id)}
             onTemplate={() =>
-              setDetail((parent) => ({ page: "new", id: selected.id, template: true, parent }))
+              show({ page: "new", id: selected.id, template: true })
             }
-            onCloakroomTeam={() => push("team", selected.id)}
             onUnclaimed={() => push("wardrobe", selected.id)}
             onLive={() => {
               pick(selected.id);
               setTab("home");
-              setDetail(undefined);
+              if (!replace) root();
             }}
-            onTickets={() =>
-              navigation.navigate("ScannerHistory", {
-                studio: true,
-                eventId: selected.id,
-                eventTitle: selected.title,
-                startTime: selected.startTime,
-                locationName: selected.locationName,
-                bannerUrl: selected.bannerUrl,
-                initialSection: "tickets",
-              })
-            }
+            onTickets={() => history("tickets")}
           />
         ) : (detail?.page === "social" || detail?.page === "scans") && selected ? (
           <FlowReports
             key={selected.id}
             page={detail.page}
+            initialMethod={detail.method}
+            history={history}
             event={selected}
-            dock={detailDock}
+            dock={null}
             exit={pop}
             open={(page) => push(page, selected.id)}
           />
@@ -320,7 +369,8 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
             }
             onSaved={(savedId) => {
               pick(savedId);
-              setDetail((parent) => (parent?.page === "edit" ? parent.parent : undefined));
+              if (detail.page === "edit") pop();
+              else root();
               void events.refetch();
             }}
           />
@@ -330,106 +380,89 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
             event={selected}
             active={focused}
             exit={pop}
-            open={(page, initialStep) =>
-              page === detail.parent?.page
+            open={(page, initialStep, section) =>
+              !section && page === detail.parent?.page
                 ? pop()
-                : setDetail((parent) => ({ page, id: selected.id, initialStep, parent }))
+                : show({ page, id: selected.id, initialStep, section })
             }
           />
         ) : detail?.page === "team" && selected ? (
           <FlowTeam
+            initialSection={detail.section}
+            events={desktop ? list : undefined}
+            selectEvent={next => { pick(next); (replace ?? section)({ page: "team", id: next }); }}
             key={selected.id}
             event={selected}
             active={focused}
             exit={pop}
-            dock={detailDock}
+            dock={null}
             open={(page) => (page === detail.parent?.page ? pop() : push(page, selected.id))}
           />
         ) : detail?.page === "purchases" ? (
           <FlowPurchases
             exit={pop}
-            dock={detailDock}
+            dock={null}
             active={focused}
-            open={(page) => (page === detail.parent?.page ? pop() : push(page))}
-            onOverview={() => {
-              setTab("studio");
-              setDetail(undefined);
-            }}
-          />
-        ) : detail?.page === "profile" ? (
-          <FlowProfile
-            account={account}
-            exit={pop}
-            close={close}
-            admin={admin}
-            dock={detailDock}
-            active={focused}
-            open={(page) => (page === detail.parent?.page ? pop() : push(page))}
-            overview={() => {
-              setTab("studio");
-              setDetail(undefined);
-            }}
           />
         ) : detail?.page === "invoicing" ? (
           <FlowInvoicing
             exit={pop}
-            dock={detailDock}
+            dock={null}
             active={focused}
-            onDocuments={(collection) => setDetail((parent) => ({ page: "documents", collection, parent }))}
-            open={(page) => (page === detail.parent?.page ? pop() : push(page))}
-            onOverview={() => {
-              setTab("studio");
-              setDetail(undefined);
+            onDocuments={(collection) => show({ page: "documents", collection })}
+            open={(page) => {
+              if (page === "profile") { setTab("studio"); if (!replace) root(); }
+              else if (page === detail.parent?.page) pop();
+              else push(page);
             }}
           />
         ) : detail?.page === "promotions" ? (
           <FlowPromotions
-            exit={pop}
-            dock={detailDock}
+            key={detail.receipt ?? "campaigns"}
+            receiptId={detail.receipt}
+            onReceipt={replace ? receipt => show({ page: "promotions", receipt }) : undefined}
+            returnCampaignId={detail.parent ? undefined : campaignId}
+            exit={detail.receipt && !detail.parent && replace ? () => replace({ page: "promotions" }) : pop}
+            dock={null}
             active={focused}
             events={list}
             eventId={detail.id}
-            open={(page) => (page === detail.parent?.page ? pop() : push(page))}
-            onOverview={() => {
-              setTab("studio");
-              setDetail(undefined);
-            }}
           />
         ) : detail?.page === "finance" ? (
           <FlowFinance
+            initialSection={detail.section}
+            onSection={value => replace?.({ ...detail, section: value })}
+            onService={page => push(page)}
             exit={pop}
-            dock={detailDock}
+            dock={null}
             active={focused}
             events={list}
             eventId={detail.id}
             initialPage={detail.parent?.page === "manage" ? "refunds" : undefined}
-            open={(page) => (page === detail.parent?.page ? pop() : push(page))}
-            onOverview={() => {
-              setTab("studio");
-              setDetail(undefined);
-            }}
-            onDocuments={(collection) => setDetail((parent) => ({ page: "documents", collection, parent }))}
+            onDocuments={(collection) => show({ page: "documents", collection })}
+            onAccount={(page) => detail.parent?.page === page ? pop() : push(page)}
             onStripe={() => push("stripe")}
           />
         ) : detail?.page === "documents" ? (
           <FlowDocuments
             collection={detail.collection}
             exit={pop}
-            dock={detailDock}
+            dock={null}
             active={focused}
             events={list}
-            open={(page) => (page === detail.parent?.page ? pop() : push(page))}
-            onOverview={() => {
-              setTab("studio");
-              setDetail(undefined);
+            open={(page) => {
+              if (page === "profile") { setTab("studio"); if (!replace) root(); }
+              else if (page === detail.parent?.page) pop();
+              else push(page);
             }}
           />
         ) : detail?.page === "wardrobe" && detail.id ? (
           <FlowDesk
             key={detail.id}
             id={detail.id}
+            initialSetup={detail.section === "setup"}
             exit={pop}
-            dock={detailDock}
+            dock={null}
             team={() => push("team", detail.id)}
           />
         ) : detail?.page === "offline" && detail.id ? (
@@ -438,7 +471,10 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
           <FlowScanner id={detail.id} exit={pop} offlineAccess={() => push("offline", detail.id)} />
         ) : (
           detail &&
-          (detail.page === "social" ||
+          (detail.page === "wardrobe" ||
+          detail.page === "offline" ||
+          detail.page === "scanner" ||
+          detail.page === "social" ||
           detail.page === "scans" ||
           detail.page === "event" ||
           detail.page === "manage" ||
@@ -451,25 +487,20 @@ export function StudioFlow({ initialEventId, initialFilter, close, admin }: Flow
               </Text>
             </Pressable>
           ) : (
-            <DashboardScreen
-              key={detail.page + detail.id}
-              initialSection={
-                detail.page === "stripe" ? "finance" : detail.page === "offline" ? "scanner" : detail.page
-              }
-              onDocuments={(collection) => setDetail((parent) => ({ page: "documents", collection, parent }))}
-              initialEventId={detail.id}
-              initialEventFilter={initialFilter}
-              onClose={close}
-              onExitModule={pop}
-              onOrders={() => push("purchases")}
-              onTickets={() => push("purchases")}
-              onProfileSettings={() => push("profile")}
-              onPublicProfile={close}
-              onScanner={() => push("scanner", detail.id)}
+            <StudioService
+              page={detail.page}
+              returning={returning && !detail.parent}
+              active={focused}
+              exit={pop}
+              home={close}
+              open={page => page === detail.parent?.page ? pop() : push(page)}
             />
           ))
         )}
-      </Animated.View>
+          </View>
+          </RailLock.Provider>
+        </View>
+      </View>
     </StudioBackBoundary>
   );
 }

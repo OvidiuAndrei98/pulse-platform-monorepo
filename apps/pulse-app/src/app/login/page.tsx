@@ -66,7 +66,7 @@ function LoginContent() {
       } else if (user.properties.role === "admin") {
         router.replace("/admin");
       } else if (user.properties.role === "organizer") {
-        router.replace("/dashboard");
+        router.replace("/studio");
       } else {
         router.replace("/users/me");
       }

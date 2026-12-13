@@ -22,6 +22,15 @@ function fixture() {
   return { store, memory, storage, setTime: (value: number) => { now = value; }, failWrites: (value: boolean) => { fail = value; } };
 }
 
+test('staff presence preserves false and treats omitted or invalid values as unknown', async () => {
+  const rows = [true, false, undefined, 'false'].map((online, index) => ({
+    id: id(10 + index), username: 'QA', email: 'qa@example.test', online,
+  }));
+  const api = createScannerApi(createHttp('https://mock/api/v1', async () => Response.json(rows)));
+  const staff = await api.staff(eventId, 'test');
+  assert.deepEqual(staff.map(row => row.online), [true, false, undefined, undefined]);
+});
+
 test('sign out checks all local journals for this account even after gate revocation', async () => {
   const {store, setTime, memory} = fixture();
   await store.save(user, snapshot(), event);

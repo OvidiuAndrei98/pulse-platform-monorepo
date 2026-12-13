@@ -439,6 +439,7 @@ func (app *Application) BuildRouter() http.Handler {
 		ListValidationEvents:    ticketingHandler.HandleListValidationEvents,
 		ListMyValidationScans:   ticketingHandler.HandleListMyValidationScans,
 		ListValidationScans:     ticketingHandler.HandleListValidationScans,
+		TouchStudioStation:      ticketingHandler.HandleTouchStudioStation,
 		SearchValidationTickets: ticketingHandler.HandleSearchValidationTickets,
 		ValidateManualTicket:    ticketingHandler.HandleValidateManualTicket,
 		ListValidationStaff:     ticketingHandler.HandleListValidationStaff,

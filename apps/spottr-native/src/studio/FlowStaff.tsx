@@ -18,24 +18,37 @@ import { Text } from "../ui/Text";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { FlowScanner } from "./FlowScanner";
+import { StudioStack, type StudioScene } from "./StudioStack";
 import { FlowOffline } from "./FlowOffline";
 import { FlowDesk } from "./FlowDesk";
 
 type Destination = { id: string; page: "scanner" | "desk" | "offline" };
-export function FlowStaff({ exit, initialEventId }: { exit: () => void; initialEventId?: string }) {
+type StaffProps = { exit: () => void; initialEventId?: string };
+
+export function FlowStaff(props: StaffProps) {
+  const [automatic, auto] = useState(true);
+  return <StudioStack render={({ detail, pop, push }) => {
+    if (detail?.id && detail.page === "offline") return <FlowOffline id={detail.id} exit={pop} />;
+    if (detail?.id && detail.page === "scanner") return (
+      <FlowScanner id={detail.id} exit={pop} offlineAccess={() => push({ page: "offline", id: detail.id })} />
+    );
+    if (detail?.id && detail.page === "wardrobe") return <FlowDesk id={detail.id} exit={pop} staff />;
+    return <Stations {...props} automatic={automatic} push={next => { auto(false); push(next); }} />;
+  }} />;
+}
+
+function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<StudioScene, "push"> & { automatic: boolean }) {
   const { user, controller } = useAuth("account"),
     token = controller.getToken();
   const focused = useIsFocused(),
     { t } = useFlowText(),
     { top, inset, pad, wide } = useFlowLayout();
   useFonts({ Anton: require("../../assets/Anton-Regular.ttf") });
-  const [route, go] = useState<Destination>();
-  const [automatic, auto] = useState(true);
   const query = useQuery({
     queryKey: ["studio-stations", user?.id, user?.role],
     retry: false,
     networkMode: "always",
-    enabled: focused && !!token && !route,
+    enabled: focused && !!token,
     queryFn: async ({ signal }) => {
       try {
         const [scan, desk] = await Promise.all([
@@ -51,7 +64,7 @@ export function FlowStaff({ exit, initialEventId }: { exit: () => void; initialE
       }
     },
   });
-  useDashboardPolling(query.refetch, focused && !route, 30000);
+  useDashboardPolling(query.refetch, focused, 30000);
   const now = useEventClock();
   const data = !query.isError ? query.data : undefined;
   const stations = data ? studioOperatorStations(data.scan, data.desk, now) : [];
@@ -62,25 +75,12 @@ export function FlowStaff({ exit, initialEventId }: { exit: () => void; initialE
       : undefined;
   const direct = automatic && single && single.scan !== single.desk && !query.isFetching && !data?.offline;
   const select = (value: Destination) => {
-    auto(false);
-    go(value);
+    push({ page: value.page === "desk" ? "wardrobe" : value.page, id: value.id });
   };
   useEffect(() => {
-    if (!route && direct && focused && single) go({ id: single.id, page: single.scan ? "scanner" : "desk" });
-  }, [route, direct, single?.id, single?.scan, focused]);
-  const back = useStudioBack(!route, exit);
-  const leave = () => {
-    if (automatic && stations.length === 1) exit();
-    else {
-      go(undefined);
-      auto(false);
-    }
-  };
-  if (route?.page === "offline")
-    return <FlowOffline id={route.id} exit={() => go({ id: route.id, page: "scanner" })} />;
-  if (route?.page === "scanner")
-    return <FlowScanner id={route.id} exit={leave} offlineAccess={() => go({ ...route, page: "offline" })} />;
-  if (route?.page === "desk") return <FlowDesk id={route.id} exit={leave} staff />;
+    if (direct && focused && single) select({ id: single.id, page: single.scan ? "scanner" : "desk" });
+  }, [direct, single?.id, single?.scan, focused]);
+  const back = useStudioBack(true, exit);
   return (
     <StudioBackBoundary enabled {...back}>
       <View testID="flow-shift" style={{ flex: 1, backgroundColor: c.bg, paddingTop: top }}>

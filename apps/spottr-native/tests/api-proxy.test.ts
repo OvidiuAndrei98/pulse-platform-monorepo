@@ -57,6 +57,10 @@ test('outing plans and ticket transfers use the same authenticated API through E
     assert.equal((await request(base, '/api/v1/outings/plans', headers, 'DELETE')).status, 405);
     assert.equal((await request(base, `/api/v1/outings/plans/${id}/changes`, headers, 'POST')).status, 405);
     assert.equal((await request(base, '/api/v1/outings/plans', { ...headers, origin: 'https://foreign.test' })).status, 403);
+    assert.equal((await request(base, `/api/v1/dashboard/events/${id}/operations`, headers, 'POST')).status, 405);
+    assert.equal((await request(base, '/api/v1/dashboard/events/invalid/operations', headers)).status, 403);
+    assert.equal((await request(base, `/api/v1/dashboard/ticket-validation/events/${id}/tickets/search`, headers)).status, 405);
+    assert.equal((await request(base, '/api/v1/dashboard/finance/documents/search', headers)).status, 405);
     assert.equal(received.length, routes.length, 'Rejected requests never reach the real API');
   } finally { await close(server); await close(upstream); }
 });
@@ -142,6 +146,9 @@ test('wardrobe and shared scan history reach the API with exact paths, methods a
   const headers = { origin: base, authorization: 'Bearer wardrobe-qa-only', 'content-type': 'application/json' };
   const routes = [
     ['GET', '/wardrobe/mine'], ['GET', '/wardrobe/events'],
+    ['GET', `/dashboard/events/${id}/operations`],
+    ['POST', `/dashboard/ticket-validation/events/${id}/tickets/search?totalsOnly=true`],
+    ['POST', '/dashboard/finance/documents/search'],
     ['GET', `/wardrobe/events/${id}?unclaimed=true&q=A001`],
     ['GET', `/wardrobe/events/${id}/deposits/${id}`],
     ['POST', `/wardrobe/events/${id}/commands`], ['POST', `/wardrobe/mine/${id}/confirm`],

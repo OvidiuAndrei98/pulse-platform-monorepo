@@ -1,70 +1,88 @@
-const assert = require('node:assert/strict');
-const { test } = require('node:test');
-const { hooks, modules, deferred, settle, find } = require('./helpers/qaHarness.cjs');
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { hooks, modules, deferred, settle, find } = require("./helpers/qaHarness.cjs");
 
-const update = id => ({ id, imageUrl: `/${id}.webp`, expiresAt: '2099-10-06T20:00:00Z' });
-function manager() {
+const update = id => ({ id, eventId: "event", imageUrl: "/" + id + ".webp", expiresAt:"2099-10-06T20:00:00Z" });
+async function manager() {
   const hook = hooks(), saved = deferred();
-  const state = { updates: [update('existing')], creates: 0, uploads: 0, errors: [] };
+  const state = { updates:[update("existing")],creates:0,uploads:0,busy:false };
   const user = {
-    properties: { id: 'organizer' },
-    uploadOrganizerUpdateImage: async () => { state.uploads++; return { url: '/new.webp' }; },
+    properties: { id: "organizer" },
+    uploadOrganizerUpdateImage: async () => { state.uploads++; return { url: "/new.webp" }; },
     createEventUpdate: async () => { state.creates++; return saved.promise; },
-    deleteEventUpdate: async (_, id) => { state.updates = state.updates.filter(item => item.id !== id); },
+    deleteEventUpdate: async (_, id) => { state.updates=state.updates.filter(item=>item.id!==id); },
   };
-  const { OrganizerUpdatesManager } = modules({
-    react: hook.react,
-    '@/components/ui/ActionButton': {ActionButton:'button'},
-    '@/components/ui/Field': {TextArea:'textarea',Field:'field'},
-    'react-i18next': { useTranslation: () => ({ t: key => key }) },
-    sonner: { toast: { success: () => {}, error: text => state.errors.push(text) } },
-    '@/core/DataProviderContext': { useDataProvider: () => ({ user }) },
-    '@/core/DataProvider': { User: {
-      useEventUpdates: () => ({ updates: state.updates, updatesLoading: false }),
-      useOrganizerUpdates: () => ({ updates: state.updates }),
-    } },
-  }).load('app/dashboard/components/OrganizerUpdatesManager');
-  const render = () => hook.render(() => OrganizerUpdatesManager({ eventId: 'event', status: 'published', endTime: '2099-10-06T22:00:00Z' }));
-  render();
-  find(render(), n => n.type === 'input').props.onChange({ target: { files: [{ name: 'new.webp', type: 'image/webp', size: 100 }] } });
-  const publish = () => find(render(), n => n.type === 'button' && n.props.children?.includes('organizerUpdates.publish')).props.onClick;
+  const { StudioUpdates } = modules({
+    react:hook.react, "next/link":{default:"a"},
+    "@/components/ui/ModalFrame":{ModalFrame:"dialog", ModalHeader:"header"},
+    "@/components/ui/RequestFeedback":{},
+    "react-i18next":{ useTranslation:()=>({ t:key=>key }) },
+    "./StudioWorkspace":{ useStudio:()=>({user}) },
+    "./EventTool":{ EventTool:"section" },
+    "@/features/events/dateFormat":{formatEventDateShort:()=>"",formatEventTime:()=>""},
+    "@packages/api-client/client":{ApiClient:{instance:{get:async()=>state.updates}}},
+  },{AbortController,setInterval:()=>1,clearInterval:()=>{},URL:{createObjectURL:()=>"/preview.webp",revokeObjectURL:()=>{}},
+    document:{addEventListener:()=>{},removeEventListener:()=>{}}}).load("features/studio/StudioPublishing");
+  const render = () => hook.render(() => StudioUpdates({
+    event:{id:"event",status:"published",endTime:"2099-10-06T22:00:00Z"}, readOnly:false,busy:state.busy,setBusy:v=>{state.busy=v;},
+  }));
+  const publish = () => render().props.footer.props.onClick;
   const images = () => {
-    const result = [];
-    const visit = n => { if (!n || typeof n !== 'object') return; if (n.type === 'img') result.push(n.props.src); [n.props?.children].flat(Infinity).forEach(visit); };
-    visit(render()); return result;
+    const result=[];
+    function visit(n) {
+      if (!n || typeof n!=="object") return;
+      if (n.props?.image) result.push(n.props.image);
+      [n.props?.children].flat(Infinity).forEach(visit);
+    }
+    visit(render());return result;
   };
-  return { state, saved, render, publish, images };
+  const refresh = async()=>{render();await settle();render();};
+  await refresh();
+  async function compose() {
+    await publish()();
+    find(render(),n=>n.type==="input"&&n.props.type==="file").props.onChange({currentTarget:{
+      files:[{name:"new.webp",type:"image/webp",size:100}],value:""
+    }});
+    render();
+  }
+  return {state,saved,render,refresh,publish,images,compose};
 }
 
-test('cache refresh before publish resolves displays the created update exactly once', async () => {
-  const view = manager();
-  const pending = view.publish()();
+test("refresh while publishing shows the created update once",async()=>{
+  const view=await manager();
+  await view.compose();
+  const pending=view.publish()();
   await settle();
-  // createEventUpdate refreshes subscribers before returning the POST result.
-  view.state.updates = [update('new'), update('existing')];
-  view.render(); view.render();
-  view.saved.resolve(update('new'));
+  view.state.updates=[update("new"),update("existing")];
+  view.saved.resolve(update("new"));
   await pending;
-  assert.deepEqual(view.images(), ['/new.webp', '/existing.webp']);
-  assert.equal(view.state.creates, 1);
+  await view.refresh();
+  assert.deepEqual(view.images(),["/new.webp","/existing.webp"]);
+  assert.equal(view.state.creates,1);
 });
 
-test('rapid publish taps start only one upload and create request; failure unlocks retry', async () => {
-  const view = manager(), publish = view.publish();
-  const first = publish(), second = publish();
+test("rapid publish taps start only one upload and create request, failure allows retry",async()=>{
+  const view=await manager();
+  await view.compose();
+  const publish=view.publish(), first=publish(), second=publish();
   await settle();
-  assert.equal(view.state.uploads, 1);
-  assert.equal(view.state.creates, 1);
-  view.saved.reject(new Error('offline'));
-  await Promise.all([first, second]);
-  assert.deepEqual(view.images(), ['/existing.webp']);
+  assert.equal(view.state.uploads,1);
+  assert.equal(view.state.creates,1);
+  view.saved.reject(new Error("offline"));
+  await Promise.all([first,second]);
+  await view.refresh();
+  assert.equal(find(view.render(),n=>n.props?.role==="alert").props.children,"publishFailed");
   await view.publish()();
-  assert.equal(view.state.uploads, 2);
+  assert.equal(view.state.uploads,2);
+  assert.deepEqual(view.state.updates.map(item=>item.id),["existing"]);
 });
 
-test('deleting an update follows the refreshed list without restoring a stale local copy', async () => {
-  const view = manager();
-  await find(view.render(), n => n.type === 'button' && n.props['aria-label'] === 'organizerUpdates.delete').props.onClick();
-  view.render();
-  assert.deepEqual(view.images(), []);
+test("deleting an update requires confirmation and uses the refreshed list",async()=>{
+  const view=await manager();
+  find(view.render(),n=>n.type==="button"&&n.props.children?.includes("delete")).props.onClick();
+  const dialog=find(view.render(),n=>n.type==="dialog");
+  assert.deepEqual(view.images(),["/existing.webp"]);
+  await find(dialog,n=>n.type==="button"&&n.props.children==="delete").props.onClick();
+  await view.refresh();
+  assert.deepEqual(view.images(),[]);
 });

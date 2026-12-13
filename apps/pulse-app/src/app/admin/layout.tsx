@@ -16,7 +16,15 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     className={'min-h-11 rounded-xl px-4 py-3 text-sm font-medium outline-offset-4 transition-colors ' + (selected === section ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-white/5 hover:text-foreground')}>{adminLabel(section,ro)}</Link>)}</nav>;
   return <div key={user.properties.id} className="mx-auto grid min-h-dvh max-w-[1500px] gap-8 px-4 py-6 text-foreground sm:px-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10 lg:px-10">
     <a href="#admin-content" className="fixed left-4 top-4 z-50 -translate-y-32 rounded-lg bg-background p-3 shadow-lg focus:translate-y-0">{ro ? 'Sari la conținut' : 'Skip to content'}</a>
-    <aside className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-1"><Link href="/admin" className="flex min-h-11 items-center gap-3 text-sm font-semibold"><ShieldCheck aria-hidden="true" className="size-5 text-primary" /><span>SPOTTR <span className="text-muted-foreground">Admin</span></span></Link><div className="hidden lg:block">{menu}</div><details data-admin-menu className="rounded-xl border border-white/15 lg:hidden"><summary className="cursor-pointer p-4 font-medium">{adminLabel(selected,ro)} · {ro ? 'Meniu' : 'Menu'}</summary><div className="p-2">{menu}</div></details><Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground underline underline-offset-4">{ro ? 'Deschide platforma' : 'Open platform'}<ArrowUpRight aria-hidden="true" className="size-4" /></Link></aside>
+    <aside className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-1"><Link href="/admin" className="flex min-h-11 items-center gap-3 text-sm font-semibold"><ShieldCheck aria-hidden="true" className="size-5 text-primary" /><span>SPOTTR <span className="text-muted-foreground">Admin</span></span></Link><div className="hidden lg:block">{menu}</div><details data-admin-menu className="rounded-xl border border-white/15 lg:hidden"><summary className="cursor-pointer p-4 font-medium">{adminLabel(selected,ro)} · {ro ? 'Meniu' : 'Menu'}</summary><div className="p-2">{menu}</div></details>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <Link replace prefetch={false} href="/studio" data-testid="admin-organizer-account"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 text-sm font-semibold hover:bg-white/15">
+          SPOTTR Studio <ArrowUpRight aria-hidden="true" className="size-4" />
+        </Link>
+        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground underline underline-offset-4">{ro ? 'Deschide platforma' : 'Open platform'}<ArrowUpRight aria-hidden="true" className="size-4" /></Link>
+      </div>
+    </aside>
     <main id="admin-content" tabIndex={-1} className="min-w-0 pb-20 outline-none [&_h1]:outline-none lg:col-start-2 lg:row-start-1">{children}</main>
   </div>;
 }

@@ -293,14 +293,12 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	zones, err := jsonRows(ctx, tx, `SELECT jsonb_build_object('id',z.id,'name',z.name,'prefix',z.prefix,'kind',z.kind,'capacity',z.capacity,'enabled',z.enabled,'revision',z.revision,
- 'occupied',(SELECT count(*) FROM wardrobe_deposits d WHERE d.zone_id=z.id AND (d.status='stored' OR d.status='reserved' AND d.reserved_until>now())))
- FROM wardrobe_zones z WHERE event_id=$1::uuid ORDER BY prefix`, event)
+	q := r.URL.Query()
+	zones, err := inventoryZones(ctx, tx, event, q.Get("places") == "true")
 	if err != nil {
 		respond(w, nil, err)
 		return
 	}
-	q := r.URL.Query()
 	filters, err := parseListFilters(q)
 	if err != nil {
 		respond(w, nil, err)
@@ -347,7 +345,11 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	staff := []json.RawMessage{}
 	if a.Manage {
-		staff, err = jsonRows(ctx, tx, `SELECT jsonb_build_object('id',s.user_id,'name',u.username,'role',s.role) FROM wardrobe_staff s JOIN users u ON u.id=s.user_id WHERE s.event_id=$1::uuid ORDER BY u.username`, event)
+		staff, err = jsonRows(ctx, tx, `SELECT jsonb_build_object('id',s.user_id,'name',u.username,'role',s.role,
+ 'online',coalesce(u.is_active AND p.last_seen_at>now()-interval '75 seconds',false))
+ FROM wardrobe_staff s JOIN users u ON u.id=s.user_id
+ LEFT JOIN studio_staff_presence p ON p.event_id=s.event_id AND p.user_id=s.user_id AND p.station='desk'
+ WHERE s.event_id=$1::uuid ORDER BY u.username`, event)
 		if err != nil {
 			respond(w, nil, err)
 			return

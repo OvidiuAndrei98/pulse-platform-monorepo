@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LogOut } from "lucide-react";
+import { LogOut, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { pendingAdmissionsForUser } from "@/features/tickets/offlineValidationStore";
 
-export function StudioSignOut() {
+export function StudioSignOut({ row }: { row?: boolean } = {}) {
   const { t } = useTranslation();
   const { user, logout } = useDataProvider();
   const [confirm, setConfirm] = useState(false);
@@ -28,7 +28,7 @@ export function StudioSignOut() {
   return <>
     <button type="button" aria-haspopup="dialog" data-testid="studio-signout"
       onClick={() => { setPending(undefined); setConfirm(true); }}>
-      <LogOut aria-hidden size={19} />{label}
+      <LogOut aria-hidden size={19} />{row ? <><span>{label}</span><ChevronRight size={14} /></> : label}
     </button>
     {confirm && <ModalFrame open onClose={cancel} label={label} sheet>
       <ModalHeader title={label} onClose={cancel} />

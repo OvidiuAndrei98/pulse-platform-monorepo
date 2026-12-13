@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { Field, Input } from "@/components/ui/Field";
 import { CalendarDays } from "lucide-react";
+import { StudioChoice } from "@/features/studio/StudioChoice";
 import { ThemedSelect } from "@/features/events/form/ThemedSelect";
 import { wardrobeText, type WardrobeEvent, type WardrobeStore } from "@packages/app-core/wardrobe/model";
 import { StudioSetup } from "@/features/studio/StudioSetup";
@@ -26,6 +27,7 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [draftError, setDraftError] = useState(false);
+  const Select = studio ? StudioChoice : ThemedSelect;
   const [advanced, setAdvanced] = useState(false);
   const lock = useRef(false);
   const key = wardrobeSetupStoragePrefix(account) + eventId;
@@ -128,7 +130,7 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
             onChange={event => changeZone(index, { prefix: event.target.value.toUpperCase() })} /></Field>
           <Field label={c.capacity} error={fieldError("capacity")}><Input value={zone.capacity} inputMode="numeric"
             onChange={event => changeZone(index, { capacity: event.target.value })} /></Field>
-          <div className="min-[380px]:col-span-2"><p className="mb-2 text-sm font-semibold">{c.kind}</p><ThemedSelect label={c.kind} placeholder={c.kind} name={`wardrobe-setup-kind-${index}`} value={zone.kind}
+          <div className="min-[380px]:col-span-2"><p className="mb-2 text-sm font-semibold">{c.kind}</p><Select label={c.kind} placeholder={c.kind} name={`wardrobe-setup-kind-${index}`} value={zone.kind}
             onChange={value => changeZone(index, { kind: value as typeof zone.kind })}
             options={["any", "coat", "bag"].map(value => ({ value, label: c[value as typeof zone.kind] }))} /></div>
           <label className="flex min-h-11 items-center gap-3 text-sm">
@@ -151,7 +153,7 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
       {draft.staff.map((member, index) => <div key={index} className="grid gap-3 rounded-2xl bg-[var(--ui-surface)] p-4 sm:grid-cols-2">
         <Field label={c.email}><Input type="email" maxLength={254} value={member.email}
           onChange={event => changeMember(index, { email: event.target.value })} /></Field>
-        <ThemedSelect label={c.team} placeholder={c.team} name={`wardrobe-setup-role-${index}`} value={member.role}
+        <Select label={c.team} placeholder={c.team} name={`wardrobe-setup-role-${index}`} value={member.role}
           onChange={role => changeMember(index, { role: role as typeof member.role })} options={[
             { value: "operator", label: c.operator }, { value: "supervisor", label: c.supervisor },
           ]} />

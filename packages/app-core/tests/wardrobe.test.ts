@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { deskCountdown, deskStatus, occupiedPlaces, wardrobeTaskGroups } from "@packages/app-core/wardrobe/flow";
+import { wardrobePlaceGrid, withWardrobePlaces } from "@packages/app-core/wardrobe/inventory";
 import {
   WardrobeStore,
   wardrobeListPath,
@@ -80,6 +81,68 @@ const overview = (eventId = id(1)): Overview => ({
   nextCursor: "",
   audit: [],
 });
+
+test("the mobile place snapshot is opt-in and independent of deposit and activity cursors", () => {
+  const active = { history: false, zoneId: zone.id };
+  const path = (filters = {}, phone = true) => new URL(wardrobeListPath(id(1),
+    withWardrobePlaces({ ...active, ...filters }, phone)), "https://example.invalid").searchParams;
+  assert.equal(path().get("places"), "true");
+  assert.equal(path().get("zoneId"), zone.id);
+  assert.equal(path({}, false).has("places"), false);
+  for (const scope of [{ before: id(3) }, { q: "A023" }, { item: "bag" }, { minutes: 15 },
+    { status: "stored" }, { history: true }, { unclaimed: true }]) {
+    assert.equal(path(scope).has("places"), false);
+  }
+});
+
+test("place occupancy includes off-page reservations and per-zone remaining item counts", () => {
+  const a = { ...zone, occupied: 3, capacity: 22, storedNumbers: [2,14], reservedNumbers: [20], storedItems: 5 };
+  const b = { ...zone, id: id(8), prefix: "B", enabled: false, capacity: 2, occupied: 1,
+    storedNumbers: [1], reservedNumbers: [], storedItems: 2 };
+  const deposit = { ...receipt, status: "stored" as const, number: "A014" };
+  const data = { ...overview(), zones: [a, b], deposits: [deposit], nextCursor: id(7), storedItems: 7 };
+  const grid = wardrobePlaceGrid(data, a, "0")!;
+  assert.equal(grid.columns, 5);
+  assert.equal(grid.places.length, 22);
+  assert.equal(grid.items, 5);
+  assert.deepEqual(grid.places[13], { number: "A014", state: "stored", row: deposit });
+  assert.deepEqual(grid.places[1], { number: "A002", state: "stored", row: undefined });
+  assert.equal(grid.places[19]?.state, "reserved");
+  assert.equal(grid.places[0]?.state, "free");
+  assert.deepEqual(grid.legend, [{state:"stored",count:2},{state:"reserved",count:1},{state:"free",count:19}]);
+  const closed = wardrobePlaceGrid(data, b, "0")!;
+  assert.equal(closed.items, 2);
+  assert.deepEqual(closed.places.map(place => place.state), ["stored", "closed"]);
+  assert.equal(wardrobePlaceGrid({...data, accepting:false}, a, "0")?.places[0]?.state, "closed");
+});
+
+test("large zones page every physical label without truncating four-digit numbers or long prefixes", () => {
+  const rack = { ...zone, prefix: "ABCDEFGH", capacity: 2000, occupied: 2, storedNumbers: [1000], reservedNumbers: [2000] };
+  const data = { ...overview(), zones: [rack] };
+  const grid = wardrobePlaceGrid(data, rack, "39")!;
+  assert.equal(grid.columns, 2);
+  assert.equal(grid.ranges.length, 80);
+  assert.equal(grid.places.length, 25);
+  assert.equal(grid.places[24]?.number, "ABCDEFGH1000");
+  assert.equal(grid.places[24]?.state, "stored");
+  assert.equal(wardrobePlaceGrid(data, rack, "79")?.places[24]?.state, "reserved");
+});
+
+test("older or inconsistent snapshots never mark unknown places free", () => {
+  const rack = { ...zone, occupied: 1 };
+  const data = { ...overview(), zones: [rack], deposits: [receipt] };
+  assert.equal(wardrobePlaceGrid(data, rack, "0")?.places[0]?.state, "reserved");
+  assert.equal(wardrobePlaceGrid(data, rack, "0")?.items, 0);
+  for (const deposits of [[], [receipt, receipt], [{...receipt, eventId:id(9)}],
+    [{...receipt, zoneId:id(8)}], [{...receipt, number:"A1000"}], [{...receipt, status:"returned" as const}]]) {
+    assert.equal(wardrobePlaceGrid({...data, deposits}, rack, "0"), undefined);
+  }
+  for (const fields of [{storedNumbers:[1]}, {storedNumbers:[1], reservedNumbers:[]},
+    {storedNumbers:[2],reservedNumbers:[2]}, {storedNumbers:[],reservedNumbers:[0]}]) {
+    assert.equal(wardrobePlaceGrid(data, {...rack,...fields}, "0"), undefined);
+  }
+});
+
 const fallback = (path: string) =>
   path === "/wardrobe/mine"
     ? { deposits: [], staffAccess: true }

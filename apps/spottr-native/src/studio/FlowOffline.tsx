@@ -69,7 +69,7 @@ export function FlowOffline({ id, exit }: { id: string; exit: () => void }) {
       if (review) setReview(false);
       else exit();
     }
-  });
+  }, !!review);
   usePreventRemove(busy, () => {});
   async function update() {
     if (busy || !allowed || offlineError) return;

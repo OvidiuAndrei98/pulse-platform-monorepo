@@ -5,7 +5,7 @@ export const isProfileWorkspace = (name: string) => name === 'Dashboard' || name
 export const profileHomeScreen = (role?: string) => role === 'admin' ? 'Admin' : role === 'organizer' ? 'Dashboard' : 'ProfileHome';
 export const nativeProfilePaths = {
   ProfileHome: { path: 'users/me', alias: ['profile'] },
-  Dashboard: 'dashboard/:section?', Admin: 'admin',
+  Dashboard: { path: 'studio/:section?', alias: ['dashboard/:section?'] }, Admin: 'admin',
 };
 
 /** iOS role workspaces live in the Profile tab. Route legacy root actions (such

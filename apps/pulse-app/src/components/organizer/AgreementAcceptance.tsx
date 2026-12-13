@@ -11,7 +11,13 @@ import {ActionLink as UIActionLink} from '@/components/ui/ActionButton';
 
 const AGREEMENT_VERSION = "2026-12-13";
 
-export function AgreementAcceptance() {
+type StudioAgreement = {
+  hasProfile: boolean;
+  onAccepted(): void;
+  onCompany(): void;
+  onBusy(busy: boolean): void;
+};
+export function AgreementAcceptance({ studio }: { studio?: StudioAgreement } = {}) {
   const { user, loading } = useDataProvider();
   const { t } = useTranslation();
   const router = useRouter();
@@ -22,7 +28,13 @@ export function AgreementAcceptance() {
   const [profileLoading, setProfileLoading] = useState(true);
   const [hasCompanyProfile, setHasCompanyProfile] = useState(false);
 
+  const knownProfile = studio?.hasProfile;
   useEffect(() => {
+    if (knownProfile !== undefined) {
+      setHasCompanyProfile(knownProfile);
+      setProfileLoading(false);
+      return;
+    }
     if (!user) {
       setProfileLoading(false);
       setHasCompanyProfile(false);
@@ -46,20 +58,23 @@ export function AgreementAcceptance() {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, knownProfile]);
 
   const accept = async () => {
-    if (!user || !accepted) return;
+    if (!user || !accepted || submitting) return;
+    studio?.onBusy(true);
     setSubmitting(true);
     setMessage("");
     try {
       await user.acceptOrganizerAgreement(AGREEMENT_VERSION);
+      if (studio) return studio.onAccepted();
       const returnTo = searchParams.get("returnTo");
-      router.push(returnTo?.startsWith("/") ? returnTo : "/dashboard");
+      router.push(returnTo?.startsWith("/") ? returnTo : "/studio");
     } catch {
       setMessage(t("agreement.error"));
     } finally {
       setSubmitting(false);
+      studio?.onBusy(false);
     }
   };
 
@@ -75,7 +90,7 @@ export function AgreementAcceptance() {
         <CheckCircle2 className="mt-0.5 h-5 w-5 text-primary" />
         <div><h2 className="text-base font-semibold">{t("agreement.title")}</h2><p className="mt-1 text-sm leading-6 text-muted-foreground">{t("agreement.companyDetailsFirst")}</p></div>
       </div>
-      <UIActionLink href="/dashboard/ticket-validation" className="mt-5 inline-flex h-11 items-center justify-center  bg-[var(--ui-action)] px-4 text-sm font-semibold">{t("agreement.goToVerification")}</UIActionLink>
+      {studio ? <UIActionButton type="button" className="mt-4" onClick={studio.onCompany}>{t("agreement.goToVerification")}</UIActionButton> : <UIActionLink href="/dashboard/ticket-validation" className="mt-5 inline-flex h-11 items-center justify-center  bg-[var(--ui-action)] px-4 text-sm font-semibold">{t("agreement.goToVerification")}</UIActionLink>}
     </section>;
   }
 
@@ -93,7 +108,7 @@ export function AgreementAcceptance() {
       <UIActionButton type="button" disabled={!accepted || submitting} onClick={accept} className="inline-flex h-11 items-center justify-center gap-2 px-4 text-sm font-semibold disabled:opacity-50">
         {submitting && <Loader2 className="h-4 w-4 animate-spin" />} {t("agreement.accept")}
       </UIActionButton>
-      <Link href="/dashboard/ticket-validation" className="inline-flex h-11 items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-semibold transition hover:bg-white/5">{t("agreement.goToVerification")}</Link>
+      {studio ? <UIActionButton type="button" tone="secondary" disabled={submitting} onClick={studio.onCompany}>{t("agreement.goToVerification")}</UIActionButton> : <Link href="/dashboard/ticket-validation" className="inline-flex h-11 items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-semibold transition hover:bg-white/5">{t("agreement.goToVerification")}</Link>}
     </div>
   </section>;
 }

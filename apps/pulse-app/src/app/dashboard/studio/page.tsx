@@ -1,3 +1,5 @@
-import { StudioHub } from "../components/DashboardSidebar";
+import { StudioRedirect } from "../components/StudioRedirect";
 
-export default StudioHub;
+export default function StudioHub() {
+  return <StudioRedirect to="/studio/account" />;
+}

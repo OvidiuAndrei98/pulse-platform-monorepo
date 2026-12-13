@@ -10,15 +10,17 @@ import { Input } from "@/components/ui/Field";
 import { ValidationHistoryDrawer } from "./ValidationHistoryDrawer";
 import type { TicketValidationWorkspaceModel } from "../useTicketValidation";
 
-export function ValidationEventPicker({ model }: { model: TicketValidationWorkspaceModel }) {
+export function ValidationEventPicker({ model, admittingOnly }: { model: TicketValidationWorkspaceModel; admittingOnly?: boolean }) {
   const { events, setSelectedEventId, setError, setReload, t, i18n, isOrganizer, isOnline, error } = model;
   const { user } = useDataProvider();
-  const { events: archive } = User.useOrganizerEvents(isOrganizer && isOnline ? user : undefined);
+  const { events: archive } = User.useOrganizerEvents(!admittingOnly && isOrganizer && isOnline ? user : undefined);
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<GateEvent>();
   const [totals, setTotals] = useState<{id:string; totalScanned:number; totalTickets:number}>();
   const labels = scannerLabels(i18n.language.startsWith("ro"));
-  const { live, upcoming, previous } = scannerGroups(events, archive, query, i18n.language, Date.now());
+  const grouped = scannerGroups(events, archive, query, i18n.language, Date.now());
+  const {live, upcoming} = grouped;
+  const previous = admittingOnly ? [] : grouped.previous;
   const [featured, ...others] = live;
   const id = featured?.id;
   useEffect(() => {

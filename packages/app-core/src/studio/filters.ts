@@ -16,7 +16,11 @@ export type StudioFilterGroup = {
   options: readonly { value: string; label: string }[];
 };
 
-export function studioHistoryGroups(language: string): [StudioFilterGroup, StudioFilterGroup] {
+export function studioHistoryGroups(
+  language: string,
+  gates?: readonly { id: string; name: string }[],
+  archived = false,
+): [StudioFilterGroup, StudioFilterGroup, ...StudioFilterGroup[]] {
   const ro = language.startsWith("ro");
   return [
     {
@@ -28,36 +32,67 @@ export function studioHistoryGroups(language: string): [StudioFilterGroup, Studi
       ],
     },
     {
-      key: "minutes",
+      key: archived ? "midnight" : "minutes",
       label: ro ? "Ora intrării" : "Entry time",
       options: [
         { value: "", label: ro ? "Toată noaptea" : "All night" },
-        { value: "60", label: ro ? "Ultima oră" : "Last hour" },
-        { value: "15", label: ro ? "Ultimele 15 min" : "Last 15 min" },
+        ...(archived ? [
+          { value: "before", label: ro ? "Înainte de 00:00" : "Before 00:00" },
+          { value: "after", label: ro ? "De la 00:00" : "After 00:00" },
+        ] : [
+          { value: "60", label: ro ? "Ultima oră" : "Last hour" },
+          { value: "15", label: ro ? "Ultimele 15 min" : "Last 15 min" },
+        ]),
       ],
     },
+    ...(gates?.length ? [{
+      key: "gateId",
+      label: ro ? "Poartă" : "Gate",
+      options: [
+        { value: "", label: ro ? "Toate porțile" : "All gates" },
+        ...gates.map(gate => ({ value: gate.id, label: gate.name })),
+        { value: "unassigned", label: ro ? "Fără poartă asociată" : "No named gate" },
+      ],
+    }] : []),
   ];
 }
 
 export type StudioHistoryCriteria = {
   values: StudioFilterValues;
   scope: "all" | "mine";
-  range: { from?: string; until?: string };
+  range: { from?: string; until?: string; gateId?: string; midnight?: "before" | "after" };
 };
+
+/** Match the check-in sheet while keeping the legacy two controls for single-station events. */
+export function studioCheckInGroups(language: string, page?: {
+  gates?: readonly { id: string; name: string }[];
+  archived?: boolean;
+}) {
+  const [scope, time, gate] = studioHistoryGroups(language, page?.gates, page?.archived);
+  return gate ? [gate, scope, time] : [scope, time];
+}
 
 /** Snapshot the half-open UTC window on Apply or Refresh. Cursors and retries reuse it. */
 export function studioHistoryCriteria(values: StudioFilterValues, now = Date.now()): StudioHistoryCriteria {
   const scope = values.scope === "mine" ? "mine" : "all";
-  const minutes = values.minutes === "60" || values.minutes === "15" ? values.minutes : undefined;
+  const midnight = values.midnight === "before" || values.midnight === "after" ? values.midnight : undefined;
+  const minutes = !midnight && (values.minutes === "60" || values.minutes === "15") ? values.minutes : undefined;
+  const gateId = values.gateId;
+  const gate: StudioFilterValues = gateId && (gateId === "unassigned" || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(gateId)) ? { gateId } : {};
+  const applied: Record<string, string> = { ...gate };
+  if (scope === "mine") applied.scope = scope;
+  if (minutes) applied.minutes = minutes;
+  if (midnight) applied.midnight = midnight;
   return {
     scope,
-    values: { ...(scope === "mine" ? { scope } : {}), ...(minutes ? { minutes } : {}) },
+    values: applied,
     range: minutes
       ? {
+          ...gate,
           from: new Date(now - Number(minutes) * 60_000).toISOString(),
           until: new Date(now).toISOString(),
         }
-      : {},
+      : midnight ? { ...gate, midnight } : gate,
   };
 }
 

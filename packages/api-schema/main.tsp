@@ -909,6 +909,8 @@ model TicketRegistryType {
 }
 
 model TicketRegistryResponse {
+  @doc("Named scanner links used by eligible admissions. Present on registry pages supporting gate, scope and time filters.")
+  gates?: TicketRegistryType[];
   totalTickets: int32;
   totalScanned: int32;
   @doc("Total across all pages matching the text and filters. Omitted on totalsOnly requests.")
@@ -920,6 +922,10 @@ model TicketRegistryResponse {
 }
 
 model TicketRegistryRequest {
+  gateId?: string;
+  scope?: "mine";
+  from?: utcDateTime;
+  until?: utcDateTime;
   @maxLength(64) query?: string;
   status?: "all" | "checked_in" | "unused";
   ticketTypeId?: string;
@@ -988,6 +994,7 @@ model ValidationStaffResponse {
   username: string;
   email: string;
   createdAt: utcDateTime;
+  online?: boolean;
 }
 
 model AddValidationStaffPayload {
@@ -1642,6 +1649,16 @@ interface PromotionPublicOperations {
 @route("/dashboard")
 interface DashboardOperations {
   @get
+  @useAuth(BearerAuth)
+  @route("/places/autocomplete")
+  searchVenues(@query q: string, @query session: string, @query language?: "en" | "ro"): VenuePrediction[];
+
+  @get
+  @useAuth(BearerAuth)
+  @route("/places/details")
+  getVenueDetails(@query placeId: string, @query session: string, @query language?: "en" | "ro"): VenueDetails;
+
+  @get
   @route("/promotions/plans")
   listPromotionPlans(): PromotionPlanResponse[];
 
@@ -1793,7 +1810,7 @@ interface DashboardOperations {
   @get
   @route("/events/{id}/operations")
   @summary("Operațiunile și impactul agregat ale unei ediții, exclusiv pentru organizatorul ei")
-  getStudioOperations(@path id: string): StudioOperations;
+  getStudioOperations(@path id: string, @query entryMinutes?: 15 | 30 | 60, @query gateId?: string, @query result?: "duplicates" | "refusals"): StudioOperations;
 
   @delete
   @route("/events/{id}")
@@ -1913,12 +1930,19 @@ interface TicketValidationOperations {
     @body response: ApiError;
   };
 
+  @post
+  @route("/events/{id}/presence")
+  @doc("Refresh the authenticated staff member's assigned station while it is in use.")
+  touchStudioStation(@path id: string, @body payload: { station: "entry" | "desk" }): void;
+
   @get
   @route("/events/{id}/scans")
   @doc("Validated tickets for an event the authenticated account owns or is assigned to scan. Mine is always the authenticated account. Results are newest first; pass nextCursor to load older scans.")
   listValidationScans(
     @path id: string,
     @query scope?: "all" | "mine",
+    @query gateId?: string,
+    @query midnight?: "before" | "after",
     @query ticketTypeId?: string,
     @query kind?: "ticket" | "invitation",
     @query source?: "online" | "offline",
@@ -2022,6 +2046,8 @@ interface TicketValidationOperations {
 }
 
 model ValidationScanHistoryResponse {
+  archived?: boolean;
+  gates?: { id: string; name: string; }[];
   totalScans: int64;
   scans: ValidationScanHistoryItem[];
   nextCursor?: string;

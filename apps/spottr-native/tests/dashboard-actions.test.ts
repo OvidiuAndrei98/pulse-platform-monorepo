@@ -19,7 +19,7 @@ function actionFixture(client: QueryClient) {
     '../ui/Text': {}, '../ui/FormInput': { formStyles: {} }, '../ui/theme': { colors: {} },
     '../ui/AccentPressable': { AccentPressable: 'Pressable' },
     '../ui/ActionButton': {}, '../ui/Surface': {}, '../ui/AppModal': {}, '../ui/Field': {},
-    './DashboardDropdown': {}, './data': { createDashboardApi: () => ({}) },
+    '../studio/editorStyles': { e: {} }, '../studio/StudioPicker': {}, './data': { createDashboardApi: () => ({}) },
   }).load('../../spottr-native/src/dashboard/common.tsx');
   return { run: (...args: unknown[]) => hook.render(useAction).run(...args),
     switchAccount: () => { token = 'organizer-b'; }, cleanup: () => hook.unmount() };

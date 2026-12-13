@@ -3,6 +3,22 @@ import test from 'node:test';
 import path from 'node:path';
 import { loadYoga } from 'yoga-layout/load';
 import { glassButtonStyles } from '../src/ui/glassButtonStyles';
+
+test('Studio text capsules size from their label and icon instead of the icon square', () => {
+  const { surface, control } = glassButtonStyles({
+    minWidth: 105, minHeight: 34, flexShrink: 1, paddingHorizontal: 10, paddingVertical: 6, gap: 7,
+  }, false, 'capsule');
+  assert.equal(surface.minWidth, 105);
+  assert.equal(surface.minHeight, 44);
+  assert.equal(surface.flexShrink, 1);
+  assert.equal(surface.width, undefined);
+  assert.equal(surface.maxHeight, undefined);
+  assert.equal(control.position, undefined);
+  assert.equal(control.flexDirection, 'row');
+  assert.equal(control.gap, 7);
+  assert.equal(control.paddingHorizontal, 10);
+  assert.equal(control.paddingVertical, 6);
+});
 const { modules } = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 
 test('native glass stays circular in stretched rows, columns and full-width auth containers', async () => {
@@ -46,6 +62,34 @@ test('disabled glass dims the icon without fading the native material or moving 
   assert.equal(disabled.surface.top, 12);
   assert.equal(disabled.surface.right, 12);
   assert.equal(disabled.control.opacity, 0.4);
+});
+
+test('Studio switches only the capsule material for reduced transparency', () => {
+  for (const reduced of [true, false]) {
+    const { StudioCapsule } = modules({
+      react: {},
+      'react-native': { StyleSheet: { create: Object, flatten: Object } },
+      'expo-linear-gradient': {},
+      'lucide-react-native': {},
+      '@packages/app-core/studio/flow': {},
+      '../usePreferences': {},
+      '../ui/Logo': {},
+      '../ui/Text': {},
+      '../ui/GlassPressable': { GlassPressable: 'Glass' },
+      '../ui/GlassPressableFallback': { GlassPressableFallback: 'Matte' },
+      '../ui/useReducedTransparencyPreference': { useReducedTransparencyPreference: () => reduced },
+      './flowTheme': {},
+    }).load(path.resolve(__dirname, '../src/studio/FlowControls.tsx'));
+    const hit = () => {};
+    for (const minHeight of [34, 40, 46, 58]) {
+      const capsule = StudioCapsule({ style: { minHeight }, onPress: hit, children: 'Find a ticket' });
+      assert.equal(capsule.type, reduced ? 'Matte' : 'Glass');
+      assert.equal(capsule.props.glassShape, 'capsule');
+      assert.equal(capsule.props.style.at(-1).minHeight, Math.max(minHeight, 44));
+      assert.equal(capsule.props.onPress, hit);
+      assert.equal(capsule.props.children, 'Find a ticket');
+    }
+  }
 });
 
 test('a shared Search morph can own pressing without disabling taps or changing other glass buttons', () => {

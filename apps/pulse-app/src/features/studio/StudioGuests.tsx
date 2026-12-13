@@ -5,6 +5,8 @@ import { BadgePercent, ChevronRight, Plus, SlidersHorizontal, Ticket, X } from "
 import { useTranslation } from "react-i18next";
 import { normalizeStudioSearch, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { StudioChoice } from "./StudioChoice";
+import { StudioWhen } from "./StudioWhen";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { TicketQrCode } from "@/components/tickets/TicketQrCode";
 import { createInvitationBatchPdf, downloadPdfBlob } from "@/components/tickets/invitationBatchPdf";
@@ -22,7 +24,7 @@ function phase(row: PromoCode) {
   return row.startsAt && Date.parse(row.startsAt) > Date.now() ? "mPending" : "mActive";
 }
 
-export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extra, exit }: ManagementPart & {invitations: boolean}) {
+export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extra, exit, embedded }: ManagementPart & {invitations: boolean}) {
   const { t, i18n } = useTranslation(undefined, {keyPrefix:"studioFlow"});
   const { t: local } = useTranslation("studio");
   const { t: copy } = useTranslation();
@@ -152,6 +154,7 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
   const action = !readOnly && !failed && <button className={s.action} type="button" data-testid="studio-guest-create" disabled={busy || loading || (creating && !valid)}
     onClick={() => { if (creating) save(); else {fail("");create(true);} }}>{!creating && <Plus size={20}/>}{creating ? t("mConfirm") : heading}</button>;
   return <EventTool id="manage" event={event} title={creating ? heading : title} busy={busy} extra={extra}
+    embedded={embedded} dialog={creating} dirty={!!label || !!code || period || !!limit || qty!=="1" || discount!=="10"}
     exit={() => { if (creating) {create(false);fail("");} else exit(); }} footer={action}
     control={!creating && <button type="button" data-testid="studio-guest-filter" className={s.circle} aria-label={local("filters")}
       onClick={() => choose(filters)}><SlidersHorizontal size={19}/></button>}>
@@ -159,8 +162,8 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
     {failed ? <RequestError onRetry={() => refresh(n => n+1)} /> : loading ? <RequestProgress /> : creating ?
       invitations ? <>
         <label>{t("mLabel")}<input value={label} data-testid="studio-guest-name" onChange={e => name(e.target.value)} maxLength={120}/></label>
-        <label>{t("mType")}<select value={tier} onChange={e => select(e.target.value)}><option value="">{copy("invitations.typePlaceholder")}</option>
-          {event.ticketTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label>
+        <div>{t("mType")}<StudioChoice value={tier} label={t("mType")} placeholder={copy("invitations.typePlaceholder")} onChange={select}
+          options={event.ticketTypes.map(type => ({value:type.id,label:type.name}))} /></div>
         {!event.ticketTypes.length && <p>{copy("invitations.noTicketTypes")}</p>}
         <label>{copy("invitations.quantity")}<input value={qty} inputMode="numeric" maxLength={3} onChange={e => amount(e.target.value)} /></label>
         <p>{copy("invitations.quantityHint")}</p>
@@ -169,16 +172,18 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
         <label>{t("mDiscountField")}<input value={discount} inputMode="numeric" maxLength={2} onChange={e => percent(e.target.value)} /></label>
         <label>{copy("promoCodes.limitLabel")}<input value={limit} inputMode="numeric" maxLength={10} onChange={e => restrict(e.target.value)} /></label>
         <button type="button" className={s.row} aria-pressed={period} onClick={() => schedule(!period)}>{period ? "✓ " : "+ "}{t("mSchedule")}</button>
-        {period && <><label>{t("gateFrom")}<input type="datetime-local" value={start} onChange={e => from(e.target.value)} /></label>
-          <label>{t("gateUntil")}<input type="datetime-local" value={end} onChange={e => until(e.target.value)} /></label></>}
+        {period && <><StudioWhen id="promoFrom" label={t("gateFrom")} value={start} onChange={from}/>
+          <StudioWhen id="promoUntil" label={t("gateUntil")} value={end} onChange={until}/></>}
         {!!code && !valid && <p role="alert">{t(duplicate ? "mDuplicate" : "mCodeError")}</p>}
       </> : <>
-        {!invitations && <h2>{copy("promoCodes.activeCount",{count:promos.filter(row => phase(row) === "mActive").length})}
+        {!embedded && !invitations && <h2>{copy("promoCodes.activeCount",{count:promos.filter(row => phase(row) === "mActive").length})}
           {!readOnly && <button type="button" disabled={busy} onClick={() => create(true)}>{heading}</button>}</h2>}
-        <div className={s.metrics}>{metrics.map(([key,value]) => <p key={key}>{t(key)}<strong>{value}</strong></p>)}</div>
-        <input type="search" aria-label={t("mSearch")} placeholder={t("mSearch")} value={query} onChange={e => search(e.target.value)} />
+        {(!embedded || query || tickets.length+codes.length>5) && <>
+          <div className={s.metrics}>{metrics.map(([key,value]) => <p key={key}>{t(key)}<strong>{value}</strong></p>)}</div>
+          <input type="search" aria-label={t("mSearch")} placeholder={t("mSearch")} value={query} onChange={e => search(e.target.value)} />
+        </>}
         {(query || Object.values(filters).some(Boolean)) && <button type="button" onClick={reset}>{t("mReset")}</button>}
-        {invitations && <h2>{t("mBatches")}</h2>}
+        {!embedded && invitations && <h2>{t("mBatches")}</h2>}
         {!rows.length && !promos.length && <p>{!tickets.length && !codes.length ? copy(invitations ? "invitations.empty" : "promoCodes.empty") : t("mNoResults")}</p>}
         {Array.from(batches, ([key,batch]) => {
           const item = batch[0];

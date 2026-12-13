@@ -11,14 +11,14 @@
   letter-spacing: -.025em;
 }
 .page h1, .page h2, .page p { margin: 0; }
-.page h1 { font-size: 37px; letter-spacing: -.055em; display: none; }
+.page h1 { font-size: 23px; font-weight: 700; letter-spacing: -.045em; }
 .page h2 { font-size: 20px; letter-spacing: -.045em; }
 .page p { color: var(--muted); line-height: 1.35; font-size: 14px; }
 .page button { cursor: pointer; min-height: 44px; }
-.line, .providers button, .documents { display: flex; align-items: center; gap: 14px; }
+.line, .documents { display: flex; align-items: center; gap: 14px; }
 .line { justify-content: space-between; margin-block: 14px 23px; }
 .line button { color: var(--accent); font-weight: 600; font-size: 14px; }
-.banner, .providers {
+.banner {
   border-radius: 19px;
   background: #19191d;
   border: 1px solid #ffffff14;
@@ -45,15 +45,9 @@
   top: -170px;
   background: repeating-radial-gradient(circle, transparent 0 11px, #ffffff17 11px 12px);
 }
-.banner svg, .providers button svg:first-child { color: var(--accent); }
+.banner svg { color: var(--accent); }
 .banner p { color: #ebe0e7; }
-.providers { margin-block: 28px 36px; padding-inline: 16px; }
-.providers button { width: 100%; min-height: 102px; padding: 8px 0; text-align: left; }
-.providers button + button { border-top: 1px solid #ffffff12; }
-.providers span { flex: 1; display: grid; gap: 5px; }
-.providers small, .providers svg { color: var(--muted); }
-.providers small + small { color: #79ebc8; }
-.providers button:hover { color: #ff6d97; }
+.providers { margin-block: 12px 16px; }
 .page > p { margin-bottom: 38px; }
 .page .documents {
   margin-top: auto;
@@ -65,7 +59,7 @@
 }
 @media (min-width: 1024px) {
   .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
-  .page h1 { display: block; }
+  .page h1 { font-size: 37px; }
   .page h2 { font-size: 22px; }
   .banner h2 { font-size: 25px; }
   .line { margin-block: 28px 23px; }
@@ -74,6 +68,4 @@
   .page { padding-top: 24px; }
   .banner { min-height: 148px; }
   .line { margin-block: 17px 13px; }
-  .providers { margin-block: 19px 28px; }
-  .providers button { min-height: 89px; }
 }

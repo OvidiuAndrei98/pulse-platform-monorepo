@@ -1,5 +1,5 @@
-import DashboardEventPageClient from "../[eventId]/DashboardEventPageClient";
+import { StudioRedirect } from "../../components/StudioRedirect";
 
-export default function EditEventPage() {
-  return <DashboardEventPageClient />;
+export default function EditEvent() {
+  return <StudioRedirect to="/studio/editor" />;
 }

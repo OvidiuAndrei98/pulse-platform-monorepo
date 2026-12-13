@@ -1,0 +1,191 @@
+// Exercise both local clients with the same isolated role fixtures, without any real credentials.
+const assert = require("node:assert/strict");
+const { withBrowser } = require("../../spottr-native/tests/browser-harness.cjs");
+
+const mock = require("./studio-account-fixture.cjs");
+
+withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors }) => {
+  await call("Network.enable");
+  await call("Network.setBlockedURLs", { urls: ["https://*", "http://127.0.0.1:8080/*", "http://localhost:8080/*"] });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: "(" + mock.toString() + ")()" });
+  const test = name => "document.querySelector('[data-testid=" + name + "]')";
+  for (const [client, port] of [["expo", 8083], ["next", 8085]]) {
+    const open = async (path, role) => {
+      const url = new URL(path, "http://127.0.0.1:" + port);
+      url.searchParams.set("qaRole", role);
+      await call("Page.navigate", { url: url.href });
+      await until("location.href === " + JSON.stringify(url.href) + " || sessionStorage.qaRole === " + JSON.stringify(role));
+    };
+    const studio = client === "expo" ? test("flow-home-empty") : test("studio-empty");
+    const checkSettings = async () => {
+      const prefix = client === "expo" ? "flow-profile-" : "studio-profile-";
+      for (const [width, height] of [[1194, 834], [320, 568], [390, 844]]) {
+        await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+        await delay(350);
+        if (width < 760) {
+          await until(test(client === "expo" ? "flow-hub-invoicing" : "studio-account-invoicing"));
+          await until(test(client === "expo" ? "flow-tab-events" : "studio-events"));
+          assert.equal(await evaluate(`!!document.querySelector('[data-testid="${prefix}events"],[data-testid="flow-hub-events"],[data-testid="studio-account-events"]')`), false);
+        }
+        if (width < 760 && !await evaluate("!!" + test(client === "expo" ? "app-modal-sheet" : "studio-profile-panel"))) {
+          await click(prefix + "settings");
+          await delay(450);
+        }
+        for (const key of ["company", "agreement", "devices", "actions"]) {
+          const row = test(prefix + key);
+          await until(row);
+          const fits = await evaluate(`{const el=${row}, r=el.getBoundingClientRect();
+            r.left >= 0 && r.right <= innerWidth + 1 && r.height >= 49 && el.scrollWidth <= el.clientWidth + 1;}`);
+          assert.ok(fits, client + " " + key + " at " + width);
+        }
+        await capture("studio-settings-" + client + "-" + width);
+      }
+    };
+    console.log(client, "Admin → Studio");
+    await open("/admin", "admin");
+    await until(test("admin-organizer-account"), 35000);
+    await click("admin-organizer-account");
+    await until(studio + " || " + test("organizer-dashboard"), 30000);
+    assert.ok(await evaluate("!!" + studio), client + " still opened the old dashboard");
+    await delay(700);
+    await capture("studio-entry-" + client);
+    if (client === "expo") {
+      await click("flow-tab-studio");
+      await until(test("flow-hub"));
+      await capture("studio-account-" + client);
+      for (const page of ["profile", "finance", "purchases", "invoicing"]) {
+        if (page !== "profile") await click("flow-hub-" + page);
+        await until(test("flow-" + page));
+        await delay(200);
+        await capture("studio-entry-" + page);
+        if (page === "profile") {
+          await checkSettings();
+          await click("flow-profile-company");
+          await until(test("company-cui"));
+          await delay(450);
+          await input("company-cui", "123456");
+          await input("company-name", "Studio QA");
+          await capture("studio-entry-company");
+          // A wrapped inline link may have a bounding-box center outside both lines.
+          const point = await evaluate(`{const r=${test("company-read")}.getClientRects()[0]; ({ x:r.left+r.width/2, y:r.top+r.height/2 })}`);
+          for (const type of ["mousePressed", "mouseReleased"])
+            await call("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+          await until(test("organizer-agreement"));
+          const close = "document.querySelector('[data-testid=app-modal-sheet] [aria-label=Close][role=button]')";
+          await delay(450);
+          await until(close);
+          await evaluate(close + ".click()");
+          await until(test("company-cui"));
+          await delay(450);
+          assert.equal(await evaluate(test("company-cui") + ".value"), "123456");
+          assert.equal(await evaluate(test("company-name") + ".value"), "Studio QA");
+          await evaluate(close + ".click()");
+          await until("!" + test("app-modal-sheet"));
+          continue;
+        }
+        await click("flow-back");
+        await until("!" + test("studio-detail"));
+      }
+      await click("flow-profile-settings");
+      await delay(450);
+      await click("flow-profile-actions");
+      await delay(450);
+      await click("flow-profile-admin");
+      await until(test("admin-organizer-account"));
+    } else {
+      await click("studio-studio");
+      await until(test("studio-account"));
+      await delay(500);
+      await capture("studio-account-" + client);
+      await checkSettings();
+      await click("studio-profile-actions");
+      await until("document.querySelector('a[href=\"/admin\"]')");
+      await evaluate("document.querySelector('a[href=\"/admin\"]').click()");
+      await until(test("admin-organizer-account"));
+    }
+    console.log(client, "organizer legacy link");
+    await open("/dashboard", "organizer");
+    await until(studio, 30000);
+    if (client === "expo") {
+      await click("flow-tab-studio");
+      await until(test("flow-hub"));
+      await click("flow-profile-settings");
+      await delay(450);
+      await click("flow-profile-actions");
+      await until(test("flow-profile-close"));
+      assert.equal(await evaluate("!!" + test("flow-profile-admin")), false);
+      await open("/", "organizer");
+      await until(test("home-list"));
+      await delay(700);
+      await click("tab-Profile");
+      await until(studio);
+      console.log("Expo organizer → create → category → lineup");
+      await click("flow-primary");
+      await until(test("flow-editor"));
+      await delay(350);
+      await capture("studio-entry-create");
+      await click("flow-input-category");
+      await until(test("app-modal-sheet"));
+      const option = await evaluate("document.querySelector('[data-testid^=flow-input-category-option-]').dataset.testid");
+      await delay(400);
+      await capture("studio-entry-category");
+      await click(option);
+      await until("!" + test("app-modal-sheet"));
+      await click("flow-lineup");
+      await until(test("editor-artist-mode-manual"));
+      await capture("studio-entry-lineup");
+      await click("editor-artist-mode-manual");
+      await until(test("editor-artist-name"));
+      await delay(400);
+      await input("editor-artist-name", "Night Shift");
+      await capture("studio-entry-artist");
+      await click("editor-artist-add");
+      await until(test("editor-artist-0"));
+      await until("!" + test("app-modal-sheet"));
+      await input("editor-artist-search", "Pilot");
+      await click("flow-spotify-artist-qa");
+      await delay(400);
+      await click("editor-artist-add");
+      await until(test("editor-artist-1"));
+      await until("!" + test("app-modal-sheet"));
+      await capture("studio-entry-artists");
+      await click("editor-artist-0");
+      await until(test("editor-artist-remove"));
+      await delay(400);
+      await input("editor-artist-name", "Night Shift Duo");
+      await click("editor-artist-remove");
+      await click("editor-artist-remove-cancel");
+      await until(test("editor-artist-name"));
+      assert.equal(await evaluate(test("editor-artist-name") + ".value"), "Night Shift Duo");
+      await click("editor-artist-add");
+      await until("!" + test("app-modal-sheet"));
+      assert.ok(await evaluate(test("editor-artist-0") + ".innerText.includes('Night Shift Duo')"));
+      await click("editor-artist-1");
+      await until(test("editor-artist-remove"));
+      await delay(450);
+      await click("editor-artist-remove");
+      await click("editor-artist-remove-confirm");
+      await until("!" + test("editor-artist-1"));
+      assert.ok(await evaluate(test("editor-artist-0") + ".innerText.includes('Night Shift Duo')"));
+      await click("flow-advance");
+      await until(test("flow-lineup"));
+      await click("flow-back");
+      await until(test("flow-discard"));
+      await delay(450);
+      await click("flow-discard");
+      await until("!" + test("flow-editor") + " && " + studio);
+      await open("/studio", "user");
+      await until(test("flow-shift"));
+      assert.equal(await evaluate("!!" + test("flow-tab-home")), false);
+    } else {
+      await click("studio-studio");
+      await until(test("studio-account"));
+      await click("studio-profile-settings");
+      await click("studio-profile-actions");
+      await until(test("studio-profile-panel"));
+      assert.equal(await evaluate("!!document.querySelector('a[href=\"/admin\"]')"), false);
+    }
+  }
+  assert.deepEqual(errors, []);
+  console.log("Studio entry OK");
+}).catch(error => { console.error(error); process.exitCode = 1; });

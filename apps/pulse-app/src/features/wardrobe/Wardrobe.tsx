@@ -1,4 +1,5 @@
 "use client";
+import { useStudioPresence } from "../studio/useStudioPresence";
 import { useEffect, useRef, useState } from "react";
 import Image from 'next/image';
 import Link from "next/link";
@@ -10,10 +11,12 @@ import { Shirt, ArrowLeft, CalendarDays, ChevronRight, RefreshCw, ScanBarcode, Q
 import { QrCameraScanner } from "@/components/tickets/QrCameraScanner";
 import { TicketQrCode } from "@/components/tickets/TicketQrCode";
 import { WardrobeTabs } from "./WardrobeTabs";
+import { StudioChoice } from "@/features/studio/StudioChoice";
 import { ThemedSelect } from '@/features/events/form/ThemedSelect';
 import { useWardrobe } from "./useWardrobe";
 import { WardrobeSetup } from "./WardrobeSetup";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
+import { useStudioDesktop } from "@/features/studio/useStudioDesktop";
 import type { DeskProps } from "@/features/studio/StudioDesk";
 import { StudioTransaction } from "@/features/studio/StudioTransaction";
 import { StudioInventory, type InventoryState } from "@/features/studio/StudioInventory";
@@ -116,8 +119,11 @@ export function WardrobePage({
 }: {
   initialStaff?: boolean;
   initialEventId?: string;
-  studio?: { back: string; render: (props: DeskProps) => React.ReactNode };
+  studio?: { back: string; initialSetup?: boolean; render: (props: DeskProps) => React.ReactNode };
 }) {
+  const desktop = useStudioDesktop() && !!studio;
+  const Select = studio ? StudioChoice : ThemedSelect;
+  const [deskZone, chooseDeskZone] = useState("");
   const [deskVisible, setDeskVisible] = useState(!!studio);
   const { isOrganizer,isAdmin } = useDataProvider(), operatorOnly=isOrganizer||isAdmin;
   const [staffChoice, setStaff] = useState(initialStaff), staff=operatorOnly||staffChoice;
@@ -133,6 +139,7 @@ export function WardrobePage({
     overview=state.overview, o = overview,
     canManage=overview?.canManage ?? state.events.find(event=>event.id===state.eventId)?.canManage ?? false,
     d = state.selected;
+  useStudioPresence(state.eventId, "desk", !!studio && !!overview && !canManage);
   const [tab, setTab] = useState<
       "operations" | "setup" | "history" | "unclaimed"
     >("operations"),
@@ -293,7 +300,8 @@ export function WardrobePage({
     setIntakeStep(0); setFlowError(""); setAdvanced(false); setAdding(false);
     setItems({ coat: studio && value === "receive" ? 1 : 0, bag: 0, backpack: 0 }); setZone(""); setMoveZone("");
     setPickupItems({ coat: 0, bag: 0, backpack: 0 }); setReason(""); setRecovery(false);
-    if (studio && (value === "stored" || value === "history" || value === "unclaimed") && o) store.select(undefined);
+    if (studio && (value === "stored" || value === "history" || value === "unclaimed" ||
+      desktop && (value === "receive" || value === "pickup") && !state.search && !state.cursor && !state.history && !state.unclaimed) && o) store.select(undefined);
     else void store.change({ history: value === "history", unclaimed: value === "unclaimed", search: "" });
     document.querySelector('[data-testid="wardrobe-page"]')?.scrollIntoView({block:"start"});
   };
@@ -309,6 +317,7 @@ export function WardrobePage({
   const [entry, setEntry] = useState<{ id: string; view: ReturnType<typeof wardrobeInitialView> }>();
   const [setupNotice, setSetupNotice] = useState("");
   const entryView = entry?.id === state.eventId ? entry.view : undefined;
+  const setupRequested = studio?.initialSetup && initialEventId === state.eventId && o?.eventId === initialEventId && o?.canManage;
   const taskGroups = wardrobeTaskGroups(entryView === "archive", canManage);
   const secondarySelected = taskGroups.secondary.includes(task);
   const receiving = task === 'receive' && !d && !intakeStep && !handover && o?.accepting;
@@ -333,12 +342,16 @@ export function WardrobePage({
       setTask("unclaimed");
       setTab("unclaimed");
       if (!studio) void store.change({ unclaimed: true, history: false, search: "" });
+    } else if (view === "operations" && !entryView && setupRequested) {
+      setTask("setup");
+      setTab("setup");
+      setDeskVisible(false);
     } else {
       if (entryView === "archive") void store.change({ unclaimed:false, history:false, search:"" });
       setTask("receive");
       setTab("operations");
     }
-  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected, studio]);
+  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected, studio, setupRequested]);
   const setupFinished = (kind: "saved" | "existing" | "incomplete") => {
     setEntry({ id: state.eventId, view: "operations" });
     setSetupNotice(t(`wardrobeSetup.${kind}`));
@@ -354,6 +367,7 @@ export function WardrobePage({
   const leaveEvent = () => {
     if (busy || locked) return;
     if (studio) {
+      if (setupRequested && task === "setup") return router.replace(studio.back);
       if (deskVisible || entryView !== "operations") return router.push(studio.back);
       setDeskVisible(true);
       beginTask("receive");
@@ -414,11 +428,11 @@ export function WardrobePage({
       </main>
     );
   if (studio && (deskVisible || list) && (!state.eventId || !o || !entryView)) {
-    const unavailable = !state.loading && !state.events.some(row => row.id === initialEventId);
+    const unavailable = state.catalogLoaded && !state.loading && !state.events.some(row => row.id === initialEventId);
     return <main className="mx-auto max-w-lg space-y-6 p-6">
-      <Link href={studio.back} className="inline-flex min-h-11 items-center gap-2"><ArrowLeft />{c.back}</Link>
+      {!desktop && <Link href={studio.back} className="inline-flex min-h-11 items-center gap-2"><ArrowLeft />{c.back}</Link>}
       {state.error || state.syncError || unavailable ?
-        <RequestError message={unavailable ? c.noEvents : undefined} onRetry={() => {
+        <RequestError message={state.error || state.syncError ? wardrobeError(state.error ?? state.syncError, ro) : unavailable ? c.noEvents : undefined} onRetry={() => {
           initialSelection.current = undefined;
           void store.refresh(true);
         }} /> : <RequestProgress />}
@@ -431,7 +445,7 @@ export function WardrobePage({
   }
   if (studio && deskVisible && entryView === "operations" && o && event) {
     return studio.render({
-      overview: o, edition: event, failed: !!state.syncError || !!state.error,
+      overview: o, edition: event, zoneId: deskZone, chooseZone: chooseDeskZone, failed: !!state.syncError || !!state.error,
       refresh: () => void store.refresh(true),
       open: (value, item) => {
         if (busy || locked) return;
@@ -442,7 +456,7 @@ export function WardrobePage({
     });
   }
   if (studio && !deskVisible && entryView === "operations" && event && (task === "receive" || task === "pickup")) {
-    return <StudioTransaction key={task} store={store} state={state} event={event} mode={task} back={leaveEvent}
+    return <StudioTransaction key={task} initialZone={desktop ? deskZone : ""} store={store} state={state} event={event} mode={task} back={leaveEvent}
       inventory={item => { if (item) { setTask("stored"); setTab("operations"); store.select(item); } else beginTask("stored"); }} />;
   }
   if (staff && state.eventId && entryView === "setup" && o) {
@@ -579,8 +593,8 @@ export function WardrobePage({
           {state.eventId && (!!state.syncError || !!state.error) && refreshControl}
           {setupNotice && <p role="status">{setupNotice}</p>}
           {secondarySelected && <div className={s.between}>
-            <button type="button" className={s.backEvents} data-testid="wardrobe-back-operations" disabled={busy} onClick={() => beginTask(taskGroups.primary[0]!)}>
-              <ArrowLeft size={18}/>{flow.operations}
+            <button type="button" className={s.backEvents} data-testid="wardrobe-back-operations" disabled={busy} onClick={setupRequested && task === "setup" ? leaveEvent : () => beginTask(taskGroups.primary[0]!)}>
+              <ArrowLeft size={18}/>{setupRequested && task === "setup" ? t("studioFlow.mOps") : flow.operations}
             </button>{refreshControl}
           </div>}
           {pending && <section data-testid="wardrobe-selected" className={s.handover}>
@@ -728,7 +742,7 @@ export function WardrobePage({
                     </div>
                     <div className={s.field}>
                       <span>{c.kind}</span>
-                      <ThemedSelect label={c.kind} testId="wardrobe-kind" name="wardrobe-kind" value={kind} onChange={setKind} placeholder={c.select} disabled={busy} options={(['any','coat','bag'] as const).map(value=>({value,label:c[value]}))}/>
+                      <Select label={c.kind} testId="wardrobe-kind" name="wardrobe-kind" value={kind} onChange={setKind} placeholder={c.select} disabled={busy} options={(['any','coat','bag'] as const).map(value=>({value,label:c[value]}))}/>
                     </div>
                     {button(
                       c.createZone,
@@ -772,7 +786,7 @@ export function WardrobePage({
                     </label>
                     <div className={s.field}>
                       <span>{c.team}</span>
-                      <ThemedSelect label={c.team} name="wardrobe-role" value={role} onChange={setRole} placeholder={c.select} disabled={busy} options={[{value:'operator',label:c.operator},{value:'supervisor',label:c.supervisor}]}/>
+                      <Select label={c.team} name="wardrobe-role" value={role} onChange={setRole} placeholder={c.select} disabled={busy} options={[{value:'operator',label:c.operator},{value:'supervisor',label:c.supervisor}]}/>
                     </div>
                     {button(
                       c.addStaff,
@@ -924,7 +938,7 @@ export function WardrobePage({
                           <p>{c.moveHint}</p>
                           <div className={s.field}>
                             <span>{c.zone}</span>
-                            <ThemedSelect label={c.zone} name="wardrobe-move-zone" value={moveZone} disabled={busy} onChange={setMoveZone} placeholder={c.select} options={availableZones(d.remaining,o.zones).filter(z=>z.id!==d.zoneId).map(z=>({value:z.id,label:`${z.name} · ${z.capacity-z.occupied} ${c.free}`}))}/>
+                            <Select label={c.zone} name="wardrobe-move-zone" value={moveZone} disabled={busy} onChange={setMoveZone} placeholder={c.select} options={availableZones(d.remaining,o.zones).filter(z=>z.id!==d.zoneId).map(z=>({value:z.id,label:`${z.name} · ${z.capacity-z.occupied} ${c.free}`}))}/>
                           </div>
                           {button(
                             c.move,
@@ -944,7 +958,7 @@ export function WardrobePage({
                               <p>{c.addHint}</p>
                               <div className={s.field}>
                                 <span>{c.zone}</span>
-                                <ThemedSelect label={c.zone} name="wardrobe-add-zone" value={zone} disabled={busy} onChange={setZone} placeholder={c.select} options={availableZones(items,o.zones).map(z=>({value:z.id,label:`${z.name} · ${z.capacity-z.occupied} ${c.free}`}))}/>
+                                <Select label={c.zone} name="wardrobe-add-zone" value={zone} disabled={busy} onChange={setZone} placeholder={c.select} options={availableZones(items,o.zones).map(z=>({value:z.id,label:`${z.name} · ${z.capacity-z.occupied} ${c.free}`}))}/>
                               </div>
                               <Counters
                                 value={items}

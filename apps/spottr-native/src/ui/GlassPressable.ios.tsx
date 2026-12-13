@@ -12,11 +12,11 @@ const NativeGlassView = glass?.isLiquidGlassAvailable() && glass.isGlassEffectAP
   ? glass.GlassView : null;
 
 export const GlassPressable = forwardRef<ViewInstance, GlassPressableProps>(function GlassPressable(
-  { style, glassStyle, nativePressEffect = true, disabled, accessibilityState, fallback, ...props }, ref,
+  { style, glassStyle, glassShape, nativePressEffect = true, disabled, accessibilityState, fallback, ...props }, ref,
 ) {
   if (!NativeGlassView) return <GlassPressableFallback {...props} ref={ref} style={style} fallback={fallback}
     disabled={disabled} accessibilityState={accessibilityState} />;
-  const styles = glassButtonStyles(StyleSheet.flatten([style, glassStyle]) ?? {}, Boolean(disabled));
+  const styles = glassButtonStyles(StyleSheet.flatten([style, glassStyle]) ?? {}, Boolean(disabled), glassShape);
   return <NativeGlassView style={styles.surface} {...liquidGlassAppearance}
     isInteractive={nativePressEffect} pointerEvents={disabled ? 'none' : 'auto'}>
     {/* UIKit normally owns pressing; a shared morph may own the deformation

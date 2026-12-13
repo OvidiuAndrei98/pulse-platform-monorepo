@@ -31,6 +31,7 @@ function mock() {
       cloakroom: { zones: 1, staff: 0, capacity: 22, occupied: 14, reserved: 1, storedItems: 18 },
       social: { attributedTickets: 0, attributedRevenueBani: 0, shares: 0, groups: 0, confirmations: 0 } });
     if (route === "/dashboard/ticket-validation/events") return Response.json(qa.revoked ? [] : [event]);
+    if (route.endsWith("/scans")) return Response.json({ totalScans: 15, scans: [] });
     if (route.endsWith("/tickets/search")) return Response.json({ totalTickets: 4, totalScanned: 0, tickets: [] });
     if (route.endsWith("/offline-snapshot")) {
       await new Promise(resolve => setTimeout(resolve, 1800));
@@ -72,13 +73,14 @@ withBrowser(async ({ call, evaluate, until, delay, errors }) => {
     await call("Emulation.setDeviceMetricsOverride", { width, height: 844, mobile: width < 600, deviceScaleFactor });
     await delay(240);
     const sizes = await evaluate(`Array.from(document.querySelectorAll("[data-studio-segments]"), row => {
+      if (!row.offsetWidth) return null;
       const children = Array.from(row.querySelectorAll("button > span, i"), n => n.getBoundingClientRect());
       const px = v => Math.round(v * devicePixelRatio);
       const widths = children.map(c => px(c.right) - px(c.left));
       const gaps = children.slice(1).map((c, i) => px(c.left) - px(children[i].right));
       return [children.length, [...new Set(widths)], [...new Set(gaps)]];
-    })`);
-    assert.deepEqual(sizes.map(s => s[0]), [15, 22]);
+    }).filter(Boolean)`);
+    assert.deepEqual(sizes.map(s => s[0]), width < 760 ? [15] : [15, 22]);
     for (const [, widths, gaps] of sizes) {
       assert.equal(widths.length, 1, "Different physical widths at " + width);
       assert.equal(gaps.length, 1, "Different physical gaps at " + width);

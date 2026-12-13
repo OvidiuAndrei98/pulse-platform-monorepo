@@ -4,14 +4,15 @@ import { useLayoutEffect } from "react";
 
 // Keep the return position in this tab only. Don't persist searches or event data.
 const positions = new Map<string, number>();
-export function useStudioScroll(owner: string | undefined, view: string, ready: boolean) {
+export function useStudioScroll(owner: string | undefined, view: string, ready: boolean, retain = false) {
   useLayoutEffect(() => {
     if (!owner || !ready) return;
     const key = owner + ":" + view;
     const offset = positions.get(key);
     const frame = requestAnimationFrame(() => {
       if (offset !== undefined) window.scrollTo({ top: offset, behavior: "instant" });
-      positions.delete(key);
+      // Forward can reopen the same detail without clicking the row again.
+      if (!retain) positions.delete(key);
     });
     function remember(event: MouseEvent) {
       if (event.ctrlKey || event.shiftKey || event.metaKey || event.button !== 0) return;
@@ -27,5 +28,5 @@ export function useStudioScroll(owner: string | undefined, view: string, ready: 
       cancelAnimationFrame(frame);
       document.removeEventListener("click", remember, true);
     };
-  }, [owner, view, ready]);
+  }, [owner, view, ready, retain]);
 }

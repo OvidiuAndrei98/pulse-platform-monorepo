@@ -72,6 +72,8 @@ async function run() {
   const button = (text) => `Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === ${JSON.stringify(text)})`;
 
   await navigate("/legal/terms");
+  // An unset city opens its own Back layer on first visit to Home.
+  await evaluate("localStorage.setItem('spottr:home-city', 'Bucuresti')");
   await evaluate("window.dispatchEvent(new Event('touchstart')); window.scrollTo(0, 700)");
   await delay(180);
   assert.equal(await evaluate("window.scrollY"), 700);
@@ -91,19 +93,20 @@ async function run() {
   console.log("PASS Map → Home without insertion-effect warnings");
   await evaluate("document.querySelector('button[aria-label=\"Map\"]').click()");
   await until("location.pathname === '/events' && document.querySelector('button[aria-label=\"Filters\"]')");
+  const tonightSelected = () => evaluate(`${button("Tonight")}.getAttribute("aria-pressed")`);
   const openFilters = async () => {
     await evaluate("document.querySelector('button[aria-label=\"Filters\"]').click()");
     await until("Boolean(history.state?.__spottrLayer?.length)");
   };
   await openFilters();
   await evaluate(`${button("Tonight")}.click()`);
-  await evaluate(`${button("Apply filters")}.click()`);
+  await evaluate(`document.querySelector('[data-testid="apply-filters"]').click()`);
   await until("!history.state?.__spottrLayer?.length");
   assert.equal(await evaluate("location.search"), "");
   assert.equal(await evaluate("sessionStorage.getItem('spottr:navigation:v1:discovery')"), null);
   await delay(300);
   await openFilters();
-  assert.equal(await evaluate(`${button("Tonight")}.classList.contains('border-primary/60')`), true);
+  assert.equal(await tonightSelected(), "true");
   await evaluate("history.back()");
   await until("!history.state?.__spottrLayer?.length");
   assert.equal(await evaluate("location.pathname"), "/events");
@@ -116,15 +119,15 @@ async function run() {
   await until("location.pathname === '/events' && document.querySelector('button[aria-label=\"Filters\"]')");
   await delay(300);
   await openFilters();
-  assert.equal(await evaluate(`${button("Tonight")}.classList.contains('border-primary/60')`), false);
-  console.log("PASS filters reset after switching tabs");
+  assert.equal(await tonightSelected(), "true");
+  console.log("PASS manual filters stay in memory across tab switches");
   await evaluate("history.back()");
   await delay(300);
   await call("Page.reload");
   await until("Boolean(history.state?.__spottrNavigation) && document.querySelector('button[aria-label=\"Filters\"]')");
   await delay(300);
   await openFilters();
-  assert.equal(await evaluate(`${button("Tonight")}.classList.contains('border-primary/60')`), false);
+  assert.equal(await tonightSelected(), "false");
   assert.deepEqual(errors, [], "No uncaught runtime errors");
   assert.deepEqual(lifecycleWarnings, [], "No insertion-effect warnings across navigation flows");
   console.log("PASS filters are not restored after refresh; no runtime exceptions");

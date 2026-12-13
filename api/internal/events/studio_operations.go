@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func (h *Handler) HandleGetStudioOperations(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +29,30 @@ func (h *Handler) HandleGetStudioOperations(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	q := r.URL.Query()
+	if q.Has("entryMinutes") || q.Has("result") || q.Has("gateId") {
+		switch q.Get("entryMinutes") {
+		case "15":
+			params.EntryMinutes = 15
+		case "30":
+			params.EntryMinutes = 30
+		case "60":
+			params.EntryMinutes = 60
+		default:
+			router.RespondWithError(w, 400, "Interval invalid")
+			return
+		}
+		params.EntryResult, params.GateID = q.Get("result"), q.Get("gateId")
+		var gate pgtype.UUID
+		if (params.EntryResult != "" && params.EntryResult != "duplicates" && params.EntryResult != "refusals") ||
+			(params.GateID != "" && params.GateID != "unassigned" && (gate.Scan(params.GateID) != nil || !gate.Valid)) {
+			router.RespondWithError(w, 400, "Filtru invalid")
+			return
+		}
+		if gate.Valid {
+			params.GateID = gate.String()
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	data, err := h.Queries.GetStudioOperations(ctx, params)

@@ -26,19 +26,23 @@ import { Text } from "../ui/Text";
 import { colors } from "../ui/theme";
 import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
 import { dColors } from "./common";
-import { e } from "./EditorControls";
+import { e } from "../studio/editorStyles";
 import { NativeDateTimePicker, useNativeDateTimePicker } from './NativeDateTimePicker';
 import { GlassSurface, supportsLiquidGlass } from '../ui/GlassSurface';
 import { GlassButtonGroup } from '../ui/GlassButtonGroup';
 import { withPickerDate, withPickerTime } from './datePickerParts';
 import { EventDatePopover, supportsEventDatePopover } from './EventDatePopover';
 
+const webPopover = Platform.OS === "web" && typeof HTMLElement !== "undefined" &&
+  "showPopover" in HTMLElement.prototype;
+
 function usePopover() {
   const [open, setOpen] = useState(false),
-    root = useRef<ViewInstance>(null);
+    root = useRef<ViewInstance>(null),
+    trigger = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState({ x: 20, y: 100 });
   useEffect(() => {
-    if (!open || Platform.OS !== "web") return;
+    if (!open || !webPopover) return;
     const outside = (event: MouseEvent) => {
       if (
         !(root.current as unknown as HTMLElement)?.contains(
@@ -48,38 +52,105 @@ function usePopover() {
         setOpen(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      // RN Web dismisses the enclosing drawer on keyup. Keep both halves of
+      // this keystroke inside the picker, then restore focus to its field.
+      if (event.type === "keyup") {
+        setOpen(false);
+        (trigger.current as unknown as HTMLElement | null)?.focus({ preventScroll: true });
+      }
     };
-    document.addEventListener("mousedown", outside);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("keyup", escape, true);
     return () => {
-      document.removeEventListener("mousedown", outside);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keyup", escape, true);
     };
   }, [open]);
   const toggle = () => {
-    root.current?.measureInWindow((x, y, _w, h) =>
+    if (!webPopover) root.current?.measureInWindow((x, y, _w, h) =>
       setAnchor({ x, y: y + h + 8 }),
     );
     setOpen(!open);
   };
-  return { open, setOpen, root, anchor, toggle };
+  return { open, setOpen, root, trigger, anchor, toggle };
+}
+
+// Keep the panel inside its owning modal for focus and outside clicks, but
+// paint it in the browser's top layer, outside transformed/scrolling views.
+function WebPickerPanel({ children, trigger, style, desktop, timeOnly, bottom, setOpen }: React.PropsWithChildren<{
+  trigger: React.RefObject<ViewInstance | null>;
+  style: ViewStyle;
+  desktop: boolean;
+  timeOnly: boolean;
+  bottom: number;
+  setOpen: (open: boolean) => void;
+}>) {
+  const ref = useRef<ViewInstance>(null);
+  React.useLayoutEffect(() => {
+    const panel = ref.current as unknown as HTMLElement;
+    const field = trigger.current as unknown as HTMLElement;
+    if (!panel || !field) return;
+    panel.popover = "manual";
+    panel.showPopover();
+    const position = () => {
+      const rect = field.getBoundingClientRect();
+      if (!rect.width || rect.bottom < 0 || rect.top > innerHeight) return setOpen(false);
+      if (!desktop) return;
+      const above = rect.top - 20;
+      const below = innerHeight - rect.bottom - 20;
+      const up = above > below && below < panel.scrollHeight + 2;
+      const left = Math.max(12, Math.min(rect.left, innerWidth - panel.offsetWidth - 12));
+      Object.assign(panel.style, {
+        left: left + "px",
+        top: up ? "auto" : rect.bottom + 8 + "px",
+        bottom: up ? innerHeight - rect.top + 8 + "px" : "auto",
+        maxHeight: Math.max(100, up ? above : below) + "px",
+      });
+    };
+    const scroll = (event: Event) => {
+      if (!panel.contains(event.target as Node)) position();
+    };
+    position();
+    window.addEventListener("scroll", scroll, true);
+    window.addEventListener("resize", position);
+    return () => {
+      window.removeEventListener("scroll", scroll, true);
+      window.removeEventListener("resize", position);
+      if (panel.matches(":popover-open")) panel.hidePopover();
+      panel.style.removeProperty("max-height");
+      panel.style.removeProperty("left");
+      panel.style.removeProperty("top");
+      panel.style.removeProperty("bottom");
+    };
+  }, [desktop, trigger, setOpen]);
+  return <View ref={ref} style={[style, {
+    position: "fixed", margin: 0, top: "auto", bottom: "auto", right: "auto", left: "auto",
+  } as unknown as ViewStyle, desktop ? { width: timeOnly ? 256 : 296 } : {
+    left: 20, right: 20, bottom: 104 + bottom,
+  }]}>{children}</View>;
 }
 
 function Popover({
   children,
   label,
   open,
-  onClose,
+  setOpen,
   anchor,
+  trigger,
   timeOnly = false,
   native = false,
   dateOnly = false,
 }: React.PropsWithChildren<{
   label: string;
   open: boolean;
-  onClose: () => void;
+  setOpen: (open: boolean) => void;
   anchor: { x: number; y: number };
+  trigger: React.RefObject<ViewInstance | null>;
   timeOnly?: boolean;
   native?: boolean;
   dateOnly?: boolean;
@@ -88,8 +159,9 @@ function Popover({
   const { width, height } = useWindowDimensions(),
     insets = useSafeAreaInsets(),
     desktop = width >= 768;
-  const [measuredHeight, setMeasuredHeight] = useState(timeOnly ? 150 : 410);
+  const measuredHeight = timeOnly ? 150 : 410;
   if (!open) return null;
+  const onClose = () => setOpen(false);
   const panelStyle: ViewStyle = {
     borderRadius: native ? 24 : 16,
     borderWidth: 1,
@@ -97,7 +169,9 @@ function Popover({
     backgroundColor: colors.profilePanel,
     overflow: "hidden",
     boxShadow: "0 20px 46px rgba(0,0,0,0.5)",
-    maxHeight: Math.max(100, height - insets.top - (desktop ? 32 : 128)),
+    // On wide web the available space depends on the field. A viewport-only
+    // maxHeight would overwrite its measured limit on each resize.
+    maxHeight: webPopover && desktop ? undefined : Math.max(100, height - insets.top - (desktop ? 32 : 128)),
   };
   const nativeHeight = timeOnly ? 308 : dateOnly ? 328 : 380;
   const content = native ? <View testID={timeOnly ? 'editor-time-popover' : 'editor-date-popover'} accessibilityLabel={label}
@@ -111,38 +185,9 @@ function Popover({
       {children}
     </ScrollView>
   );
-  if (Platform.OS === "web")
-    return (
-      <View
-        onLayout={(event) => setMeasuredHeight(event.nativeEvent.layout.height)}
-        style={[
-          panelStyle,
-          desktop
-            ? {
-                position: "absolute",
-                ...(anchor.y + measuredHeight > height - 16 &&
-                anchor.y > measuredHeight
-                  ? { bottom: "100%", marginBottom: 8 }
-                  : { top: "100%", marginTop: 8 }),
-                left: Math.min(
-                  0,
-                  width - anchor.x - (timeOnly ? 256 : 296) - 20,
-                ),
-                width: timeOnly ? 256 : 296,
-                zIndex: 40,
-              }
-            : ({
-                position: "fixed",
-                left: 20,
-                right: 20,
-                bottom: 104 + insets.bottom,
-                zIndex: 120,
-              } as unknown as ViewStyle),
-        ]}
-      >
-        {content}
-      </View>
-    );
+  if (webPopover)
+    return <WebPickerPanel trigger={trigger} style={panelStyle} desktop={desktop}
+      timeOnly={timeOnly} bottom={insets.bottom} setOpen={setOpen}>{content}</WebPickerPanel>;
   if (native) return <Modal transparent visible animationType="none" onRequestClose={onClose} statusBarTranslucent>
     <View style={{flex:1}}>
       <Pressable accessibilityRole="button" accessibilityLabel={copy('common.close')} onPress={onClose} style={{position:'absolute',top:0,left:0,right:0,bottom:0}}/>
@@ -331,6 +376,7 @@ export function DateTimeField({
     emit(date);
   };
   const close = () => pop.setOpen(false);
+  const gateField = Platform.OS === "web" && variant === "scanner";
   return (
     <View ref={pop.root} style={{ gap: 6, zIndex: pop.open ? 50 : 0 }}>
       {!hideLabel&&<View
@@ -359,9 +405,11 @@ export function DateTimeField({
         labels={{day:copy('datePicker.day'),month:copy('datePicker.month'),year:copy('datePicker.year'),
           hours:copy('datePicker.hoursLabel'),minutes:copy('datePicker.minutesLabel'),now:copy('datePicker.now'),done:copy('datePicker.done')}}>
       <Pressable
+        ref={pop.trigger}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ expanded: pop.open, disabled }}
+        aria-expanded={pop.open}
         disabled={disabled}
         onPress={() => {
           Keyboard.dismiss();
@@ -375,7 +423,7 @@ export function DateTimeField({
           borderWidth: 1,
           borderColor: variant === "scanner" ? "#ffffff26" : "#ffffff0f",
           backgroundColor: variant === "scanner" ? "#ffffff0d" : "#ffffff05",
-          paddingHorizontal: variant === "scanner" ? 12 : 16,
+          paddingHorizontal: gateField ? 10 : variant === "scanner" ? 12 : 16,
           paddingVertical: 10,
           flexDirection: "row",
           alignItems: "center",
@@ -385,9 +433,10 @@ export function DateTimeField({
       >
         {triggerContent??<><CalendarDays size={16} color={colors.accent} />
         <Text
-          numberOfLines={1}
+          numberOfLines={gateField ? 2 : 1}
           style={[
             e.text,
+            gateField && { fontSize: 14, lineHeight: 20 },
             { flex: 1, color: value ? dColors.text : colors.muted },
           ]}
         >
@@ -406,8 +455,9 @@ export function DateTimeField({
         dateOnly={dateOnly}
         label={label}
         open={pop.open && !supportsEventDatePopover}
-        onClose={close}
+        setOpen={pop.setOpen}
         anchor={pop.anchor}
+        trigger={pop.trigger}
       >
         {nativeInline ? <>
           <Text numberOfLines={1} style={{color:colors.text,fontSize:14,lineHeight:20,fontWeight:'600',paddingHorizontal:16,paddingTop:16}}>{label}</Text>
@@ -624,11 +674,17 @@ export function EditorTimeField({
   value,
   onChange,
   compact,
+  triggerContent,
+  triggerStyle,
+  accessibilityLabel,
   disabled,
 }: {
   value: string;
   onChange: (time: string) => void;
   compact?: boolean;
+  triggerContent?: React.ReactNode;
+  triggerStyle?: import("react-native").StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
   disabled?: boolean;
 }) {
   const { copy } = usePreferences(),
@@ -644,8 +700,10 @@ export function EditorTimeField({
   return (
     <View ref={pop.root} style={{ zIndex: pop.open ? 50 : 0 }}>
       <Pressable
+        ref={pop.trigger}
         accessibilityRole="button"
-        accessibilityLabel={copy("lineup.time")}
+        accessibilityLabel={accessibilityLabel ?? copy("lineup.time")}
+        aria-expanded={pop.open}
         disabled={disabled}
         onPress={() => {
           Keyboard.dismiss();
@@ -653,7 +711,7 @@ export function EditorTimeField({
           if (!native.openAndroid(date, 'time', next => emit(next.getHours(), next.getMinutes()), pop.toggle)) pop.toggle();
         }}
         style={[
-          e.input,
+          e.control,
           { flexDirection: "row", alignItems: "center", gap: 8 },
           compact && {
             minHeight: 32,
@@ -663,9 +721,10 @@ export function EditorTimeField({
             paddingHorizontal: 8,
             width: 112,
           },
+          triggerStyle,
         ]}
       >
-        <Clock size={compact ? 14 : 16} color={colors.accent} />
+        {triggerContent ?? <><Clock size={compact ? 14 : 16} color={colors.accent} />
         <Text
           style={{
             flex: 1,
@@ -674,15 +733,16 @@ export function EditorTimeField({
           }}
         >
           {value || "--:--"}
-        </Text>
+        </Text></>}
       </Pressable>
       <Popover
         timeOnly
         native={nativeInline}
         label={copy("datePicker.time")}
         open={pop.open}
-        onClose={() => pop.setOpen(false)}
+        setOpen={pop.setOpen}
         anchor={pop.anchor}
+        trigger={pop.trigger}
       >
         <Text
           style={{

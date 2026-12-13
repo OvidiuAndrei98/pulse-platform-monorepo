@@ -7,7 +7,7 @@ import { useDataProvider } from "@/core/DataProviderContext";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
-export function LanguagePreferenceRow() {
+export function LanguagePreferenceRow({ render }: { render?(value: string, busy: boolean, change: () => void): React.ReactNode } = {}) {
   const { i18n, t } = useTranslation();
   const { user, updateSessionUser } = useDataProvider();
   const isRomanian = i18n.resolvedLanguage === "ro";
@@ -36,6 +36,7 @@ export function LanguagePreferenceRow() {
       setSaving(false);
     }
   };
+  if (render) return render(isRomanian ? t("profile.romanian") : t("profile.english"), saving, () => void changeLanguage());
   return (
     <ProfileSettingsRow
       icon={Globe2}

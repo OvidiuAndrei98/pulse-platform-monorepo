@@ -6,8 +6,12 @@ import { createPromotionCheckoutGuard } from '@packages/app-core/promotions/chec
 import * as studioPromotions from '@packages/app-core/studio/promotions';
 import { promotionDates } from '@packages/app-core/promotions/promotionDates';
 import * as eventConstants from '@packages/app-core/events/constants';
-import * as editorModel from '../src/dashboard/editorModel';
-import { emptyEvent, draftFromEvent } from '../src/dashboard/data';
+import * as dashboardEvents from '@packages/app-core/events/dashboardEvents';
+import * as documentFilters from '@packages/app-core/studio/documents';
+import * as studioFinance from '@packages/app-core/studio/finance';
+import * as studioFilters from '@packages/app-core/studio/filters';
+import * as studioEditor from '../src/studio/editorDraft';
+import { emptyEvent } from '../src/dashboard/data';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -32,6 +36,7 @@ function loadUI(relative: string, overrides: Record<string, any> = {}, platform 
     react: { __esModule: true, default: fakeReact, ...fakeReact },
     'react-native': rn,
     './theme': { colors: themeColors },
+    '../ui/theme': { colors: themeColors },
     'lucide-react-native': new Proxy({}, { get: (_, key) => String(key) }),
     '../usePreferences': { usePreferences: () => ({ copy: (key: string) => key, language: 'en' }) },
     '../auth/AuthProvider': { accountApi() { throw new Error('No network in layout tests'); }, useAuth: () => ({ user: { id: 'organizer', username: 'QA', email: 'qa@example.test' }, controller: {} }) },
@@ -56,9 +61,10 @@ function loadUI(relative: string, overrides: Record<string, any> = {}, platform 
     const exports = {};
     cache.set(file, exports);
     const output = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 } }).outputText;
-    runInNewContext(output, { exports, require: (name: string) => {
+    runInNewContext(output, { exports, __DEV__: false, require: (name: string) => {
       if (deps[name]) return deps[name];
-      if (name === './managementUi' || name === './FinanceSummary' || name === './FinancialUi') return load(resolve(file, '..', name + '.tsx'));
+      if (name === '../profile/settingsStyles') return load(resolve(file, '..', name + '.ts'));
+      if (name === './managementUi' || name === './FinancialUi') return load(resolve(file, '..', name + '.tsx'));
       return {};
     }, console });
     return exports;
@@ -170,13 +176,49 @@ function gridCardHeight(cardStyle: any, contentHeight: number, viewportHeight: n
   root.calculateLayout(350, viewportHeight, Yoga.DIRECTION_LTR);
   const height = card.getComputedHeight(); root.freeRecursive(); return height;
 }
-test('native invoicing provider cards fit their text instead of filling the phone height', () => {
-  const tree = loadUI('dashboard/Finance.tsx').Invoicing({});
-  const providers = elements(tree).filter(el => el.props.accessibilityRole === 'radio');
+function studioUI(file: string, extra: Record<string, unknown> = {}) {
+  const text = (key: string) => key;
+  const user = { id: 'organizer', role: 'organizer', username: 'QA' };
+  return loadUI('studio/' + file + '.tsx', {
+    'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
+    '@tanstack/react-query': { useQuery: () => ({}) },
+    '@packages/app-core/studio/finance': studioFinance,
+    '@packages/app-core/studio/filters': studioFilters,
+    '@packages/app-core/studio/documents': documentFilters,
+    './useStudioDesktop': { useStudioDesktop: () => false },
+    './FlowProfile': { useStudioProfile: () => ({}) },
+    './StudioRail': { useRailLock() {} },
+    '../navigation/useNavbarScroll': { useNavbarScroll: () => ({}) },
+    '../auth/AuthProvider': { useAuth: () => ({ user }) },
+    '../ui/MotionPressable': { MotionPressable: 'MotionPressable' },
+    '../profile/ProfileSettingsRow': { ProfileSettingsRow: 'ProfileSettingsRow' },
+    '../dashboard/StudioBack': { StudioBackBoundary: 'StudioBackBoundary', useStudioBack: () => ({}) },
+    '../dashboard/common': { useDashboardQuery: () => ({ data: [] }), useAction: () => ({}), Action: 'Action' },
+    './flowTheme': { flowColors: { ...themeColors, pink: themeColors.accent }, useFlowLayout: () => ({
+      wide: false, desktop: false, inset: 34, top: 54, bottom: 34, width: 390, height: 844, pad: 20,
+    }) },
+    './FlowControls': { FlowBack: 'FlowBack', RoundControl: 'RoundControl', useFlowText: () => ({ t: text, language: 'en' }) },
+    ...extra,
+  });
+}
+
+function workspace(entry: Function) {
+  const node = entry({ events: [], exit() {} });
+  return node.type(node.props);
+}
+
+test('native Studio invoicing provider rows fit their text instead of filling the phone height', () => {
+  const tree = workspace(studioUI('FlowInvoicing').FlowInvoicing);
+  const providers = elements(tree).filter(el => /^flow-billing-(oblio|smartbill)$/.test(el.props.testID));
   assert.equal(providers.length, 2);
-  for (const card of providers) for (const viewport of [568, 844, 932]) {
-    const height = gridCardHeight(card.props.style, 64, viewport);
-    assert.ok(height >= 96 && height <= 110, `Provider card became ${height}px on ${viewport}px screen`);
+  for (const provider of providers) {
+    const body = elements(provider).find(el => flatten(el.props.style).minHeight === 102);
+    assert.ok(body);
+    for (const viewport of [568, 844, 932]) {
+      const height = gridCardHeight(provider.props.style, flatten(body.props.style).minHeight, viewport);
+      assert.ok(height >= 96 && height <= 110, `Provider row became ${height}px on ${viewport}px screen`);
+      assert.equal(gridCardHeight(provider.props.style, 156, viewport), 156, 'A taller provider label must fit');
+    }
   }
 });
 
@@ -212,41 +254,68 @@ test('long native event sheets expose fixed actions and reserve scroll space for
     }
   }
 });
-test('native finance metric cards remain compact at small and large phone heights', () => {
-  const tree = loadUI('dashboard/FinanceSummary.tsx').Finance({});
-  const grid = elements(tree).find(el => el.props.testID === 'finance-metrics');
-  assert.ok(grid);
-  for (const card of React.Children.toArray(grid.props.children) as any[]) {
-    const compact = gridCardHeight(card.props.style, 96, 568), tall = gridCardHeight(card.props.style, 96, 932);
-    assert.ok(compact < 190 && tall < 190, `Metric grew to ${compact}/${tall}px`);
-    assert.equal(compact, tall, 'A metric must not grow with viewport height');
+test('Studio finance breakdown and activity rows remain compact on short and tall phones', () => {
+  const tree = elements(workspace(studioUI('FlowFinance').FlowFinance));
+  const summary = tree.find(el => el.type?.name === 'Breakdown');
+  assert.ok(summary);
+  const card = summary.type(summary.props);
+  assert.equal(card.type, 'LinearGradient');
+  const rows = tree.filter(el => /^flow-finance-(revenue|refunds|commission|stripe)$/.test(el.props.testID));
+  assert.equal(rows.length, 4);
+  for (const viewport of [568, 844, 932]) {
+    assert.equal(gridCardHeight(card.props.style, 190, viewport), 267);
+    assert.equal(gridCardHeight(card.props.style, 310, viewport), 348);
+    for (const row of rows) assert.equal(gridCardHeight(row.props.style, 68, viewport), 68);
   }
 });
 
-test('new events and templates keep one compact progress row and actions outside keyboard-aware scrolling', () => {
-  const { EventEditor } = loadUI('dashboard/EventEditor.tsx', {
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 34 }) },
-    '@packages/app-core/events/constants': eventConstants,
-    './data': { emptyEvent, draftFromEvent },
-    './editorModel': editorModel,
-    './EditorControls': { EditorGrid: 'EditorGrid', e: {} },
-    '../data/events': { categories: ['TECHNO'] },
-    '../ui/theme': { colors: themeColors },
-    '../ui/KeyboardForms': { FormScrollView: 'FormScrollView', KeyboardFooter: 'KeyboardFooter' },
-    '../ui/ActionButton': { ActionButton: 'ActionButton' },
-  });
-  for (const template of [undefined, { ...emptyEvent(), title: 'After hours', status: 'completed' }]) {
-    const tree = elements(EventEditor({ template, onBack() {} }));
+test('Studio creation and templates keep four compact steps and one action outside keyboard-aware scrolling', async () => {
+  const {hooks, settle} = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
+  for (const event of [undefined, { ...emptyEvent(), id: 'past', organizerId: 'organizer', title: 'After hours', status: 'completed',
+    endTime: '2020-06-02T18:00:00Z' }]) {
+    const h = hooks();
+    const react = { ...React, ...h.react };
+    const editorDeps = {
+      react: { __esModule: true, default: react, ...react },
+      '@react-native-async-storage/async-storage': { getItem: async () => null },
+      '@tanstack/react-query': { useQuery: () => ({ data: event }) },
+      '@packages/app-core/events/constants': eventConstants,
+      '@packages/app-core/events/dashboardEvents': dashboardEvents,
+      '../data/events': { categories: ['TECHNO'] },
+      '../ui/KeyboardForms': { FormScrollView: 'FormScrollView', KeyboardFooter: 'KeyboardFooter' },
+      './editorDraft': studioEditor,
+      './editorDraftKey': { studioDraftPrefix: () => 'draft.' },
+      './StudioEditorControls': { EditorFocus: React.createContext(null), EditorAction: 'EditorAction', EditorField: 'EditorField',
+        EditorPoster: 'EditorPoster', EditorTarget: 'EditorTarget', e: {}, displayDate: () => '', summary: () => '',
+        useEditorText: () => ({ t: (key: string) => key, copy: (key: string) => key, language: 'en' }) },
+    };
+    const steps = studioUI('StudioEditorSteps', editorDeps);
+    const { FlowEditor } = studioUI('FlowEditor', { ...editorDeps, './StudioEditorSteps': steps });
+    const root = FlowEditor({ event, template: !!event, exit() {} });
+    const render = () => h.render(() => {
+      const page = root.type(root.props);
+      assert.equal(page.type.name, 'EditorPage', 'Creation and templates use the single-page stepper');
+      return page.type(page.props);
+    });
+    render();
+    await settle();
+    const tree = elements(render());
     const scroll = tree.find(el => el.type === 'FormScrollView');
     const footer = tree.find(el => el.type === 'KeyboardFooter');
     assert.ok(scroll && footer);
-    const fields = elements(scroll);
-    assert.equal(fields.find(el => el.props.testID === 'editor-title')?.props.value, template?.title ?? '');
-    assert.equal(fields.filter(el => el.props.testID === 'editor-progress').length, 1);
-    assert.equal(fields.filter(el => /^editor-step-/.test(el.props.testID)).length, 3);
-    assert.equal(fields.some(el => el.props.testID === 'editor-next'), false);
-    assert.equal(elements(footer).filter(el => el.props.testID === 'editor-next').length, 1);
-    assert.equal(flatten(footer.props.children.props.style).paddingBottom, 34);
+    const step = elements(scroll).find(el => el.type === steps.DetailsStep);
+    assert.ok(step);
+    const fields = elements(step.type(step.props));
+    assert.equal(fields.find(el => el.props.id === 'name')?.props.value, event?.title ?? '');
+    const progress = tree.filter(el => /^flow-step-/.test(el.props.testID));
+    assert.equal(progress.length, 4);
+    assert.ok(progress.every(el => elements(el).some(part => flatten(part.props.style).height === 4)),
+      'Each step should have a compact visual indicator inside its tap target');
+    assert.equal(elements(scroll).some(el => el.props.id === 'flow-advance'), false);
+    assert.equal(elements(footer).filter(el => el.props.id === 'flow-advance').length, 1);
+    assert.ok(scroll.props.bottomOffset >= 70);
+    assert.ok(flatten(tree.find(el => el.props.testID === 'flow-editor')?.props.style).paddingBottom >= 34);
+    h.unmount();
   }
 });
 
@@ -277,12 +346,26 @@ test('mobile promotion CTR fills its row below the two counts', () => {
   assert.ok(rects[2]!.top > rects[0]!.top);
 });
 
-test('all promotion choices and organizer profile panels size to content on native', () => {
+test('promotion choices and Studio organizer account sections size to content on native', () => {
   const promo = loadUI('dashboard/Promotions.tsx').Promotions({ initialCreate: true, events: [], profile: { verificationStatus: 'approved' } });
-  const profile = loadUI('dashboard/DashboardAccount.tsx').DashboardProfile({});
-  for (const [name, tree, minimum] of [['promotions', promo, 5], ['profile', profile, 3]] as const) {
-    const cards = elements(tree).filter(el => el.type?.name === 'Grid').flatMap(el => React.Children.toArray(el.props.children) as any[]);
-    assert.ok(cards.length >= minimum, `${name}: expected all grid cards in fixture`);
+  const profile = elements(studioUI('FlowProfile').FlowProfile({ account: 'QA', exit() {} }));
+  const sections = profile.filter(el => el.type?.name === 'Rows').map(el => el.type(el.props));
+  assert.equal(sections.length, 2);
+  assert.deepEqual(sections.map(section => React.Children.count(section.props.children)), [3, 2]);
+  for (const section of sections) {
+    assert.equal(section.props.style.backgroundColor, themeColors.profilePanel);
+    assert.equal(section.props.style.borderCurve, 'continuous');
+    React.Children.forEach(section.props.children, (row: any, i) => {
+      assert.equal(row.type, 'ProfileSettingsRow');
+      assert.equal(row.props.separator, i > 0);
+      assert.match(row.props.tileColor, /^#[a-f0-9]{6}$/i);
+    });
+  }
+  const edit = profile.find(el => el.props.testID === 'flow-profile-edit');
+  assert.ok(edit);
+  const choices = elements(promo).filter(el => el.type?.name === 'Grid').flatMap(el => React.Children.toArray(el.props.children) as any[]);
+  assert.ok(choices.length >= 5);
+  for (const [name, cards] of [['promotions', choices], ['profile', [edit, ...sections]]] as const) {
     for (const card of cards) {
       const short = gridCardHeight(card.props.style, 96, 568), tall = gridCardHeight(card.props.style, 96, 932);
       assert.ok(short < 230 && tall < 230, `${name} card grew to ${short}/${tall}px`);

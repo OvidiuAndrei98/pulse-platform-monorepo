@@ -5,6 +5,7 @@ import { normalizeStudioSearch, type StudioFilterGroup, type StudioFilterValues 
 
 type Provider = StudioDocument["provider"];
 export type Collection = StudioDocument["collection"];
+export const invoiceCollections = ["buyer", "commission", "promotion"] as const satisfies readonly Collection[];
 export type DocumentCount = number | "loading" | "error";
 export type ReadDocuments = (body: StudioDocumentQuery, signal: AbortSignal) => Promise<StudioDocumentPage>;
 

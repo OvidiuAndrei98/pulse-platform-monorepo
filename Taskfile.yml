@@ -70,6 +70,13 @@ tasks:
     cmds:
       - node ./apps/spottr-native/node_modules/expo/bin/cli start ./apps/spottr-native --go --no-dev --minify --tunnel ngrok --port 8081
 
+  dev:native:touch:
+    desc: "Expo Go în development cu Touch Visualizer activat"
+    env:
+      EXPO_PUBLIC_TOUCH_VISUALIZER: "1"
+    cmds:
+      - node ./apps/spottr-native/node_modules/expo/bin/cli start ./apps/spottr-native --go --tunnel ngrok --port 8081
+
   dev:
     desc: "Pornește întreaga platformă în mod paralel (Frontend + Backend)"
     deps: [codegen]

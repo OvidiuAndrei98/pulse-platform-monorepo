@@ -23,16 +23,33 @@ func (f admissionFilters) parse() (pgtype.UUID, bool) {
 }
 
 type historyFilters struct {
-	tier         pgtype.UUID
-	kind, source string
-	from, until  pgtype.Timestamptz
+	tier           pgtype.UUID
+	kind, source   string
+	from, until    pgtype.Timestamptz
+	gate, midnight string
+}
+
+func normalizeGate(value string) (string, bool) {
+	if value == "" || value == "unassigned" {
+		return value, true
+	}
+	var id pgtype.UUID
+	if id.Scan(value) != nil || !id.Valid {
+		return "", false
+	}
+	return id.String(), true
 }
 
 func parseHistoryFilters(q url.Values) (historyFilters, bool) {
 	filters := admissionFilters{TicketTypeID: q.Get("ticketTypeId"), Kind: q.Get("kind"), Source: q.Get("source")}
 	tier, ok := filters.parse()
 	f := historyFilters{tier: tier, kind: filters.Kind, source: filters.Source}
-	if !ok {
+	gate, validGate := normalizeGate(q.Get("gateId"))
+	f.gate, f.midnight = gate, q.Get("midnight")
+	if f.midnight != "" && f.midnight != "before" && f.midnight != "after" {
+		return f, false
+	}
+	if !ok || !validGate {
 		return f, false
 	}
 	for key, dst := range map[string]*pgtype.Timestamptz{"from": &f.from, "until": &f.until} {

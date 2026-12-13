@@ -8,8 +8,24 @@ export const glassButtonGroupStyle: ViewStyle = {
   overflow: 'visible',
 };
 
-/** Icon chrome only. Give UIKit one bounded circle, independent of parent flex. */
-export function glassButtonStyles(style: ViewStyle, disabled: boolean) {
+export function glassButtonStyles(style: ViewStyle, disabled: boolean, shape: 'icon' | 'capsule' = 'icon') {
+  // Keep the label in normal layout so it sizes the native glass and the entire
+  // capsule (including the insets) remains tappable when text scales.
+  if (shape === 'capsule') {
+    const { gap, padding, paddingVertical, paddingHorizontal, opacity, ...outer } = style;
+    const minHeight = Math.max(44, typeof style.minHeight === 'number' ? style.minHeight : 0);
+    const surface: ViewStyle = {
+      ...outer, minHeight, borderRadius: 999, flexDirection: 'column', alignItems: 'stretch',
+      backgroundColor: 'transparent', borderColor: 'transparent', borderWidth: 0,
+    };
+    const control: ViewStyle = {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexGrow: 1,
+      minHeight, padding, paddingVertical, paddingHorizontal, gap, borderRadius: 999,
+      opacity: disabled ? 0.4 : opacity ?? 1,
+    };
+    return { surface, control };
+  }
+  // Icon chrome stays a bounded circle, independent of parent flex.
   const size = Math.max(44, typeof style.height === 'number' ? style.height : 44);
   const surface: ViewStyle = {
     alignSelf: 'flex-start',

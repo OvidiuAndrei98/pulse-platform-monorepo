@@ -14,6 +14,7 @@
     "./maps/style.css": "./src/maps/vectorMap.css",
     "./tickets/ticketPdf": "./src/tickets/ticketPdf.ts",
     "./auth/credentialFill": "./src/auth/credentialFill.ts",
+    "./studio/choice": "./src/studio/choice.ts",
     "./posterTone": "./src/posterTone.ts"
   },
   "scripts": {

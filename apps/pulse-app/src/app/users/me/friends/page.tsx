@@ -63,7 +63,7 @@ export default function FriendsPage() {
     return (
       <main className="app-page-spacing mx-auto min-h-screen max-w-3xl pb-32 text-foreground">
         <Link
-          href="/dashboard"
+          href="/studio"
           className="inline-flex h-9 items-center gap-2 text-xs font-semibold text-muted-foreground transition hover:text-primary"
         >
           <ArrowLeft className="h-4 w-4" /> {t("friends.backToDashboard")}

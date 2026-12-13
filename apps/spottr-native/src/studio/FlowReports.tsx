@@ -1,6 +1,9 @@
-import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import React, { useRef, useState } from "react";
+import { DesktopScans } from "./DesktopScans";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { StudioPages } from "./StudioPages";
+import { Pressable, ScrollView, StyleSheet, View, type ViewInstance } from "react-native";
+import { useIsFocused } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Circle } from "react-native-svg";
@@ -8,6 +11,7 @@ import {
   ChevronRight,
   CircleCheck,
   CircleHelp,
+  CloudOff,
   History,
   House,
   ScanLine,
@@ -19,6 +23,8 @@ import {
   UsersRound,
 } from "lucide-react-native";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
+import type { StudioFilterGroup, StudioFilterValues } from "@packages/app-core/studio/filters";
+import { scanGateName, scanReportGroups, scanReportQuery, scanReportScope, type ScanReportQuery } from "@packages/app-core/studio/scanReport";
 import { useDashboardPolling } from "../dashboard/useDashboardPolling";
 import { useAuth } from "../auth/AuthProvider";
 import { scannerApi } from "../scanner/runtime";
@@ -26,17 +32,21 @@ import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import type { DashboardEvent } from "../dashboard/data";
 import { EventImage, Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
-import { FlowBack, PosterTitle, RoundControl, useFlowText } from "./FlowControls";
+import { FlowBack, FlowButton, PosterTitle, RoundControl, useFlowText } from "./FlowControls";
 import { FlowChart, formatAmount } from "./FlowMetrics";
 import { Meter } from "./FlowHome";
 import { useOperations } from "./useOperations";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { StudioFilterButton } from "./StudioFilters";
+import { StudioFilterPanel } from "./StudioFilterPanel";
+import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
 
 type Props = {
   event: DashboardEvent;
   page: "social" | "scans";
+  initialMethod?: boolean;
   exit: () => void;
   open: (page: "scanner" | "team" | "event" | "offline") => void;
+  history(section: "history" | "tickets"): void;
   dock: React.ReactNode;
 };
 type Content = Props & { data: StudioOperations; details: boolean; setDetails: (v: boolean) => void };
@@ -178,8 +188,7 @@ function Social({ event, data, details, setDetails, open }: Content) {
             </View>
             <Text style={s.text}>{t("attributionHelp")}</Text>
           </LinearGradient>
-          <Text style={s.heading}>{t("forEvent", { title: event.title })}</Text>
-          {list}
+          <Text style={s.text}>{t("attributionExample")}</Text>
           <View style={[s.panel, { gap: 9 }]}>
             <View style={s.row}>
               <ShieldCheck size={18} color={c.green} />
@@ -266,47 +275,42 @@ function Social({ event, data, details, setDetails, open }: Content) {
   );
 }
 
-function Admissions({ event, data, open }: Content) {
+function Admissions({ event, data, open, history, query }: Content & { query: ScanReportQuery }) {
   const { t, language } = useFlowText();
   const { wide, desktop } = useFlowLayout();
   const { controller, user } = useAuth("account"),
     token = controller.getToken();
   const focused = useIsFocused();
   const { scans } = data;
-  const navigation = useNavigation<any>();
+  const { report } = scans;
+  const { gates, rejections } = scanReportScope(scans, query.gateId);
+  const showRecent = focused && !!token && !report;
   const recent = useQuery({
     queryKey: ["studio-last-scans", user?.id, event.id],
     queryFn: ({ signal }) => scannerApi.historyPage(event.id, token!, "all", undefined, signal),
-    enabled: focused && !!token,
+    enabled: showRecent,
     retry: false,
     staleTime: 15000,
   });
-  useDashboardPolling(recent.refetch, focused && !!token && Date.parse(event.endTime) > Date.now(), 30000);
-  const history = (initialSection: "history" | "tickets") =>
-    navigation.navigate("ScannerHistory", {
-      studio: true,
-      eventId: event.id,
-      eventTitle: event.title,
-      startTime: event.startTime,
-      locationName: event.locationName,
-      bannerUrl: event.bannerUrl,
-      initialSection,
-    });
+  useDashboardPolling(recent.refetch, showRecent && Date.parse(event.endTime) > Date.now(), 30000);
+  const noEntries = !report && scans.totalScanned === 0 && scans.minutes.every(count => count === 0)
+    && !recent.data?.totalScans;
+  const showHistory = !report && (!noEntries || recent.isError || !recent.data);
   const team = (
     <Pressable
       testID="flow-scan-team"
       accessibilityRole="button"
       onPress={() => open("team")}
-      style={[s.row, { minHeight: 44 }]}
+      style={[s.row, { minHeight: 44, gap: 6 }]}
     >
-      <UsersRound size={18} color={c.muted} />
+      <UsersRound size={18} color={scans.online ? c.green : c.muted} />
       <Text style={s.note}>
-        {scans.staff} {t("staff")}
+        {scans.online == null ? scans.staff + " " + t("staff") : t("teamConnected", { count: scans.online })}
       </Text>
     </Pressable>
   );
   const refusals = (
-    <View style={[s.panel, { gap: 16 }, wide && { flex: 1, justifyContent: "space-between" }]}>
+    <View style={[s.panel, { gap: 16 }, !wide && { gap: 12, paddingVertical: 14 }, wide && !noEntries && { flex: 1, justifyContent: "space-between" }]}>
       <View style={[s.row, { alignItems: "flex-start" }]}>
         {(["duplicates", "refusals"] as const).map((field, i) => (
           <View
@@ -316,17 +320,17 @@ function Admissions({ event, data, open }: Content) {
               i !== 0 && { borderLeftWidth: 1, borderColor: c.line, paddingLeft: 14 },
             ]}
           >
-            <Text style={s.note}>{t(i ? "declined" : "duplicates")}</Text>
-            <Text style={[s.value, { fontSize: wide ? 39 : 28 }]}>{scans[field] ?? "—"}</Text>
+            <Text style={s.note}>{t(i ? "reportOther" : "reportUsed")}</Text>
+            <Text style={[s.value, { fontSize: wide ? 39 : 28 }]}>{rejections[field] ?? "—"}</Text>
           </View>
         ))}
       </View>
       <Text style={s.note}>
-        {scans.recordedSince
+        {rejections.recordedSince
           ? t("rejectedHint") +
             " " +
             t("scanSince", {
-              date: new Date(scans.recordedSince).toLocaleDateString(language === "ro" ? "ro-RO" : "en-GB", {
+              date: new Date(rejections.recordedSince).toLocaleDateString(language === "ro" ? "ro-RO" : "en-GB", {
                 timeZone: "Europe/Bucharest",
                 day: "numeric",
                 month: "short",
@@ -336,7 +340,27 @@ function Admissions({ event, data, open }: Content) {
       </Text>
     </View>
   );
-  const all = (
+  const all = report ? (
+    <View style={{ gap: 20 }}>
+      <View style={[s.row, { justifyContent: "space-between", marginVertical: -10 }]}>
+        <Text style={s.heading}>{t("gateBreakdown")}</Text>
+        <Pressable accessibilityRole="button" onPress={() => open("team")}
+          style={{ minHeight: 44, justifyContent: "center" }}>
+          <Text style={[s.text, { color: c.pink }]}>{t("railTeam")}</Text>
+        </Pressable>
+      </View>
+      {gates?.length ? gates.map(gate => (
+        <View key={gate.id} testID="flow-report-gate" style={{ gap: 10 }}>
+          <View style={s.row}>
+            <Text style={[s.text, { flex: 1, fontSize: 16 }]}>{scanGateName(gate, t)}</Text>
+            <Text style={s.note}>{t("reportRecent", { n: gate.recent, minutes: query.entryMinutes })}</Text>
+            <Text style={[s.value, { minWidth: 42, fontSize: 18, textAlign: "right" }]}>{gate.total}</Text>
+          </View>
+          <Meter value={gate.total} max={scans.totalScanned || 1} />
+        </View>
+      )) : <Text style={s.note}>{t("noScans")}</Text>}
+    </View>
+  ) : (
     <View style={{ gap: 14 }}>
       <Text style={s.heading}>{t("gateTotals")}</Text>
       <View style={[s.row, { justifyContent: "space-between" }]}>
@@ -349,30 +373,34 @@ function Admissions({ event, data, open }: Content) {
   );
   return (
     <>
-      <View style={{ flex: wide ? 1.31 : undefined, gap: wide ? 22 : 24 }}>
+      <View style={{ flex: wide ? 1.31 : undefined, gap: 22,
+        alignSelf: wide && noEntries ? "flex-start" : "stretch" }}>
         <View
+          testID="flow-report-chart"
           style={[
             s.panel,
-            { gap: 10, paddingTop: 10 },
-            wide && { flex: 1.9, justifyContent: "space-between", padding: 26 },
+            { gap: wide ? 10 : 4, paddingTop: 10, paddingBottom: 16 },
+            wide && { flex: noEntries ? undefined : 1.9, justifyContent: "space-between", padding: 26 },
           ]}
         >
           <View style={[s.row, { justifyContent: "space-between" }]}>
             <Text style={s.text}>
-              {scans.totalScanned} / {scans.totalTickets} {t("admitted").toLocaleLowerCase()}
+              {t("regCount", { used: scans.totalScanned, total: scans.totalTickets })}
             </Text>
             {team}
           </View>
-          <FlowChart data={data} large expanded />
+          {query.gateId && gates?.[0] && <Text style={[s.note, { color: c.pink }]}>{scanGateName(gates[0], t)}</Text>}
+          {noEntries ? <Text style={s.note}>{t("noScans")}</Text> : <FlowChart data={data} report={query} large expanded />}
         </View>
-        {!wide && all}
-        {refusals}
+        {!wide && !noEntries && all}
+        {(!noEntries || scans.duplicates !== 0 || scans.refusals !== 0) && refusals}
       </View>
       <View
-        style={[{ gap: 20 }, wide && [s.panel, { flex: 1, justifyContent: "space-between", padding: 26 }]]}
+        style={[{ gap: 20 }, wide && [s.panel, { flex: 1, justifyContent: "space-between", padding: 26 }],
+          wide && noEntries && { alignSelf: "flex-start" }]}
       >
-        {wide && all}
-        <View style={{ gap: 12 }}>
+        {wide && !noEntries && all}
+        {showHistory && <View style={{ gap: 12 }}>
           <Text style={s.heading}>{t("recent")}</Text>
           {recent.isError ? (
             <Feedback title={t("opsError")} retry={() => void recent.refetch()} />
@@ -389,7 +417,7 @@ function Admissions({ event, data, open }: Content) {
           ) : (
             <Text style={s.note}>{t("noScans")}</Text>
           )}
-        </View>
+        </View>}
         <View style={[s.row, { flexWrap: "wrap" }]}>
           {(["tickets", "history"] as const).map((target, i) => {
             const Icon = i ? History : Ticket;
@@ -411,25 +439,50 @@ function Admissions({ event, data, open }: Content) {
             );
           })}
         </View>
+        {report && !event.externalTicketUrl && (
+          <Pressable testID="flow-report-offline" accessibilityRole="button" onPress={() => open("offline")}
+            style={[s.row, { minHeight: 44, justifyContent: "center", gap: 8 }]}>
+            <CloudOff size={17} color={c.muted} /><Text style={s.note}>{t("offline")}</Text>
+          </Pressable>
+        )}
       </View>
     </>
   );
 }
 
 export function FlowReports(props: Props) {
+  if (props.page === "scans") return <ReportPage {...props} details={false} setDetails={() => {}} />;
+  return <StudioPages initial={{ details: false }} child={props.initialMethod ? { details: true } : undefined} exit={props.exit}>
+    {pages => <ReportPage {...props} exit={pages.back} details={pages.current.details}
+      setDetails={details => { if (details) pages.push({ details }); else pages.back(); }} />}
+  </StudioPages>;
+}
+
+function ReportPage(props: Omit<Content, "data">) {
   const { page, event, exit, dock, open } = props;
   const { t } = useFlowText();
-  const [details, setDetails] = useState(false);
+  const { details } = props;
   const { wide, top, pad, bottom, inset } = useFlowLayout();
   const active = useIsFocused();
-  const live = event.status === "published" && Date.parse(event.endTime) > Date.now();
-  const ops = useOperations(event.id, active, live && !details);
-  const back = useStudioBack(true, () => (details ? setDetails(false) : exit()));
+  const desktop = useStudioDesktop();
+  const anchor = useRef<ViewInstance>(null);
+  const [values, apply] = useState<StudioFilterValues>({});
+  const [panel, show] = useState<StudioFilterGroup[]>();
+  const query = scanReportQuery(values);
   const scan = page === "scans";
-  const canScan = scan && live && !event.externalTicketUrl && !ops.denied;
-  const Content = scan ? Admissions : Social;
+  const live = event.status === "published" && Date.parse(event.endTime) > Date.now();
+  const ops = useOperations(event.id, active, live && !details, scan && !desktop ? query : undefined);
+  const report = ops.data?.scans.report;
+  const back = useStudioBack(active, () => panel ? show(undefined) : exit(), !!panel);
+  const canScan = scan && live && !event.externalTicketUrl && !ops.denied && !ops.missing;
+  if (desktop && scan) return <StudioBackBoundary enabled={active} {...back}>
+    <View style={{flex:1, backgroundColor:c.bg}}>
+      {ops.isError && <Feedback title={ops.denied ? t("edition.denied") : t("opsError")} retry={()=>void ops.refetch()}/>}
+      {ops.data ? <DesktopScans event={event} data={ops.data} canScan={canScan} offline={!event.externalTicketUrl && !ops.denied && !ops.missing} open={open}/> : ops.isPending ? <Loading/> : null}
+    </View>
+  </StudioBackBoundary>;
   return (
-    <StudioBackBoundary enabled {...back}>
+    <StudioBackBoundary enabled={active} {...back}>
       <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: top }} testID={"flow-report-" + page}>
         <View style={[s.row, { paddingHorizontal: pad, paddingBottom: wide ? 24 : 12 }]}>
           <FlowBack onPress={back.back} />
@@ -448,32 +501,20 @@ export function FlowReports(props: Props) {
               {event.title}
             </Text>
           )}
-          {scan && !event.externalTicketUrl && !ops.denied && (
+          {scan && report && <StudioFilterButton ref={anchor} id="flow-report-filter"
+            label={t("reportFilters")} icon={SlidersHorizontal} badge={Object.keys(values).length}
+            onPress={() => show(scanReportGroups(report, t))} />}
+          {scan && ops.data && !report && !event.externalTicketUrl && !ops.denied && !ops.missing && (
             <RoundControl
               label={t("offline")}
               id="flow-report-offline"
-              icon={SlidersHorizontal}
+              icon={CloudOff}
               onPress={() => open("offline")}
             />
           )}
-          {!scan && !details && !wide && (
-            <RoundControl
-              label={t("method")}
-              id="flow-method-top"
-              icon={CircleHelp}
-              onPress={() => setDetails(true)}
-            />
-          )}
           {canScan && wide && (
-            <Pressable
-              accessibilityRole="button"
-              testID="flow-report-scan"
-              onPress={() => open("scanner")}
-              style={[s.action, { paddingHorizontal: 34, backgroundColor: c.pink }]}
-            >
-              <ScanLine size={21} color={c.ink} />
-              <Text style={s.text}>{t("scan")}</Text>
-            </Pressable>
+            <FlowButton squircle id="flow-report-scan" label={t("scan")} icon={ScanLine}
+              compactStyle={{ minHeight: 50, paddingHorizontal: 34 }} onPress={() => open("scanner")} />
           )}
         </View>
         {ops.isError && (
@@ -486,37 +527,39 @@ export function FlowReports(props: Props) {
               }
               retry={() => void ops.refetch()}
             />
+            {Object.keys(values).length > 0 && <Pressable accessibilityRole="button" style={s.action} onPress={() => apply({})}>
+              <Text style={s.text}>{t("mReset")}</Text>
+            </Pressable>}
           </View>
         )}
         {ops.data ? (
           <ScrollView
+            {...studioScrollProps}
+            testID="flow-report-body"
             key={String(details)}
             contentContainerStyle={{
               flexGrow: 1,
               paddingTop: wide ? 4 : 14,
               paddingHorizontal: pad,
-              paddingBottom: wide ? bottom + 12 : inset + 30,
-              gap: wide ? 22 : 26,
+              paddingBottom: wide ? bottom + 12 : canScan ? 16 : inset + 30,
+              gap: wide ? 22 : report ? 14 : 26,
               flexDirection: wide ? "row" : "column",
             }}
           >
-            <Content {...props} data={ops.data} details={details} setDetails={setDetails} />
-            {canScan && !wide && (
-              <Pressable
-                accessibilityRole="button"
-                testID="flow-report-scan"
-                onPress={() => open("scanner")}
-                style={[s.action, { backgroundColor: c.pink }]}
-              >
-                <ScanLine size={20} color={c.ink} />
-                <Text style={s.text}>{t("scan")}</Text>
-              </Pressable>
-            )}
+            {scan ? <Admissions {...props} query={query} data={ops.data} /> : <Social {...props} data={ops.data} />}
           </ScrollView>
         ) : ops.isPending ? (
           <Loading />
         ) : null}
+        {canScan && ops.data && !wide && (
+          <View style={{ paddingHorizontal: pad, paddingTop: 10, paddingBottom: inset }}>
+            <FlowButton squircle id="flow-report-scan" label={t("scan")} icon={ScanLine}
+              compactStyle={{ minHeight: 50 }} onPress={() => open("scanner")} />
+          </View>
+        )}
         {wide && dock}
+        {panel && <StudioFilterPanel title={t("scans")} groups={panel} anchor={anchor} values={values}
+          count={() => null} onApply={apply} onClose={() => show(undefined)} />}
       </View>
     </StudioBackBoundary>
   );

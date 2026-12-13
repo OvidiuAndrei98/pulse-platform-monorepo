@@ -1,6 +1,45 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studioOperationsPath, studioScanChart } from "../src/studio/operations";
+import { studioOperationsPath, studioScanChart, watchStudioStation } from "../src/studio/operations";
+
+test("staff presence never overlaps requests, stops when hidden and respects lost access", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const signals: AbortSignal[] = [];
+  const leaveTransient = watchStudioStation(async signal => { signals.push(signal); });
+  leaveTransient();
+  const stop = watchStudioStation(signal => {
+    signals.push(signal);
+    return pending;
+  });
+  t.mock.timers.tick(349);
+  assert.equal(signals.length, 0);
+  t.mock.timers.tick(60_000);
+  assert.equal(signals.length, 1);
+  release();
+  await pending;
+  t.mock.timers.tick(29_999);
+  assert.equal(signals.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(signals.length, 2);
+  stop();
+  await pending;
+  assert.ok(signals.every(signal => signal.aborted));
+  t.mock.timers.tick(90_000);
+  assert.equal(signals.length, 2);
+
+  let rejected = 0;
+  const leave = watchStudioStation(async () => {
+    rejected++;
+    throw { status: 403 };
+  });
+  t.mock.timers.tick(350);
+  await Promise.resolve();
+  t.mock.timers.tick(90_000);
+  assert.equal(rejected, 1);
+  leave();
+});
 
 const asOf = "2030-10-27T01:05:28.250Z";
 const scans = {

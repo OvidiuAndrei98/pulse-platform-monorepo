@@ -1,13 +1,14 @@
 "use client";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Poster } from "./StudioShift";
 import type { StudioOperatorStation } from "@packages/app-core/studio/operators";
-import { ChevronLeft, History, Ticket, ScanLine, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronLeft, History, Ticket, ScanLine, Search, SlidersHorizontal, X } from "lucide-react";
 import type { ReadableSchema } from "@packages/api-client/client";
 import { changeStudioFilter, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import {
-  registryFilters,
+  initialRegistrySelections,
+  applyRegistryFilters,
   registryGroups,
   registryOptions,
   registryStatuses,
@@ -15,9 +16,8 @@ import {
   type RegistryType,
 } from "@packages/app-core/studio/registry";
 import { TicketRegistry } from "@/features/scanner/presentation/TicketRegistry";
-import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { ModalFrame } from "@/components/ui/ModalFrame";
 import s from "./roster.module.css";
-const empty: StudioFilterValues = {};
 
 export function StudioRoster({
   event,
@@ -30,17 +30,18 @@ export function StudioRoster({
   scan?(): void;
   history?(): void;
 }) {
-  const { t } = useTranslation(undefined, { keyPrefix: "studioFlow" });
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const { t: copy } = useTranslation();
   const [query, search] = useState("");
   const [status, tab] = useState<RegistryStatus>("all");
-  const [applied, apply] = useState<Partial<Record<RegistryStatus, StudioFilterValues>>>({});
+  const [applied, apply] = useState(initialRegistrySelections);
+  const [gates, setGates] = useState<RegistryType[]>();
   const [draft, choose] = useState<StudioFilterValues>();
   const [types, setTypes] = useState<RegistryType[]>([]);
   const [total, show] = useState<{ totalTickets: number; totalScanned: number }>();
-  const values = applied[status] ?? empty;
-  const filters = useMemo(() => registryFilters(values, status), [values, status]);
+  const { values, filters } = applied[status];
   const report = useCallback((page: ReadableSchema<"TicketRegistryResponse"> | undefined) => {
+    setGates(page?.gates);
     if (!page) {
       show(undefined);
       setTypes([]);
@@ -53,7 +54,7 @@ export function StudioRoster({
       return [...entries.values()];
     });
   }, []);
-  const groups = registryGroups(types, t, status);
+  const groups = registryGroups(types, t, status, i18n.language, gates);
   const count = Object.keys(values).length;
   return (
     <ModalFrame
@@ -149,18 +150,17 @@ export function StudioRoster({
         )}
       </section>
       {draft && (
-        <ModalFrame open onClose={() => choose(undefined)} sheet label={copy("common.filters")}>
-          <ModalHeader
-            title={copy("common.filters")}
-            description={t("regTickets")}
-            onClose={() => choose(undefined)}
-          />
-          <div className={s.choices}>
-            <button onClick={() => choose({})}>{copy("common.reset")}</button>
+        <ModalFrame open onClose={() => choose(undefined)} sheet label={copy("common.filters")} className={s.sheet}>
+          <header>
+            <button type="button" aria-label={copy("common.close")} onClick={() => choose(undefined)}><X size={20}/></button>
+            <h2>{copy("common.filters")}<small>{t(status === "checked_in" ? "regIn" : "regTickets")}</small></h2>
+            <button type="button" onClick={() => choose({})}>{copy("common.reset")}</button>
+          </header>
+          <div className={s.choices} data-drawer-keyboard-scroll>
             {groups.map((g) => (
               <fieldset key={g.key}>
                 <legend>{g.label}</legend>
-                {[{ value: "", label: t("advHistory") }, ...g.options].map((opt) => (
+                {g.options.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
@@ -173,18 +173,20 @@ export function StudioRoster({
                 ))}
               </fieldset>
             ))}
+          </div>
+          <footer>
             <button
               type="button"
               data-testid="studio-reg-apply"
               className={s.action}
               onClick={() => {
-                apply((old) => ({ ...old, [status]: draft }));
+                apply(applyRegistryFilters(applied, status, draft, gates));
                 choose(undefined);
               }}
             >
               {t("regApply")}
             </button>
-          </div>
+          </footer>
         </ModalFrame>
       )}
     </ModalFrame>

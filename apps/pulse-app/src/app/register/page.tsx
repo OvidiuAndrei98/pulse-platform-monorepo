@@ -174,7 +174,7 @@ export default function RegisterPage() {
 
         <GoogleSignInButton
           accountType={isOrganizer ? "organizer" : "user"}
-          returnTo={isOrganizer ? "/dashboard" : "/users/me"}
+          returnTo={isOrganizer ? "/studio" : "/users/me"}
           companyName={isOrganizer ? companyName : undefined}
           cui={isOrganizer ? cui : undefined}
           disabled={isOrganizer && (!companyName.trim() || !cui.trim())}

@@ -7,7 +7,8 @@
 }
 .report > header, .circle, .rows > div, .rows > div > span, .how, .related > *, .explain > div, .explain span,
 .privacy h3, .graph > div:first-child, .graph a, .gates h3, .recent article, .actions, .actions button { display: flex; align-items: center; gap: 12px; }
-.report > header > div { flex: 1; }
+.report > header > div { flex: 1; min-width: 0; }
+.report > header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .report h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.05em; }
 .report h2 { font-size: 1.25rem; font-weight: 700; letter-spacing: -.04em; }
 .report > header p, .rows small, .recent small, .privacy p, .gates p, .refusals p { margin-top: 3px; color: var(--studio-muted); font-size: .875rem; }
@@ -55,10 +56,19 @@
 .privacy p { margin-top: 10px; }
 .graph, .refusals > div { border: 1px solid #ffffff14; padding: 16px; }
 .graph > div:first-child { font-size: .9375rem; justify-content: space-between; }
-.graph a { font-size: .8125rem; color: var(--studio-muted); min-height: 44px; margin-block: -10px; gap: 6px; }
+.graph a { flex: none; font-size: .8125rem; color: var(--studio-muted); min-height: 44px; margin-block: -10px; gap: 6px; }
+.graph a[data-online=true] svg { color: var(--studio-green); }
+.gateName { display: block; margin-top: 12px; color: #ff5078; font-weight: 600; overflow-wrap: anywhere; }
 .graph p { display: flex; align-items: baseline; gap: 10px; font-size: .9375rem; color: var(--studio-muted); margin-top: 12px; }
 .graph p strong { font-size: 2.5rem; color: white; letter-spacing: -.05em; }
 .gates h3 { margin-top: 20px; justify-content: space-between; }
+.gates h2 { display: flex; align-items: center; justify-content: space-between; }
+.gates h2 a { display: grid; align-items: center; min-height: 44px; margin-block: -10px; font-size: .875rem; font-weight: 600; color: #ff4070; letter-spacing: -.025em; }
+.gates h3 span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.gates h3 small { font-size: .8125rem; color: var(--studio-muted); }
+.gates h3 strong { min-width: 2.75rem; text-align: right; font-size: 1.125rem; }
+.gates progress { margin-top: 10px; }
+.gates div + div h3 { margin-top: 26px; }
 .gates p { margin-top: 14px; }
 .refusals > div { display: grid; grid-template-columns: 1fr 1fr; min-height: 90px; }
 .refusals > div p + p { padding-left: 16px; border-left: 1px solid #ffffff22; }
@@ -125,7 +135,7 @@
   .recent article { min-height: 57px; font-size: .9375rem; }
   .recent svg { margin-left: auto; }
   .refusals strong { font-size: 2.5rem; }
-  .scan { display: flex; align-items: center; gap: 10px; padding: 16px 36px; background: var(--studio-pink); }
+  .scan { border-radius: 9999px; corner-shape: superellipse(1.25); display: flex; align-items: center; gap: 10px; padding: 16px 36px; background: var(--studio-pink); }
   .actions button, .actions button + button { background: #26262d; }
 }
 @media (min-width: 1300px) {

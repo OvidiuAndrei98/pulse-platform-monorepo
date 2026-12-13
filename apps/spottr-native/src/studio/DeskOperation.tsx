@@ -1,10 +1,22 @@
 import React, { useEffect, useRef, useState } from "react";
+import { StudioPicker } from "./StudioPicker";
+import { DesktopRack } from "./DesktopCloakroom";
 import { StudioSearch } from "./StudioFilters";
-import { Keyboard, Text as Display, Linking, Pressable, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Keyboard,
+  Text as Display,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { randomUUID } from "expo-crypto";
 import { LinearGradient } from "expo-linear-gradient";
-import { Check, CheckCheck, Clock3, Minus, Plus, ScanLine, Search, Shirt } from "lucide-react-native";
+import { Check, CheckCheck, Clock3, Minus, Plus, Search, Shirt } from "lucide-react-native";
 import {
   readProfileQR,
   emptyItems,
@@ -20,15 +32,17 @@ import { availableZones, changeItemCount, deskStatus } from "@packages/app-core/
 import { useStudioBackStep } from "../dashboard/StudioBack";
 import type { WardrobeDeskProps } from "../wardrobe/WardrobeScreen";
 import { ScannerFrame } from "../scanner/ScannerGateDialogs";
+import { ScanKeyboardArea } from "../scanner/ScanKeyboardArea";
 import { Text } from "../ui/Text";
 import { Feedback } from "../ui/common";
 import { FormInput } from "../ui/FormInput";
-import { FormScrollView } from "../ui/KeyboardForms";
+import { FormScrollView, KeyboardFooter } from "../ui/KeyboardForms";
 import { usePreferences } from "../usePreferences";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { FlowBack, useFlowText } from "./FlowControls";
 
-type Props = WardrobeDeskProps & { mode: "receive" | "pickup"; exit: () => void; side: React.ReactNode };
+type Props = WardrobeDeskProps & { initialZone?: string; mode: "receive" | "pickup"; exit: () => void; side: React.ReactNode };
 const oneCoat = () => ({ ...emptyItems(), coat: 1 });
 function PlaceLabel({
   row,
@@ -104,12 +118,14 @@ function PlaceLabel({
 }
 function Quantities({ items, update, max }: { items: Items; update: (v: Items) => void; max?: Items }) {
   const { copy } = usePreferences("copy");
+  const desktop = useStudioDesktop();
   return (
     <View style={{ gap: 6 }}>
       {itemKeys
         .filter((k) => !max || max[k] > 0)
         .map((k) => {
-          const label = copy("wardrobe.items." + k, { count: items[k] });
+          const item = copy("wardrobe.items." + k, { count: desktop ? 2 : items[k] });
+          const label = desktop ? item.charAt(0).toUpperCase()+item.slice(1) : item;
           const spinner = (delta: -1 | 1) => {
             const Icon = delta === 1 ? Plus : Minus;
             const disabled =
@@ -140,18 +156,21 @@ function Quantities({ items, update, max }: { items: Items; update: (v: Items) =
   );
 }
 
-export function DeskOperation({ mode, state, store, exit, side, active }: Props) {
+export function DeskOperation({ mode, state, store, exit, side, active, initialZone }: Props) {
+  const desktop = useStudioDesktop();
+  const [identified, identifyProfile] = useState(false);
   const { t, language } = useFlowText(),
     ro = language === "ro";
   const { wide, inset, width, height } = useFlowLayout();
-  const [permission, request] = useCameraPermissions();
+  const [permission, request, check] = useCameraPermissions();
+  const [rechecking, setRechecking] = useState(!active);
   const [cameraError, setCameraError] = useState(false),
     [manual, setManual] = useState(false),
     [editing, edit] = useState(false);
   const [code, setCode] = useState(""),
     [query, search] = useState(""),
     [error, fail] = useState("");
-  const [zoneId, zone] = useState(""),
+  const [zoneId, zone] = useState(initialZone || ""),
     [items, setItems] = useState(oneCoat);
   const [lookup, found] = useState<Deposit[]>();
   const [scanProfile, scan] = useState(false);
@@ -161,6 +180,8 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
   const [time, tick] = useState(Date.now);
   const lastProfile = useRef("");
   const latch = useRef(false);
+  const manualClosed = useRef(false);
+  const handler = useRef<((value: string) => void) | undefined>(undefined);
   const d = state.selected,
     o = state.overview;
   const drop = mode === "receive",
@@ -168,6 +189,28 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
   useEffect(() => {
     pick(undefined);
   }, [d?.id, d?.remaining.coat, d?.remaining.bag, d?.remaining.backpack]);
+  // The operator may have granted access in Settings while this desk was suspended.
+  useEffect(() => {
+    if (!active) {
+      setRechecking(true);
+      return;
+    }
+    if (!rechecking) return;
+    let current = true;
+    void check()
+      .then(() => {
+        if (current) setCameraError(false);
+      })
+      .catch(() => {
+        if (current) setCameraError(true);
+      })
+      .finally(() => {
+        if (current) setRechecking(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [active, check, rechecking]);
   const { locked, expired, countdown } = deskStatus(d, o, time);
   const waiting = d && pickupActive(d, time);
   const pickup = waiting && d.pickupItems && totalItems(d.pickupItems) > 0 ? d.pickupItems : undefined;
@@ -176,16 +219,21 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
   const selected = zones.find((z) => z.id === zoneId) ?? (zones.length === 1 ? zones[0] : undefined);
   const picking = !drop && !scanProfile;
   const read = !d && !handed && !picking;
+  const rack=o?.zones.find(row=>row.id===(d?.zoneId ?? selected?.id ?? zoneId)) ?? o?.zones[0];
+  const locating=desktop && drop && !identified;
+  const canReceive = !drop || (!!o?.accepting && (locating || !!selected && totalItems(items) > 0));
   const camera =
     active &&
     read &&
     !manual &&
+    !(desktop && identified) &&
     !editing &&
     !error &&
     !cameraError &&
+    !rechecking &&
     !!permission?.granted &&
     !blocked &&
-    (!drop || (!!selected && !!o?.accepting));
+    canReceive;
   const frame = Math.min(298, width * 0.65, height * 0.32);
   const finish = () => {
     store.select(undefined);
@@ -194,15 +242,23 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
   };
   const back = () => {
     if (state.busy || latch.current) return;
-    if (manual) {
-      Keyboard.dismiss();
-      setManual(false);
-      setCode("");
+    if (desktop && identified && !d) {
+      identifyProfile(false);
+      lastProfile.current = "";
+      setItems(oneCoat());
       fail("");
       return;
     }
     if (editing) {
       edit(false);
+      return;
+    }
+    if (manual) {
+      manualClosed.current = true;
+      Keyboard.dismiss();
+      setManual(false);
+      setCode("");
+      fail("");
       return;
     }
     if (!drop && scanProfile) {
@@ -236,6 +292,7 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
     if (!active) {
       setCode("");
       lastProfile.current = "";
+      identifyProfile(false);
     }
   }, [active]);
   useEffect(() => {
@@ -244,21 +301,27 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
     return () => clearTimeout(debounce);
   }, [query, state.search, picking, active, d, handed, lookup, store]);
   const act = async (value: string, additional = false) => {
-    if (blocked || latch.current || (d && !additional)) return;
+    if (blocked || latch.current || (manual && manualClosed.current) || (d && !additional)) return;
     const customer = readProfileQR(value.trim());
     if (!customer) {
       fail(t("invalidProfile"));
       return;
     }
     const credential = "glow://friend/" + customer;
-    if (drop && (!selected || !o?.accepting)) return;
+    if (!canReceive) return;
     latch.current = true;
     fail("");
     Keyboard.dismiss();
     try {
-      if (drop) {
+      if (locating && !additional) {
+        const response = await store.command({action:"lookup",code:credential});
+        if (!response || Platform.OS==="web" && document.hidden) return;
         lastProfile.current = credential;
-        await store.reserve(credential, selected!.id, items, additional, randomUUID);
+        identifyProfile(true);
+      } else if (drop) {
+        lastProfile.current = credential;
+        const result = await store.reserve(credential, selected!.id, items, additional, randomUUID);
+        if (!result) return;
       } else {
         const result = await store.command({ action: "lookup", code: credential });
         if (!result) return;
@@ -267,13 +330,15 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
         scan(false);
         if (rows.length === 1) store.select(rows[0]);
       }
+      // Ignore a queued tap or camera frame after the promise settles and before the next render.
+      handler.current = undefined;
+      if (manual) manualClosed.current = true;
       setCode("");
       setManual(false);
     } finally {
       latch.current = false;
     }
   };
-  const handler = useRef<((value: string) => void) | undefined>(undefined);
   handler.current = camera && !state.error ? (value) => void act(value) : undefined;
   const reset = () => {
     if (locked || waiting || state.busy) return;
@@ -281,9 +346,10 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
     store.select(undefined);
     setCode("");
     complete(false);
+    identifyProfile(false);
     edit(false);
     setItems(oneCoat());
-    zone("");
+    zone(initialZone || "");
     pick(undefined);
     requested(undefined);
     found(undefined);
@@ -310,7 +376,8 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
         store.select(undefined);
         lastProfile.current = "";
         setItems(oneCoat());
-        zone("");
+        zone(initialZone || "");
+        identifyProfile(false);
         complete(false);
       }
       if (action === "cancel-pickup") requested(undefined);
@@ -367,8 +434,10 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
       </View>
     );
   }
+  // The profile field lives in its own keyboard footer. Keep keyboard-aware scrolling for search only.
+  const ScrollHost = read ? ScrollView : FormScrollView;
   return (
-    <>
+    <ScanKeyboardArea field="flow-profile-code">
       <View style={s.row}>
         <FlowBack onPress={back} />
         <View style={{ flex: 1, gap: 3 }}>
@@ -378,14 +447,15 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
           <Text style={s.note}>{o?.title}</Text>
         </View>
       </View>
-      <FormScrollView
+      <ScrollHost
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={read && Platform.OS === "ios" ? "interactive" : "on-drag"}
+        automaticallyAdjustKeyboardInsets={false}
         contentContainerStyle={{
           flexGrow: 1,
           paddingTop: 18,
-          paddingBottom: inset,
-          flexDirection: wide ? "row" : "column",
+          paddingBottom: manual && read ? 12 : inset,
+          flexDirection: desktop ? (width<1020?"column":"row-reverse") : wide ? "row" : "column",
           gap: 22,
         }}
       >
@@ -394,9 +464,10 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
           style={[
             s.work,
             wide
-              ? { flex: 1.33, padding: 26, backgroundColor: "#111115", borderRadius: 26 }
+              ? desktop ? { flex:width<1020?undefined:1,padding:22,backgroundColor:c.panel,borderRadius:18 } : { flex: 1.33, padding: 26, backgroundColor: "#111115", borderRadius: 26 }
               : { flexGrow: 1 },
             listing && { justifyContent: "flex-start", gap: 12 },
+            manual && read && { justifyContent: "flex-start" },
             !!handed && { justifyContent: "flex-start", gap: 24, paddingBottom: wide ? 26 : receiptSpace },
           ]}
         >
@@ -559,15 +630,39 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
                 </>
               )}
             </>
+          ) : desktop && drop && identified ? (
+            <>
+              <Text style={s.heading}>{ro?"Profil verificat":"Profile verified"}</Text>
+              <Text style={s.note}>{ro?"Alege obiectele și zona pentru rezervare.":"Choose the items and zone to reserve a place."}</Text>
+              <Quantities items={items} update={setItems}/>
+              {!zones.length ? <Text style={s.note}>{t("fullZone")}</Text> : zones.length===1 && selected ?
+                <Text style={[s.note,{textAlign:"center"}]}>{selected.name} · {selected.capacity-selected.occupied} {t("available")}</Text> :
+                <StudioPicker hideLabel label={ro?"Zonă":"Zone"} placeholder={t("pickZone")} value={selected?.id ?? ""}
+                  options={zones.map(z=>({value:z.id,label:z.name+" · "+(z.capacity-z.occupied)+" "+t("available")}))} onChange={zone}/>}
+
+              <Pressable accessibilityRole="button" disabled={blocked||!canReceive} testID="flow-op-reserve"
+                onPress={()=>void act(lastProfile.current)} style={[s.button,{backgroundColor:c.pink,opacity:blocked||!canReceive ? .5 : 1}]}>
+                <Text style={s.text}>{ro?"Rezervă locul":"Reserve place"}</Text>
+              </Pressable>
+            </>
           ) : read ? (
             <>
               <View style={{ gap: 8 }}>
-                {!wide && <Text style={s.heading}>{t(drop ? "drop" : "pickup")}</Text>}
-                <Text style={[s.text, { textAlign: "center", color: c.muted }]}>{t("guestQR")}</Text>
+                {(!wide || manual) && (
+                  <Text style={s.heading}>{t(manual ? "manualProfile" : drop ? "drop" : "pickup")}</Text>
+                )}
+                <Text style={[s.text, { textAlign: "center", color: c.muted }]}>
+                  {t(manual ? "profileCodeHint" : "guestQR")}
+                </Text>
               </View>
+              {manual && !editing && button("scanQR", back, true)}
               {!manual &&
                 !editing &&
-                (camera ? (
+                (rechecking || (!permission && !cameraError) ? (
+                  <View style={{ height: frame + 20, justifyContent: "center" }}>
+                    <ActivityIndicator color={c.muted} />
+                  </View>
+                ) : camera ? (
                   <View
                     style={{
                       height: frame + 20,
@@ -601,20 +696,30 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
                     })
                   )
                 ) : null)}
-              {drop && (
+              {drop && !desktop && (
                 <>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ expanded: editing }}
                     testID="flow-items"
                     style={[s.row, s.card]}
-                    onPress={() => edit(!editing)}
+                    disabled={state.busy}
+                    onPress={() => {
+                      if (latch.current) return;
+                      handler.current = undefined;
+                      if (manual) Keyboard.dismiss();
+                      edit(!editing);
+                    }}
                   >
                     <Shirt size={19} color={c.ink} />
                     <Text style={[s.text, { flex: 1 }]}>{itemsText(items, ro)}</Text>
-                    <Text style={[s.text, { color: c.pink }]}>{t(editing ? "goBack" : "changeItems")}</Text>
+                    <Text style={[s.text, { color: c.pink }]}>
+                      {t(editing ? "profileSettings.done" : "changeItems")}
+                    </Text>
                   </Pressable>
-                  {!editing && <Text style={[s.note, { textAlign: "center" }]}>{t("autoReserve")}</Text>}
+                  {!editing && !manual && (
+                    <Text style={[s.note, { textAlign: "center" }]}>{t("autoReserve")}</Text>
+                  )}
                   {editing && <Quantities items={items} update={setItems} />}
                   {!selected && <Text style={s.note}>{t(zones.length ? "pickZone" : "fullZone")}</Text>}
                   {zones.length > 1 && (
@@ -624,6 +729,7 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
                           key={z.id}
                           accessibilityRole="radio"
                           accessibilityState={{ selected: z.id === zoneId }}
+                          disabled={state.busy}
                           onPress={() => zone(z.id)}
                           style={[s.button, { backgroundColor: z.id === zoneId ? c.pink : c.panel }]}
                         >
@@ -634,34 +740,19 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
                   )}
                 </>
               )}
-              {manual ? (
-                <>
-                  <FormInput
-                    autoFocus
-                    testID="flow-profile-code"
-                    placeholder={t("manualProfile")}
-                    accessibilityLabel={t("manualProfile")}
-                    value={code}
-                    onChangeText={setCode}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    autoComplete="off"
-                    maxLength={256}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                  />
-                  {button("verify", () => void act(code), false, !code.trim() || (drop && !selected))}
-                </>
-              ) : (
+              {!manual &&
                 button(
                   "manualProfile",
                   () => {
+                    if (latch.current) return;
+                    handler.current = undefined;
+                    manualClosed.current = false;
                     setManual(true);
                     edit(false);
+                    fail("");
                   },
                   true,
-                )
-              )}
+                )}
             </>
           ) : (
             <>
@@ -726,9 +817,37 @@ export function DeskOperation({ mode, state, store, exit, side, active }: Props)
             </>
           )}
         </View>
-        {wide && <View style={[s.card, { flex: 1, gap: 22, padding: 23 }]}>{side}</View>}
-      </FormScrollView>
-    </>
+        {desktop ? o && rack && <View style={width>=1020&&{flex:.925}}>
+          <DesktopRack overview={o} zone={rack} current={d?.number}/>
+        </View> :
+          wide && <View style={[s.card, { flex: 1, gap: 22, padding: 23 }]}>{side}</View>}
+      </ScrollHost>
+      {manual && read && (
+        <KeyboardFooter offset={{ opened: inset - 8 }}>
+          <View style={[s.row, { width: "100%", maxWidth: 620, alignSelf: "center", paddingBottom: inset }]}>
+            <FormInput
+              autoFocus
+              nativeID="flow-profile-code"
+              testID="flow-profile-code"
+              placeholder={t("manualProfile")}
+              accessibilityLabel={t("manualProfile")}
+              value={code}
+              onChangeText={setCode}
+              editable={!state.busy && !editing}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={256}
+              returnKeyType="done"
+              onSubmitEditing={Keyboard.dismiss}
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            {button("verify", () => void act(code), false, editing || !code.trim() || !canReceive)}
+          </View>
+        </KeyboardFooter>
+      )}
+    </ScanKeyboardArea>
   );
 }
 const s = StyleSheet.create({

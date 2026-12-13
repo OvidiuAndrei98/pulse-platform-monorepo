@@ -1,67 +1,54 @@
 import React, { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
-import { Check, ChevronRight, FileText, MonitorSmartphone, ReceiptText, Settings2, ShieldCheck, type LucideIcon } from "lucide-react-native";
+import { Languages, Laptop, LogOut, Pencil, KeyRound, Building2, ChevronRight, FileText, Megaphone, MonitorSmartphone, ReceiptText, Settings, Settings2, ShieldCheck, ShoppingBag, UsersRound, Wallet, type LucideIcon } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthProvider";
-import { Company } from "../dashboard/DashboardCompany";
+import { Company, type CompanyDraft } from "../dashboard/DashboardCompany";
 import { OrganizerAgreement } from "../dashboard/OrganizerDocuments";
-import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
-import { dashboardApi } from "../dashboard/common";
+import { useNavbarScroll } from "../navigation/useNavbarScroll";
+import { dashboardApi, useAction } from "../dashboard/common";
 import { AGREEMENT_VERSION } from "../dashboard/data";
 import { ApiError } from "../data/http";
-import { AppModal } from "../ui/AppModal";
+import { AppModal, AppSideMenu } from "../ui/AppModal";
+import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
+import { profilePanel, settingsStyles } from "../profile/settingsStyles";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { Feedback } from "../ui/common";
 import { usePreferences } from "../usePreferences";
-import { FlowBack, useFlowText } from "./FlowControls";
-import { HubNavigation } from "./FlowHub";
-import { AccountActions, EditPublicProfile, ProfileAvatar } from "./FlowProfileActions";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { RoundControl, useFlowText } from "./FlowControls";
+import { AccountActions, EditPublicProfile, ProfileAvatar, SignOut } from "./FlowProfileActions";
+import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
+import { desktopLedger } from "@packages/app-core/studio/finance";
+import { d, ledgerInset } from "./DesktopLedger";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { accessLost } from "./useOperations";
 
 type Props = {
   account: string;
   active?: boolean;
-  dock?: React.ReactNode;
-  open(page: "profile" | "purchases" | "promotions" | "finance" | "invoicing"): void;
-  exit(): void;
-  overview?(): void;
+  tools: boolean;
+  open(page: "team" | "purchases" | "promotions" | "finance" | "invoicing"): void;
   close(): void;
   admin?(): void;
 };
-type Panel = "edit" | "company" | "agreement" | "companyAgreement" | "devices" | "actions";
-type Item = { key: string; icon: LucideIcon; title: string; value?: string; verified?: boolean; loading?: boolean; onPress(): void };
+type Panel = "logout" | "settings" | "edit" | "company" | "agreement" | "companyAgreement" | "devices" | "actions";
+type Item = { key: string; tint: string; icon: LucideIcon; title: string; value?: string; loading?: boolean; onPress(): void };
 
 function Rows({ items }: { items: Item[] }) {
-  const { desktop, wide } = useFlowLayout();
-  const height = items.length === 3 ? desktop ? 220 : wide ? 190 : 219 : wide && !desktop ? 124 : 144;
-  return <View style={[s.card, { borderRadius: wide ? 22 : 18 }]}>
-    {items.map(({ key, icon: Icon, title, value, verified, loading, onPress }, i) =>
-      <MotionPressable key={key} accessibilityRole="button" onPress={onPress} testID={"flow-profile-" + key}
-        style={[s.line, { gap: 14, paddingHorizontal: 15 }]}>
-        <Icon size={21} color={c.pink} strokeWidth={1.8} />
-        <View style={[s.line, s.row, { borderTopWidth: i ? 1 : 0, minHeight: (height - 2) / items.length }]}>
-          <Text style={[s.label, wide && { fontSize: 17, lineHeight: 22 }]}>{title}</Text>
-          {loading ? <ActivityIndicator size="small" color={c.muted} /> : !!value &&
-            <Text style={[s.value, wide && { fontSize: 15, lineHeight: 20 }, verified && { color: c.green }]}>{value}</Text>}
-          <ChevronRight color="#878795" size={16} />
-        </View>
-      </MotionPressable>)}
+  return <View style={profilePanel}>
+    {items.map(({ key, icon, tint, title, value, loading, onPress }, i) =>
+      <ProfileSettingsRow key={key} testID={(["purchases", "invoicing", "finance", "promotions"].includes(key) ? "flow-hub-" : "flow-profile-") + key} separator={i > 0}
+        icon={icon} tileColor={tint} title={title} value={loading ? undefined : value} onPress={onPress}
+        trailing={loading ? <ActivityIndicator size="small" color={c.muted} /> : undefined} />)}
   </View>;
 }
 
-export function FlowProfile({ account, dock, exit, overview, close, admin, open, active = true }: Props) {
+export function useStudioProfile(active: boolean) {
   const { user } = useAuth("account");
-  const { t } = useFlowText();
-  const { copy } = usePreferences("copy");
-  const { wide, desktop, width, pad, top, bottom, inset } = useFlowLayout();
-  const [panel, show] = useState<Panel>();
-  const dismiss = () => show(panel === "companyAgreement" ? "company" : undefined);
-  const back = useStudioBack(!panel, exit);
   const organizer = user?.role === "admin" || user?.role === "organizer";
   const id = user?.id;
-  const profile = useQuery({
+  return useQuery({
     queryKey: ["dashboard", id, "/dashboard/organizer/profile/" + id],
     enabled: active && organizer && !!id,
     retry: (count, error) => !accessLost(error) && count < 1,
@@ -76,6 +63,26 @@ export function FlowProfile({ account, dock, exit, overview, close, admin, open,
       }
     },
   });
+}
+
+export function FlowProfile({ account, tools, close, admin, open, active = true }: Props) {
+  const { user, controller } = useAuth("account");
+  const { t } = useFlowText();
+  const { copy, language, setLanguage } = usePreferences();
+  const expandedLayout = useStudioDesktop();
+  const lang = useAction();
+  const { wide, desktop, width, pad, top, bottom } = useFlowLayout();
+  const [panel, show] = useState<Panel>();
+  const [companyDraft, setCompanyDraft] = useState<{ account: string; values: CompanyDraft }>();
+  const dismiss = () => {
+    if (panel === "companyAgreement") return show("company");
+    setCompanyDraft(undefined);
+    show(undefined);
+  };
+  const navbar = useNavbarScroll();
+  const organizer = user?.role === "admin" || user?.role === "organizer";
+  const id = user?.id;
+  const profile = useStudioProfile(active);
   if (!organizer || !user) return null;
   const record = profile.isError || profile.data?.userId !== user.id ? undefined : profile.data;
   const verified = !!record?.isVerified && record.verificationStatus === "approved";
@@ -83,92 +90,139 @@ export function FlowProfile({ account, dock, exit, overview, close, admin, open,
   const status = verified ? "verified" : record?.verificationStatus;
   const retry = () => void profile.refetch();
   const common = { profile: record, loading: profile.isPending, error: profile.isError, onRetry: retry };
-  const inCompany = panel === "company" || panel === "companyAgreement";
+  const inCompany = panel === "company";
   const agreement = panel === "agreement" || panel === "companyAgreement";
   const label = (name: string) => t("profileSettings." + name);
   const organization: Item[] = [
-    { key: "company", title: label("company"), icon: FileText, verified, loading: profile.isPending,
+    { key: "company", title: label("company"), icon: FileText, tint: "#42adff", loading: profile.isPending,
       value: status && status !== "approved" ? label(status) : undefined, onPress: () => show("company") },
-    { key: "agreement", title: label("agreement"), icon: ShieldCheck, loading: profile.isPending,
+    { key: "agreement", title: label("agreement"), icon: ShieldCheck, tint: "#53d98a", loading: profile.isPending,
       value: accepted ? label("accepted") : undefined, onPress: () => show("agreement") },
-    { key: "invoicing", title: t("hub.invoicing"), icon: ReceiptText, onPress: () => open("invoicing") },
   ];
   const personal: Item[] = [
-    { key: "devices", title: label("devices"), icon: MonitorSmartphone, value: label("device"), onPress: () => show("devices") },
-    { key: "actions", title: t("hub.actions"), icon: Settings2, onPress: () => show("actions") },
+    { key: "devices", title: label("devices"), icon: MonitorSmartphone, tint: "#bf9aff", value: label("device"), onPress: () => show("devices") },
+    { key: "actions", title: t("hub.actions"), icon: Settings2, tint: "#bac2d0", onPress: () => show("actions") },
   ];
-  const heading = [s.section, wide && { fontSize: 22, lineHeight: 28 }];
-  const offset = wide && !desktop ? Math.max(top - 6, 8) : top;
+  const workspace: Item[] = [
+    ...(tools ? [{ key: "team", title: t("railTeam"), icon: UsersRound, tint: c.pink, onPress: () => open("team") }] : []),
+    { key: "promotions", title: t("hub.promotions"), icon: Megaphone, tint: c.pink, onPress: () => open("promotions") },
+    { key: "finance", title: t("hub.finance"), icon: Wallet, tint: c.pink, onPress: () => open("finance") },
+  ];
+  const billing: Item[] = [
+    { key: "invoicing", title: t("hub.invoicing"), icon: ReceiptText, tint: c.pink, onPress: () => open("invoicing") },
+    { key: "purchases", title: t("hub.purchases"), icon: ShoppingBag, tint: c.pink, onPress: () => open("purchases") },
+  ];
   const adminAction = user.role === "admin" ? admin : undefined;
-  return <StudioBackBoundary {...back} enabled={!panel}>
-    <View testID="flow-profile" style={{ flex: 1 }}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{
-        paddingHorizontal: pad, paddingTop: offset, paddingBottom: wide ? bottom : inset + 5,
-      }}>
-        <View style={{ flexDirection: "row", gap: desktop ? 37 : 26 }}>
-          {wide && <View style={{ width: Math.min(desktop ? 378 : 328, width * .31) }}>
-            <HubNavigation current="profile" profileLayout close={exit} overview={overview ?? exit} account={account}
-              admin={adminAction} open={page => page === "profile" ? show("edit") : open(page)} />
-          </View>}
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <View style={[s.line, { gap: 9, paddingTop: wide ? 0 : 3 }]}>
-              {!wide && <FlowBack onPress={exit} />}
-              <View style={{ flex: 1, gap: wide ? 4 : 2 }}>
-                <Text accessibilityRole="header" style={[s.title, wide && {
-                  fontSize: desktop ? 37 : 33, lineHeight: 47, letterSpacing: desktop ? -1.6 : -1.42,
-                }]}>{t("hub.profile")}</Text>
-                <Text style={[s.subtitle, wide && { fontSize: 15.5, lineHeight: 20 }]}>{t("organizer")}</Text>
-              </View>
+  const section = (name: string, items: Item[]) => <View style={wide && { flex: 1, minWidth: 0 }}>
+    <Text accessibilityRole="header" style={settingsStyles.section}>{name}</Text>
+    <Rows items={items} />
+  </View>;
+  const settings = <>
+    {section(label("organization"), organization)}
+    {profile.isError && <Feedback compact title={copy("feedback.loadFailed")} retry={retry} />}
+    {section(label("account"), personal)}
+    {__DEV__ && React.createElement(require("../dev/TouchSetting").TouchSetting)}
+  </>;
+  const words = desktopLedger(language);
+  const changeLanguage = () => {
+    const next = language === "ro" ? "en" : "ro";
+    void lang.run(() => controller.update({ preferredLanguage: next }), undefined, updated => {
+      if (updated?.preferredLanguage === next) setLanguage(next);
+    });
+  };
+  const entry = (key: string, Icon: LucideIcon, label: string, press: () => void, value?: string, success = false, first = false) =>
+    <MotionPressable accessibilityRole="button" onPress={press} testID={"flow-profile-" + key} disabled={key === "language" && lang.busy}
+      style={[d.line, { gap:16, minHeight:73, paddingVertical:12, borderTopColor:c.line, borderTopWidth:first ? 0 : 1 }]}>
+      <Icon color={c.pink} size={19} /><Text style={[d.strong, d.float]}>{label}</Text>
+      {!!value && <Text style={[d.cell, success && { color:"#50edcb" }]}>{value}</Text>}
+      <ChevronRight color={c.muted} size={14} />
+    </MotionPressable>;
+  return <View testID="flow-profile" style={{ flex: 1 }}>
+    {expandedLayout ?
+      <ScrollView {...studioScrollProps} testID="flow-hub" showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal:ledgerInset(width,pad), paddingTop:Math.max(23, top-11), paddingBottom:bottom }}>
+        <View style={d.head}><Text accessibilityRole="header" style={d.title}>{t("railSettings")}</Text></View>
+        <MotionPressable testID="flow-profile-edit" accessibilityRole="button" onPress={() => show("edit")}
+          style={[d.panel,d.line,{paddingVertical:26,paddingHorizontal:23,gap:17}]}>
+          <ProfileAvatar compact account={account} uri={user.avatarUrl} />
+          <View style={[d.float,{gap:6}]}>
+            <Text style={d.heading}>{account}</Text>
+            <Text style={d.cell}>{t("organizer")}</Text>
+          </View>
+          <View style={[d.line,d.action,{backgroundColor:"#26262C",paddingHorizontal:18,gap:7}]}>
+            <Pencil size={15} color={c.ink} /><Text style={d.strong}>{label("edit")}</Text>
+          </View>
+        </MotionPressable>
+        <View style={{ flexDirection:width >= 1040 ? "row":"column", gap:20, marginTop:37 }}>
+          <View style={[width >= 1040 && d.float, { gap:20 }]}>
+            <Text accessibilityRole="header" style={d.heading}>{label("organization")}</Text>
+            <View style={[d.panel,{paddingHorizontal:21}]}>
+              {entry("company", Building2, label("company"), () => show("company"), organization[0]?.value, verified, true)}
+              {entry("agreement", FileText, label("agreement"), () => show("agreement"), organization[1]?.value, accepted)}
             </View>
-            <MotionPressable accessibilityRole="button" testID="flow-profile-edit" onPress={() => show("edit")}
-              style={[s.line, { marginTop: wide ? 29 : 27, gap: 17 }]}>
-              <ProfileAvatar account={account} uri={user.avatarUrl} />
-              <View style={{ flex: 1, gap: 5 }}>
-                <Text style={[s.name, wide && { fontSize: 25, lineHeight: 31 }]}>{account}</Text>
-                <Text style={s.edit}>{label("edit")}</Text>
-              </View>
-              <ChevronRight size={16} color="#878795" style={{ marginRight: 8 }} />
-            </MotionPressable>
-            <Text accessibilityRole="header" style={[...heading, { marginTop: wide && !desktop ? 33 : 51,
-              marginBottom: desktop ? 24 : wide ? 18 : 27 }]}>{label("organization")}</Text>
-            <Rows items={organization} />
             {profile.isError && <Feedback compact title={copy("feedback.loadFailed")} retry={retry} />}
-            <Text accessibilityRole="header" style={[...heading, { marginTop: wide && !desktop ? 29 : 35,
-              marginBottom: desktop ? 18 : wide ? 13 : 23 }]}>{label("account")}</Text>
-            <Rows items={personal} />
-            <MotionPressable testID="flow-profile-done" accessibilityRole="button" onPress={exit} style={[s.line, s.done]}>
-              <Check color={c.ink} size={19} /><Text style={s.doneText}>{label("done")}</Text>
-            </MotionPressable>
+          </View>
+          <View style={[width >= 1040 && d.float, { gap:20 }]}>
+            <Text accessibilityRole="header" style={d.heading}>{label("account")}</Text>
+            <View style={[d.panel,{paddingHorizontal:21}]}>
+              {entry("language", Languages, copy("profile.language"), changeLanguage, copy(language === "ro" ? "profile.romanian" : "profile.english"), false, true)}
+              {entry("devices", Laptop, label("device"), () => show("devices"), words.signedIn)}
+              {entry("actions", KeyRound, words.password, () => show("actions"))}
+              {entry("signout", LogOut, copy("dashboardNav.logout"), () => show("logout"))}
+            </View>
+            {lang.feedback}
           </View>
         </View>
-      </ScrollView>
-      {wide && dock}
+        {__DEV__ && React.createElement(require("../dev/TouchSetting").TouchSetting)}
+      </ScrollView> :
+      <ScrollView {...studioScrollProps} {...navbar} testID="flow-hub" showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
+        <View style={[s.line, { justifyContent: "space-between", minHeight: 44, marginBottom: 24 }]}>
+          <Text style={[s.title, desktop && { fontSize: 34 }]} accessibilityRole="header">{t(wide ? "railSettings" : "studio")}</Text>
+          {!wide && <RoundControl label={t("railSettings")} id="flow-profile-settings" icon={Settings} onPress={() => show("settings")} />}
+        </View>
+        <MotionPressable accessibilityRole="button" testID="flow-profile-edit" onPress={() => show("edit")}
+          style={[profilePanel, s.line, { padding: wide ? 22 : 18, gap: 14 }]}>
+          <ProfileAvatar compact account={account} uri={user.avatarUrl} />
+          <View style={{ flex: 1, gap: 5 }}>
+            <Text style={s.name}>{account}</Text>
+            <Text style={s.subtitle}>{t("organizer")}</Text>
+          </View>
+          {wide && <Text style={s.edit}>{label("edit")}</Text>}
+          <ChevronRight size={16} color="#878795" />
+        </MotionPressable>
+        <View style={wide && { flexDirection: "row", gap: 16 }}>
+          {section(t("hub.workspace"), workspace)}
+          {section(wide ? t("hub.organize") : t("account"), billing)}
+        </View>
+        {wide && panel !== "settings" && <View style={{ flexDirection: "row", gap: 16 }}>{settings}</View>}
+      </ScrollView>}
+      {panel === "logout" && <AppModal open title={copy("dashboardNav.logout")} onClose={dismiss}>
+        <SignOut close={close} cancel={dismiss} />
+      </AppModal>}
+      {panel === "settings" && <AppModal presentation="sheet" open onClose={dismiss} title={t("railSettings")}>
+        <View style={{ paddingBottom: 16 }}>{settings}</View>
+      </AppModal>}
       {panel === "edit" && <EditPublicProfile key={user.id} dismiss={dismiss} />}
-      {(panel === "actions" || panel === "devices") && <AccountActions key={user.id} devices={panel === "devices"}
+      {(panel === "actions" || panel === "devices") && <AccountActions compact={expandedLayout} key={user.id} devices={panel === "devices"}
         dismiss={dismiss} close={close} admin={adminAction} />}
-      {(inCompany || agreement) && <AppModal key={user.id} open title={label(agreement ? "agreement" : "company")} onClose={dismiss}>
-        {inCompany && <View style={{ display: agreement ? "none" : "flex", gap: 14 }}>
-          <Company {...common} onAgreement={() => show("companyAgreement")} />
+      {agreement && expandedLayout ? <AppSideMenu open key={user.id + panel} title={label("agreement")} onClose={dismiss}>
+        <OrganizerAgreement {...common} titledPanel onCompany={() => show("company")} onAccepted={dismiss} />
+      </AppSideMenu> : (inCompany || agreement) && <AppModal key={user.id + panel} presentation="sheet" open title={label(agreement ? "agreement" : "company")} onClose={dismiss}>
+        {inCompany && <View style={{ gap: 14 }}>
+          <Company {...common} inSheet={width < 700} draft={companyDraft?.account === user.id ? companyDraft.values : undefined}
+            onAgreement={values => { setCompanyDraft({ account: user.id, values }); show("companyAgreement"); }} />
           {!!record?.fiscalAddress && <Text selectable style={s.subtitle}>{record.fiscalAddress}</Text>}
         </View>}
         {agreement && <OrganizerAgreement {...common} onCompany={() => show("company")} onAccepted={dismiss} onHome={close} />}
       </AppModal>}
-    </View>
-  </StudioBackBoundary>;
+    </View>;
 }
 
 const s = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center" },
-  title: { color: c.ink, fontSize: 23, lineHeight: 29, fontWeight: "700", letterSpacing: -.99 },
+  title: { color: c.ink, fontSize: 29, lineHeight: 39, fontWeight: "700", letterSpacing: -.99 },
   subtitle: { color: c.muted, fontSize: 13, lineHeight: 17, letterSpacing: -.2 },
   name: { color: c.ink, fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -.92 },
   edit: { color: c.pink, fontSize: 15, lineHeight: 19, fontWeight: "600", letterSpacing: -.4 },
-  section: { color: c.ink, fontSize: 20, lineHeight: 24, fontWeight: "700", letterSpacing: -.85 },
-  card: { backgroundColor: c.panel, borderWidth: 1, borderColor: "#FFFFFF0F", borderCurve: "continuous" },
-  row: { flex: 1, gap: 9, paddingVertical: 11, borderColor: c.line },
-  label: { flex: 1, color: c.ink, fontSize: 15, fontWeight: "600", lineHeight: 19, letterSpacing: -.4 },
-  value: { color: c.muted, fontSize: 13, lineHeight: 17, letterSpacing: -.2, maxWidth: "44%", textAlign: "right" },
-  done: { justifyContent: "center", marginTop: 18, gap: 8, minHeight: 54, paddingVertical: 10,
-    borderRadius: 28, backgroundColor: "#24242A", borderWidth: 1, borderColor: "#FFFFFF14" },
-  doneText: { color: c.ink, fontSize: 15.5, lineHeight: 20, fontWeight: "600", letterSpacing: -.4 },
 });

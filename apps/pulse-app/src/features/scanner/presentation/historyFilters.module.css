@@ -28,9 +28,10 @@ dialog.filters {
 .filters header button:last-child { color: #ff3865; font-size: 15px; justify-self: end; }
 .filters fieldset + fieldset { margin-top: 28px; }
 .filters legend { padding-bottom: 11px; font-weight: 600; line-height: 20px; }
-.filters fieldset div { display: flex; gap: 6px; }
+.filters fieldset div { display: flex; gap: 6px; flex-wrap: wrap; }
 .filters fieldset button {
-  flex: 1;
+  flex: 1 1 84px;
+  overflow-wrap: anywhere;
   padding: 6px;
   border: 1px solid #fbfbfc14;
   color: #e0e0e6;

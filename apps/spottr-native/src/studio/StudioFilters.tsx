@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import {
-  Keyboard, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
+  Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions,
   type TextInputInstance, type ViewInstance,
 } from "react-native";
 import { Search, SlidersHorizontal, X, type LucideIcon } from "lucide-react-native";
@@ -11,12 +11,12 @@ import {
 import { usePreferences } from "../usePreferences";
 import { FormInput } from "../ui/FormInput";
 import { GlassPressable } from "../ui/GlassPressable";
-import { GlassButtonGroup } from "../ui/GlassButtonGroup";
 import { GlassInputSurface } from "../ui/GlassInputSurface";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { useReducedTransparencyPreference } from "../ui/useReducedTransparencyPreference";
 import { StudioFilterPanel, type StudioFilterPanelProps } from "./StudioFilterPanel";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { flowColors as c } from "./flowTheme";
 
 type Selection = {
@@ -25,19 +25,35 @@ type Selection = {
   onApply: (next: StudioFilterValues) => void;
 };
 
-export function StudioFilterTabs<T extends string>({ options, value, onChange }: {
+export function StudioFilterTabs<T extends string>({ options, value, onChange, variant }: {
+  variant?: "editor" | "events";
   options: readonly { value: T; label: string }[];
   value: T;
   onChange(next: T): void;
 }) {
-  return <GlassInputSurface style={s.tabs} accessibilityRole="tablist">
+  const editor = variant === "editor";
+  const reduceTransparency = useReducedTransparencyPreference();
+  const desktop = useStudioDesktop();
+  if (desktop && variant === "events") return <View accessibilityRole="tablist" style={{flexDirection:"row", gap:22, minHeight:55}}>
+    {options.map(item => <Pressable key={item.value} accessibilityRole="tab" testID={"studio-tab-"+item.value}
+      accessibilityState={{selected:item.value === value}} onPress={() => onChange(item.value)}
+      style={{ justifyContent:"center", borderBottomColor:item.value === value ? c.pink : "transparent", borderBottomWidth:3}}>
+      <Text style={{fontWeight:item.value === value?"600":"500", fontSize:14,color:item.value === value ? c.ink : c.muted}}>{item.label}</Text>
+    </Pressable>)}
+  </View>;
+  return <GlassInputSurface style={[s.tabs, variant === "events" && { boxShadow: "none" }, editor && { borderRadius: 26, backgroundColor: "#1D1D22", boxShadow: "none" }]}
+    fallbackMaterialStyle={variant === "events" && (Platform.OS !== "ios" || !reduceTransparency) && {
+      backgroundColor: "#1B1B20BD",
+      ...(Platform.OS === "web" && { backdropFilter: "blur(12px)" }),
+    }}
+    accessibilityRole="tablist">
     {options.map(option => {
       const selected = value === option.value;
       return <Pressable key={option.value} testID={"studio-tab-" + option.value} accessibilityRole="tab"
         accessibilityState={{ selected }} aria-selected={selected} onPress={() => onChange(option.value)}
-        style={s.tab}>
+        style={[s.tab, editor && { minHeight: 50 }, variant === "events" && { flex: 1 }]}>
         <View style={[s.segment, selected && { backgroundColor: "#38383E" }]}>
-          <Text style={[s.tabLabel, selected && { color: c.ink }]}>{option.label}</Text>
+          <Text style={[s.tabLabel, editor && { fontSize: 15, lineHeight: 19, fontWeight: "500" }, selected && { color: c.ink }]}>{option.label}</Text>
         </View>
       </Pressable>;
     })}
@@ -60,19 +76,22 @@ export const StudioFilterButton = React.forwardRef<ViewInstance, {
   </View>;
 });
 
-export function StudioSearch({ placeholder, query, onQueryChange, autoFocus = false, inSheet = false }: {
+export function StudioSearch({ placeholder, query, onQueryChange, autoFocus = false, inSheet = false, testID = "studio-search", searchRef }: {
   placeholder: string;
   query: string;
   onQueryChange(next: string): void;
   autoFocus?: boolean;
   inSheet?: boolean;
+  testID?: string;
+  searchRef?: React.RefObject<TextInputInstance | null>;
 }) {
   const { copy } = usePreferences("copy");
-  const field = useRef<TextInputInstance>(null);
+  const fallback = useRef<TextInputInstance>(null);
+  const field = searchRef ?? fallback;
   const { width, fontScale } = useWindowDimensions();
   const height = Math.max(width < 700 ? 49 : 46, 22 * fontScale + 20);
   return <GlassInputSurface style={[s.search, { minHeight: height }]}>
-    <FormInput ref={field} testID="studio-search" variant="bare" inSheet={inSheet} value={query}
+    <FormInput ref={field} testID={testID} variant="bare" inSheet={inSheet} value={query}
       accessibilityLabel={placeholder} placeholder={placeholder} autoFocus={autoFocus}
       autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior="blurAndSubmit"
       onSubmitEditing={Keyboard.dismiss} onChangeText={onQueryChange}
@@ -86,31 +105,34 @@ export function StudioSearch({ placeholder, query, onQueryChange, autoFocus = fa
   </GlassInputSurface>;
 }
 
-export function StudioFilterChips({ values, groups, onApply, resultLabel }: Selection & { resultLabel?: string }) {
+export function StudioFilterChips({ values, groups, onApply, resultLabel, wrap }: Selection & { resultLabel?: string; wrap?: boolean }) {
   const { copy } = usePreferences("copy");
   const selected = studioFilterSelection(groups, values);
   if (!selected.length) return null;
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}
-    keyboardShouldPersistTaps="handled" contentContainerStyle={s.chips}>
+  const chips = <>
     {selected.map(item =>
       <MotionPressable key={item.key} accessibilityRole="button" testID={"studio-remove-" + item.key}
         accessibilityLabel={copy("studioFlow.filter.remove", { label: item.label })}
-        style={[s.chip, s.active]} onPress={() => onApply(changeStudioFilter(values, item.key, ""))}>
-        <Text style={s.chipText}>{item.label}</Text><X size={16} color={c.ink} />
+        style={[s.chip, s.active, wrap && { maxWidth: "100%" }]} onPress={() => onApply(changeStudioFilter(values, item.key, ""))}>
+        <Text style={[s.chipText, wrap && { flexShrink: 1 }]}>{item.label}</Text><X size={16} color={c.ink} />
       </MotionPressable>)}
     {selected.length > 1 && <Pressable accessibilityRole="button" testID="studio-clear-filters"
       style={s.chip} onPress={() => onApply({})}>
       <Text style={[s.chipText, { color: "#FF557B" }]}>{copy("studioFlow.filter.clear")}</Text>
     </Pressable>}
     {resultLabel && <Text accessibilityLiveRegion="polite" style={s.results}>{resultLabel}</Text>}
-  </ScrollView>;
+  </>;
+  return wrap ? <View style={[s.chips, { flexWrap: "wrap" }]}>{chips}</View> :
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}
+      keyboardShouldPersistTaps="handled" contentContainerStyle={s.chips}>{chips}</ScrollView>;
 }
 
-export function StudioFilters({ query, onQueryChange, placeholder, onOpenSearch, autoFocus, opener, ...panel }:
+export function StudioFilters({ query, onQueryChange, placeholder, buttonOnly, autoFocus, opener, searchRef, ...panel }:
   Selection & Pick<StudioFilterPanelProps, "title" | "count" | "resultLabel" | "onRetry" | "onPreview" | "onCancelPreview"> & {
     placeholder: string; query: string; onQueryChange(next: string): void;
-    onOpenSearch?: () => void; autoFocus?: boolean;
+    buttonOnly?: boolean; autoFocus?: boolean;
     opener?: React.Ref<() => void>;
+    searchRef?: React.RefObject<TextInputInstance | null>;
   }) {
   const { copy } = usePreferences("copy");
   const anchor = useRef<ViewInstance>(null);
@@ -118,15 +140,12 @@ export function StudioFilters({ query, onQueryChange, placeholder, onOpenSearch,
   React.useImperativeHandle(opener, () => () => { Keyboard.dismiss(); setOpen(true); }, []);
   const { width } = useWindowDimensions();
   const button = panel.groups.length > 0 && <StudioFilterButton ref={anchor} id="studio-filters"
-    label={copy("common.filters")} icon={SlidersHorizontal} size={onOpenSearch ? 44 : width < 700 ? 49 : 46}
+    label={copy("common.filters")} icon={SlidersHorizontal} size={buttonOnly ? 44 : width < 700 ? 49 : 46}
     badge={studioFilterSelection(panel.groups, panel.values).length}
     onPress={() => { Keyboard.dismiss(); setOpen(true); }} />;
   return <>
-    {onOpenSearch ? <GlassButtonGroup style={{ gap: 6 }} spacing={4}>
-      {button}
-      <StudioFilterButton id="studio-open-search" label={placeholder} icon={Search} onPress={onOpenSearch} />
-    </GlassButtonGroup> : <View style={s.row}>
-      <StudioSearch {...{ placeholder, query, onQueryChange, autoFocus }} />
+    {buttonOnly ? button : <View style={s.row}>
+      <StudioSearch {...{ placeholder, query, onQueryChange, autoFocus, searchRef }} />
       {button}
     </View>}
     {open && <StudioFilterPanel {...panel} anchor={anchor} onClose={() => {

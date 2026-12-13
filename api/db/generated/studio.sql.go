@@ -12,28 +12,40 @@ import (
 )
 
 const countOnlineRejection = `-- name: CountOnlineRejection :exec
+WITH counted AS (
 UPDATE event_scan_rejections
-SET duplicates = duplicates + CASE WHEN $1::boolean THEN 1 ELSE 0 END,
-    refusals = refusals + CASE WHEN $1::boolean THEN 0 ELSE 1 END
-WHERE event_id = $2
+SET duplicates = event_scan_rejections.duplicates + CASE WHEN $2::boolean THEN 1 ELSE 0 END,
+    refusals = event_scan_rejections.refusals + CASE WHEN $2::boolean THEN 0 ELSE 1 END
+WHERE event_scan_rejections.event_id = $3
+RETURNING event_scan_rejections.event_id
+)
+INSERT INTO studio_gate_rejections(event_id,gate_id,bucket,duplicates,refusals)
+SELECT counted.event_id,coalesce($1::uuid::text,'unassigned'),date_trunc('second',statement_timestamp()),
+       CASE WHEN $2::boolean THEN 1 ELSE 0 END,
+       CASE WHEN $2::boolean THEN 0 ELSE 1 END FROM counted
+ON CONFLICT (event_id,gate_id,bucket) DO UPDATE SET
+    duplicates = studio_gate_rejections.duplicates + excluded.duplicates,
+    refusals = studio_gate_rejections.refusals + excluded.refusals
 `
 
 type CountOnlineRejectionParams struct {
-	Duplicate bool        `json:"duplicate"`
-	EventID   pgtype.UUID `json:"event_id"`
+	ScannerAccessID pgtype.UUID `json:"scanner_access_id"`
+	Duplicate       bool        `json:"duplicate"`
+	EventID         pgtype.UUID `json:"event_id"`
 }
 
 func (q *Queries) CountOnlineRejection(ctx context.Context, arg CountOnlineRejectionParams) error {
-	_, err := q.db.Exec(ctx, countOnlineRejection, arg.Duplicate, arg.EventID)
+	_, err := q.db.Exec(ctx, countOnlineRejection, arg.ScannerAccessID, arg.Duplicate, arg.EventID)
 	return err
 }
 
 const getStudioOperations = `-- name: GetStudioOperations :one
 WITH edition AS MATERIALIZED (
     SELECT e.id, e.organizer_id, e.external_ticket_url IS NULL AS internal_sales,
-           statement_timestamp() AS as_of
+           statement_timestamp() AS as_of, $1::int AS span_minutes,
+           $2::text AS gate_filter, $3::text AS result_filter
     FROM events e JOIN users u ON u.id = e.organizer_id
-    WHERE e.id = $1 AND e.organizer_id = $2
+    WHERE e.id = $4 AND e.organizer_id = $5
       AND u.is_active AND u.role IN ('organizer', 'admin')
 ), eligible AS MATERIALIZED (
     SELECT o.id, o.user_id, o.created_at, o.total_amount
@@ -42,15 +54,16 @@ WITH edition AS MATERIALIZED (
       AND o.stripe_amount_refunded_bani = 0 AND NOT o.stripe_refund_needs_attention
 ), issued AS MATERIALIZED (
     SELECT t.id, t.ticket_type_id, o.id AS order_id, CASE WHEN t.is_validated THEN t.validated_at END AS admitted,
+           t.validated_by_scanner_access_id,
            o.total_amount > 0 AND COALESCE(oi.unit_price_ron, tt.price_ron) > 0 AS paid
     FROM eligible o JOIN tickets t ON t.order_id = o.id
     JOIN ticket_types tt ON tt.id = t.ticket_type_id
     JOIN edition e ON tt.event_id = e.id
     LEFT JOIN order_items oi ON oi.order_id = o.id AND oi.ticket_type_id = tt.id
 ), admissions AS MATERIALIZED (
-    SELECT id, ticket_type_id, admitted FROM issued
+    SELECT id, ticket_type_id, admitted, validated_by_scanner_access_id AS access_id FROM issued
     UNION ALL
-    SELECT i.id, i.ticket_type_id, i.validated_at FROM edition e JOIN invitation_tickets i ON i.event_id = e.id
+    SELECT i.id, i.ticket_type_id, i.validated_at, NULL::uuid FROM edition e JOIN invitation_tickets i ON i.event_id = e.id
     WHERE i.revoked_at IS NULL
 ), minute_counts AS (
     SELECT floor(extract(epoch FROM (a.admitted - (e.as_of - interval '15 minutes'))) / 60)::int AS bucket,
@@ -58,6 +71,62 @@ WITH edition AS MATERIALIZED (
     FROM edition e CROSS JOIN admissions a
     WHERE a.admitted >= e.as_of - interval '15 minutes' AND a.admitted < e.as_of
     GROUP BY 1
+), report_window AS MATERIALIZED (
+    SELECT e.id, e.organizer_id, e.internal_sales, e.as_of, e.span_minutes, e.gate_filter, e.result_filter, e.as_of - e.span_minutes * interval '1 minute' AS window_start,
+           e.span_minutes * 4 AS bucket_seconds, r.breakdown_since AS coverage
+    FROM edition e LEFT JOIN event_scan_rejections r ON r.event_id=e.id
+    WHERE e.span_minutes > 0
+), gate_entries AS MATERIALIZED (
+    SELECT coalesce(g.id::text,'unassigned') AS gate_key, a.admitted AS at_time
+    FROM report_window w CROSS JOIN admissions a
+    LEFT JOIN event_scanner_access g ON g.id=a.access_id AND g.event_id=w.id
+    WHERE a.admitted IS NOT NULL
+), gate_counts AS (
+    SELECT a.gate_key, count(*) AS total,
+           count(*) FILTER (WHERE a.at_time >= w.window_start AND a.at_time < w.as_of) AS recent
+    FROM gate_entries a CROSS JOIN report_window w GROUP BY a.gate_key
+), gates AS (
+    SELECT g.id::text AS gate_key, g.label AS gate_name
+    FROM report_window w JOIN event_scanner_access g ON g.event_id=w.id
+    UNION ALL SELECT 'unassigned', '' FROM report_window w
+    WHERE NOT EXISTS (SELECT 1 FROM event_scanner_access g WHERE g.event_id=w.id)
+       OR EXISTS (SELECT 1 FROM gate_counts c WHERE c.gate_key='unassigned')
+       OR EXISTS (SELECT 1 FROM studio_gate_rejections r WHERE r.event_id=w.id AND r.gate_id='unassigned')
+       OR EXISTS (SELECT 1 FROM offline_ticket_validations f WHERE f.event_id=w.id AND f.scanned_at >= w.coverage
+                  AND f.result IN ('already_validated','revoked','invalid','wrong_event'))
+), gate_failures AS MATERIALIZED (
+    SELECT f.bucket AS at_time, f.duplicates, f.refusals
+    FROM report_window w JOIN studio_gate_rejections f ON f.event_id=w.id
+    WHERE w.gate_filter='' OR f.gate_id=w.gate_filter
+    UNION ALL
+    SELECT f.scanned_at, (f.result='already_validated')::int, (f.result<>'already_validated')::int
+    FROM report_window w JOIN offline_ticket_validations f ON f.event_id=w.id
+    WHERE w.gate_filter IN ('','unassigned') AND f.scanned_at >= w.coverage
+      AND f.result IN ('already_validated','revoked','invalid','wrong_event')
+), report_values AS (
+    SELECT a.at_time, 1::bigint AS value
+    FROM gate_entries a CROSS JOIN report_window w
+    WHERE w.result_filter='' AND (w.gate_filter='' OR w.gate_filter=a.gate_key)
+    UNION ALL
+    SELECT f.at_time, CASE WHEN w.result_filter='duplicates' THEN f.duplicates ELSE f.refusals END
+    FROM gate_failures f CROSS JOIN report_window w WHERE w.result_filter<>''
+), report_buckets AS (
+    SELECT floor(extract(epoch FROM (v.at_time - w.window_start)) / w.bucket_seconds)::int AS bucket,
+           sum(v.value) AS entries
+    FROM report_values v CROSS JOIN report_window w
+    WHERE v.at_time >= w.window_start AND v.at_time < w.as_of GROUP BY 1
+), scan_report AS (
+    SELECT jsonb_build_object(
+        'gates', (SELECT jsonb_agg(jsonb_build_object('id',g.gate_key,'name',g.gate_name,
+                    'total',coalesce(k.total,0),'recent',coalesce(k.recent,0))
+                    ORDER BY g.gate_key='unassigned',g.gate_name,g.gate_key) FROM gates g LEFT JOIN gate_counts k ON k.gate_key=g.gate_key),
+        'minutes', (SELECT jsonb_agg(coalesce(m.entries,0) ORDER BY offsets.n)
+                    FROM generate_series(0,14) AS offsets(n) LEFT JOIN report_buckets m ON m.bucket=offsets.n),
+        'total', (SELECT coalesce(sum(k.total),0) FROM gate_counts k WHERE w.gate_filter='' OR k.gate_key=w.gate_filter),
+        'duplicates', CASE WHEN w.coverage IS NOT NULL THEN (SELECT coalesce(sum(f.duplicates),0) FROM gate_failures f) END,
+        'refusals', CASE WHEN w.coverage IS NOT NULL THEN (SELECT coalesce(sum(f.refusals),0) FROM gate_failures f) END
+    ) || jsonb_strip_nulls(jsonb_build_object('recordedSince',w.coverage)) AS data
+    FROM report_window w
 ), shares AS MATERIALIZED (
     SELECT m.group_id, m.sender_id, m.created_at
     FROM edition e JOIN friend_group_messages m ON m.event_id = e.id
@@ -117,9 +186,13 @@ SELECT jsonb_build_object(
         'minutes', (SELECT jsonb_agg(coalesce(m.entries,0) ORDER BY offsets.n)
                     FROM generate_series(0,14) AS offsets(n) LEFT JOIN minute_counts m ON m.bucket = offsets.n),
         'duplicates', c.duplicates, 'refusals', c.refusals,
+        'online', (SELECT count(*) FROM event_validation_staff s JOIN users u ON u.id=s.user_id AND u.is_active
+                   JOIN studio_staff_presence p ON p.event_id=s.event_id AND p.user_id=s.user_id AND p.station='entry'
+                   WHERE s.event_id=e.id AND s.user_id<>e.organizer_id AND p.last_seen_at>e.as_of-interval '75 seconds'),
         'staff', (SELECT count(*) FROM event_validation_staff s JOIN users u ON u.id=s.user_id AND u.is_active
                   WHERE s.event_id=e.id AND s.user_id<>e.organizer_id)
-    ) || jsonb_strip_nulls(jsonb_build_object('recordedSince', c.recorded_since)),
+    ) || jsonb_strip_nulls(jsonb_build_object('recordedSince', c.recorded_since))
+      || coalesce((SELECT jsonb_build_object('report',sr.data) FROM scan_report sr), '{}'::jsonb),
     'cloakroom', jsonb_build_object(
         'zones', (SELECT count(*) FROM wardrobe_zones z WHERE z.event_id=e.id),
         'capacity', stock.held_in_closed_zones + (
@@ -152,15 +225,52 @@ FROM edition e CROSS JOIN stock CROSS JOIN revenue LEFT JOIN counters c ON TRUE
 `
 
 type GetStudioOperationsParams struct {
-	EventID pgtype.UUID `json:"event_id"`
-	ActorID pgtype.UUID `json:"actor_id"`
+	EntryMinutes int32       `json:"entry_minutes"`
+	GateID       string      `json:"gate_id"`
+	EntryResult  string      `json:"entry_result"`
+	EventID      pgtype.UUID `json:"event_id"`
+	ActorID      pgtype.UUID `json:"actor_id"`
 }
 
 // One statement snapshot. All aggregates depend on the authorized edition.
 // There are no joins from a customer, a message or a group into the output.
 func (q *Queries) GetStudioOperations(ctx context.Context, arg GetStudioOperationsParams) ([]byte, error) {
-	row := q.db.QueryRow(ctx, getStudioOperations, arg.EventID, arg.ActorID)
+	row := q.db.QueryRow(ctx, getStudioOperations,
+		arg.EntryMinutes,
+		arg.GateID,
+		arg.EntryResult,
+		arg.EventID,
+		arg.ActorID,
+	)
 	var operations []byte
 	err := row.Scan(&operations)
 	return operations, err
+}
+
+const touchStudioStation = `-- name: TouchStudioStation :execrows
+INSERT INTO studio_staff_presence(event_id,user_id,station,last_seen_at)
+SELECT e.id,u.id,$1::text,statement_timestamp()
+FROM events e JOIN users u ON u.id=$2 AND u.is_active
+WHERE e.id=$3 AND u.id<>e.organizer_id AND (
+   ($1::text='entry' AND EXISTS (
+      SELECT 1 FROM event_validation_staff s WHERE s.event_id=e.id AND s.user_id=u.id))
+   OR ($1::text='desk' AND EXISTS (
+      SELECT 1 FROM wardrobe_staff w WHERE w.event_id=e.id AND w.user_id=u.id))
+)
+ON CONFLICT(event_id,user_id,station) DO UPDATE
+SET last_seen_at=greatest(studio_staff_presence.last_seen_at,excluded.last_seen_at)
+`
+
+type TouchStudioStationParams struct {
+	Station string      `json:"station"`
+	UserID  pgtype.UUID `json:"user_id"`
+	EventID pgtype.UUID `json:"event_id"`
+}
+
+func (q *Queries) TouchStudioStation(ctx context.Context, arg TouchStudioStationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchStudioStation, arg.Station, arg.UserID, arg.EventID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

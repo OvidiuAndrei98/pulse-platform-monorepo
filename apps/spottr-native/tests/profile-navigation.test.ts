@@ -77,6 +77,8 @@ test('iOS workspace links keep their existing paths and parameters inside Profil
   const config = { screens: { Tabs: { screens: { Home: '', Profile: { screens: exports.nativeProfilePaths } } } } };
   for (const [path, name, params] of [
     ['admin?section=organizers&organizerId=account', 'Admin', {section:'organizers',organizerId:'account'}],
+    ['studio', 'Dashboard', {section:undefined}],
+    ['studio/events?filter=completed', 'Dashboard', {section:'events',filter:'completed'}],
     ['dashboard/events?filter=completed', 'Dashboard', {section:'events',filter:'completed'}],
     ['dashboard/finance?organizerReturn=connect&returnStatus=complete', 'Dashboard', {section:'finance',organizerReturn:'connect',returnStatus:'complete'}],
     ['users/me', 'ProfileHome', undefined], ['profile', 'ProfileHome', undefined],

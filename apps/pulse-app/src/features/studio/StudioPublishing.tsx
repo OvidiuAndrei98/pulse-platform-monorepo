@@ -24,7 +24,7 @@ function Poster({image,title,subtitle}: {image?: string; title: string; subtitle
   </div>;
 }
 
-export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit}: ManagementPart) {
+export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit, embedded}: ManagementPart) {
   const { t } = useTranslation(undefined, {keyPrefix:"studioFlow"});
   const { t: copy } = useTranslation(undefined, {keyPrefix:"organizerUpdates"});
   const { user } = useStudio();
@@ -100,6 +100,7 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit}: Man
     {image ? <Send size={20}/> : <ImagePlus size={20}/>}{!adding ? t("uNew") : image ? copy("publish") : t("uPhoto")}
   </button>;
   return <EventTool event={event} id="manage" busy={busy} extra={extra} exit={adding ? reset : exit}
+    embedded={embedded} dialog={adding} dirty={!!image || !!caption}
     title={t(adding ? image ? "uPreview" : "uNew" : "mUpdates")} footer={action}>
     {failed ? <RequestError onRetry={() => refresh(n=>n+1)} /> : !updates ? <RequestProgress/> : adding ? <>
       <input ref={input} hidden disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
@@ -116,6 +117,16 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit}: Man
       <label>{t("uCaption")}<input type="text" maxLength={160} value={caption} disabled={busy} onChange={e=>write(e.target.value)}
         placeholder={copy("captionPlaceholder")} /></label>
       <p>{caption.length} / 160　·　{t("uDuration")}</p>
+    </> : embedded ? <>
+      {active?.map(item=><div key={item.id} className={s.box}>
+        <div className={s.row}>
+          <img alt="" src={item.imageUrl} width={50} height={50} style={{width:50,height:50,borderRadius:10,objectFit:"cover"}}/>
+          <div>{item.caption || event.title}<small>{copy("expires",{time:formatEventDateShort(item.expiresAt)+" · "+formatEventTime(item.expiresAt)})}</small></div>
+          {!readOnly && <button type="button" className={s.circle} aria-label={copy("delete")} disabled={busy} onClick={()=>ask(item)}><Trash2 size={17}/></button>}
+        </div>
+      </div>)}
+      {!active?.length && <p>{copy("empty")}</p>}
+      <p>{allowed ? t("uLimit") : copy("unavailable")} · {count} / 3</p>
     </> : <>
       <h2>{t("uLive")}<small>{count} / 3</small></h2>
       <div className={s.slots}>{[0,1,2].map(n => <span key={n} data-active={n < count}/>)}</div>
@@ -146,7 +157,7 @@ function validEvidence(text: string) {
   catch { return false; }
 }
 
-export function StudioCancellation({event, busy, setBusy, readOnly, extra, exit, current, refresh}: ManagementPart & {
+export function StudioCancellation({event, busy, setBusy, readOnly, extra, exit, current, refresh, embedded}: ManagementPart & {
   current?: EventCancellationRequest | null; refresh(): void;
 }) {
   const { t } = useTranslation(undefined, {keyPrefix:"studioFlow"});
@@ -178,6 +189,7 @@ export function StudioCancellation({event, busy, setBusy, readOnly, extra, exit,
       {review ? <Send size={18}/> : <ArrowRight size={18}/>}{t(review ? "cSubmit" : "cReview")}
     </button>;
   return <EventTool event={event} id="manage" busy={busy} extra={extra} exit={review ? () => check(false) : exit}
+    embedded={embedded} dialog dirty={!!reason || !!evidence}
     title={t(processing ? "mRequest" : review ? "cReview" : "mCancel")} footer={action}>
     <Poster image={event.bannerUrl} title={event.title} subtitle={review && event.stats?.totalTicketsSold != null ?
       formatEventDateShort(event.startTime)+" · "+copy("studioFlow.editor.sold",{count:event.stats.totalTicketsSold}) : eventLabel(event)} />
@@ -185,7 +197,7 @@ export function StudioCancellation({event, busy, setBusy, readOnly, extra, exit,
       <h2>{copy("eventCancellation.status." + item.status)}</h2>
       <p>{item.reason}</p>
       {item.adminNote && <p>{item.adminNote}</p>}
-      {(item.status === "refunding" || item.status === "failed") && <Link href="/dashboard/finance">{t("cFinance")}</Link>}
+      {(item.status === "refunding" || item.status === "failed") && <Link href="/dashboard/finance?view=refunds">{t("cFinance")}</Link>}
     </> : review ? <>
       <h2>{t("cReason").split(" · ")[0]}<button type="button" disabled={busy} onClick={() => check(false)}>{t("mEdit")}</button></h2>
       <p>{reason.trim()}</p>

@@ -34,7 +34,7 @@ export default function GoogleAuthCallbackPage() {
       await saveAccessToken(token);
       await reloadSession();
       router.replace(
-        getUserRoleFromToken(token) === "organizer" ? "/dashboard" : safeReturnTo,
+        getUserRoleFromToken(token) === "organizer" ? "/studio" : safeReturnTo,
       );
     };
 

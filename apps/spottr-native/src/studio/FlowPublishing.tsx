@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
+import { DesktopForm } from "./DesktopForm";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, ImagePlus, Trash2 } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -93,7 +94,7 @@ function Photo({
     </View>
   );
 }
-export function FlowUpdates({ event, exit, busy, readOnly }: ManagementPart) {
+export function FlowUpdates({ event, exit, busy, readOnly, embedded }: ManagementPart) {
   const { t } = useFlowText(),
     { copy } = usePreferences("copy");
   const { user } = useAuth("account"),
@@ -124,7 +125,7 @@ export function FlowUpdates({ event, exit, busy, readOnly }: ManagementPart) {
     if (adding) return add(false);
     exit();
   };
-  useStudioBackStep(back);
+  useStudioBackStep(adding || removal || action.busy ? back : undefined);
   const reset = () => {
     for (const key of ["event-updates", "organizer-updates", "social-feed"])
       void client.invalidateQueries({ queryKey: [key] });
@@ -160,13 +161,13 @@ export function FlowUpdates({ event, exit, busy, readOnly }: ManagementPart) {
       },
     );
   const preview = !!image;
-  return (
+  const content = (
     <>
-      <Header
+      {!embedded && <Header
         title={t(adding ? (preview ? "uPreview" : "uNew") : "mUpdates")}
         event={event.title}
         back={back}
-      />
+      />}
       {query.isPending || all.isPending ? (
         <Loading />
       ) : query.isError || all.isError ? (
@@ -222,7 +223,23 @@ export function FlowUpdates({ event, exit, busy, readOnly }: ManagementPart) {
             />
           </View>
         </>
-      ) : (
+      ) : embedded ? <>
+        <View style={s.row}>
+          <Text style={[s.heading,{flex:1,fontSize:18}]}>{t("mUpdates")}</Text>
+          {allowed && <View style={{minWidth:162}}><Control id="new" label={t(count>=3?"uLimitReached":"uNew")}
+            run={()=>add(true)} disabled={count>=3 || action.busy}/></View>}
+        </View>
+        {current.map(row=><View key={row.id} style={[s.card,s.row]}>
+          <Image source={{uri:row.imageUrl}} style={{width:50,height:50,borderRadius:10}}/>
+          <View style={{flex:1,gap:5}}><Text style={s.text}>{row.caption || event.title}</Text>
+            <Text style={s.note}>{Math.ceil((Date.parse(row.expiresAt)-time)/60000)} min</Text></View>
+          {!readOnly && <Pressable accessibilityRole="button" disabled={action.busy} accessibilityLabel={copy("organizerUpdates.delete")} onPress={()=>ask(row)} style={{padding:12}}>
+            <Trash2 size={18} color={c.pink}/>
+          </Pressable>}
+        </View>)}
+        {!current.length && <Text style={s.note}>{copy("organizerUpdates.empty")}</Text>}
+        <Text style={s.note}>{allowed ? t("uLimit") : copy("organizerUpdates.unavailable")} · {count} / 3</Text>
+      </> : (
         <>
           <View style={s.row}>
             <Text style={[s.text, { flex: 1, fontSize: 19 }]}>{t("uLive")}</Text>
@@ -284,7 +301,7 @@ export function FlowUpdates({ event, exit, busy, readOnly }: ManagementPart) {
         </>
       )}
       {removal && (
-        <AppModal title={t("uRemove")} open onClose={back}>
+        <AppModal title={t("uRemove")} open presentation="sheet" dismissible={!action.busy} onClose={back}>
           <View style={{ gap: 12 }}>
             {action.feedback}
             <Control
@@ -305,8 +322,12 @@ export function FlowUpdates({ event, exit, busy, readOnly }: ManagementPart) {
       )}
     </>
   );
+  return embedded && adding ? <DesktopForm title={t(preview?"uPreview":"uNew")} dirty={preview||!!caption} busy={action.busy} close={back}>
+    {content}
+  </DesktopForm> : content;
 }
 export function FlowCancellation({
+  embedded,
   event,
   busy,
   exit,
@@ -338,7 +359,7 @@ export function FlowCancellation({
     if (again && !current) return retry(false);
     exit();
   };
-  useStudioBackStep(back);
+  useStudioBackStep(embedded || review || again || action.busy ? back : undefined);
   useEffect(() => {
     busy(action.busy);
     return () => busy(false);
@@ -382,7 +403,7 @@ export function FlowCancellation({
       : copy("eventCancellation.modalTitle");
   return (
     <>
-      <Header back={back} title={title} event={event.title} />
+      {!embedded && <Header back={back} title={title} event={event.title} />}
       {current ? (
         <>
           <View style={[s.card, { minHeight: 232, alignItems: "center", justifyContent: "center", gap: 18 }]}>

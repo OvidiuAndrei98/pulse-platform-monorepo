@@ -1,8 +1,42 @@
-import { venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
+import { orderedPerformers, venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
+import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
+import { translate } from "@packages/app-core/i18n/translate";
 import { editorErrors } from "../dashboard/editorModel";
 import { emptyEvent, eventPayload, type DashboardEvent, type EventDraft } from "../dashboard/data";
 
-export { venueTime, wallTime };
+export { orderedPerformers, venueTime, wallTime };
+
+export function templateSources(events: readonly DashboardEvent[], account: string, now: number) {
+  return events.filter(event => event.organizerId === account && event.status !== "draft" &&
+    dashboardEventCapabilities(event, now).canUseTemplate);
+}
+
+// The scroll viewport ends above the footer at rest. The controller measures
+// caret distance from the keyboard, so the footer belongs in bottomOffset only.
+export function editorKeyboard(restInset: number, footerHeight: number) {
+  const keyboardGap = 8;
+  const opened = restInset - keyboardGap;
+  return { opened, extraKeyboardSpace: -opened, bottomOffset: footerHeight + keyboardGap + 14 };
+}
+
+export function eventDuration(milliseconds: number, language: "ro" | "en") {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return "";
+  const hours = Math.floor(milliseconds / 3600000);
+  const minutes = Math.floor(milliseconds / 60000) % 60;
+  const days = milliseconds % 86400000 === 0;
+  const count = days ? hours / 24 : hours;
+  const unit = days ? "days" : "hours";
+  const prefix = "studioFlow.editor." + unit;
+  const few = language === "ro" && count > 1 && count % 100 > 0 && count % 100 < 20;
+  return [count && translate(language, few ? prefix + "_few" : prefix, { count }), minutes && minutes + " min"]
+    .filter(Boolean).join(" ");
+}
+
+// The shared copy resolver selects one/other. Lineup also has a Romanian few form.
+export function artistCount(language: "ro" | "en", count: number) {
+  const few = language === "ro" && count !== 1 && (count === 0 || (count % 100 > 0 && count % 100 < 20));
+  return translate(language, few ? "eventEditor.artistCount_few" : "eventEditor.artistCount", { count });
+}
 
 export function editorDraft(event?: DashboardEvent, template = false): EventDraft {
   if (!event) return { ...emptyEvent(), category: "" };
@@ -26,12 +60,6 @@ export function editorDraft(event?: DashboardEvent, template = false): EventDraf
     lineup: (event.lineup ?? []).map(({ name, source, imageUrl, spotifyUrl, stage, performanceTime, isHeadliner }) =>
       ({ name, source, imageUrl, spotifyUrl, stage, performanceTime, isHeadliner })),
   };
-}
-
-export function orderedPerformers(lineup: EventDraft["lineup"], starts: string) {
-  const origin = starts.slice(11, 16);
-  const rank = (time?: string) => !time ? "2" : (time < origin ? "1" : "0") + time;
-  return [...(lineup ?? [])].sort((a, b) => rank(a.performanceTime).localeCompare(rank(b.performanceTime)));
 }
 
 export function validateEdition(draft: EventDraft, external: boolean, original?: DashboardEvent, now = Date.now()) {

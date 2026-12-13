@@ -1,2 +1,2 @@
-import { StudioAccount } from "@/features/studio/StudioAccount";
-export default StudioAccount;
+import { StudioProfile } from "@/features/studio/StudioProfile";
+export default StudioProfile;

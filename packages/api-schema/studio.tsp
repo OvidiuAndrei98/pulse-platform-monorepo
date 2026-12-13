@@ -1,5 +1,31 @@
 namespace Pulse;
 
+model VenuePrediction {
+  placeId: string;
+  name: string;
+  description: string;
+}
+
+model VenueDetails {
+  placeId: string;
+  name: string;
+  lat: float64;
+  lng: float64;
+}
+
+model StudioEntryReport {
+  @doc("Each temporary gate link has its own ID. Unassigned entries have no recorded gate.")
+  gates: { id: string; name: string; total: int64; recent: int64; }[];
+  @doc("15 equal time buckets over entryMinutes, oldest first. Rejections are counted only since recordedSince.")
+  @minItems(15)
+  @maxItems(15)
+  minutes: int32[];
+  total: int64;
+  duplicates: int64 | null;
+  refusals: int64 | null;
+  recordedSince?: utcDateTime;
+}
+
 model StudioScans {
   @doc("Eligible issued tickets and active invitations.")
   totalTickets: int64;
@@ -18,6 +44,9 @@ model StudioScans {
   refusals: int64 | null;
   @doc("Active accounts assigned to validation, excluding the owner and temporary links. Does not indicate presence.")
   staff: int64;
+  @doc("Assigned validation staff active on this station in the last 75 seconds.")
+  online?: int64;
+  report?: StudioEntryReport;
 }
 
 model StudioCloakroom {

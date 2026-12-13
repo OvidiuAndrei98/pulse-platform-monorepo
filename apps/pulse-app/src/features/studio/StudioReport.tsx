@@ -2,24 +2,30 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
   CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, History, Home, ScanLine, Settings2, Share2,
-  ShieldCheck, SlidersHorizontal, Ticket, UserCheck, UsersRound,
+  ShieldCheck, Ticket, UserCheck, UsersRound,
 } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
+import type { StudioFilterValues } from "@packages/app-core/studio/filters";
+import { scanGateName, scanReportGroups, scanReportPeriod, scanReportQuery, scanReportScope, type ScanReportQuery } from "@packages/app-core/studio/scanReport";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { StudioRoster } from "./StudioRoster";
 import { ValidationHistoryDrawer } from "@/features/scanner/presentation/ValidationHistoryDrawer";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
 import type { Event } from "@/core/DataProvider";
-import { dashboardLink, entryLink, manageLink, numberText, reportLink } from "./edition";
+import { adminLink, editionParent, entryLink, manageLink, numberText, reportLink } from "./edition";
 import { eventLabel, useStudio } from "./StudioWorkspace";
 import { useOperations, type Operations } from "./useOperations";
 import { ScanChart } from "./LiveCards";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { DesktopScans } from "./DesktopScans";
+import { OperationsFilters } from "./OperationsFilters";
 import s from "./report.module.css";
 
 type Data = NonNullable<Operations["data"]>;
@@ -33,27 +39,38 @@ export function StudioReport() {
   if (!event || event.status === "draft" || (event.externalTicketUrl && view === "scans")) {
     return <main className="space-y-4 p-6"><Link href="/studio">{t("back")}</Link><p role="alert">{t("unavailable")}</p></main>;
   }
-  return <Report key={event.id + ":" + view} event={event} view={view === "method" || view === "scans" ? view : "social"}
-    fromEvent={params.get("from") === "event"} />;
+  return <Report key={event.id + ":" + view} event={event} view={view === "method" || view === "scans" ? view : "social"} />;
 }
 
-function Report({ event, view, fromEvent }: { event: Event; view: "method" | "social" | "scans"; fromEvent: boolean }) {
+function Report({ event, view }: { event: Event; view: "method" | "social" | "scans" }) {
   const { t } = useTranslation("studio");
-  const { t: copy, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
-  const { data, failed, retry } = useOperations(event);
+  const { t: copy } = useTranslation(undefined, { keyPrefix: "studioFlow" });
+  const desktop = useStudioDesktop();
+  const [values, apply] = useState<StudioFilterValues>({});
+  const query = scanReportQuery(values);
+  const { data, failed, retry } = useOperations(event, !desktop && view === "scans" ? query : undefined);
   const [dialog, open] = useState<"history" | "tickets">();
   const router = useRouter();
   const method = view === "method";
   const admissions = view === "scans";
   const canScan = event.status === "published" && Date.parse(event.endTime) > Date.now() && !event.externalTicketUrl;
-  const social = reportLink(event.id, "social", fromEvent);
-  const back = method ? social : fromEvent ? manageLink(event.id, "studio-events") : "/studio";
-  const exit = <Link className={s.circle} href={back} aria-label={t("back")} data-testid="studio-report-back"><ChevronLeft /></Link>;
+  const params = useSearchParams();
+  const parent = editionParent(event.id, params);
+  const source = new URLSearchParams();
+  const from = params.get("from");
+  const origin = params.get("origin");
+  if (parent && from) source.set("from", from);
+  if (parent && origin) source.set("origin", origin);
+  const suffix = source.size ? "&" + source : "";
+  const social = reportLink(event.id, "social") + suffix;
+  const how = reportLink(event.id, "method") + suffix;
+  const back = method ? social : parent ?? "/studio";
+  const exit = <BackLink canReturnTo={path => path === back} className={s.circle} href={back} aria-label={t("back")} data-testid="studio-report-back"><ChevronLeft /></BackLink>;
   const history = () => open("history");
   const tickets = () => open("tickets");
   const scan = () => router.push(entryLink(event.id, "scan", "scans"));
-  const labels = scannerLabels(i18n.language.startsWith("ro"));
   const close = () => open(undefined);
+  if (desktop && admissions) return <DesktopScans {...{event, data, canScan, failed, retry}}/>;
   return <main className={s.report} data-report={view} data-testid={"studio-" + view}>
     {method && <aside>
       <section className={s.cover}>
@@ -65,20 +82,24 @@ function Report({ event, view, fromEvent }: { event: Event; view: "method" | "so
         {!event.externalTicketUrl && <button type="button" onClick={tickets}><Ticket />{t("ticketsTitle")}<ChevronRight /></button>}
         <Link href={social}><Share2 />{t("social")}<ChevronRight /></Link>
         {canScan && <Link href={entryLink(event.id, "team")}><UsersRound />{t("entry")}<ChevronRight /></Link>}
-        <Link href={dashboardLink(event.id)}><Settings2 />{t("manageEvent")}<ChevronRight /></Link>
+        <Link href={adminLink(event.id, "studio")}><Settings2 />{t("manageEvent")}<ChevronRight /></Link>
       </nav>
     </aside>}
     <header>
       {exit}<div><h1>{copy(view)}</h1><p>{event.title}</p></div>
-      {view === "social" && <Link className={s.circle} aria-label={copy("method")} href={reportLink(event.id, "method", fromEvent)}><CircleHelp size={20} /></Link>}
+      {view === "social" && <Link className={s.circle} aria-label={copy("method")} href={how}><CircleHelp size={20} /></Link>}
       {admissions && <>
-        <button type="button" className={s.circle} aria-label={labels.viewHistory} onClick={history}><SlidersHorizontal size={20} /></button>
+        {data?.scans.report && <OperationsFilters id="studio-report-filter" title={copy("scans")} className={s.circle}
+          groups={scanReportGroups(data.scans.report, copy)} values={values} onApply={apply} />}
         {canScan && <button type="button" className={s.scan} onClick={scan}><ScanLine size={20} />{t("scan")}</button>}
       </>}
     </header>
-    {failed ? <RequestError onRetry={retry} /> : !data ? <RequestProgress /> :
-      admissions ? <ScanSummary data={data} event={event} history={history} tickets={tickets} canScan={canScan} /> :
-        <Social data={data} event={event} method={method} fromEvent={fromEvent} />}
+    {failed ? <div>
+      <RequestError onRetry={retry} />
+      {Object.keys(values).length > 0 && <button type="button" className={s.how} onClick={() => apply({})}>{copy("mReset")}</button>}
+    </div> : !data ? <RequestProgress /> :
+      admissions ? <ScanSummary data={data} event={event} history={history} tickets={tickets} canScan={canScan} query={query} /> :
+        <Social data={data} event={event} method={method} how={how} />}
     {dialog === "history" && <ValidationHistoryDrawer eventId={event.id} title={event.title} startTime={event.startTime}
       totals={data?.scans} onClose={close} onScan={canScan ? scan : undefined} />}
     {dialog === "tickets" && <StudioTickets event={event} close={close} />}
@@ -89,7 +110,7 @@ export function StudioTickets({ event, close }: { event: Event; close: () => voi
   return <StudioRoster event={event} close={close} />;
 }
 
-function Social({ data, event, method, fromEvent }: { data: Data; event: Event; method: boolean; fromEvent: boolean }) {
+function Social({ data, event, method, how }: { data: Data; event: Event; method: boolean; how: string }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const { t: local } = useTranslation("studio");
   const { social, totalTicketsSold, totalRevenueBani: revenue } = data;
@@ -126,39 +147,57 @@ function Social({ data, event, method, fromEvent }: { data: Data; event: Event; 
         {count != null && totalTicketsSold > 0 && <progress aria-label={t("impactSales")} max={totalTicketsSold} value={count} />}
       </div>
     </section>
-    <Link href={reportLink(event.id, "method", fromEvent)} className={s.how} data-testid="studio-how">
+    <Link href={how} className={s.how} data-testid="studio-how">
       <CircleHelp size={18} />{t("method")}<ChevronRight size={17} />
     </Link>
   </>;
 }
 
-function ScanSummary({ data, event, canScan, history, tickets }: {
-  data: Data; event: Event; canScan: boolean; history: () => void; tickets: () => void;
+function ScanSummary({ data, event, canScan, history, tickets, query }: {
+  data: Data; event: Event; canScan: boolean; history: () => void; tickets: () => void; query: ScanReportQuery;
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const { t: local } = useTranslation("studio");
   const { user } = useStudio();
   const { scans, chart } = data;
+  const { report } = scans;
+  const { gates, rejections } = scanReportScope(scans, query.gateId);
+  const period = scanReportPeriod(t, query, chart.total);
+  const team = entryLink(event.id, "team", "scans");
+  const presence = scans.online == null ? local("assignedStaff", { count: scans.staff }) : t("teamConnected", { count: scans.online });
   const recent = useCachedClientQuery<ReadableSchema<"ValidationScanHistoryResponse"> | null>(
-    scans.totalScanned ? "studio:gate:" + user.properties.id + ":" + event.id + ":" + scans.totalScanned : null,
+    !report && scans.totalScanned ? "studio:gate:" + user.properties.id + ":" + event.id + ":" + scans.totalScanned : null,
     () => ApiClient.instance.get("/dashboard/ticket-validation/events/{id}/scans", {
       params: { path: { id: event.id }, query: { scope: "all", limit: 5 } }, cache: "no-store",
     }), null,
   );
   return <>
-    <section className={s.graph}>
-      <div><strong>{scans.totalScanned} / {scans.totalTickets} {t("admitted")}</strong>
-        {canScan && <Link href={entryLink(event.id, "team", "scans")}><UsersRound size={17} />{local("assignedStaff", { count: scans.staff })}</Link>}
+    <section className={s.graph} data-testid="studio-report-chart">
+      <div><strong>{t("regCount", { used: scans.totalScanned, total: scans.totalTickets })}</strong>
+        {canScan && <Link href={team} data-online={!!scans.online}><UsersRound size={17} />{presence}</Link>}
       </div>
-      <p><strong>{chart.total}</strong> {t("period")}</p>
-      <ScanChart chart={chart} full />
+      {query.gateId && gates?.[0] && <small className={s.gateName}>{scanGateName(gates[0], t)}</small>}
+      <p><strong>{chart.total}</strong> {period}</p>
+      <ScanChart chart={chart} full label={t("scans") + " · " + period} />
     </section>
     <section className={s.gates}>
-      <h2>{t("gateTotals")}</h2>
-      <h3>{t("admitted")}<strong>{scans.totalScanned}</strong></h3>
-      {scans.totalTickets > 0 && <progress aria-label={t("admitted")} max={scans.totalTickets} value={scans.totalScanned} />}
-      <p>{t("gateInfo")}</p>
-      <div className={s.recent}>
+      {report ? <>
+        <h2>{t("gateBreakdown")}{canScan && <Link href={team}>{t("railTeam")}</Link>}</h2>
+        {gates?.length ? gates.map(gate => <div key={gate.id} data-testid="studio-report-gate">
+          <h3>
+            <span>{scanGateName(gate, t)}</span>
+            <small>{t("reportRecent", { n: gate.recent, minutes: query.entryMinutes })}</small>
+            <strong>{gate.total}</strong>
+          </h3>
+          <progress aria-label={scanGateName(gate, t)} max={scans.totalScanned || 1} value={gate.total} />
+        </div>) : <p>{t("noScans")}</p>}
+      </> : <>
+        <h2>{t("gateTotals")}</h2>
+        <h3>{t("admitted")}<strong>{scans.totalScanned}</strong></h3>
+        {scans.totalTickets > 0 && <progress aria-label={t("admitted")} max={scans.totalTickets} value={scans.totalScanned} />}
+        <p>{t("gateInfo")}</p>
+      </>}
+      {!report && <div className={s.recent}>
         <h2>{t("recent")}</h2>
         {recent.error || recent.refreshError ? <RequestError onRetry={recent.retry} /> :
           recent.pending ? <RequestProgress /> : !recent.data?.scans.length ? <p>{t("noScans")}</p> :
@@ -166,14 +205,14 @@ function ScanSummary({ data, event, canScan, history, tickets }: {
             <div>{item.ticketType}<small>{item.scannedBy?.name}</small></div>
             <CheckCircle2 size={17} /><time>{formatEventTime(item.validatedAt)}</time>
           </article>)}
-      </div>
+      </div>}
     </section>
     <section className={s.refusals}>
       <div>
-        <p>{t("duplicates")}<strong>{scans.duplicates ?? "—"}</strong></p>
-        <p>{t("declined")}<strong>{scans.refusals ?? "—"}</strong></p>
+        <p>{t("reportUsed")}<strong>{rejections.duplicates ?? "—"}</strong></p>
+        <p>{t("reportOther")}<strong>{rejections.refusals ?? "—"}</strong></p>
       </div>
-      <p>{t("rejectedHint")} {scans.recordedSince ? t("scanSince", { date: formatEventDateShort(scans.recordedSince) }) : t("missingRejections")}</p>
+      <p>{t("rejectedHint")} {rejections.recordedSince ? t("scanSince", { date: formatEventDateShort(rejections.recordedSince) }) : t("missingRejections")}</p>
     </section>
     <div className={s.actions}>
       <button type="button" onClick={tickets}><Ticket size={20} />{local("ticketsTitle")}</button>

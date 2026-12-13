@@ -24,7 +24,7 @@ import { FormInput } from "../ui/FormInput";
 import { FormScrollView } from "../ui/KeyboardForms";
 import { IconButton } from "../ui/common";
 import { colors } from "../ui/theme";
-import { DashboardDropdown } from "../dashboard/DashboardDropdown";
+import { StudioPicker } from "../studio/StudioPicker";
 import { useStudioBackStep } from "../dashboard/StudioBack";
 import { withEventPosters, OperationThumbnail } from "../dashboard/OperationEventPicker";
 import { WardrobeEventList } from "./WardrobeEventList";
@@ -35,6 +35,7 @@ import { usePreferences } from "../usePreferences";
 import { useAuth } from '../auth/AuthProvider';
 import { operatorAccount, wardrobeEventPhase, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
 import { WardrobeTabs } from "./WardrobeTabs";
+import { useStudioPresence } from "../studio/useStudioPresence";
 import { useWardrobe } from "./useWardrobe";
 import { WardrobeSetup } from "./WardrobeSetup";
 import { wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
@@ -154,6 +155,7 @@ export function WardrobeScreen({
   visible = true,
   onExit,
   initialEventId,
+  initialSetup,
   archive,
   onWorkspaceBusyChange,
   onEventSelectedChange,
@@ -165,6 +167,7 @@ export function WardrobeScreen({
   visible?: boolean;
   onExit?: () => void;
   initialEventId?: string;
+  initialSetup?: boolean;
   archive?: readonly { id: string; bannerUrl?: string }[];
   onEventSelectedChange?: (selected: boolean) => void;
   onWorkspaceBusyChange?: (busy: boolean) => void;
@@ -183,6 +186,7 @@ export function WardrobeScreen({
     canManage=overview?.canManage ?? state.events.find(event=>event.id===state.eventId)?.canManage ?? false,
     d = state.selected,
     busy = state.busy;
+  useStudioPresence(state.eventId, "desk", !!renderDesk && active && !!overview && !canManage);
   const desk = wardrobeDeskText(ro);
   const [manualRequest, setManualRequest] = useState("");
   const askSupervisor = async (message: string) => {
@@ -354,6 +358,7 @@ export function WardrobeScreen({
   const [entry, setEntry] = useState<{ id: string; view: ReturnType<typeof wardrobeInitialView> }>();
   const [setupNotice, setSetupNotice] = useState("");
   const entryView = entry?.id === state.eventId ? entry.view : undefined;
+  const setupRequested = initialSetup && initialEventId === state.eventId && o?.eventId === initialEventId && o?.canManage;
   const taskGroups = wardrobeTaskGroups(entryView === "archive", canManage);
   const secondarySelected = taskGroups.secondary.includes(task);
   const receiving = task === 'receive' && !d && !intakeStep && !handover && o?.accepting;
@@ -380,12 +385,16 @@ export function WardrobeScreen({
       setTask("unclaimed");
       setTab("unclaimed");
       void store.change({ unclaimed: true, history: false, search: "" });
+    } else if (view === "operations" && !entryView && setupRequested) {
+      setTask("setup");
+      setTab("setup");
+      setDeskTask(true);
     } else {
       if (entryView === "archive") void store.change({ unclaimed:false, history:false, search:"" });
       setTask("receive");
       setTab("operations");
     }
-  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected, renderDesk]);
+  }, [entryView, state.eventId, state.loading, state.error, state.syncError, o, store, d, handover, busy, secondarySelected, renderDesk, setupRequested]);
   const setupFinished = (kind: "saved" | "existing" | "incomplete") => {
     setEntry({ id: state.eventId, view: "operations" });
     setSetupNotice(copy(`wardrobeSetup.${kind}`));
@@ -393,11 +402,16 @@ export function WardrobeScreen({
   const enterEvent=(eventId:string)=>void store.change({eventId,history:false,unclaimed:false,search:''});
   const initialSelection = useRef<string | undefined>(undefined);
   useEffect(() => {
+    // A denied read clears the event. Allow a successful retry to open the same desk.
+    if (!state.eventId && state.error) {
+      initialSelection.current = undefined;
+      return;
+    }
     if (!initialEventId || !staff || state.eventId || state.busy ||
       initialSelection.current === initialEventId || !state.events.some(event => event.id === initialEventId)) return;
     initialSelection.current = initialEventId;
     void store.change({ eventId: initialEventId, history: false, unclaimed: false, search: "" });
-  }, [initialEventId, staff, state.eventId, state.busy, state.events, store]);
+  }, [initialEventId, staff, state.eventId, state.busy, state.events, state.error, store]);
   const leaveEvent=()=>{if(!busy&&!locked)void store.change({eventId:'',history:false,unclaimed:false,search:''});};
   // Back follows the caller. The separate Change event action always opens the picker.
   const backFromEvent = state.eventId && state.eventId !== initialEventId ? leaveEvent : onExit;
@@ -411,6 +425,7 @@ export function WardrobeScreen({
     if (camera) setCamera(false);
     else if (advanced) setAdvanced(false);
     else if (intakeStep > 0) setIntakeStep(step => step - 1);
+    else if (setupRequested && task === "setup") backFromEvent?.();
     else if (renderDesk && deskTask) {
       setDeskTask(false);
       beginTask(entryView === "archive" ? "unclaimed" : "receive");
@@ -480,11 +495,9 @@ export function WardrobeScreen({
   ) => (
     <View style={s.formField}>
       <Text style={s.formLabel}>{label}</Text>
-      <DashboardDropdown
+      <StudioPicker
         label={label}
         hideLabel
-        variant="billing"
-        triggerStyle={s.formControl}
         value={value}
         onChange={onChange}
         options={options}
@@ -671,8 +684,8 @@ export function WardrobeScreen({
               {state.eventId && (!!state.syncError || !!state.error) && refreshControl}
               {setupNotice && <Text accessibilityLiveRegion="polite" style={s.small}>{setupNotice}</Text>}
               {secondarySelected && <View style={s.between}>
-                <Pressable testID="wardrobe-back-operations" style={s.returnToDesk} accessibilityRole="button" disabled={busy} onPress={() => beginTask(taskGroups.primary[0]!)}>
-                  <ActionIcon name="back" size={18} color={colors.text}/><Text style={s.bold}>{flow.operations}</Text>
+                <Pressable testID="wardrobe-back-operations" style={s.returnToDesk} accessibilityRole="button" disabled={busy} onPress={setupRequested && task === "setup" ? stepBack : () => beginTask(taskGroups.primary[0]!)}>
+                  <ActionIcon name="back" size={18} color={colors.text}/><Text style={s.bold}>{setupRequested && task === "setup" ? copy("studioFlow.mOps") : flow.operations}</Text>
                 </Pressable>
                 {refreshControl}
               </View>}

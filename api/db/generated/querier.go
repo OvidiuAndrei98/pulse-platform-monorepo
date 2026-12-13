@@ -304,6 +304,7 @@ type Querier interface {
 	SetOrganizerStripeAccount(ctx context.Context, arg SetOrganizerStripeAccountParams) (OrganizerProfiles, error)
 	ShowEventCategory(ctx context.Context, arg ShowEventCategoryParams) error
 	SnapshotOrderInvoiceVAT(ctx context.Context, arg SnapshotOrderInvoiceVATParams) error
+	TouchStudioStation(ctx context.Context, arg TouchStudioStationParams) (int64, error)
 	UnfollowOrganizer(ctx context.Context, arg UnfollowOrganizerParams) error
 	UpdateOrderCheckoutSession(ctx context.Context, arg UpdateOrderCheckoutSessionParams) error
 	UpdateOrderRefundState(ctx context.Context, arg UpdateOrderRefundStateParams) error

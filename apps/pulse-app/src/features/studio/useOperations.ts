@@ -3,21 +3,22 @@
 import { useEffect } from "react";
 import { ApiClient } from "@packages/api-client/client";
 import type { Event } from "@/core/DataProvider";
-import { STUDIO_OPERATIONS_PATH, studioScanChart, type StudioOperations } from "@packages/app-core/studio/operations";
+import { STUDIO_OPERATIONS_PATH, type StudioOperations } from "@packages/app-core/studio/operations";
+import { scanReportChart, type ScanReportQuery } from "@packages/app-core/studio/scanReport";
 import { getOfflineValidationState } from "@/features/tickets/offlineValidationStore";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { useStudio } from "./StudioWorkspace";
 
-export async function readOperations(id: string) {
+export async function readOperations(id: string, report?: ScanReportQuery) {
   const data: StudioOperations = await ApiClient.instance.get(STUDIO_OPERATIONS_PATH, {
-    params: { path: { id } }, cache: "no-store",
+    params: { path: { id }, query: report }, cache: "no-store",
   });
   if (data.eventId !== id) throw new Error("STUDIO_EVENT_MISMATCH");
-  return { ...data, chart: studioScanChart(data) };
+  return { ...data, chart: scanReportChart(data, report) };
 }
 
-export function useOperations(edition?: Event) {
+export function useOperations(edition?: Event, report?: ScanReportQuery) {
   const { featured: selected, mode: selectedMode, user, now } = useStudio();
   const featured = edition ?? selected;
   const mode = !edition ? selectedMode : edition.status === "draft" ? "draft" :
@@ -28,8 +29,8 @@ export function useOperations(edition?: Event) {
   const key = owner + ":" + user.properties.role + ":" + id;
   const live = mode === "live";
   const operations = useCachedClientQuery(
-    id && (live || mode === "upcoming") ? "studio:operations:" + key : null,
-    () => readOperations(id!), undefined,
+    id && (live || mode === "upcoming") ? "studio:operations:" + key + (report ? ":" + JSON.stringify(report) : "") : null,
+    () => readOperations(id!, report), undefined,
   );
   const data = operations.error || operations.refreshError ? undefined : operations.data;
   const offline = useCachedClientQuery(

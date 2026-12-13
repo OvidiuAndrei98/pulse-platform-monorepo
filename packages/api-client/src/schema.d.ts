@@ -795,6 +795,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/places/autocomplete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DashboardOperations_searchVenues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/places/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DashboardOperations_getVenueDetails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard/promotions": {
         parameters: {
             query?: never;
@@ -1002,6 +1034,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["TicketValidationOperations_syncOfflineScans"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/ticket-validation/events/{id}/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Refresh the authenticated staff member's assigned station while it is in use. */
+        post: operations["TicketValidationOperations_touchStudioStation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4149,6 +4198,27 @@ export interface components {
             limit?: number;
             countOnly?: boolean;
         };
+        StudioEntryReport: {
+            /** @description Each temporary gate link has its own ID. Unassigned entries have no recorded gate. */
+            gates: {
+                id: string;
+                name: string;
+                /** Format: int64 */
+                total: number;
+                /** Format: int64 */
+                recent: number;
+            }[];
+            /** @description 15 equal time buckets over entryMinutes, oldest first. Rejections are counted only since recordedSince. */
+            minutes: number[];
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            duplicates: number | null;
+            /** Format: int64 */
+            refusals: number | null;
+            /** Format: date-time */
+            recordedSince?: string;
+        };
         StudioOperations: {
             eventId: string;
             /** Format: date-time */
@@ -4200,6 +4270,12 @@ export interface components {
              * @description Active accounts assigned to validation, excluding the owner and temporary links. Does not indicate presence.
              */
             staff: number;
+            /**
+             * Format: int64
+             * @description Assigned validation staff active on this station in the last 75 seconds.
+             */
+            online?: number;
+            report?: components["schemas"]["StudioEntryReport"];
         };
         StudioSocialImpact: {
             /**
@@ -4254,6 +4330,13 @@ export interface components {
             validatedAt?: string;
         };
         TicketRegistryRequest: {
+            gateId?: string;
+            /** @enum {string} */
+            scope?: "mine";
+            /** Format: date-time */
+            from?: string;
+            /** Format: date-time */
+            until?: string;
             query?: string;
             /** @enum {string} */
             status?: "all" | "checked_in" | "unused";
@@ -4267,6 +4350,8 @@ export interface components {
             cursor?: string;
         };
         TicketRegistryResponse: {
+            /** @description Named scanner links used by eligible admissions. Present on registry pages supporting gate, scope and time filters. */
+            gates?: components["schemas"]["TicketRegistryType"][];
             /** Format: int32 */
             totalTickets: number;
             /** Format: int32 */
@@ -4554,6 +4639,11 @@ export interface components {
             scannedBy: components["schemas"]["ValidationScanActor"];
         };
         ValidationScanHistoryResponse: {
+            archived?: boolean;
+            gates?: {
+                id: string;
+                name: string;
+            }[];
             /** Format: int64 */
             totalScans: number;
             scans: components["schemas"]["ValidationScanHistoryItem"][];
@@ -4565,6 +4655,20 @@ export interface components {
             email: string;
             /** Format: date-time */
             createdAt: string;
+            online?: boolean;
+        };
+        VenueDetails: {
+            placeId: string;
+            name: string;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lng: number;
+        };
+        VenuePrediction: {
+            placeId: string;
+            name: string;
+            description: string;
         };
         WardrobeAudit: {
             id: string;
@@ -4699,6 +4803,7 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "operator" | "supervisor";
+            online?: boolean;
         };
         WardrobeZone: {
             id: string;
@@ -4713,6 +4818,15 @@ export interface components {
             revision: number;
             /** Format: int32 */
             occupied: number;
+            /** @description One-based place numbers for all stored deposits in this zone when places is true. */
+            storedNumbers?: number[];
+            /** @description One-based place numbers for all unexpired reservations in this zone when places is true. */
+            reservedNumbers?: number[];
+            /**
+             * Format: int32
+             * @description Total items remaining in stored deposits in this zone when places is true.
+             */
+            storedItems?: number;
         };
     };
     responses: never;
@@ -5546,7 +5660,11 @@ export interface operations {
     };
     DashboardOperations_getStudioOperations: {
         parameters: {
-            query?: never;
+            query?: {
+                entryMinutes?: 15 | 30 | 60;
+                gateId?: string;
+                result?: "duplicates" | "refusals";
+            };
             header?: never;
             path: {
                 id: string;
@@ -6167,6 +6285,54 @@ export interface operations {
             };
         };
     };
+    DashboardOperations_searchVenues: {
+        parameters: {
+            query: {
+                q: string;
+                session: string;
+                language?: "en" | "ro";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenuePrediction"][];
+                };
+            };
+        };
+    };
+    DashboardOperations_getVenueDetails: {
+        parameters: {
+            query: {
+                placeId: string;
+                session: string;
+                language?: "en" | "ro";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDetails"];
+                };
+            };
+        };
+    };
     DashboardOperations_listPromotionCampaigns: {
         parameters: {
             query?: never;
@@ -6520,6 +6686,33 @@ export interface operations {
             };
         };
     };
+    TicketValidationOperations_touchStudioStation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    station: "entry" | "desk";
+                };
+            };
+        };
+        responses: {
+            /** @description There is no content to send for this request, but the headers may be useful. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     TicketValidationOperations_listScannerAccess: {
         parameters: {
             query?: never;
@@ -6593,6 +6786,8 @@ export interface operations {
         parameters: {
             query?: {
                 scope?: "all" | "mine";
+                gateId?: string;
+                midnight?: "before" | "after";
                 ticketTypeId?: string;
                 kind?: "ticket" | "invitation";
                 source?: "online" | "offline";
@@ -9544,6 +9739,8 @@ export interface operations {
                 activity?: "drop" | "pickup";
                 outcome?: "completed" | "cancelled";
                 auditBefore?: string;
+                /** @description Include the full place inventory for each zone independently of list filters and pagination. */
+                places?: boolean;
             };
             header?: never;
             path: {

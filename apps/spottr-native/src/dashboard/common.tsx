@@ -1,10 +1,5 @@
-import { AccentPressable } from '../ui/AccentPressable';
-﻿import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   View,
@@ -14,25 +9,20 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Check,
-  ChevronDown,
-  type LucideIcon,
-} from "lucide-react-native";
+import type { LucideIcon } from "lucide-react-native";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
 import { FormInput, formStyles } from '../ui/FormInput';
 import { colors as appColors } from "../ui/theme";
-import { DashboardDropdown } from "./DashboardDropdown";
+import { StudioPicker } from "../studio/StudioPicker";
 import {ActionButton} from '../ui/ActionButton';
-import {PageHeader,Surface} from '../ui/Surface';
+import { e } from "../studio/editorStyles";
+import {PageHeader} from '../ui/Surface';
 import {AppModal} from '../ui/AppModal';
 import {Field as SharedField} from '../ui/Field';
 import { createDashboardApi } from "./data";
 export const dashboardApi = createDashboardApi(accountApi);
-// sRGB equivalents of the original dashboard's --foreground and --muted-foreground.
 export const dColors = appColors;
 const colors = dColors;
 export function useDashboardQuery<T>(
@@ -120,12 +110,12 @@ export function useAction() {
   };
 }
 export function Heading({title,subtitle}:{title:string;subtitle?:string}) {return <PageHeader title={title} description={subtitle}/>;}
-export function Card({children,style,testID}:React.PropsWithChildren<{style?:StyleProp<ViewStyle>;testID?:string}>) {return <Surface testID={testID} style={[{gap:16},style]}>{children}</Surface>;}
 export function Action({title,onPress,disabled=false,secondary=false,light=false,danger=false,icon:Icon,style,textStyle,testID}:{title:string;onPress:()=>void;disabled?:boolean;secondary?:boolean;light?:boolean;danger?:boolean;icon?:LucideIcon;style?:StyleProp<ViewStyle>;textStyle?:StyleProp<TextStyle>;testID?:string}) {
   return <ActionButton testID={testID} tone={danger?'danger':light?'light':secondary?'secondary':'primary'} icon={Icon?<Icon size={16}/>:undefined} disabled={disabled} onPress={onPress} style={style}><Text style={[{fontSize:14,fontWeight:'600'},textStyle]}>{title}</Text></ActionButton>;
 }
 export function Field({
   label,
+  inSheet,
   value,
   onChange,
   multiline = false,
@@ -141,6 +131,7 @@ export function Field({
   maxLength,
 }: {
   label: string;
+  inSheet?: boolean;
   value: string;
   onChange: (value: string) => void;
   multiline?: boolean;
@@ -156,7 +147,7 @@ export function Field({
   maxLength?: number;
 }) {
   return (
-    <SharedField label={label} error={error} hideLabel={hideLabel} style={style}>{fieldProps=><FormInput {...fieldProps}
+    <SharedField label={label} error={error} hideLabel={hideLabel} style={style}>{fieldProps=><FormInput variant="bare" {...fieldProps} inSheet={inSheet}
 
         invalid={!!error}
         testID={testID}
@@ -173,7 +164,8 @@ export function Field({
         autoCapitalize="none"
         maxLength={maxLength}
         style={[
-          s.input,
+          e.control,
+          e.text,
           multiline && {
             minHeight: 104,
             textAlignVertical: "top",
@@ -238,7 +230,7 @@ export function Select({
 }) {
   const { copy } = usePreferences();
   return (
-    <DashboardDropdown
+    <StudioPicker
       label={label}
       value={value}
       options={options}
@@ -254,7 +246,7 @@ export function Select({
 }
 export function Confirm({title,detail,onConfirm,onClose,busy=false}:{title:string;detail:string;onConfirm:()=>void;onClose:()=>void;busy?:boolean}) {
  const {copy}=usePreferences();
- return <AppModal open title={title} onClose={onClose} dismissible={!busy} footer={<><Action title={copy('common.cancel')} onPress={onClose} disabled={busy} secondary style={{flex:1}}/><Action title={copy('common.confirm')} onPress={onConfirm} disabled={busy} danger style={{flex:1}}/></>}><Text style={{fontSize:14,lineHeight:21,color:colors.muted}}>{detail}</Text></AppModal>;
+ return <AppModal open presentation="sheet" title={title} onClose={onClose} dismissible={!busy} footer={<><Action title={copy('common.cancel')} onPress={onClose} disabled={busy} secondary style={{flex:1}}/><Action title={copy('common.confirm')} onPress={onConfirm} disabled={busy} danger style={{flex:1}}/></>}><Text style={{fontSize:14,lineHeight:21,color:colors.muted}}>{detail}</Text></AppModal>;
 }
 export const s = StyleSheet.create({
   title: {
@@ -268,33 +260,6 @@ export const s = StyleSheet.create({
   muted: { color: colors.muted, fontSize: 14, lineHeight: 24 },
   label: formStyles.label,
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  card: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#ffffff1a",
-    backgroundColor: "#ffffff08",
-    padding: 20,
-    gap: 14,
-  },
-  action: {
-    minHeight: 44,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 8,
-    flexDirection: "row",
-    gap: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.accent,
-  },
-  input: formStyles.event,
-  divider: {
-    borderBottomWidth: 1,
-    borderColor: "#ffffff1a",
-    paddingBottom: 24,
-    marginBottom: 8,
-    gap: 18,
-  },
   badge: {
     color: colors.accent,
     fontSize: 11,

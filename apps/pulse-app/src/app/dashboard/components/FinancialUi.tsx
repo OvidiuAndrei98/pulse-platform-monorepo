@@ -24,32 +24,6 @@ export function StudioMetrics({ items }: { items: Metric[] }) {
   );
 }
 
-export function StudioTabs<T extends string>({
-  labels,
-  value,
-  onChange,
-}: {
-  labels: Record<T, string>;
-  value: T;
-  onChange: (next: T) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {(Object.keys(labels) as T[]).map((key) => (
-        <button
-          key={key}
-          type="button"
-          aria-pressed={key === value}
-          onClick={() => onChange(key)}
-          className="min-h-11 rounded-full border border-transparent px-3.5 text-sm font-medium text-muted-foreground hover:text-white aria-pressed:border-white/10 aria-pressed:bg-[#1c1c1e] aria-pressed:text-white"
-        >
-          {labels[key]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export const financialRoot =
   "mx-auto max-w-[1120px] px-5 pb-[max(32px,var(--native-safe-bottom))] pt-3 text-foreground sm:px-8 lg:pt-8";
 export const financialPanel =

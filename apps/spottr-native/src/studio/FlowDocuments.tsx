@@ -1,15 +1,16 @@
 import { OrderRefund } from "./OrderRefund";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, AppState, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
+import { ActivityIndicator, Pressable, AppState, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
-  ChevronLeft, ChevronRight, CircleAlert, Clock3, Files, FileText, Megaphone, ReceiptText,
+  ChevronLeft, RefreshCw, ChevronRight, CircleAlert, Clock3, Files, FileText, Megaphone, ReceiptText,
   Search, Settings, SlidersHorizontal, Tickets, type LucideIcon,
 } from "lucide-react-native";
 import {
   DocumentFeed, documentAmount, documentDate, documentFilters, documentNumber, documentStatus, type Collection,
+  invoiceCollections,
 } from "@packages/app-core/studio/documents";
-import { STUDIO_DOCUMENTS_PATH, type StudioDocument, type StudioDocumentPage } from "@packages/app-core/studio/finance";
+import { desktopLedger, STUDIO_DOCUMENTS_PATH, type StudioDocument, type StudioDocumentPage } from "@packages/app-core/studio/finance";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import type { DashboardEvent } from "../dashboard/data";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
@@ -17,18 +18,19 @@ import { usePreferences } from "../usePreferences";
 import { EventImage, useOpenLink } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
+import { AppSideMenu } from "../ui/AppModal";
+import { d, LedgerRow } from "./DesktopLedger";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
-import { HubNavigation } from "./FlowHub";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Props = {
+  inline?: boolean;
   collection?: Collection;
   active?: boolean;
   dock?: React.ReactNode;
   events?: readonly DashboardEvent[];
   open?(page: "profile" | "purchases" | "promotions" | "finance" | "invoicing"): void;
-  onOverview?(): void;
   exit(): void;
 };
 
@@ -63,7 +65,7 @@ function DocumentLine({ item, onPress }: { item: StudioDocument; onPress(): void
   </MotionPressable>;
 }
 
-function DocumentDetail({ item, event, feed }: { item: StudioDocument; event?: DashboardEvent; feed: DocumentFeed }) {
+function DocumentDetail({ item, event, feed, pending }: { item: StudioDocument; event?: DashboardEvent; feed: DocumentFeed; pending?: React.RefObject<boolean> }) {
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const { wide } = useFlowLayout();
@@ -73,11 +75,13 @@ function DocumentDetail({ item, event, feed }: { item: StudioDocument; event?: D
   const resend = async () => {
     if (lock.current || !item.invoiceId || !item.canRetry || item.collection !== "buyer") return;
     lock.current = true;
+    if (pending) pending.current = true;
     setRetry("busy");
     try {
       await accountApi("/dashboard/invoicing/invoices/" + encodeURIComponent(item.invoiceId) + "/retry", { method: "POST" });
       setRetry("sent");
     } catch { setRetry("error"); }
+    finally { if (pending) pending.current = false; }
     feed.refresh();
   };
   const credit = item.kind === "credit_note";
@@ -133,10 +137,10 @@ export function FlowDocuments(props: Props) {
   const { user } = useAuth("account");
   if (!user || (user.role !== "organizer" && user.role !== "admin")) return <FlowBack onPress={props.exit} />;
   return <DocumentWorkspace key={JSON.stringify([user.id, user.role, props.collection])}
-    {...props} account={user.username || ""} />;
+    {...props} />;
 }
 
-function DocumentWorkspace({ account, exit, active = true, dock, open, onOverview, events, collection: initial }: Props & { account: string }) {
+function DocumentWorkspace({ exit, inline, active = true, dock, open, events, collection: initial }: Props) {
   const { wide, desktop, top, bottom, pad, width, inset, height } = useFlowLayout();
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -150,13 +154,13 @@ function DocumentWorkspace({ account, exit, active = true, dock, open, onOvervie
   const list = useRef<ScrollViewInstance>(null);
   const opener = useRef<() => void>(null);
   const [id, select] = useState<string>();
+  const retryPending = useRef(false);
   const [foreground, setForeground] = useState(AppState.currentState !== "background");
   const item = page?.items.find(doc => doc.id === id);
   const groups = documentFilters(language, collection, providers, values);
   const filtered = Object.keys(values).length > 0;
   const criteria = filtered || !!query.trim();
   const matched = t("docs.matched", { count: page?.total ?? 0 });
-  const sidebar = wide && open && onOverview;
   const heading = item ? [t(item.kind === "credit_note" ? "docs.credit" : "docs.invoice"), documentNumber(item)].join(" ") :
     t("docs." + (collection ?? "title"));
   const subtitle = item ? [item.orderId && t("docs.order") + " " + item.orderId, item.eventTitle].filter(Boolean).join("   ·   ") :
@@ -166,7 +170,7 @@ function DocumentWorkspace({ account, exit, active = true, dock, open, onOvervie
     if (stack.length > 1) return setStack(stack.slice(0, -1));
     exit();
   };
-  const boundary = useStudioBack(active, back);
+  const boundary = useStudioBack(active && !inline, back, !!id || stack.length > 1);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => setForeground(state === "active"));
     return () => subscription.remove();
@@ -196,22 +200,79 @@ function DocumentWorkspace({ account, exit, active = true, dock, open, onOvervie
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const titleStyle = [s.title, wide && { fontSize: desktop ? 37 : 33, lineHeight: 47 }];
   const header = <View style={[s.line, { minHeight: wide ? 96 : 68, alignItems: "flex-start", gap: 9 }]}>
-    {!sidebar && <FlowBack onPress={boundary.back} />}
+    <FlowBack onPress={boundary.back} />
     <View style={{ flex: 1, gap: 2, paddingBottom: 8 }}>
       <Text accessibilityRole="header" style={titleStyle}>{heading}</Text>
       <Text style={[s.muted, wide && { fontSize: 15.5, lineHeight: 20 }]}>{subtitle}</Text>
     </View>
   </View>;
   const recentVisible = !criteria && recent.length > 0;
-  const types = ["commission", "promotion", "buyer"] as const;
+  if (inline) {
+    const labels = desktopLedger(language);
+    const kind = width < 1000 ? "narrowInvoices" : "invoices";
+    return <View style={{ flex:1 }} testID="flow-documents">
+      <View style={[d.toolbar, { marginTop: 1 }]}>
+        <View style={[d.line, { gap:3, flexWrap:"wrap" }]}>
+          {[undefined, ...invoiceCollections].map(kind =>
+            <Pressable key={kind || "all"} accessibilityRole="button" accessibilityState={{ selected:kind === collection }}
+              testID={"flow-finance-" + (kind || "all")} onPress={() => { reset(); setStack([kind]); select(undefined); }}
+              style={{ minHeight:38, borderRadius:22, justifyContent:"center", paddingHorizontal:width < 1000 ? 10 : 18,
+                backgroundColor:kind === collection ? "#27272C" : "transparent" }}>
+              <Text style={kind === collection ? d.strong : d.cell}>{kind ? labels[kind] : labels.all}</Text>
+            </Pressable>)}
+          <Pressable accessibilityRole="button" accessibilityLabel={t("docs.refresh")} disabled={busy} onPress={feed.refresh}
+            style={{ width:42,height:42,alignItems:"center",justifyContent:"center" }}>
+            <RefreshCw size={15} color={c.muted} />
+          </Pressable>
+        </View>
+        <View style={{ width:width < 1000 ? "100%" : 390, maxWidth:"100%" }}>
+          <StudioFilters {...filters} title={t("docs.invoices")} query={query} onQueryChange={search} placeholder={labels.search}
+            opener={opener} count={feed.count} onPreview={feed.previewCount} onRetry={feed.previewCount} onCancelPreview={feed.cancelPreview} />
+        </View>
+      </View>
+      {filtered && <StudioFilterChips {...filters} wrap />}
+      <ScrollView ref={list} testID="flow-documents-list" showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+        style={{ flex:1 }} contentContainerStyle={{ paddingBottom:bottom+12, gap:12 }}>
+        {recentVisible && <View style={[d.line, {flexWrap:"wrap"}]}>
+          {recent.map(value => <MotionPressable key={value} accessibilityRole="button" style={s.plain} onPress={() => search(value)}>
+            <Text style={d.cell}>{value}</Text></MotionPressable>)}
+          <MotionPressable accessibilityRole="button" style={s.plain} onPress={feed.clearRecent}><Text style={s.pink}>{t("filter.clear")}</Text></MotionPressable>
+        </View>}
+        {error && <Pressable onPress={feed.refresh} accessibilityRole="button"><Text style={d.cell}>{t("docs.failed")} · {t("retry")}</Text></Pressable>}
+        {!!page?.items.length && <View style={[d.panel,d.table,width<970 && { paddingHorizontal:10 }]}>
+          <LedgerRow kind={kind} cells={[t("docs.invoice"),labels.type,labels.event,t("docs.order"),labels.date,labels.status]} />
+          {page.items.map(doc => {
+            const status = documentStatus(doc.status);
+            const number = documentNumber(doc) || documentAmount(doc.amountBani, language);
+            return <LedgerRow kind={kind} key={doc.id} testID={"flow-document-" + doc.id}
+              onPress={() => { feed.remember(); select(doc.id); }}
+              color={status === "issued" ? "#50edcb" : status === "review" ? "#FF587c" : "#FFD080"}
+              cells={[
+                <View style={[d.line,width < 1000 && { gap:6 }]} key="invoice">
+                  <ReceiptText color={c.pink} size={16} /><Text style={[d.strong, d.float]}>{number}</Text>
+                </View>,
+                labels[doc.collection] + (doc.kind === "credit_note" ? " · " + t("docs.credit") : ""),
+                doc.eventTitle || doc.periodStart || doc.campaignPlan || "—", doc.orderId?.slice(0,8) || "—",
+                documentDate(doc, language) || "—", t("docs." + status),
+              ]} />;
+          })}
+        </View>}
+        {busy && <ActivityIndicator color={c.pink} />}
+        {!busy && !error && page?.total === 0 && <Text style={d.cell}>
+          {t(page.unfilteredTotal ? "docs.noMatches" : collection === "commission" ? "docs.emptyMonth" : "docs.empty")}
+        </Text>}
+        {page?.nextCursor && !busy && <MotionPressable accessibilityRole="button" testID="flow-documents-more" style={s.button} onPress={feed.more}>
+          <Text style={s.name}>{t("docs.more")}</Text>
+        </MotionPressable>}
+      </ScrollView>
+      {item && <AppSideMenu open title={heading} onClose={() => { if (!retryPending.current) back(); }}>
+        <DocumentDetail key={item.id} item={item} feed={feed} pending={retryPending} event={events?.find(e => e.id === item.eventId)} />
+      </AppSideMenu>}
+    </View>;
+  }
   return <StudioBackBoundary {...boundary} enabled={active}>
     <View style={{ flex: 1, backgroundColor: c.bg }} testID="flow-documents">
       <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: offset, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
-        {sidebar && <ScrollView showsVerticalScrollIndicator={false} style={{ width: Math.min(desktop ? 378 : 328, width * .31), flexGrow: 0 }}
-          contentContainerStyle={{ minHeight: height - offset - foot }}>
-          <HubNavigation current={collection === "buyer" ? "invoicing" : collection === "promotion" ? "promotions" : "finance"}
-            account={account || t("account")} open={open} overview={onOverview} close={boundary.back} />
-        </ScrollView>}
         <View style={{ flex: 1, minWidth: 0 }}>
           {header}
           <View style={{ flex: 1, display: item ? "none" : "flex" }}>
@@ -252,7 +313,7 @@ function DocumentWorkspace({ account, exit, active = true, dock, open, onOvervie
               {!criteria && <View style={{ gap: 19, marginTop: 33 }}>
                 <Text style={s.section}>{t("docs.other")}</Text>
                 <View style={[s.group, wide && { flexDirection: "row" }]}>
-                  {types.filter(kind => kind !== collection).map(kind => {
+                  {invoiceCollections.filter(kind => kind !== collection).map(kind => {
                     const Icon = kind === "buyer" ? Tickets : kind === "commission" ? Files : Megaphone;
                     return <MotionPressable key={kind} testID={"flow-documents-" + kind} accessibilityRole="button" onPress={() => goTo(kind)}
                       style={[s.line, { gap: 14, minHeight: wide ? 66 : 56, paddingHorizontal: 16 }, wide && { flex: 1 }]}>

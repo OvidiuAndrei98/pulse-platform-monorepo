@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, ChevronLeft, ChevronRight, CircleUserRound, ScanFace, Settings2, Shirt, Tag } from "lucide-react";
 import Link from "next/link";
+import { BackLink } from "@/components/BackLink";
 import { useTranslation } from "react-i18next";
 import { itemsText, type Overview, type WardrobeEvent, type Deposit } from "@packages/app-core/wardrobe/model";
 import { occupiedPlaces, type WardrobeTask } from "@packages/app-core/wardrobe/flow";
@@ -11,19 +12,25 @@ import { RequestError } from "@/components/ui/RequestFeedback";
 import { Poster, Avatar } from "./StudioShift";
 import { SegmentRow, segmentPosition } from "./SegmentRow";
 import shift from "./shift.module.css";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { DesktopCloakroom } from "./DesktopCloakroom";
 import s from "./desk.module.css";
 
 export type DeskProps = {
   overview: Overview;
+  zoneId?: string;
+  chooseZone?(id:string): void;
   edition: WardrobeEvent;
   failed: boolean;
   refresh: () => void;
   open: (task: WardrobeTask, item?: Deposit) => void;
 };
 
-export function StudioDesk({ overview, edition, back, open, failed, refresh }: DeskProps & { back: string }) {
+export function StudioDesk({ overview, edition, back, open, failed, refresh, zoneId, chooseZone }: DeskProps & { back: string }) {
   const { t } = useTranslation("studio");
   const { user } = useDataProvider();
+  const desktop = useStudioDesktop();
+  if (desktop) return <DesktopCloakroom {...{overview,edition,back,open,failed,refresh,zoneId,chooseZone}}/>;
   const { zones, canManage } = overview;
   const { capacity, occupied } = occupiedPlaces(zones);
   const free = zones.reduce((count, row) => count + (row.enabled ? Math.max(0, row.capacity - row.occupied) : 0), 0);
@@ -33,7 +40,7 @@ export function StudioDesk({ overview, edition, back, open, failed, refresh }: D
     {Array.from({ length: slots }, (_, i) => <i key={i} style={segmentPosition(i)} data-full={i < Math.round(occupied * slots / capacity)} />)}
   </SegmentRow>;
   const heading = <header className={s.header}>
-    <Link href={back} aria-label={t("back")} data-testid="studio-desk-back"><ChevronLeft /></Link>
+    <BackLink href={back} canReturnTo={path => path === back} aria-label={t("back")} data-testid="studio-desk-back"><ChevronLeft /></BackLink>
     <div><h1>{t("cloakroom")}</h1><p>{edition.title}{!canManage && "　·　" + name}</p></div>
     {canManage && <>
       <span><img src="/spottr-logo.svg" alt="" width={20} height={20} />{edition.title}</span>

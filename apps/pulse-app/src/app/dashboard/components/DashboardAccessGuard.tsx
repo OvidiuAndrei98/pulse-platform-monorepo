@@ -14,14 +14,12 @@ export function DashboardAccessGuard({ children }: { children: React.ReactNode }
   const pathname = usePathname();
   const router = useRouter();
   const [checkingAccess, setCheckingAccess] = useState(true);
+  const redirect = ["/dashboard", "/dashboard/studio", "/dashboard/profile", "/dashboard/company", "/dashboard/wardrobe", "/dashboard/events"].includes(pathname)
+    || pathname.startsWith("/dashboard/events/");
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || redirect) return;
     if (!user) return;
-    if (pathname === "/ticket-validation") {
-      router.replace("/dashboard/ticket-validation");
-      return;
-    }
     if (isOrganizer) {
       setCheckingAccess(false);
       return;
@@ -36,27 +34,25 @@ export function DashboardAccessGuard({ children }: { children: React.ReactNode }
           router.replace("/users/me");
           return;
         }
-        if (!pathname.startsWith("/dashboard/ticket-validation")) {
-          router.replace("/dashboard/ticket-validation");
-          return;
-        }
+        if (!pathname.endsWith("/ticket-validation")) return router.replace("/studio");
         setCheckingAccess(false);
       })
       .catch(async (error) => {
         const denied = error instanceof ApiError && error.status >= 400 && error.status < 500;
         const prepared = !denied && await hasPreparedOfflineValidationForUser(user.properties.id).catch(() => false);
         if (cancelled) return;
-        if (prepared && pathname.startsWith("/dashboard/ticket-validation")) setCheckingAccess(false);
-        else if (prepared) router.replace("/dashboard/ticket-validation");
+        if (prepared && pathname.endsWith("/ticket-validation")) setCheckingAccess(false);
+        else if (prepared) router.replace("/studio");
         else router.replace("/users/me");
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isOrganizer, loading, pathname, router, user]);
+  }, [isOrganizer, loading, pathname, redirect, router, user]);
 
-  if (loading || checkingAccess) {
+  if (redirect) return <>{children}</>;
+  if (loading || !user || checkingAccess || !isOrganizer && !pathname.endsWith("/ticket-validation")) {
     return <PageLoadingState label={t("dashboardNav.checkingAccess")} className="min-h-screen" />;
   }
 

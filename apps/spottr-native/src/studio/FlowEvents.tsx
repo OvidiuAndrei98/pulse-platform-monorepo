@@ -1,8 +1,9 @@
+import { useNavbarScroll } from "../navigation/useNavbarScroll";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
-import { ChevronLeft, ChevronRight, Package, Plus, Shirt, X } from "lucide-react-native";
+import { ArrowRight, ChevronRight, Package, Plus, Shirt, X } from "lucide-react-native";
 import { dashboardEventStatus, studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
 import { isDashboardEventLive } from "@packages/app-core/events/dashboardFeatured";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
@@ -18,11 +19,15 @@ import { usePreferences } from "../usePreferences";
 import { EventImage } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
-import { PosterTitle, useFlowText } from "./FlowControls";
-import { Meter } from "./FlowHome";
+import { studioDateParts, studioOverview } from "@packages/app-core/studio/flow";
+import { useFlowText } from "./FlowControls";
+import { EventSearchHeader } from "./EventSearchHeader";
+import { OverviewProgress } from "./LiveOverview";
 import { formatAmount } from "./FlowMetrics";
-import { StudioFilterButton, StudioFilterChips, StudioFilters, StudioFilterTabs } from "./StudioFilters";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { StudioFilterChips, StudioFilters, StudioFilterTabs } from "./StudioFilters";
+import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { useOperations } from "./useOperations";
 
 type Props = {
   events: DashboardEvent[];
@@ -47,6 +52,9 @@ export function FlowEvents(props: Props) {
 
 function EventCatalog({ events, now, initialFilter, active = true, scope, onCreate, onEvent, onEditDraft, onUnclaimed }: Props & { scope: string }) {
   const { wide, desktop, top, pad, bottom, width } = useFlowLayout();
+  const catalog = useStudioDesktop();
+  const edge = catalog ? Math.min(44, Math.max(pad, width * .025)) : pad;
+  const tight = width < 960;
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const [tab, setTab] = useState<StudioEventsTab>(() => parseStudioEventFilter(initialFilter).tab);
@@ -58,9 +66,13 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   const { query, values, limit } = lists[tab];
   const [showSearch, setShowSearch] = useState(false);
   const searching = !wide && showSearch;
+  const navbar = useNavbarScroll(active && !wide);
   const list = useRef<ScrollViewInstance>(null);
-  const offsets = useRef({ active: 0, drafts: 0, past: 0, search: 0 });
-  const section = searching ? "search" : tab;
+  const [gridWidth, setGridWidth] = useState(0);
+  const columns = Math.max(1, Math.min(2, Math.floor(gridWidth / 308)));
+  const cardWidth = gridWidth / columns - 24;
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const offsets = useRef({ active: 0, drafts: 0, past: 0 });
   const groups = useMemo(() => studioEventFilterGroups(tab, language, events), [tab, language, events]);
   const selected = studioFilterSelection(groups, values);
   const filtered = useMemo(() => filterStudioEvents(events, tab, query, values, now), [events, tab, query, values, now]);
@@ -74,27 +86,28 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   const stored = new Map((clothes.isSuccess && !clothes.isFetching ? clothes.data ?? [] : [])
     .filter(item => item.canManage && item.storedItems).map(item => [item.id, item.storedItems]));
 
-  const closeSearch = () => { Keyboard.dismiss(); setShowSearch(false); };
+  const closeSearch = () => { Keyboard.dismiss(); setShowSearch(false); if (query) change({ query: "" }); };
   useStudioBackStep(active && searching ? closeSearch : undefined);
   useLayoutEffect(() => {
-    if (active) list.current?.scrollTo({ y: offsets.current[section], animated: false });
-  }, [active, section]);
+    if (active) list.current?.scrollTo({ y: offsets.current[tab], animated: false });
+  }, [active, tab]);
   const change = (patch: Partial<ListState>) => {
-    offsets.current[section] = offsets.current[tab] = 0;
+    offsets.current[tab] = 0;
     list.current?.scrollTo({ y: 0, animated: false });
     setLists(previous => ({ ...previous, [tab]: { ...previous[tab], ...patch, limit: pageSize } }));
   };
   const selection = { groups, values, onApply: (next: StudioFilterValues) => change({ values: next }) };
   const filters = <StudioFilters {...selection} title={t(tab === "drafts" ? "filter.drafts" : tab === "past" ? "past" : "events")}
     query={query} placeholder={t("filter.search")} onQueryChange={next => change({ query: next })}
-    onOpenSearch={!wide && !searching ? () => setShowSearch(true) : undefined} autoFocus={searching}
+    buttonOnly={!wide}
     count={draft => filterStudioEvents(events, tab, query, draft, now).length}
     resultLabel={count => t("filter.showEvents", { count })} />;
-  const chips = <StudioFilterChips {...selection} resultLabel={t("filter.events", { count: filtered.length })} />;
-  const toolWidth = desktop ? 350 : Math.min(394, width * .33);
-  const compact = !wide && (tab !== "active" || searching);
+  const chips = <StudioFilterChips {...selection} wrap={!wide} resultLabel={t("filter.events", { count: filtered.length })} />;
+  const toolWidth = catalog ? Math.min(318, (width - 210) * .42) : desktop ? 350 : Math.min(340, (width - 190 - pad * 2 - 36) * .49);
+  const compact = !wide && tab !== "active";
   const firstUpcoming = tab === "active" ? rows.findIndex(event => !isDashboardEventLive(event, now)) : -1;
-  const divided = wide && firstUpcoming > 0;
+  const showSchedule = wide && firstUpcoming >= 0;
+  const posters = showSchedule ? rows.slice(0, firstUpcoming) : rows;
   const hasCriteria = selected.length > 0 || !!query.trim();
   const more = () => {
     if (limit >= filtered.length) return;
@@ -109,46 +122,45 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
     return isDashboardEventLive(item, now) ? t("live") : t("filter.coming");
   };
 
-  return <View style={[s.page, { paddingTop: top }]} testID="flow-events">
-    <View style={{ paddingHorizontal: pad }}>
-      <View style={[s.line, { minHeight: 56, gap: wide ? 16 : searching ? 12 : 6 }]}>
-        {searching && <StudioFilterButton icon={ChevronLeft} id="studio-close-search"
-          label={t("goBack")} onPress={closeSearch} />}
-        <Text accessibilityRole="header" style={[s.title, wide && s.wideTitle, width < 360 && { fontSize: 24 }]}>
-          {t(searching ? "filter.find" : "events")}
-        </Text>
-        {!searching && (wide ?
-          <MotionPressable testID="flow-create" accessibilityRole="button" onPress={onCreate} style={s.create}>
-            <Plus color={c.ink} size={19} /><Text style={s.createText}>{t("newEvent")}</Text>
-          </MotionPressable> : <>
-            {filters}
-            <StudioFilterButton icon={Plus} id="flow-create" label={t("newEvent")} onPress={onCreate} />
-          </>)}
+  const header = (
+    <View testID="flow-events-header" style={{ position: "absolute", top: 0, left: 0, right: 0, paddingTop: catalog ? Math.max(top - 10, 24) : wide ? top : top + 3, paddingHorizontal: edge, backgroundColor: wide ? "#09090B" : undefined, paddingBottom: wide && !catalog ? 16 : 0 }}
+      onLayout={({nativeEvent: {layout}}) => {
+        if (active && layout.height > 0) setHeaderHeight(layout.height);
+      }}>
+      {!wide && <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill}
+        colors={[c.bg, c.bg, "#070709B0", "#07070900"]} locations={[0, .52, .75, 1]} />}
+      {wide ? <View style={[s.line, { minHeight: catalog ? 44 : 56, gap: 16 }]}>
+        <Text accessibilityRole="header" style={[s.title, s.wideTitle, !catalog && desktop && { fontSize: 34, lineHeight: 43 }]}>{t("events")}</Text>
+        <MotionPressable testID="flow-create" accessibilityRole="button" onPress={onCreate} style={[s.create, catalog && {minHeight: 44, paddingHorizontal: 24}]}>
+          <Plus color={c.ink} size={19} /><Text style={s.createText}>{t("newEvent")}</Text>
+        </MotionPressable>
+      </View> : <EventSearchHeader open={searching} query={query} onOpen={() => setShowSearch(true)}
+        onClose={closeSearch} onChange={next => change({ query: next })} onCreate={onCreate} />}
+      <View style={[s.line, { marginTop: catalog ? 15 : wide ? (desktop ? 40 : 34) : 17, gap: wide ? 18 : 10, borderBottomWidth: catalog ? 1 : 0, borderColor: c.line }]}>
+        <View style={wide ? { width: catalog ? undefined : toolWidth } : { flex: 1 }}>
+          <StudioFilterTabs<StudioEventsTab> variant="events" value={tab} onChange={setTab} options={tabs.map(value => ({ value, label: t("filter." + value) }))} />
+        </View>
+        {wide && <View style={{ flex: 1 }}>{!catalog && chips}</View>}
+        {wide ? <View style={{ width: toolWidth, marginBottom: catalog ? 9 : 0 }}>{filters}</View> : filters}
       </View>
-      {searching ? <View style={{ marginTop: 33 }}>{filters}</View> :
-        <View style={[s.line, { marginTop: wide ? (desktop ? 40 : 34) : 14, gap: 18 }]}>
-          <View style={{ width: wide ? toolWidth : "100%" }}>
-            <StudioFilterTabs<StudioEventsTab> value={tab} onChange={setTab} options={tabs.map(value => ({ value, label: t("filter." + value) }))} />
-          </View>
-          {wide && <>
-            <View style={{ flex: 1 }}>{chips}</View>
-            <View style={{ width: toolWidth }}>{filters}</View>
-          </>}
-        </View>}
-      {!wide && selected.length > 0 && <View style={{ marginTop: 13 }}>{chips}</View>}
+      {(!wide || catalog) && selected.length > 0 && <View style={{ marginTop: 13 }}>{chips}</View>}
       {!wide && !searching && !!query && <MotionPressable accessibilityRole="button" style={s.term}
         accessibilityLabel={copy("search.clearInput")} onPress={() => change({ query: "" })}>
         <Text style={s.caption} numberOfLines={1}>{query}</Text><X size={17} color={c.ink} />
       </MotionPressable>}
     </View>
-    <ScrollView ref={list} style={{ flex: 1 }} testID="flow-events-list" showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" scrollEventThrottle={32}
-      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+  );
+  return <View style={s.page} testID="flow-events">
+    <ScrollView {...studioScrollProps} ref={list} style={{ flex: 1 }} testID="flow-events-list" showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" {...navbar}
+      onScroll={event => {
+        navbar.onScroll(event);
+        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
         if (!active || layoutMeasurement.height <= 0) return;
-        offsets.current[section] = Math.max(0, contentOffset.y);
+        offsets.current[tab] = Math.max(0, contentOffset.y);
         if (contentSize.height - contentOffset.y - layoutMeasurement.height < 300) more();
       }}
-      contentContainerStyle={{ paddingHorizontal: pad, paddingBottom: bottom, paddingTop: wide ? 35 : compact ? 38 : 15 }}>
+      contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: bottom, paddingTop: (headerHeight || top + 108) + (catalog ? 22 : wide ? 15 : 18) }}>
       {!rows.length && <View style={s.empty}>
         <Text style={s.caption}>{t("filter." + (hasCriteria ? "noMatches" :
           tab === "active" ? "noActive" : tab === "past" ? "noPast" : "noDrafts"))}</Text>
@@ -157,44 +169,67 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
           <Text style={s.createText}>{copy("common.reset")}</Text>
         </MotionPressable>}
       </View>}
-      <View style={[s.grid, wide && s.wideGrid]}>
-        {rows.map((event, index) => {
+      <View style={[s.grid, wide && s.wideGrid]} onLayout={({ nativeEvent: { layout } }) => {
+        if (wide && active && layout.width > 0) setGridWidth(layout.width);
+      }}>
+        {posters.map((event, index) => {
           const previous = rows[index - 1];
-          const upcoming = divided && index >= firstUpcoming;
           const count = tab === "past" && Date.parse(event.endTime) <= now ? stored.get(event.id) : undefined;
           const open = () => (tab === "drafts" && onEditDraft ? onEditDraft : onEvent)(event.id);
           const sectionTitle = compact && (!previous || heading(previous) !== heading(event)) ? heading(event) : undefined;
           return <React.Fragment key={event.id}>
             {sectionTitle && <Text accessibilityRole="header" style={s.groupTitle}>{sectionTitle}</Text>}
-            {divided && index === firstUpcoming && <Text accessibilityRole="header" style={s.upcoming}>{t("filter.coming")}</Text>}
-            <View style={wide ? [s.column, upcoming && { width: "100%" }] : { width: "100%" }}>
-              {compact ? <EventRow {...{ event, tab, open }} /> :
-                <EventPoster {...{ event, tab, now, open }} strip={upcoming} />}
+            <View style={wide ? [s.column, { width: catalog && tab === "active" ? "100%" : (100 / columns + "%") as `${number}%` }] : { width: "100%" }}>
+              {compact ? <EventRow {...{ event, tab, now, open, count }} /> :
+                <EventPoster {...{ event, tab, now, open, count }} cardWidth={cardWidth} preview={active && index < 2} />}
             </View>
             {!!count && onUnclaimed && <View style={wide ? s.column : { width: "100%" }}>
               <MotionPressable testID={"flow-unclaimed-" + event.id}
-              accessibilityRole="button" style={s.review}
+              accessibilityRole="button" accessibilityLabel={event.title + ", " + t("filter.stored", { count }) + ", " + t("filter.review")}
+              style={[s.review, wide ? s.wideReview : { marginTop: 15 }]}
               onPress={() => onUnclaimed(event.id)}>
-              {wide ? <Package size={23} color={c.pink} /> : <Shirt size={22} color="#FFB169" />}
-              <View style={{ flex: 1, gap: 10 }}>
-                <Text style={s.name}>{t("filter.stored", { count })}</Text>
-                <Text style={s.caption}>{event.title}</Text>
-                <Text style={s.reviewAction}>{t("filter.review")}</Text>
-              </View>
-              <ChevronRight size={18} color={c.muted} />
+                {wide ? <>
+                  <View style={[s.line, { gap: 14 }]}>
+                    <Package size={23} color={c.pink} />
+                    <Text style={s.reviewTitle}>{t("filter.stored", { count })}</Text>
+                  </View>
+                  <Text style={[s.caption, { fontSize: 16, lineHeight: 20 }]}>{event.title}</Text>
+                  <View style={[s.line, s.reviewButton]}><ArrowRight size={18} color={c.ink} /><Text style={s.createText}>{t("filter.review")}</Text></View>
+                </> : <>
+                  <View style={{ alignSelf: "flex-start", marginTop: 1 }}><Shirt size={22} color="#FFB169" /></View>
+                  <View style={{ flex: 1, gap: 14, alignSelf: "flex-start" }}>
+                    <Text style={s.name}>{language === "en" ? count + (count === 1 ? " item" : " items") + " still in storage" :
+                      t("filter.stored", { count })}</Text>
+                    <Text style={s.reviewAction}>{language === "en" ? "Review unclaimed items" : t("filter.review")}</Text>
+                  </View>
+                  <ChevronRight size={18} color={c.muted} />
+                </>}
               </MotionPressable>
             </View>}
           </React.Fragment>;
         })}
       </View>
+      {catalog && showSchedule && <Text style={[s.upcoming, {marginTop:posters.length ? 26 : 0, marginBottom:18}]}>{t("upNextTitle")}</Text>}
+      {showSchedule && <View style={[s.schedule, { marginTop: !catalog && posters.length ? 18 : 0 }]}>
+        {catalog ? <View style={[s.line, { gap:tight ? 10 : 18, minHeight:36 }]}>
+          <Text style={[s.caption,{flex:1.6}]}>{language==="ro" ? "Eveniment" : "Event"}</Text>
+          <Text style={[s.caption,{flex:1}]}>{language==="ro" ? "Data și ora" : "Date & time"}</Text>
+          <Text style={[s.caption,{flex:.82}]}>{t("sold")}</Text>
+          <Text style={[s.caption,{flex:.72,textAlign:"right"}]}>{language==="ro" ? "Încasări" : "Revenue"}</Text>
+          <View style={{width:16}}/>
+        </View> : <Text accessibilityRole="header" style={s.upcoming}>{t("upNextTitle")}</Text>}
+        {rows.slice(firstUpcoming).map((event, index) =>
+          <ScheduleRow key={event.id} event={event} open={() => onEvent(event.id)} separator={index > 0} />)}
+      </View>}
       {tab === "drafts" && !wide && !searching && <MotionPressable accessibilityRole="button" style={s.secondary} onPress={onCreate}>
         <Plus size={19} color={c.ink} /><Text style={s.createText}>{t("filter.create")}</Text>
       </MotionPressable>}
     </ScrollView>
+    {header}
   </View>;
 }
 
-type ItemProps = { event: DashboardEvent; tab: StudioEventsTab; open(): void };
+type ItemProps = { event: DashboardEvent; tab: StudioEventsTab; now: number; count?: number; open(): void };
 
 function eventDate(time: string, language: string, dateOnly = false) {
   const date = new Date(time);
@@ -207,111 +242,207 @@ function eventDate(time: string, language: string, dateOnly = false) {
   });
 }
 
-function EventRow({ event, tab, open }: ItemProps) {
+function EventRow({ event, tab, now, count, open }: ItemProps) {
   const { t, language } = useFlowText();
   const draft = tab === "drafts";
   const city = event.locationName || event.city || t("filter.noVenue");
   const sold = studioEventMetrics(event).sold;
+  const updated = draft && event.updatedAt;
+  const minutes = updated ? Math.floor((now - Date.parse(updated)) / 60000) : -1;
+  const edited = updated && (minutes > 0 && minutes < 60 ?
+    (language === "en" ? t("filter.edited", { date: minutes + " min ago" }) : "Editat acum " + minutes + " min") :
+    t("filter.edited", { date: eventDate(updated, language) }));
+  const result = [sold != null && sold + " " + t("tickets").toLocaleLowerCase(), count && t("filter.stored", { count })].filter(Boolean).join("  ·  ");
   return <MotionPressable accessibilityRole="button" onPress={open} testID={"flow-event-row-" + event.id} style={s.item}>
     <EventImage uri={event.bannerUrl} style={s.thumb} fallback="neutral" fadeIn={false} />
     <View style={{ flex: 1, gap: 4 }}>
       <Text style={s.name}>{event.title || t("filter.noTitle")}</Text>
       <Text style={s.caption}>{draft ? [event.category, event.vibe].filter(Boolean).join("  ·  ") :
         eventDate(event.startTime, language, tab === "past") + (tab === "past" ? "  ·  " + city : "")}</Text>
-      <Text style={s.note}>{draft && event.updatedAt ? t("filter.edited", { date: eventDate(event.updatedAt, language) }) :
-        tab === "past" && sold != null ? sold + " " + t("tickets") : city}</Text>
+      <Text style={s.note}>{edited || (tab === "past" && result) || city}</Text>
     </View>
     <ChevronRight size={17} color={c.muted} />
   </MotionPressable>;
 }
 
-function EventPoster({ event, tab, now, open, strip }: ItemProps & { now: number; strip: boolean }) {
+function ScheduleRow({ event, open, separator }: { event: DashboardEvent; open(): void; separator: boolean }) {
+  const { t, language } = useFlowText();
+  const { day, month, time } = studioDateParts(event.startTime, language);
+  const { sold, capacity, revenue } = studioOverview(event);
+  const { width, desktop } = useFlowLayout();
+  const compact = width < 960;
+  if (useStudioDesktop()) return <MotionPressable onPress={open} testID={"flow-event-row-" + event.id} accessibilityRole="button"
+    style={[s.line, {gap:compact ? 10 : 18, paddingVertical:10, minHeight:78, borderTopWidth:1,borderTopColor:c.line}]}>
+    <View style={[s.line, {flex:1.6,gap:compact ? 8 : 14}]}>
+      <EventImage uri={event.bannerUrl} style={{width:compact ? 42 : 62, height:compact ? 38 : 46,borderRadius:10}} fallback="neutral" fadeIn={false}/>
+      <View style={{flex:1,gap:3}}>
+        <Text style={[s.name,{fontSize:16}]}>{event.title || t("filter.noTitle")}</Text>
+        <Text style={s.caption}>{event.locationName || event.city}</Text>
+      </View>
+    </View>
+    <Text style={[s.caption,{flex:1}]}>{day} {month}  ·  {time}</Text>
+    {event.externalTicketUrl ? <Text style={[s.caption,{flex:1.54}]}>{t("edition.external")}</Text> : <>
+      <View style={{flex:.82,gap:7}}>
+        <Text style={s.sales}>{formatAmount(sold,language)}{capacity ? " / " + formatAmount(capacity,language) : ""}</Text>
+        <View style={{maxWidth:120}}><OverviewProgress value={sold} max={capacity}/></View>
+      </View>
+      <Text style={[s.sales,{flex:.72,textAlign:"right"}]}>{revenue == null ? "—" : formatAmount(revenue,language)+" RON"}</Text>
+    </>}
+    <ChevronRight color={c.muted} size={16}/>
+  </MotionPressable>;
+  return <MotionPressable accessibilityRole="button" onPress={open} testID={"flow-event-row-" + event.id}
+    style={[s.line, { gap: compact ? 10 : 18, minHeight: desktop ? 82 : 74, paddingVertical: 11 },
+      separator && { borderTopWidth: 1, borderTopColor: c.line }]}>
+    <EventImage uri={event.bannerUrl} style={{ width: compact ? 54 : 78, height: 50, borderRadius: 10 }} fallback="neutral" fadeIn={false} />
+    <View style={{ flex: 2, minWidth: 0, gap: 4 }}>
+      <Text style={s.name}>{event.title || t("filter.noTitle")}</Text>
+      <Text style={s.caption}>{[event.locationName || event.city, time].filter(Boolean).join("  ·  ")}</Text>
+    </View>
+    <View style={{ alignItems: "center", minWidth: 45 }}>
+      <Text style={s.name}>{day}</Text>
+      <Text style={[s.caption, { color: "#FF416B", fontSize: 11, fontWeight: "600" }]}>{month.toUpperCase()}</Text>
+    </View>
+    {event.externalTicketUrl ? <Text style={[s.caption, { flex: 2 }]}>{t("edition.external")}</Text> : <>
+      <View style={{ flex: 1.25, minWidth: 0, gap: 6 }}>
+        <Text style={s.sales}>{formatAmount(sold, language)}{capacity ? " / " + formatAmount(capacity, language) : ""} {t("soldLabel")}</Text>
+        <OverviewProgress value={sold} max={capacity} white />
+      </View>
+      <Text style={[s.sales, { textAlign: "right", flex: 1 }]}>{revenue == null ? "—" : formatAmount(revenue, language) + " RON"}</Text>
+    </>}
+    <ChevronRight color={c.muted} size={16} />
+  </MotionPressable>;
+}
+
+function EventPoster({ event, tab, now, count, open, cardWidth, preview }: ItemProps & { cardWidth: number; preview: boolean }) {
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
-  const { wide, desktop, width } = useFlowLayout();
-  const { sold, capacity, revenue, scanned } = studioEventMetrics(event);
+  const { wide, width } = useFlowLayout();
+  const catalog = useStudioDesktop();
   const live = isDashboardEventLive(event, now);
+  const { user } = useAuth("account");
+  const owner = user?.id === event.organizerId && (user?.role === "organizer" || user?.role === "admin");
+  // Only preview the leading live editions. Their detail screen owns polling.
+  const eligible = live && owner && !event.externalTicketUrl && tab === "active";
+  const { data } = useOperations(eligible ? event.id : undefined, eligible && preview, false);
+  const operations = eligible && data?.eventId === event.id ? data : undefined;
+  const { sold, capacity, revenue, scanned } = studioOverview(event, operations);
   const status = tab === "drafts" ? t("filter.draft") : live ? t("filter.live") : event.status === "published" && tab === "active"
-    ? t("filter.upcoming") : copy(dashboardEventStatus(event, now));
+    ? t("filter.upcoming") : tab === "past" && event.status === "completed" ? t("filter.past") : copy(dashboardEventStatus(event, now));
   const date = eventDate(event.startTime, language, tab === "past");
   const location = event.locationName || event.city || t("filter.noVenue");
-  const sale = sold == null ? "" : sold + (capacity ? " / " + capacity : "") + " " + t("filter.sold");
-  const salesStyle = [s.sales, wide && { fontSize: 16.5, lineHeight: 21 }];
-  const titleSize = wide && !strip ? Math.min(65, width * .057, Math.max(35, 65 * Math.sqrt(18 / Math.max(1, event.title.length)))) : 37;
-  const meter = tab === "active" && <Meter value={sold} max={capacity} />;
+  const sale = sold == null ? "" : sold + (capacity && tab !== "past" ? " / " + capacity : "") + " " + t(sold === 1 ? "filter.soldOne" : "filter.sold");
+  const extra = count ? t("filter.stored", { count }) : !live && revenue != null ? formatAmount(revenue, language) + " RON" : "";
+  if (catalog && tab === "active" && live) {
+    const tight = width < 960;
+    const metric = (label:string, value:string) => <View style={{flex:1,minWidth:0,gap:5}}>
+      <Text style={s.caption}>{label}</Text>
+      <Text style={[s.name,{fontSize:width < 1120 ? 16 : 20}]}>{value}</Text>
+    </View>;
+    return <MotionPressable accessibilityRole="button" testID={"flow-event-row-" + event.id} onPress={open}
+      style={[s.line,{padding:tight ? 14 : 0, paddingRight:16,gap:tight ? 12 : 20,backgroundColor:"#18181D",borderRadius:20,flexWrap:"wrap"}]}>
+      <View style={[s.line,{flexGrow:1,flexBasis:tight ? "100%" : 0, gap:width < 1120 ? 12 : 24}]}>
+        <EventImage uri={event.bannerUrl} fallback="neutral" fadeIn={false}
+          style={{width:tight ? 106 : width < 1120 ? 110 : Math.min(235,width*.18), height:tight ? 80 : width < 1120 ? 130 : 150, borderRadius:tight ? 13 : 20}}/>
+        <View style={{flex:1,gap:tight ? 4 : 9,paddingVertical:8}}>
+          <Text style={[s.caption,{color:"#ff4673"}]}>●  {status}</Text>
+          <Text style={[s.name,{fontSize:width < 1120 ? 19 : 24,lineHeight:29}]}>{event.title}</Text>
+          <Text style={s.caption}>{location}  ·  {date}</Text>
+        </View>
+      </View>
+      {event.externalTicketUrl ? <Text style={s.caption}>{t("edition.external")}</Text> :
+        <View style={[s.line,{width:tight ? undefined : width < 1120 ? 267 : Math.min(510,width*.33),flexGrow:tight?1:0,gap:12}]}>
+          {metric(t("sold"),formatAmount(sold,language)+(capacity ? " / "+capacity : ""))}
+          {metric(t("admitted"),formatAmount(scanned,language))}
+          {metric(language==="ro"?"Încasări":"Revenue",revenue==null?"—":formatAmount(revenue,language)+" RON")}
+        </View>}
+      <ChevronRight color={c.muted} size={16}/>
+    </MotionPressable>;
+  }
+  const salesStyle = s.sales;
+  const titleSize = wide ? Math.max(23, Math.min(34, cardWidth * .07)) : 26;
+  const meter = tab === "active" ? <OverviewProgress value={sold} max={capacity} /> : <View style={{ height: 6 }} />;
   return <MotionPressable accessibilityRole="button" testID={"flow-event-row-" + event.id} onPress={open}
-    style={[s.poster, wide && s.widePoster, { minHeight: strip ? 127 : desktop ? 360 : wide ? 336 : 179 },
-      strip && s.strip]}>
+    style={[s.poster, wide && s.widePoster, { minHeight: wide ? Math.max(236, cardWidth * .55) : 179 }]}>
     <EventImage uri={event.bannerUrl} fallback="neutral" style={StyleSheet.absoluteFill} fadeIn={false} />
     <LinearGradient style={StyleSheet.absoluteFill} colors={["#080911BD", "#0C0D144A", "#06060A05"]}
       start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} locations={[0, .52, 1]} />
-    <LinearGradient style={StyleSheet.absoluteFill} colors={["#07070B47", "#07070B08", "#07070B45", "#08080CEB", "#060609FA"]}
+    <LinearGradient style={StyleSheet.absoluteFill} colors={wide ? ["#08080B73", "#08080B00", "#08080B51", "#0F0F16F2", "#121217"] :
+        ["#07070B27", "#07070B0A", "#07070B60", "#09090BEC", "#09090B"]}
       locations={[0, .28, .56, .88, 1]} />
-    {!strip && <View style={[s.line, { justifyContent: "space-between", gap: 10 }]}>
+    <View style={[s.line, { justifyContent: "space-between", gap: 10 }]}>
       <View style={[s.status, wide && s.wideStatus]}>
         {live && <View style={s.dot} />}
         <Text style={[s.statusText, wide && { fontSize: 14 }]}>{status}</Text>
       </View>
-      <Text style={[s.date, wide && { fontSize: 15.5 }]}>{date}</Text>
-    </View>}
-    <View style={{ flexGrow: 1, justifyContent: "center", gap: wide ? 6 : 2,
-      flexShrink: strip ? 1 : 0, paddingTop: desktop && !strip ? 36 : 4, paddingBottom: wide ? 4 : 26 }}>
-      <PosterTitle title={event.title || t("filter.noTitle")} size={titleSize} />
-      <Text style={[s.location, wide && { fontSize: strip ? 15 : 18, lineHeight: strip ? 20 : 23 }]}>
-        {strip && date + "   ·   "}{location}
+      {!wide && <Text style={s.date}>{date}</Text>}
+    </View>
+    <View style={{ flexGrow: 1, justifyContent: wide ? "flex-end" : "center", gap: 2, paddingTop: wide ? 24 : 4, paddingBottom: wide ? 16 : 8 }}>
+      <Text style={{ color: c.ink, fontWeight: "700", fontSize: titleSize, letterSpacing: -1, lineHeight: Math.ceil(titleSize * 1.2) }}>{event.title || t("filter.noTitle")}</Text>
+      <Text style={[s.location, wide && { fontSize: 15, lineHeight: 20 }]}>
+        {wide ? [location, date].filter(Boolean).join("   ·   ") : location}
       </Text>
     </View>
-    <View style={[{ gap: wide ? 20 : 8 }, strip && { width: "20%" }]}>
-      <View style={[s.salesLine, strip && { justifyContent: "flex-end" }]}>
-        {tab === "drafts" ? <Text style={salesStyle}>{t("resumeAction")}</Text> : <>
+    <View style={{ gap: wide ? 9 : 6 }}>
+      <View style={s.salesLine}>
+        {tab === "drafts" ? <>
+          <Text style={salesStyle}>{t("resumeAction")}</Text>
+          <Text style={[salesStyle, { color: "#FFCBDA" }]}>{t("filter.draft")}</Text>
+        </> : event.externalTicketUrl ? <Text style={s.caption}>{t("edition.external")}</Text> : <>
           {!!sale && <Text style={salesStyle}>{sale}</Text>}
-          {!strip && scanned != null && (live || tab === "past") &&
-            <Text style={[salesStyle, { fontWeight: "500" }]}>{scanned} {t("filter.scanned")}</Text>}
-          {!strip && revenue != null && <Text style={[salesStyle, live && { color: "#FFCBDA" }]}>
-            {formatAmount(revenue, language)} RON
-          </Text>}
+          {scanned != null && (live && wide || tab === "past") &&
+            <Text style={[salesStyle, { fontWeight: "500" }]}>{scanned} {t(live ? "checkLabel" : scanned === 1 ? "filter.scannedOne" : "filter.scanned")}</Text>}
+          {live && !wide && revenue != null && <Text style={salesStyle}>{formatAmount(revenue, language)} RON</Text>}
+          {!!extra && <Text style={[salesStyle, (live || !!count) && { color: "#FFCBDA" }]}>{extra}</Text>}
         </>}
       </View>
-      {meter}
+      {!event.externalTicketUrl && meter}
+      {wide && live && !event.externalTicketUrl && <View style={[s.line, { justifyContent: "space-between", marginTop: 6 }]}>
+        <Text style={s.sales}>{revenue == null ? "—" : formatAmount(revenue, language) + " RON"}</Text>
+        <ChevronRight color={c.muted} size={16} />
+      </View>}
     </View>
   </MotionPressable>;
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: c.bg },
+  page: { flex: 1, backgroundColor: "#09090B" },
   title: { flex: 1, color: c.ink, fontSize: 29, fontWeight: "700", lineHeight: 37, letterSpacing: -1.28 },
-  wideTitle: { fontSize: 39, lineHeight: 49, letterSpacing: -1.64 },
+  wideTitle: { fontSize: 30, lineHeight: 38, letterSpacing: -1.2 },
   line: { flexDirection: "row", alignItems: "center" },
   create: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9,
     minHeight: 53, minWidth: 186, paddingHorizontal: 20, backgroundColor: c.pink, borderRadius: 99 },
   createText: { color: c.ink, fontSize: 15, fontWeight: "600", letterSpacing: -.3, flexShrink: 1 },
   term: { flexDirection: "row", gap: 10, alignItems: "center", minHeight: 44, alignSelf: "flex-start" },
-  grid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", rowGap: 13 },
+  grid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", rowGap: 15 },
   wideGrid: { marginHorizontal: -12, rowGap: 24 },
   column: { width: "50%", paddingHorizontal: 12 },
   groupTitle: { color: c.ink, width: "100%", fontSize: 20, fontWeight: "700", lineHeight: 26, letterSpacing: -.8, marginBottom: 9 },
-  upcoming: { width: "100%", paddingHorizontal: 12, color: c.ink, fontSize: 23, letterSpacing: -.96, fontWeight: "700", lineHeight: 29, marginBottom: -14 },
+  schedule: { backgroundColor: "#18181D", paddingHorizontal: 18, paddingVertical: 10, borderRadius: 21, borderCurve: "continuous" },
+  upcoming: { color: c.ink, fontSize: 19, letterSpacing: -.55, fontWeight: "600", marginVertical: 8 },
   empty: { alignItems: "center", paddingVertical: 28 },
   secondary: { flexDirection: "row", gap: 9, alignItems: "center", justifyContent: "center", borderWidth: 1,
     borderRadius: 99, borderColor: c.line, backgroundColor: c.panel, minHeight: 52, paddingHorizontal: 20, marginTop: 32 },
-  review: { flexDirection: "row", gap: 13, alignItems: "center", padding: 18, borderRadius: 21, borderCurve: "continuous", backgroundColor: c.panel },
-  reviewAction: { color: "#FFB169", fontWeight: "600", fontSize: 14 },
+  review: { flexDirection: "row", gap: 13, alignItems: "center", paddingHorizontal: 16, paddingVertical: 18, minHeight: 98, borderRadius: 21, borderCurve: "continuous", backgroundColor: c.panel },
+  wideReview: { flexDirection: "column", alignItems: "flex-start", gap: 20, minHeight: 190, borderRadius: 26, paddingHorizontal: 23,
+    paddingVertical: 23, backgroundColor: "#121215", borderWidth: 1, borderColor: "#FBFBFC0F" },
+  reviewTitle: { color: c.ink, fontSize: 22, lineHeight: 28, letterSpacing: -.94, fontWeight: "700", flexShrink: 1 },
+  reviewButton: { backgroundColor: "#28282F", gap: 9, paddingHorizontal: 24, minWidth: 204, minHeight: 50, borderRadius: 25, alignItems: "center", justifyContent: "center" },
+  reviewAction: { color: "#FFB169", fontWeight: "500", fontSize: 14, lineHeight: 18 },
   item: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: c.panel, borderRadius: 20, borderCurve: "continuous", padding: 10, paddingRight: 16 },
   thumb: { width: 70, height: 70, borderRadius: 13, borderCurve: "continuous", overflow: "hidden" },
-  name: { color: c.ink, fontSize: 16, lineHeight: 20, letterSpacing: -.4, fontWeight: "600" },
-  caption: { color: c.muted, fontSize: 13, fontWeight: "500", lineHeight: 17, flexShrink: 1 },
+  name: { color: c.ink, fontSize: 16, lineHeight: 20, letterSpacing: -.4, fontWeight: "500" },
+  caption: { color: c.muted, fontSize: 13, lineHeight: 17, flexShrink: 1 },
   note: { color: "#E6E6EB", fontSize: 12.5, lineHeight: 16 },
-  poster: { borderRadius: 22, paddingHorizontal: 15, paddingTop: 10, paddingBottom: 14, borderCurve: "continuous",
-    borderWidth: 1, borderColor: "#FBFBFC21", overflow: "hidden", backgroundColor: "#111117" },
-  widePoster: { borderRadius: 27, paddingHorizontal: 24, paddingTop: 20, paddingBottom: 28 },
-  strip: { flexDirection: "row", alignItems: "center", gap: 24, paddingTop: 16, paddingBottom: 16, paddingHorizontal: 20 },
-  status: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 24, paddingHorizontal: 12,
-    borderRadius: 20, backgroundColor: "#0D0E13CF", borderWidth: 1, borderColor: "#FBFBFC2E", flexShrink: 1 },
-  wideStatus: { minHeight: 32, paddingHorizontal: 19 },
+  poster: { borderRadius: 22, paddingHorizontal: 17, paddingTop: 14, paddingBottom: 16, borderCurve: "continuous",
+    overflow: "hidden", backgroundColor: "#111117" },
+  widePoster: { borderRadius: 23, paddingHorizontal: 19, paddingTop: 16, paddingBottom: 19 },
+  status: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 26, paddingHorizontal: 11,
+    borderRadius: 20, backgroundColor: "#0D0E13CF", flexShrink: 1 },
+  wideStatus: { minHeight: 28, paddingHorizontal: 13 },
   statusText: { color: c.ink, fontSize: 12, fontWeight: "600", letterSpacing: -.42, flexShrink: 1 },
-  date: { color: c.ink, fontWeight: "600", fontSize: 12.5, letterSpacing: -.2, flexShrink: 1, textAlign: "right" },
+  date: { color: c.ink, fontWeight: "500", fontSize: 12.5, letterSpacing: -.2, flexShrink: 1, textAlign: "right" },
   dot: { width: 6, height: 6, backgroundColor: c.pink, borderRadius: 3 },
-  location: { color: "#F2F1F6", fontSize: 13, lineHeight: 17, fontWeight: "500", letterSpacing: -.16 },
+  location: { color: "#F2F1F6", fontSize: 14, lineHeight: 18, fontWeight: "500", letterSpacing: -.25 },
   salesLine: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 5 },
-  sales: { color: c.ink, fontWeight: "600", fontSize: 13, letterSpacing: -.26, lineHeight: 17 },
+  sales: { color: c.ink, fontWeight: "600", fontSize: 14, letterSpacing: -.26, lineHeight: 19 },
 });

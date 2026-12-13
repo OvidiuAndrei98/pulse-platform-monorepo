@@ -29,11 +29,11 @@
 }
 
 @media (hover: hover) {
-  .row:hover:enabled { background: rgb(255 255 255 / 4%); }
+  .row:hover:enabled, a.row:hover { background: rgb(255 255 255 / 4%); }
 }
 
 .row[aria-expanded="true"] { background: #252527; }
-.row:active:enabled { background: #303032; }
+.row:active:enabled, a.row:active { background: #303032; }
 .row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .row:disabled { opacity: 0.6; }
 .tile {

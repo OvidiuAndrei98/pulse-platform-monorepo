@@ -51,7 +51,6 @@ import {
 import {
   accountLinkOrigin,
   accountPagePaths,
-  openAccountPage,
 } from "./navigation/accountNavigation";
 import {
   nativeProfilePaths,
@@ -99,11 +98,11 @@ import {
   GroupEventPickerScreen,
   GroupNewOutingScreen,
 } from "./groups/GroupEventPickerScreen";
-import {
-  DashboardScreen,
-  type DashboardScreenProps,
-} from "./dashboard/DashboardScreen";
+import { StudioService } from "./studio/StudioService";
+import { studioSection } from "./studio/studioEntry";
+import { isEventId } from "./data/events";
 import { StudioFlow } from "./studio/StudioFlow";
+import { useStudioBrowserHistory } from "./studio/StudioStack";
 import { FlowStaff } from "./studio/FlowStaff";
 import { QuickScannerScreen } from "./scanner/QuickScannerScreen";
 import { AdminScreen } from "./admin/AdminScreen";
@@ -225,7 +224,7 @@ const linking: LinkingOptions<RootParamList> = {
       },
       TicketTransfers: { path: "ticket-transfers", parse: { ticket: String } },
       ...(Platform.OS !== "ios"
-        ? { Dashboard: "dashboard/:section?", Admin: "admin" }
+        ? { Dashboard: nativeProfilePaths.Dashboard, Admin: "admin" }
         : {}),
       Scanner: "ticket-validation",
       ScannerHistory: "ticket-validation/:eventId/history",
@@ -491,78 +490,32 @@ function DashboardContent() {
         });
     }, [ready, user, navigation, route.params, publicDocument]),
   );
-  const section = [
-    "overview",
-    "studio",
-    "events",
-    "new",
-    "scanner",
-    "wardrobe",
-    "finance",
-    "invoicing",
-    "profile",
-    "purchases",
-    "promotions",
-    "event",
-    "edit",
-    "company",
-    "agreement",
-    "stripe-info",
-  ].includes(route.params?.section ?? "")
-    ? (route.params!.section as DashboardScreenProps["initialSection"])
-    : undefined;
-  if (!user && !publicDocument)
-    return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
-  if (route.params?.section === "flow" && user && user.role !== "organizer" && user.role !== "admin")
-    return <FlowStaff key={user.id} initialEventId={route.params.eventId}
-      exit={() => navigation.popTo("Tabs", { screen: "Home" })} />;
-  if (route.params?.section === "flow" && user && (user.role === "organizer" || user.role === "admin"))
-    return <StudioFlow key={user.id} initialEventId={route.params.eventId}
-      initialFilter={route.params.filter}
-      close={() => navigation.popTo("Tabs", { screen: "Home" })}
-      admin={user.role === "admin" ? () => navigation.popTo("Admin") : undefined}
-    />;
+  const params = route.params;
+  const home = () => navigation.popTo("Tabs", { screen: "Home" });
+  if (!user && !publicDocument) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  if (!user || (user.role !== "admin" && user.role !== "organizer")) {
+    if (publicDocument) return (
+      <StudioService active page={params?.section === "agreement" ? "agreement" : "stripe-info"}
+        home={home} exit={() => navigation.canGoBack() ? navigation.goBack() : home()}
+        open={section => navigation.push("Dashboard", { section })}
+        signIn={() => navigation.navigate("Auth", { returnDashboard: true, returnDashboardParams: params })} />
+    );
+    return user ? <FlowStaff key={user.id} initialEventId={params?.eventId} exit={home} /> : null;
+  }
+  const section = studioSection(params?.section, params?.organizerReturn);
+  const campaignId = params?.organizerReturn === "promotion" && isEventId(params.campaignId)
+    ? params.campaignId : undefined;
   return (
-    <View style={{ flex: 1 }}>
-      <DashboardScreen
-        onSignIn={() =>
-          navigation.navigate("Auth", {
-            returnDashboard: true,
-            returnDashboardParams: { section: "agreement" },
-          })
-        }
-        key={[
-          section,
-          route.params?.eventId,
-          route.params?.filter,
-          route.params?.organizerReturn,
-          route.params?.campaignId,
-          route.params?.returnStatus,
-        ].join(":")}
-        initialSection={section}
-        onExitEditorLink={section === "edit" || section === "new"
-          ? () => navigation.setParams({ section: "events", eventId: undefined, filter: undefined })
-          : undefined}
-        initialEventId={route.params?.eventId}
-        initialEventFilter={route.params?.filter}
-        organizerReturn={route.params?.organizerReturn}
-        campaignId={route.params?.campaignId}
-        returnStatus={route.params?.returnStatus}
-        onClose={() => navigation.popTo("Tabs", { screen: "Home" })}
-        onScanner={() => navigation.navigate("Scanner")}
-        onTickets={() => openAccountPage(navigation, "Tickets")}
-        onOrders={() => openAccountPage(navigation, "Orders")}
-        onProfileSettings={() =>
-          navigation.navigate("Tabs", {
-            screen: "Profile",
-            params: { screen: "ProfileHome" },
-          })
-        }
-        onPublicProfile={() => {
-          if (user) navigation.navigate("PublicProfile", { id: user.id });
-        }}
-      />
-    </View>
+    <StudioFlow
+      key={[user.id, user.role, section, params?.eventId, params?.filter, campaignId, params?.returnStatus].join(":")}
+      initialSection={section}
+      initialEventId={params?.eventId}
+      initialFilter={params?.filter}
+      campaignId={campaignId}
+      returning={params?.organizerReturn === "connect"}
+      close={home}
+      admin={user.role === "admin" ? () => navigation.popTo("Admin") : undefined}
+    />
   );
 }
 function ScannerDashboardRoute({
@@ -575,28 +528,10 @@ function ScannerDashboardRoute({
       if (ready && !user) navigation.navigate("Auth", { returnScanner: true });
     }, [ready, user, navigation]),
   );
-  return (
-    <View style={{ flex: 1 }}>
-      <DashboardScreen
-        standaloneScanner
-        initialSection="scanner"
-        initialEventId={route.params?.eventId}
-        onClose={() => navigation.popTo("Tabs", { screen: "Home" })}
-        onScanner={() => {}}
-        onTickets={() => openAccountPage(navigation, "Tickets")}
-        onOrders={() => openAccountPage(navigation, "Orders")}
-        onProfileSettings={() =>
-          navigation.navigate("Tabs", {
-            screen: "Profile",
-            params: { screen: "ProfileHome" },
-          })
-        }
-        onPublicProfile={() => {
-          if (user) navigation.navigate("PublicProfile", { id: user.id });
-        }}
-      />
-    </View>
-  );
+  return user ? (
+    <FlowStaff key={user.id} initialEventId={route.params?.eventId}
+      exit={() => navigation.popTo("Tabs", { screen: "Home" })} />
+  ) : null;
 }
 function AdminRoute() {
   return <AdminContent />;
@@ -894,6 +829,7 @@ const MainNavigationScreens = React.memo(function MainNavigationScreens() {
   );
 });
 function Navigator() {
+  useStudioBrowserHistory();
   const navigator = useNavigationContainerRef<RootParamList>();
   const [dashboardWorkspace, setDashboardWorkspace] = useState(false);
   const [rootState, setRootState] = useState<NavigationState>();
@@ -980,6 +916,8 @@ class ErrorBoundary extends React.Component<
     );
   }
 }
+const AppSurface: typeof View = __DEV__ ? require("./dev/TouchSurface").TouchSurface : View;
+
 export default function App() {
   const [fontsReady] = useFonts({
     Inter_400Regular,
@@ -993,7 +931,7 @@ export default function App() {
     <AppFontsReadyContext.Provider value={fontsReady}>
       <InterfaceProvider>
         <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
-          <View
+          <AppSurface
             style={{
               flex: 1,
               width: "100%",
@@ -1018,7 +956,7 @@ export default function App() {
                 </ErrorBoundary>
               </FormKeyboardProvider>
             </SafeAreaProvider>
-          </View>
+          </AppSurface>
         </GestureHandlerRootView>
       </InterfaceProvider>
     </AppFontsReadyContext.Provider>

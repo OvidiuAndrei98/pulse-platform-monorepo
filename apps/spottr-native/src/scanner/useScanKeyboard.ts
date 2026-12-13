@@ -5,23 +5,42 @@ import { Keyboard, Platform, type TextInputInstance, type TextInputProps } from 
 export function useScanKeyboard() {
   const ref = useRef<TextInputInstance>(null);
   const [typing, setTyping] = useState(false);
+  const engaged = useRef(false);
+  const finish = useCallback(() => {
+    if (!engaged.current) return;
+    engaged.current = false;
+    setTyping(false);
+  }, []);
+  const blur = useCallback(() => {
+    // Interactive dismissal can lose focus before the keyboard finishes, or reverse.
+    if (Platform.OS === "web" || !Keyboard.isVisible()) finish();
+  }, [finish]);
   const dismiss = useCallback(() => {
     ref.current?.blur();
     Keyboard.dismiss();
-    setTyping(false);
-  }, []);
+    blur();
+  }, [blur]);
   useEffect(() => {
-    if (!typing || Platform.OS === "web") return;
+    if (Platform.OS === "web") return;
     // Android can dismiss its IME with system Back without blurring the input.
-    const hide = Keyboard.addListener("keyboardDidHide", () => ref.current?.blur());
+    const hide = Keyboard.addListener("keyboardDidHide", () => {
+      if (!engaged.current) return;
+      finish();
+      ref.current?.blur();
+    });
     return () => hide.remove();
-  }, [typing]);
+  }, [finish]);
   const inputProps: TextInputProps = {
-    onFocus: () => setTyping(true),
-    onBlur: () => setTyping(false),
+    onFocus: () => {
+      engaged.current = true;
+      setTyping(true);
+    },
+    onBlur: blur,
     returnKeyType: "done",
     onSubmitEditing: dismiss,
-    onKeyPress: event => { if (event.nativeEvent.key === "Escape") dismiss(); },
+    onKeyPress: (event) => {
+      if (event.nativeEvent.key === "Escape") dismiss();
+    },
   };
-  return { ref, inputProps, typing, dismiss };
+  return { ref, inputProps, typing, dismiss, engaged };
 }

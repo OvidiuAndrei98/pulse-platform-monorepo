@@ -15,7 +15,7 @@
   padding: 0 20px max(24px, var(--native-safe-bottom, 0px));
   letter-spacing: -.025em;
 }
-.page h1 { font-size: 37px; letter-spacing: -.055em; display: none; }
+.page h1 { font-size: 23px; font-weight: 700; letter-spacing: -.045em; }
 .page h2 { font-size: 20px; letter-spacing: -.04em; font-weight: 700; margin-block: 50px 34px; }
 .page header { margin-bottom: 20px; }
 .page p { color: var(--studio-muted); font-size: 14px; }
@@ -60,7 +60,7 @@
 }
 @media (min-width: 1024px) {
   .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
-  .page h1 { display: block; font-weight: 700; }
+  .page h1 { font-size: 37px; }
   .page h2 { font-size: 22px; }
   .cover { padding: 20px 23px; gap: 21px; }
   .cover h3 { font-size: 69px; }

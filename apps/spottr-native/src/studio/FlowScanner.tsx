@@ -1,27 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  TextInput,
-  View,
-} from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { useSearchKeyboardEvents } from "../screens/useSearchKeyboardEvents";
+import { smoothMorphPhase } from "../screens/searchMorph";
 import { usePreventRemove } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { LinearGradient } from "expo-linear-gradient";
 import { useScanKeyboard } from "../scanner/useScanKeyboard";
+import { ScanKeyboardArea } from "../scanner/ScanKeyboardArea";
 import {
   KeyboardOff,
   ChevronLeft,
   Settings2,
-  Volume2,
-  VolumeX,
-  Smartphone,
   Search,
   CheckCircle2,
   Keyboard as Keys,
@@ -36,12 +27,17 @@ import { useStudioBack, StudioBackBoundary } from "../dashboard/StudioBack";
 import { Logo } from "../ui/Logo";
 import { GlassPressable } from "../ui/GlassPressable";
 import { GlassInputSurface } from "../ui/GlassInputSurface";
+import { KeyboardFooter } from "../ui/KeyboardForms";
 import { AppModal } from "../ui/AppModal";
 import { Loading, Feedback } from "../ui/common";
 import { Text } from "../ui/Text";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
-import { useFlowText } from "./FlowControls";
+import { StudioCapsule, useFlowText } from "./FlowControls";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { DesktopScans } from "./DesktopScans";
+import { useRailLock } from "./StudioRail";
 import { Meter } from "./FlowHome";
+import { useStudioPresence } from "./useStudioPresence";
 
 export function FlowScanner({
   id,
@@ -52,6 +48,8 @@ export function FlowScanner({
   exit: () => void;
   offlineAccess: () => void;
 }) {
+  const desktop = useStudioDesktop();
+  const [lookup, setLookup] = useState<"history"|"tickets">();
   const m = useScannerController({ eventId: id, embedded: true });
   const { user, controller } = useAuth("account"),
     token = controller.getToken();
@@ -64,6 +62,11 @@ export function FlowScanner({
   const [code, setCode] = useState("");
   const keyboard = useScanKeyboard(),
     { typing } = keyboard;
+  const hasCode = !!code.trim();
+  const manual = typing || hasCode;
+  const motion = useScannerMotion(typing, hasCode, wide);
+  const submitted = useRef(false);
+  const [statusHeight, setStatusHeight] = useState(44);
   const { event, focused, foreground, offline, result, error, copy, offlineState } = m;
   const busy = m.busy || m.work;
   const present = focused && foreground;
@@ -76,14 +79,18 @@ export function FlowScanner({
   const needsApproval =
     m.organizer && !offline && m.profile.isSuccess && m.profile.data?.verificationStatus !== "approved";
   const active = !!(eligible && present && !needsApproval && m.authenticated);
+  useStudioPresence(id, "entry", active && !offline && event?.canManage === false);
   const blocked = !!permission && !permission.granted && !permission.canAskAgain && Platform.OS !== "web";
-  const camera = active && permission?.granted && !fault && !settings;
+  const canLookup = desktop && eligible && !needsApproval && m.authenticated && !offline;
+  const panel = canLookup ? lookup : undefined;
+  useRailLock(desktop && busy);
+  const camera = active && !panel && permission?.granted && !fault && !settings;
   const experience = useGateExperience({ visible: !!camera, active, result, error, busy });
   const { toggle, settings: prefs } = experience;
   const client = useQueryClient();
   const checks = useQuery({
     queryKey: ["studio-last-scans", user?.id, id],
-    enabled: !!(token && active && wide && !offline),
+    enabled: !!(token && active && wide && !offline && !panel),
     queryFn: ({ signal }) => scannerApi.historyPage(id, token!, "all", undefined, signal),
     retry: false,
     staleTime: 15000,
@@ -101,20 +108,35 @@ export function FlowScanner({
       void check().catch(() => setFault(true));
     }
   }, [present, check]);
-  const back = useStudioBack(true, () => {
-    if (typing) return keyboard.dismiss();
-    if (busy) return;
-    if (settings) setSettings(false);
-    else if (result || error) m.clearResult();
-    else exit();
-  });
+  const back = useStudioBack(
+    true,
+    () => {
+      if (typing) return keyboard.dismiss();
+      if (busy) return;
+      if (panel) setLookup(undefined);
+      else if (settings) setSettings(false);
+      else if (result || error) m.clearResult();
+      else exit();
+    },
+    !!(typing || settings || result || error || panel),
+  );
   usePreventRemove(busy, () => {});
   const handle = useRef<((value: string) => void) | undefined>(undefined);
   // Always let AdmissionGate inspect stationary frames, even during cooldown.
   handle.current =
-    camera && !typing && !code && !result && !error ? (value) => m.submit(value, "camera") : undefined;
+    camera && !manual && !result && !error
+      ? (value) => {
+          if (!keyboard.engaged.current) m.submit(value, "camera");
+        }
+      : undefined;
   const history = (initialSection: "history" | "tickets") => {
     if (!event || offline || busy) return;
+    if (desktop) {
+      keyboard.dismiss();
+      handle.current = undefined;
+      setLookup(initialSection);
+      return;
+    }
     setCode("");
     m.navigation.navigate("ScannerHistory", {
       studio: true,
@@ -127,6 +149,9 @@ export function FlowScanner({
       initialSection,
     });
   };
+  useEffect(() => {
+    if (!canLookup) setLookup(undefined);
+  }, [canLookup]);
   const unavailable = m.events.isError || m.offlineError || !eligible || needsApproval;
   const title = event?.title || t("scan");
   const ready = !!permission?.granted && !fault;
@@ -135,9 +160,10 @@ export function FlowScanner({
     if (blocked) void Linking.openSettings().catch(() => setFault(true));
     else void request().catch(() => setFault(true));
   };
-  const canVerify = active && !busy && !!code.trim() && !result && !error;
+  const canVerify = active && !busy && hasCode && !result && !error;
   const verify = () => {
-    if (canVerify) {
+    if (canVerify && !submitted.current) {
+      submitted.current = true;
       keyboard.dismiss();
       m.submit(code.trim(), "manual");
       setCode("");
@@ -150,24 +176,27 @@ export function FlowScanner({
   const pending = offlineState?.scans.filter((x) => x.status === "pending").length ?? 0;
   const status = offline ? copy("validation.offline") : copy("validation.online");
   const statusLine = (
-    <View style={[s.row, { gap: 7, flexShrink: 1 }]}>
+    <View testID="flow-camera-connection" style={[s.row, { gap: 7, flexShrink: 1, marginLeft: "auto" }]}>
       <View
         style={{ height: 7, width: 7, borderRadius: 4, backgroundColor: offline ? "#ffc25a" : c.green }}
       />
       <Text style={{ color: c.ink, flexShrink: 1, fontSize: 13 }}>
-        {!wide && count ? count + "   ·   " : ""}
         {status}
         {pending ? " · " + pending + " " + t("pending") : ""}
       </Text>
     </View>
   );
+  const tablet = desktop && width < 960;
+  const compact = height < 660;
+  const landscape = !wide && height < 480;
   const badge = (
-    <View style={[s.row, s.badge, { maxWidth: wide ? "40%" : "56%" }]}>
+    <GlassInputSurface interactive={false} testID="flow-camera-event"
+      style={[s.badge, { width: tablet ? 142 : 168, maxWidth: wide ? "40%" : "56%", minHeight: 38 }]}>
       <Logo size={20} />
       <Text numberOfLines={1} style={[s.text, { flexShrink: 1 }]}>
         {title}
       </Text>
-    </View>
+    </GlassInputSurface>
   );
   const heading = (
     <View style={[s.row, { justifyContent: "space-between", gap: 12 }]}>
@@ -182,7 +211,7 @@ export function FlowScanner({
         >
           <ChevronLeft size={24} color={c.ink} />
         </GlassPressable>
-        {wide && <Text style={[s.text, { fontSize: 26, fontWeight: "700" }]}>{t("scan")}</Text>}
+        {wide && <Text style={[s.text, { fontSize: tablet ? 21 : 26, fontWeight: "700", flexShrink:1 }]}>{t("scan")}</Text>}
       </View>
       {badge}
       <View style={[s.row, { gap: 15, justifyContent: "flex-end" }, wide && { flex: 1 }]}>
@@ -201,7 +230,7 @@ export function FlowScanner({
     </View>
   );
   const find = !offline && (
-    <GlassPressable
+    <StudioCapsule
       accessibilityRole="button"
       testID="flow-camera-find"
       disabled={busy}
@@ -211,15 +240,17 @@ export function FlowScanner({
         {
           alignSelf: wide ? "stretch" : "center",
           minWidth: 172,
-          minHeight: wide ? 58 : 46,
+          height: wide ? 58 : 46,
+          flexShrink: 0,
+          flexGrow: 0,
           justifyContent: "center",
         },
       ]}
       onPress={() => history("tickets")}
     >
       <Search size={18} color={c.ink} />
-      <Text style={s.text}>{t("find")}</Text>
-    </GlassPressable>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[s.text, { flexShrink: 1 }]}>{t("find")}</Text>
+    </StudioCapsule>
   );
   const frame = Math.min(
     wide ? width * 0.255 : width * 0.66,
@@ -250,7 +281,8 @@ export function FlowScanner({
       style={[s.row, { minHeight: 55, paddingHorizontal: 6, borderRadius: 32, gap: 8 }]}
       fallbackMaterialStyle={{ backgroundColor: c.panel }}
     >
-      {typing ? (
+      <Animated.View pointerEvents={typing ? "auto" : "none"} aria-hidden={!typing}
+        style={[{ position: "absolute", left: 5 }, motion.dismiss]}>
         <Pressable
           accessibilityRole="button"
           testID="flow-hide-keyboard"
@@ -260,10 +292,13 @@ export function FlowScanner({
         >
           <KeyboardOff color={c.ink} size={20} />
         </Pressable>
-      ) : (
-        wide && <Keys color={c.muted} size={19} style={{ marginLeft: 14 }} />
-      )}
+      </Animated.View>
+      {wide && <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 18 }, motion.keys]}>
+        <Keys color={c.muted} size={19} />
+      </Animated.View>}
+      <Animated.View style={[{ flex: 1, minWidth: 0 }, motion.field]}>
       <TextInput
+        nativeID="flow-manual-code"
         testID="flow-manual-code"
         ref={keyboard.ref}
         {...keyboard.inputProps}
@@ -285,9 +320,13 @@ export function FlowScanner({
           fontSize: 16,
         }}
         value={code}
-        onChangeText={setCode}
+        onChangeText={(value) => {
+          submitted.current = false;
+          setCode(value);
+        }}
         editable={!busy}
       />
+      </Animated.View>
       <Pressable
         testID="flow-verify"
         accessibilityRole="button"
@@ -319,7 +358,7 @@ export function FlowScanner({
           setFault(true);
           setFlash(false);
         }}
-        onBarcodeScanned={(e) => handle.current?.(e.data)}
+        onBarcodeScanned={manual ? undefined : (e) => handle.current?.(e.data)}
       />
       <LinearGradient
         pointerEvents="none"
@@ -330,48 +369,39 @@ export function FlowScanner({
     </>
   );
   const controls = ["sound", "vibration"] as const;
+  if (panel && event) return <StudioBackBoundary enabled {...back}>
+    <DesktopScans event={event} lookup pane={panel} change={setLookup} close={()=>setLookup(undefined)}/>
+  </StudioBackBoundary>;
   const body = (
     <View style={{ flex: 1, backgroundColor: c.bg }} testID="flow-camera-page">
       {!wide && preview}
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-        <ScrollView
-          keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingHorizontal: pad,
-            paddingTop: top + 6,
-            paddingBottom: inset + 6,
-            gap: wide ? 14 : 20,
-          }}
-        >
-          {heading}
-          {m.events.isPending ? (
-            <Loading />
-          ) : unavailable ? (
-            <Feedback title={m.offlineError || t("unavailable")} retry={() => void m.events.refetch()} />
-          ) : (
-            <View style={{ flex: 1, flexDirection: wide ? "row" : "column", gap: 22 }}>
-              <View
-                style={[
-                  { flex: wide ? 1.42 : 1, justifyContent: "space-between", gap: 18 },
-                  wide && s.framePanel,
-                ]}
-              >
-                {wide && preview}
-                <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 14 }}>
-                  {typing ? (
-                    <Text style={s.head}>{t("enter")}</Text>
-                  ) : code && ready ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      style={s.badge}
-                      testID="flow-camera-resume"
-                      onPress={() => setCode("")}
-                    >
-                      <Text style={s.text}>{t("resumeCamera")}</Text>
-                    </Pressable>
-                  ) : message ? (
+      <View
+        style={{
+          flex: 1,
+          paddingHorizontal: pad,
+          paddingTop: top + 6,
+          paddingBottom: inset + 6,
+          gap: compact ? 6 : wide ? 14 : 20,
+        }}
+      >
+        {heading}
+        {m.events.isPending ? (
+          <Loading />
+        ) : unavailable ? (
+          <Feedback title={m.offlineError || t("unavailable")} retry={() => void m.events.refetch()} />
+        ) : (
+          <View style={{ flex: 1, flexDirection: wide ? "row" : "column", gap: 22 }}>
+            <View
+              style={[
+                { flex: wide ? 1.42 : 1, justifyContent: "space-between", gap: landscape ? 4 : 18 },
+                wide && s.framePanel,
+                tablet && {padding:14},
+              ]}
+            >
+              {wide && preview}
+              <View testID="flow-camera-preview" style={{ flex: 1, gap: compact ? 8 : 18 }}>
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: compact ? 6 : 14 }}>
+                  {message ? (
                     <View
                       accessibilityLiveRegion="polite"
                       style={{
@@ -394,6 +424,8 @@ export function FlowScanner({
                         <Text style={s.text}>{t("goOn")}</Text>
                       </Pressable>
                     </View>
+                  ) : !permission && !fault ? (
+                    <Loading />
                   ) : !ready ? (
                     <View style={{ gap: 14, alignItems: "center" }}>
                       <Text style={s.head}>{fault ? t("noCamera") : t("scanTitle")}</Text>
@@ -410,96 +442,151 @@ export function FlowScanner({
                     </View>
                   ) : (
                     <>
-                      <View
+                      <Animated.View
                         pointerEvents="none"
-                        style={{ height: frame, marginTop: wide ? 0 : 20, marginBottom: wide ? 25 : 22 }}
+                        style={[{
+                          height: frame,
+                          flexShrink: 1,
+                          marginTop: wide || compact ? 0 : 32,
+                          marginBottom: compact ? 0 : wide ? 25 : 22,
+                        }, motion.frame]}
                       >
-                        <ScannerFrame active={!!camera && !busy && !code} />
+                        <ScannerFrame active={!!camera && !busy && !manual} />
+                      </Animated.View>
+                      <View style={{ alignSelf: "stretch" }}>
+                        <Animated.View
+                          accessibilityElementsHidden={manual}
+                          importantForAccessibility={manual ? "no-hide-descendants" : "auto"}
+                          style={[{ gap: compact ? 4 : 12, alignItems: "center" }, motion.instructions]}
+                        >
+                          <Text style={[s.head, wide && { fontSize: 25 }]}>{t("scanTitle")}</Text>
+                          {!compact && <Text style={s.note}>{t("scanHint")}</Text>}
+                        </Animated.View>
+                        {hasCode && (
+                          <Animated.View pointerEvents={typing ? "none" : "auto"} aria-hidden={typing}
+                            style={[
+                              StyleSheet.absoluteFill, motion.resume,
+                              { alignItems: "center", justifyContent: "center" },
+                            ]}
+                          >
+                            <Pressable
+                              accessibilityRole="button"
+                              style={[s.badge, { minHeight: 46 }]}
+                              testID="flow-camera-resume"
+                              onPress={() => setCode("")}
+                            >
+                              <Text style={[s.text, { flexShrink: 1 }]}>{t("resumeCamera")}</Text>
+                            </Pressable>
+                          </Animated.View>
+                        )}
                       </View>
-                      <Text style={[s.head, wide && { fontSize: 25 }]}>{t("scanTitle")}</Text>
-                      <Text style={s.note}>{t("scanHint")}</Text>
                     </>
                   )}
                 </View>
-                {!wide && !typing && find}
-                {input}
-                {!wide && !typing && (
-                  <View style={[s.row, { justifyContent: "space-between", gap: 8 }]}>
-                    {statusLine}
-                    <View style={[s.row, { gap: 6 }]}>
-                      {controls.map((key, i) => {
-                        const Icon = i ? Smartphone : prefs.sound ? Volume2 : VolumeX;
-                        return (
-                          <GlassPressable
-                            key={key}
-                            accessibilityRole="switch"
-                            accessibilityState={{ checked: prefs[key] }}
-                            accessibilityLabel={t(key)}
-                            onPress={() => toggle(key)}
-                            style={s.round}
-                          >
-                            <Icon size={20} color={prefs[key] ? c.ink : c.muted} />
-                          </GlassPressable>
-                        );
-                      })}
-                    </View>
-                  </View>
+                {!wide && !landscape && find && (
+                  <Animated.View pointerEvents={typing ? "none" : "auto"} aria-hidden={typing} style={motion.lookup}>
+                    {find}
+                  </Animated.View>
                 )}
               </View>
-              {wide && (
-                <View style={[s.framePanel, { flex: 1, gap: 22, backgroundColor: "#121215" }]}>
-                  <Text style={s.head}>{t("admitted")}</Text>
-                  <Text style={[s.head, { fontSize: 46 }]}>
-                    {totals?.totalScanned ?? "—"}
-                    <Text style={s.note}> / {totals?.totalTickets ?? "—"}</Text>
-                  </Text>
-                  <Meter value={totals?.totalScanned} max={totals?.totalTickets} />
-                  <View style={[s.row, { justifyContent: "space-between" }]}>
-                    <Text style={s.head}>{t("recent")}</Text>
-                    {!offline && (
-                      <Pressable accessibilityRole="button" onPress={() => history("history")} style={s.row}>
-                        <Text style={[s.text, { color: c.pink }]}>{t("all")}</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    {!offline && !checks.isError && checks.data ? (
-                      checks.data.scans.length ? (
-                        checks.data.scans.slice(0, height < 900 ? 3 : 5).map((scan) => (
-                          <View
-                            key={scan.ticketId}
-                            style={[
-                              s.row,
-                              { gap: 12, borderBottomWidth: 1, borderColor: c.line, minHeight: 60 },
-                            ]}
-                          >
-                            <CheckCircle2 size={18} color={c.green} />
-                            <Text style={[s.text, { flex: 1 }]}>{scan.ticketType}</Text>
-                            <Text style={s.note}>
-                              {new Date(scan.validatedAt).toLocaleTimeString("en-GB", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                timeZone: "Europe/Bucharest",
-                              })}
-                            </Text>
-                          </View>
-                        ))
-                      ) : (
-                        <Text style={s.note}>{t("noScans")}</Text>
-                      )
-                    ) : (
-                      <Text style={s.note}>{offline ? status : checks.isError ? t("opsError") : "—"}</Text>
-                    )}
-                  </View>
-                  {find}
-                </View>
+              {/* Pan an empty surface while editing. The header, preview and frame never scroll with the gesture. */}
+              {Platform.OS !== "web" && (
+                <ScrollView
+                  style={StyleSheet.absoluteFill}
+                  pointerEvents={typing ? "auto" : "none"}
+                  scrollEnabled={typing}
+                  contentContainerStyle={{ flexGrow: 1 }}
+                  keyboardDismissMode={
+                    Platform.OS === "android" && Number(Platform.Version) < 30 ? "on-drag" : "interactive"
+                  }
+                  keyboardShouldPersistTaps="never"
+                  alwaysBounceVertical
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  showsVerticalScrollIndicator={false}
+                  scrollsToTop={false}
+                  contentInsetAdjustmentBehavior="never"
+                  automaticallyAdjustKeyboardInsets={false}
+                >
+                  <View style={{ flex: 1 }} />
+                </ScrollView>
+              )}
+              <KeyboardFooter offset={{ opened: inset + 6 + (wide ? 26 : statusHeight + 18) - 8 }}>
+                {input}
+              </KeyboardFooter>
+              {!wide && (
+                <Animated.View
+                  onLayout={(e) => setStatusHeight(e.nativeEvent.layout.height)}
+                  style={[s.row, { justifyContent: "space-between", gap: 8, paddingHorizontal: 4 }, motion.status]}
+                >
+                  {!!count && (
+                    <Pressable testID="flow-camera-count" accessibilityRole="button"
+                      accessibilityLabel={count + ", " + scannerLabels(m.ro).viewHistory} hitSlop={10}
+                      disabled={typing || busy || offline} onPress={() => history("history")} style={{ flexShrink: 1 }}>
+                      <Text style={{ color: c.ink, fontSize: 13 }}>{count}</Text>
+                    </Pressable>
+                  )}
+                  {landscape && find}
+                  {statusLine}
+                </Animated.View>
               )}
             </View>
-          )}
-        </ScrollView>
-      </KeyboardAvoidingView>
+            {wide && (
+              <ScrollView
+                style={[s.framePanel, { flex: 1, padding: 0, backgroundColor: "#121215" }]}
+                contentContainerStyle={{ flexGrow: 1, padding: tablet ? 14 : 26, gap: 22 }}
+              >
+                <Text style={s.head}>{t("admitted")}</Text>
+                <Text style={[s.head, { fontSize: 46 }]}>
+                  {totals?.totalScanned ?? "—"}
+                  <Text style={s.note}> / {totals?.totalTickets ?? "—"}</Text>
+                </Text>
+                <Meter value={totals?.totalScanned} max={totals?.totalTickets} />
+                <View style={[s.row, { justifyContent: "space-between" }]}>
+                  <Text style={[s.head, tablet && {fontSize:16,textAlign:"left",flexShrink:1}]}>{t("recent")}</Text>
+                  {!offline && (
+                    <Pressable accessibilityRole="button" onPress={() => history("history")} style={s.row}>
+                      <Text style={[s.text, { color: c.pink }]}>{t("all")}</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  {!offline && !checks.isError && checks.data ? (
+                    checks.data.scans.length ? (
+                      checks.data.scans.slice(0, height < 900 ? 3 : 5).map((scan) => (
+                        <View
+                          key={scan.ticketId}
+                          style={[
+                            s.row,
+                            { gap: 12, borderBottomWidth: 1, borderColor: c.line, minHeight: 60 },
+                          ]}
+                        >
+                          <CheckCircle2 size={18} color={c.green} />
+                          <Text style={[s.text, { flex: 1 }]}>{scan.ticketType}</Text>
+                          <Text style={s.note}>
+                            {new Date(scan.validatedAt).toLocaleTimeString("en-GB", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              timeZone: "Europe/Bucharest",
+                            })}
+                          </Text>
+                        </View>
+                      ))
+                    ) : (
+                      <Text style={s.note}>{t("noScans")}</Text>
+                    )
+                  ) : (
+                    <Text style={s.note}>{offline ? status : checks.isError ? t("opsError") : "—"}</Text>
+                  )}
+                </View>
+                {find}
+              </ScrollView>
+            )}
+          </View>
+        )}
+      </View>
       {settings && (
-        <AppModal title={t("controls")} open onClose={() => setSettings(false)}>
+        <AppModal title={t("controls")} open presentation="sheet" onClose={() => setSettings(false)}>
           {controls.map((k) => (
             <View key={k} style={[s.row, { justifyContent: "space-between" }]}>
               <Text style={s.text}>{t(k)}</Text>
@@ -528,10 +615,39 @@ export function FlowScanner({
   );
   return (
     <StudioBackBoundary enabled {...back}>
-      {body}
+      <ScanKeyboardArea field="flow-manual-code">{body}</ScanKeyboardArea>
     </StudioBackBoundary>
   );
 }
+// Editing pauses admission immediately. Only the visual transition follows
+// the keyboard, including partial dismissal and a cancelled interactive drag.
+function useScannerMotion(typing: boolean, hasCode: boolean, wide: boolean) {
+  const progress = useSharedValue(0);
+  const manualCode = useSharedValue(0);
+  const follow = (event: { progress: number }) => {
+    "worklet";
+    progress.value = Math.max(0, Math.min(1, event.progress));
+  };
+  useSearchKeyboardEvents({ onMove: follow, onInteractive: follow, onEnd: follow });
+  useEffect(() => {
+    if (Platform.OS === "web") progress.value = withTiming(typing ? 1 : 0, { duration: 200 });
+  }, [typing, progress]);
+  useEffect(() => {
+    manualCode.value = withTiming(hasCode ? 1 : 0, { duration: 140 });
+  }, [hasCode, manualCode]);
+  const field = useAnimatedStyle(() => ({ marginLeft: wide ? 38 : 38 * progress.value }));
+  const dismiss = useAnimatedStyle(() => ({ opacity: smoothMorphPhase(progress.value, .25, .92) }));
+  const keys = useAnimatedStyle(() => ({ opacity: 1 - smoothMorphPhase(progress.value, 0, .35) }));
+  const frame = useAnimatedStyle(() => ({ opacity: 1 - .6 * Math.max(manualCode.value, progress.value) }));
+  const instructions = useAnimatedStyle(() => ({
+    opacity: (1 - smoothMorphPhase(progress.value, 0, .64)) * (1 - manualCode.value),
+  }));
+  const resume = useAnimatedStyle(() => ({ opacity: 1 - smoothMorphPhase(progress.value, 0, .6) }));
+  const lookup = useAnimatedStyle(() => ({ opacity: 1 - smoothMorphPhase(progress.value, 0, .29) }));
+  const status = useAnimatedStyle(() => ({ opacity: 1 - smoothMorphPhase(progress.value, 0, .22) }));
+  return { field, dismiss, keys, frame, instructions, resume, lookup, status };
+}
+
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", minHeight: 44 },
   framePanel: {
@@ -543,8 +659,8 @@ const s = StyleSheet.create({
     overflow: "hidden",
   },
   text: { fontSize: 14, color: c.ink, fontWeight: "500" },
-  head: { fontSize: 19, color: c.ink, fontWeight: "600", letterSpacing: -0.5 },
-  note: { fontSize: 15, color: c.muted },
+  head: { textAlign: "center", fontSize: 18, color: c.ink, fontWeight: "600", letterSpacing: -0.5 },
+  note: { textAlign: "center", fontSize: 14, color: c.muted },
   badge: {
     flexDirection: "row",
     alignItems: "center",

@@ -1,7 +1,7 @@
 import { GlassPressable } from "../ui/GlassPressable";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import {
-  changeHistoryScope, studioFilterSelection, studioHistoryCriteria, studioHistoryGroups,
+  changeHistoryScope, studioFilterSelection, studioHistoryCriteria, studioCheckInGroups,
 } from "@packages/app-core/studio/filters";
 import { TicketRegistry } from "./TicketRegistry";
 import { FlowRoster } from "../studio/FlowRoster";
@@ -94,9 +94,6 @@ export function ScannerHistoryScreen({
     focused = useIsFocused();
   const [criteria, setCriteria] = useState(() => studioHistoryCriteria({}));
   const { scope, values, range } = criteria;
-  const groups = studioHistoryGroups(language);
-  const selection = studioFilterSelection(groups, values);
-  const interval = selection.find(option => option.key === "minutes");
   const [filterOpen, setFilterOpen] = useState(false);
   const anchor = React.useRef<ViewInstance>(null);
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -127,6 +124,12 @@ export function ScannerHistoryScreen({
   }, [client, user?.id, eventId, forbidden, rosterTotals]);
   const offline = connected === false || isConnectivityError(history.error);
   const pages = forbidden || missingHistory ? undefined : history.data?.pages;
+  const groups = studioCheckInGroups(language, pages?.[0]);
+  const filterTitle = pages?.[0]?.archived
+    ? (language === "ro" ? "Istoric intrări" : "Past entry log")
+    : (language === "ro" ? "Intrări" : "Check-ins");
+  const selection = studioFilterSelection(groups, values);
+  const filterSummary = selection.filter(option => option.key !== "scope").map(option => option.label).join(" · ");
   const scans = useMemo(() => {
     const seen = new Set<string>();
     return (pages ?? [])
@@ -206,7 +209,7 @@ export function ScannerHistoryScreen({
                   const label = value === "history" ? labels.scanned : labels.all;
                   const count =
                     value === "history"
-                      ? scope === "all" && !interval && section === "history"
+                      ? scope === "all" && !filterSummary && section === "history"
                         ? (total ?? totals?.totalScanned)
                         : totals?.totalScanned
                       : totals?.totalTickets;
@@ -275,7 +278,7 @@ export function ScannerHistoryScreen({
               <Text style={[s.ticketType, { fontSize: 18 }]}>
                 {language === "ro" ? "Ultimele intrări" : "Latest entries"}
               </Text>
-              <Text style={s.muted}>{interval?.label ?? groups[1].label}</Text>
+              <Text style={s.muted}>{filterSummary || groups.at(-1)?.label}</Text>
             </View>
             <View
               style={[s.row, { paddingHorizontal: 20, flexWrap: "wrap", gap: 8 }]}
@@ -305,7 +308,7 @@ export function ScannerHistoryScreen({
                   label={copy("common.filters")} badge={selection.length} onPress={() => setFilterOpen(true)} />
                 <IconButton
                   label={copy("validation.historyRefresh")}
-                  onPress={() => interval ? setCriteria(studioHistoryCriteria(values)) : retry()}
+                  onPress={() => range.until ? setCriteria(studioHistoryCriteria(values)) : retry()}
                   disabled={connected === false || history.isFetching}
                 >
                   {history.isFetching && !history.isFetchingNextPage ? (
@@ -316,7 +319,7 @@ export function ScannerHistoryScreen({
                 </IconButton>
               </View>
             </View>
-            {filterOpen && <StudioFilterPanel anchor={anchor} title={language === "ro" ? "Intrări" : "Check-ins"}
+            {filterOpen && <StudioFilterPanel anchor={anchor} title={filterTitle}
               groups={groups} values={values} count={() => null}
               onApply={draft => setCriteria(studioHistoryCriteria(draft))}
               onClose={() => {
@@ -332,7 +335,7 @@ export function ScannerHistoryScreen({
               </View>
             )}
             <FlatList<HistoryScan>
-              key={scope + (range.until ?? "")}
+              key={JSON.stringify([scope, range])}
               testID="scanner-history-list"
               data={scans}
               keyExtractor={(scan) => scan.ticketId}
@@ -360,10 +363,10 @@ export function ScannerHistoryScreen({
                     <View style={s.emptyIcon}>
                       <History size={25} color={colors.accent} />
                     </View>
-                    <Text style={s.emptyTitle}>{interval ? copy("studioFlow.filter.noResults")
+                    <Text style={s.emptyTitle}>{filterSummary ? copy("studioFlow.filter.noResults")
                       : copy(scope === "all" ? "validation.noTeamScansYet" : "validation.noScansYet")}</Text>
                     <Text style={[s.muted, { textAlign: "center" }]}>
-                      {copy(interval ? "validation.historySyncedOnly" : scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
+                      {copy(filterSummary ? "validation.historySyncedOnly" : scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
                     </Text>
                   </View>
                 )
@@ -444,6 +447,8 @@ const s = StyleSheet.create({
   tabLabel: { fontSize: 14, fontWeight: "700", flexShrink: 1, textAlign: "center", color: colors.muted },
   summary: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,

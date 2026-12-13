@@ -10,7 +10,7 @@ import { drawerDesign, drawerShadeColors, type SheetSurfaceVariant } from '@pack
 import { SheetScrollProvider, sheetGestureHandlersHook, useSheetScrollSurface } from './SheetScrollBridge';
 import { colors } from './theme';
 
-type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; onPresented?: () => void; onDismissStart?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; dragFromHandleOnly?: boolean; closeFromHandle?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: Omit<ViewStyle, 'backgroundColor'>; surfaceVariant?: SheetSurfaceVariant; maxSurfaceWidth?: number }>;
+type Props = React.PropsWithChildren<{ open: boolean; closing?: boolean; dismissible?: boolean; onClose: () => void; onRequestClose?: () => void; onPresented?: () => void; onDismissStart?: () => void; height?: number; embedded?: boolean; edgeToEdge?: boolean; horizontalContent?: boolean; contentSized?: boolean; dragFromHandleOnly?: boolean; closeFromHandle?: boolean; label: string; testID?: string; footer?: React.ReactNode; surfaceStyle?: Omit<ViewStyle, 'backgroundColor'>; surfaceVariant?: SheetSurfaceVariant; maxSurfaceWidth?: number; bottomInset?: number; animateOnMount?: boolean }>;
 const FooterContext = createContext<React.ReactNode>(null);
 // Stable component identity keeps the footer mounted when ticket/RSVP data changes.
 function SheetFooter(props: BottomSheetFooterProps) {
@@ -20,7 +20,12 @@ function SheetFooter(props: BottomSheetFooterProps) {
 /** Shared surface, grabber, drag-to-dismiss and 90% event height as the web sheets. */
 export function AppSheet({ open, onRequestClose, embedded = false, ...props }: Props) {
   if (!open) return null;
-  const content = <SheetContent {...props} />;
+  let content = <SheetContent {...props} />;
+  // Android modals have a separate touch root.
+  if (__DEV__ && !embedded && Platform.OS === 'android') {
+    const { AndroidSurface } = require('../dev/TouchSurface') as typeof import('../dev/TouchSurface');
+    content = <AndroidSurface style={{ flex: 1 }}>{content}</AndroidSurface>;
+  }
   // A modal does not add a browser/navigation history entry. Native horizontal
   // Back stays a navigation gesture belonging to Search and Checkout.
   return embedded ? content : <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => {
@@ -29,12 +34,12 @@ export function AppSheet({ open, onRequestClose, embedded = false, ...props }: P
     <GestureHandlerRootView style={props.maxSurfaceWidth ? s.fullRoot : s.root}>{content}</GestureHandlerRootView>
   </Modal>;
 }
-function SheetContent({ onPresented, onDismissStart, closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, dragFromHandleOnly = false, closeFromHandle = true, label, testID, footer, children, surfaceStyle, surfaceVariant = 'profile', maxSurfaceWidth }: Omit<Props, 'open'>) {
+function SheetContent({ onPresented, onDismissStart, closing, dismissible = true, height = 0.9, onClose, edgeToEdge, horizontalContent, contentSized, dragFromHandleOnly = false, closeFromHandle = true, label, testID, footer, children, surfaceStyle, surfaceVariant = 'profile', maxSurfaceWidth, bottomInset = 0, animateOnMount = true }: Omit<Props, 'open'>) {
   const ref = useRef<BottomSheet>(null), viewport = useWindowDimensions(), safe = useSafeAreaInsets();
   const backgroundColor = surfaceVariant === 'event-details' ? colors.bg : colors.profilePanel;
   const surface = useMemo(() => ({ ...surfaceStyle, backgroundColor }), [surfaceStyle, backgroundColor]);
   useEffect(() => { if (closing) ref.current?.forceClose(); }, [closing]);
-  const points = useMemo(() => [Math.max(180, Math.min(viewport.height - safe.top - 8, viewport.height * height))], [height, viewport.height, safe.top]);
+  const points = useMemo(() => [Math.max(180, Math.min(viewport.height - safe.top - bottomInset - 8, viewport.height * height))], [height, viewport.height, safe.top, bottomInset]);
   // Keep Gorhom's original spring trajectory/velocity. Reanimated's default
   // energy threshold waits for subpixel settling, leaving the invisible Modal
   // blocking taps. Finish that tail earlier through the normal onClose callback,
@@ -46,7 +51,7 @@ function SheetContent({ onPresented, onDismissStart, closing, dismissible = true
   return <FooterContext.Provider value={footer}><SheetScrollProvider><View style={maxSurfaceWidth ? s.fullRoot : s.root} accessibilityViewIsModal={maxSurfaceWidth ? true : undefined} testID={testID}>
     {/* Measured short surfaces exclude Gorhom's over-drag padding, which can
         lift a shrinking reversed body above its footer on web. */}
-    <BottomSheet ref={ref} index={0} snapPoints={points} animateOnMount animationConfigs={animationConfigs} enableDynamicSizing={false} enablePanDownToClose={dismissible}
+    <BottomSheet ref={ref} index={0} snapPoints={points} bottomInset={bottomInset} animateOnMount={animateOnMount} animationConfigs={animationConfigs} enableDynamicSizing={false} enablePanDownToClose={dismissible}
       detached={contentSized} enableOverDrag={!contentSized}
       gestureEventsHandlersHook={sheetGestureHandlersHook}
       activeOffsetY={horizontalContent ? [-12, 12] : undefined}
@@ -57,7 +62,9 @@ function SheetContent({ onPresented, onDismissStart, closing, dismissible = true
       onAnimate={(_from, to) => { if (to === -1) onDismissStart?.(); }}
       onChange={index => { if (closing && index >= 0) ref.current?.forceClose(); else if (index >= 0) onPresented?.(); }}
       backdropComponent={backdrop}
-      style={maxSurfaceWidth ? { width: '100%', maxWidth: maxSurfaceWidth, alignSelf: 'center' } : undefined}
+      style={maxSurfaceWidth ? bottomInset > 0
+        ? { marginHorizontal: Math.max(0, (viewport.width - maxSurfaceWidth) / 2) }
+        : { width: '100%', maxWidth: maxSurfaceWidth, alignSelf: 'center' } : undefined}
       backgroundStyle={[s.surface, surface]} handleComponent={null}>
       {/* The native viewport needs its own bound. Flex alone can inherit an
           oversized animated ancestor: UIKit then thinks long content fits and

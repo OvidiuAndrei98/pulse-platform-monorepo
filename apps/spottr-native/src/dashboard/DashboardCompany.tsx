@@ -1,48 +1,49 @@
-import { AccentPressable } from '../ui/AccentPressable';
-﻿import React, { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  View,
-  useWindowDimensions,
-} from "react-native";
-import { Check, CheckCircle2, ShieldCheck } from "lucide-react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Pressable, View, useWindowDimensions } from "react-native";
+import { Check, CheckCircle2 } from "lucide-react-native";
 import { usePreferences } from "../usePreferences";
 import { accountApi } from "../auth/AuthProvider";
 import { Text } from "../ui/Text";
-import { colors } from "../ui/theme";
 import { Feedback, Loading } from "../ui/common";
-import { Field, dColors, useAction } from "./common";
+import { e } from "../studio/editorStyles";
+import { flowColors as c } from "../studio/flowTheme";
+import { Action, Field, useAction } from "./common";
 import { AGREEMENT_VERSION, type OrganizerProfile } from "./data";
 
+export type CompanyDraft = { cui: string; name: string; agreement: boolean; retrying: boolean };
+
 export function Company({
+  draft,
+  inSheet = false,
   profile,
   onAgreement,
   loading = false,
   error = false,
   onRetry,
 }: {
+  inSheet?: boolean;
   profile?: OrganizerProfile;
-  onAgreement(): void;
+  draft?: CompanyDraft;
+  onAgreement(draft: CompanyDraft): void;
   loading?: boolean;
   error?: boolean;
   onRetry?: () => void;
 }) {
   const { copy } = usePreferences(),
-    wide = useWindowDimensions().width >= 640,
+    wide = useWindowDimensions().width >= 900 && !inSheet,
     action = useAction();
-  const [cui, setCui] = useState(profile?.cui ?? ""),
-    [name, setName] = useState(profile?.companyName ?? ""),
-    [agreement, setAgreement] = useState(false),
-    [retrying, setRetrying] = useState(false),
+  const [cui, setCui] = useState(draft?.cui ?? profile?.cui ?? ""),
+    [name, setName] = useState(draft?.name ?? profile?.companyName ?? ""),
+    [agreement, setAgreement] = useState(draft?.agreement ?? false),
+    [retrying, setRetrying] = useState(draft?.retrying ?? false),
     [submitted, setSubmitted] = useState<OrganizerProfile>(),
     [notice, setNotice] = useState("");
-  const dirty = useRef(false),
+  const dirty = useRef(!!draft),
     current = submitted ?? profile;
   useEffect(() => {
     if (profile && !dirty.current) {
-      setCui(profile.cui);
-      setName(profile.companyName);
+      setCui(profile.cui ?? "");
+      setName(profile.companyName ?? "");
     }
   }, [profile]);
   useEffect(() => setSubmitted(undefined), [profile]);
@@ -77,274 +78,65 @@ export function Company({
   if (loading) return <Loading />;
   if (error)
     return <Feedback title={copy("feedback.loadFailed")} retry={onRetry} />;
+
+  const message = notice ? <Text accessibilityLiveRegion="polite" style={[e.text, { color: c.green }]}>{notice}</Text> : null;
   if (current?.isVerified && current.verificationStatus === "approved")
-    return (
-      <View
-        testID="company-verified"
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: "#ff004440",
-          backgroundColor: "#ff00440a",
-          padding: 20,
-        }}
-      >
-        <CheckCircle2 size={20} color={colors.accent} />
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text
-            style={{ fontSize: 14, fontWeight: "600", color: dColors.text }}
-          >
-            {current.companyName}
-          </Text>
-          <Text style={{ fontSize: 12, color: dColors.muted }}>
-            {copy("validation.verifiedCompany", { cui: current.cui })}
-          </Text>
-          {!!notice && (
-            <Text
-              accessibilityLiveRegion="polite"
-              style={{ fontSize: 14, color: colors.accent }}
-            >
-              {notice}
-            </Text>
-          )}
-        </View>
+    return <View testID="company-verified" style={[e.line, { gap: 14 }]}>
+      <CheckCircle2 size={24} color={c.green} />
+      <View style={{ flex: 1, gap: 5 }}>
+        <Text style={e.section}>{current.companyName}</Text>
+        <Text selectable style={e.label}>{copy("validation.verifiedCompany", { cui: current.cui })}</Text>
+        {message}
       </View>
-    );
-  return (
-    <View
-      testID="company-verification"
-      style={{
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: "#fbbf2440",
-        backgroundColor: "#fbbf240a",
-        padding: wide ? 24 : 20,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
-        <ShieldCheck size={20} color="#fcd34d" style={{ marginTop: 2 }} />
-        <View style={{ flex: 1 }}>
-          <Text
-            style={{
-              fontSize: wide ? 24 : 20,
-              lineHeight: wide ? 32 : 28,
-              fontWeight: "600",
-              color: dColors.text,
-            }}
-          >
-            {copy("validation.companyVerification")}
-          </Text>
-          <Text
-            style={{
-              marginTop: 8,
-              fontSize: 14,
-              lineHeight: 24,
-              color: dColors.muted,
-            }}
-          >
-            {copy("validation.companyHint")}
-          </Text>
-        </View>
-      </View>
-      {current?.verificationStatus === "pending" && !retrying ? (
-        <View
-          testID="company-pending"
-          style={{
-            marginTop: 20,
-            flexDirection: wide ? "row" : "column",
-            alignItems: wide ? "center" : "stretch",
-            gap: 12,
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: "#fcd34d33",
-            backgroundColor: "#fcd34d0f",
-          }}
-        >
-          <Text
-            style={{
-              flex: wide ? 1 : undefined,
-              fontSize: 14,
-              lineHeight: 20,
-              color: "#fde68a",
-            }}
-          >
-            {copy("validation.companyPending")}
-          </Text>
-          <Pressable
-            testID="company-retry"
-            accessibilityRole="button"
-            onPress={() => {
-              setCui(current.cui);
-              setName(current.companyName);
-              setRetrying(true);
-              setNotice("");
-              action.clear();
-            }}
-            style={{
-              height: 36,
-              alignItems: "center",
-              justifyContent: "center",
-              paddingHorizontal: 12,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: "#fcd34d4d",
-            }}
-          >
-            <Text style={{ color: "#fef3c7", fontSize: 12, fontWeight: "600" }}>
-              {copy("validation.verifyAgain")}
-            </Text>
-          </Pressable>
-        </View>
-      ) : (
-        <View style={{ marginTop: 24, gap: 12 }}>
-          <View style={{ flexDirection: wide ? "row" : "column", gap: 12 }}>
-            <Field
-              testID="company-cui"
-              hideLabel
-              label={copy("validation.cui")}
-              placeholder={copy("validation.cui")}
-              value={cui}
-              onChange={(value) => {
-                dirty.current = true;
-                setCui(value);
-              }}
-              disabled={action.busy}
-              style={wide ? { flex: 1 } : undefined}
-              inputStyle={{
-                height: 44,
-                minHeight: 44,
-                borderRadius: 8,
-                borderColor: "#ffffff26",
-                backgroundColor: "#00000033",
-                paddingHorizontal: 12,
-              }}
-            />
-            <Field
-              testID="company-name"
-              hideLabel
-              label={copy("validation.companyName")}
-              placeholder={copy("validation.companyName")}
-              value={name}
-              onChange={(value) => {
-                dirty.current = true;
-                setName(value);
-              }}
-              disabled={action.busy}
-              style={wide ? { flex: 1.4 } : undefined}
-              inputStyle={{
-                height: 44,
-                minHeight: 44,
-                borderRadius: 8,
-                borderColor: "#ffffff26",
-                backgroundColor: "#00000033",
-                paddingHorizontal: 12,
-              }}
-            />
-            <AccentPressable fallback={Pressable}
-              testID="company-submit"
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled:
-                  action.busy || !agreement || !cui.trim() || !name.trim(),
-              }}
-              disabled={
-                action.busy || !agreement || !cui.trim() || !name.trim()
-              }
-              onPress={submit}
-              style={{
-                height: 44,
-                paddingHorizontal: 16,
-                borderRadius: 8,
-                flexDirection: "row",
-                gap: 8,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: colors.accent,
-                opacity:
-                  action.busy || !agreement || !cui.trim() || !name.trim()
-                    ? 0.5
-                    : 1,
-              }}
-            >
-              {action.busy && <ActivityIndicator size="small" color="white" />}
-              <Text style={{ color: "white", fontSize: 14, fontWeight: "600" }}>
-                {copy("validation.verify")}
-              </Text>
-            </AccentPressable>
-          </View>
-          <Pressable
-            testID="company-agreement"
-            accessibilityRole="checkbox"
-            accessibilityLabel={`${copy("validation.agreementPrefix")} ${copy("validation.agreementLink")}`}
-            accessibilityState={{ checked: agreement, disabled: action.busy }}
-            disabled={action.busy}
-            onPress={() => setAgreement(!agreement)}
-            style={{
-              flexDirection: "row",
-              alignItems: "flex-start",
-              gap: 12,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: "#ffffff1a",
-              backgroundColor: "#0000001a",
-              padding: 12,
-            }}
-          >
-            <View
-              style={{
-                width: 16,
-                height: 16,
-                marginTop: 2,
-                borderRadius: 3,
-                borderWidth: 1,
-                borderColor: agreement ? colors.accent : "#ffffff40",
-                backgroundColor: agreement ? colors.accent : "#ffffff08",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              {agreement && <Check size={12} color="white" />}
-            </View>
-            <Text
-              style={{
-                flex: 1,
-                fontSize: 12,
-                lineHeight: 20,
-                color: dColors.muted,
-              }}
-            >
-              {copy("validation.agreementPrefix")}{" "}
-              <Text
-                accessibilityRole="link"
-                onPress={(event) => {
-                  event.stopPropagation();
-                  onAgreement();
-                }}
-                style={{ color: colors.accent, fontWeight: "600" }}
-              >
-                {copy("validation.agreementLink")}
-              </Text>
-              {copy("validation.agreementSuffix")}
-            </Text>
-          </Pressable>
-        </View>
-      )}
-      {action.feedback && (
-        <View style={{ marginTop: 16 }}>{action.feedback}</View>
-      )}
-      {!!notice && (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ marginTop: 16, fontSize: 14, color: colors.accent }}
-        >
-          {notice}
-        </Text>
-      )}
+    </View>;
+
+  return <View testID="company-verification" style={{ gap: 20 }}>
+    <View style={{ gap: 6 }}>
+      <Text accessibilityRole="header" style={e.section}>{copy("validation.companyVerification")}</Text>
+      <Text style={[e.text, { color: c.muted, fontSize: 14 }]}>{copy("validation.companyHint")}</Text>
     </View>
-  );
+    {current?.verificationStatus === "pending" && !retrying ? (
+      <View testID="company-pending" style={{ gap: 14 }}>
+        <Text style={e.strong}>{copy("validation.companyPending")}</Text>
+        <Action testID="company-retry" title={copy("validation.verifyAgain")} secondary onPress={() => {
+          setCui(current.cui);
+          setName(current.companyName);
+          setRetrying(true);
+          setNotice("");
+          action.clear();
+        }} />
+      </View>
+    ) : <>
+      <View style={{ flexDirection: wide ? "row" : "column", gap: 16 }}>
+        <Field testID="company-cui" label={copy("validation.cui")} value={cui}
+          inSheet={inSheet} disabled={action.busy} style={wide ? { flex: 1 } : undefined}
+          onChange={value => { dirty.current = true; setCui(value); }} />
+        <Field testID="company-name" label={copy("validation.companyName")} value={name}
+          inSheet={inSheet} disabled={action.busy} style={wide ? { flex: 1.4 } : undefined}
+          onChange={value => { dirty.current = true; setName(value); }} />
+      </View>
+      <View style={[e.line, { gap: 10, alignItems: "flex-start" }]}>
+        <Pressable testID="company-agreement" accessibilityRole="checkbox"
+          accessibilityLabel={copy("validation.agreementPrefix") + " " + copy("validation.agreementLink")}
+          accessibilityState={{ checked: agreement, disabled: action.busy }} disabled={action.busy}
+          onPress={() => setAgreement(!agreement)} hitSlop={8}
+          style={{ minHeight: 44, minWidth: 32, alignItems: "center", paddingTop: 1 }}>
+          <View style={{ width: 23, height: 23, borderRadius: 12, borderWidth: 1.5, alignItems: "center",
+            justifyContent: "center", borderColor: agreement ? c.pink : c.muted, backgroundColor: agreement ? c.pink : "transparent" }}>
+            {agreement && <Check size={15} color={c.ink} />}
+          </View>
+        </Pressable>
+        <Text style={[e.text, { flex: 1, fontSize: 14, color: c.muted }]}>
+          <Text onPress={action.busy ? undefined : () => setAgreement(!agreement)}>{copy("validation.agreementPrefix")} </Text>
+          <Text accessibilityRole="link" testID="company-read" onPress={action.busy ? undefined : () => onAgreement({ cui, name, agreement, retrying })}
+            style={e.link}>{copy("validation.agreementLink")}</Text>
+          {copy("validation.agreementSuffix")}
+        </Text>
+      </View>
+      <Action testID="company-submit" title={copy("validation.verify")} onPress={submit}
+        disabled={action.busy || !agreement || !cui.trim() || !name.trim()} />
+    </>}
+    {action.feedback}
+    {message}
+  </View>;
 }

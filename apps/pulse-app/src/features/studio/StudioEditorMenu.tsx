@@ -1,12 +1,14 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, FileText, Home, LockKeyhole, Megaphone,
+import { CalendarDays, Check, ChevronLeft, FileText, Home, LockKeyhole, Megaphone,
   MicVocal, Pencil, Settings2, ShieldCheck, Ticket, TicketCheck as Tickets, type LucideIcon } from "lucide-react";
 import { dashboardEventCapabilities, studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
 import type { Event } from "@/core/DataProvider";
 import { adminLink, manageLink, numberText } from "./edition";
 import { eventLabel } from "./StudioWorkspace";
+import { StudioOption, StudioOptions } from "./StudioOptions";
+import { sameEditorValues } from "@packages/app-core/events/editorSections";
 import { EventTool } from "./EventTool";
 import type { EditorProps } from "./StudioEditor";
 import type { Draft, Panel } from "./editorData";
@@ -20,14 +22,14 @@ function changes(previous:Draft, current:Draft, t:(key:string)=>string) {
     items.push({icon:Pencil,title:t("details"),target:"details",subtitle:previous.title !== current.title ? previous.title+" → "+current.title : t("basics")});
   if (["startTime","endTime","city","locationName","latitude","longitude","googlePlaceId"].some(key => previous[key as keyof Draft] !== current[key as keyof Draft]))
     items.push({icon:CalendarDays,title:t("date"),target:"date",subtitle:[current.startTime.replace("T"," "),current.locationName].join(" · ")});
-  if (JSON.stringify(previous.lineup) !== JSON.stringify(current.lineup)) items.push({icon:MicVocal,title:t("lineup"),target:"lineup",subtitle:current.lineup.map(item => item.name).join(", ")});
+  if (!sameEditorValues(previous.lineup, current.lineup)) items.push({icon:MicVocal,title:t("lineup"),target:"lineup",subtitle:current.lineup.map(item => item.name).join(", ")});
   if (previous.ticketingMode !== current.ticketingMode || previous.externalTicketUrl !== current.externalTicketUrl)
     items.push({icon:Tickets,title:t("ticketsAccess"),target:"tickets",subtitle:current.externalTicketUrl || t("internal")});
   if (previous.organizerAbsorbsServiceFee !== current.organizerAbsorbsServiceFee || previous.vatPercentage !== current.vatPercentage)
     items.push({icon:Tickets,title:t("fees"),target:"tickets",value:current.vatPercentage != null ? current.vatPercentage + "%" : "—"});
   for (const ticket of current.ticketTypes) {
     const old = ticket.id && previous.ticketTypes.find(item => ticket.id === item.id);
-    if (!old || JSON.stringify(old) !== JSON.stringify(ticket)) {
+    if (!old || !sameEditorValues(old, ticket)) {
       const differences = [];
       if (old && old.name !== ticket.name) differences.push(old.name + " → " + ticket.name);
       if (old && old.priceRon !== ticket.priceRon) differences.push(old.priceRon + " → " + ticket.priceRon + " RON");
@@ -89,10 +91,10 @@ export function EditorMenu({event, initial, values, busy, error, panel, dirty, l
       </div>
       <section>
         <h2>{t(reviewing ? "changes" : "change")}</h2>
-        <div className={tool.box}>{items.map(({target,title,icon:Icon,subtitle,value},i)=>
-          <button type="button" key={i} className={tool.row} disabled={busy} data-testid={"studio-edit-"+target} onClick={()=>go(target)}>
-            <Icon/><div>{title}{subtitle && <small>{subtitle}</small>}</div>{value && <small>{value}</small>}<ChevronRight/>
-          </button>)}</div>
+        <StudioOptions>{items.map(({target,title,icon,subtitle,value},i) =>
+          <StudioOption key={i} target={() => go(target)} disabled={busy} data-testid={"studio-edit-"+target}
+            icon={icon} label={title} hint={subtitle} value={value} />)}
+        </StudioOptions>
       </section>
       {reviewing && stats.sold != null && stats.sold > 0 ? <div className={s.protected}>
         <ShieldCheck size={20}/><div>{t("sold",{count:stats.sold})}<p>{t("preserved")}</p></div></div> : <p>{t("linked")}</p>}

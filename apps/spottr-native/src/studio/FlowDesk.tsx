@@ -1,5 +1,8 @@
 import { FlowInventory, type InventoryNavigation } from "./FlowInventory";
 import { PlaceMeter } from "./FlowMetrics";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { useRailLock } from "./StudioRail";
+import { DesktopCloakroom } from "./DesktopCloakroom";
 import { DeskOperation } from "./DeskOperation";
 import React, { useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -28,7 +31,7 @@ import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, RoundControl, useFlowText } from "./FlowControls";
 import { StationCover } from "./StationCover";
 
-type Props = { id: string; exit: () => void; staff?: boolean; dock?: React.ReactNode; team?: () => void };
+type Props = { id: string; exit: () => void; initialSetup?: boolean; staff?: boolean; dock?: React.ReactNode; team?: () => void };
 export function FlowDesk(props: Props) {
   const [navigation, change] = useState<InventoryNavigation>({});
   const [locked, setLocked] = useState(false);
@@ -36,12 +39,16 @@ export function FlowDesk(props: Props) {
     if (!locked) props.exit();
   });
   usePreventRemove(locked, () => {});
+  const desktop = useStudioDesktop();
+  useRailLock(desktop && locked);
   return (
     <StudioBackBoundary enabled {...back}>
       <View style={{ flex: 1, backgroundColor: c.bg }}>
         <WardrobeScreen
+          key={props.id}
           embedded
           initialEventId={props.id}
+          initialSetup={props.initialSetup}
           onExit={props.exit}
           onWorkspaceBusyChange={setLocked}
           renderDesk={(args) => <DeskHome {...props} {...args} navigation={navigation} change={change} />}
@@ -217,9 +224,11 @@ function DeskHome(
     WardrobeDeskProps & { navigation: InventoryNavigation; change(value: InventoryNavigation): void },
 ) {
   const { id, exit, staff, start, state, store, event } = props;
+  const redesigned=useStudioDesktop();
+  const [zoneId,chooseZone]=useState("");
   const [job, choose] = useState<"receive" | "pickup">();
   const { t, language } = useFlowText();
-  const { top, inset, pad, wide, desktop } = useFlowLayout();
+  const { top, inset, pad, wide, desktop, width } = useFlowLayout();
   const data = state.overview?.eventId === id ? state.overview : undefined;
   const view = data && wardrobeInitialView(data);
   const zones = data?.zones ?? [],
@@ -230,7 +239,7 @@ function DeskHome(
   const segments = Math.min(25, totals.capacity);
   const geo = zones.length === 1 ? zones[0]?.name : t("wardrobe");
   const reload = () => void store.refresh(true);
-  const empty = !state.loading && !state.events.some((item) => item.id === id);
+  const empty = state.catalogLoaded && !state.loading && !state.events.some((item) => item.id === id);
   // Numbered slots are reliable only if the response covers every occupied slot.
   const single = zones.length === 1 ? zones[0] : undefined;
   const occupied = new Set(
@@ -437,19 +446,25 @@ function DeskHome(
       )}
     </View>
   );
+  const zone=zones.find(z=>z.id===zoneId)??zones[0];
   const title = t(view === "setup" ? "addZone" : "wardrobe");
   return (
-    <View style={{ flex: 1, paddingTop: top, paddingHorizontal: pad }} testID="flow-desk">
-      {job ? (
+    <View style={{ flex: 1, paddingTop: redesigned?Math.max(22,top-12):top, paddingHorizontal: redesigned?Math.max(width*.025,pad):pad }} testID="flow-desk">
+      {redesigned && data && zone && !job && view==="operations" ? <>
+        {!!state.syncError&&<Feedback title={wardrobeError(state.syncError, language==="ro")} retry={reload}/>}
+        <DesktopCloakroom data={data} zone={zone} chooseZone={chooseZone} exit={exit} available={available}
+          list={list} start={start} operation={choose}/>
+      </> : job && (!redesigned || !!state.eventId) ? (
         <DeskOperation
           key={job}
           {...props}
           mode={job}
+          initialZone={redesigned?zone?.id:undefined}
           exit={() => {
             choose(undefined);
             if (state.search || state.cursor) void store.change({ search: "" });
           }}
-          side={
+          side={redesigned ? null :
             <View style={{ gap: 22 }}>
               {summary}
               {inventory}
@@ -459,7 +474,7 @@ function DeskHome(
       ) : (
         <>
           <View style={[s.row, { paddingBottom: 10 }]}>
-            <FlowBack onPress={exit} />
+            {(!redesigned || staff) && <FlowBack onPress={exit} />}
             <View style={{ flex: 1, gap: 3 }}>
               <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
                 {title}
@@ -482,7 +497,7 @@ function DeskHome(
           {!data ? (
             state.error || empty ? (
               <Feedback
-                title={state.error ? wardrobeError(state.error, language === "ro") : t("unavailable")}
+                title={state.error ? wardrobeError(state.error, language === "ro") : t("emptyDesk")}
                 retry={reload}
               />
             ) : (

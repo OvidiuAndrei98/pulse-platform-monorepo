@@ -14,6 +14,18 @@ test("the history defaults use the complete edition and disclose only supported 
   }
 });
 
+test("archive filters use event-local midnight and scope changes retain a real gate", () => {
+  const gateId = "babf85af-64f5-4e8e-bbfa-7ccf0ddd79aa";
+  const groups = studioHistoryGroups("ro", [{ id: gateId, name: "Nord" }], true);
+  assert.deepEqual(groups.map(group => group.key), ["scope", "midnight", "gateId"]);
+  const criteria = studioHistoryCriteria({ gateId, midnight: "after", minutes: "15" });
+  assert.deepEqual(criteria.range, { gateId, midnight: "after" });
+  assert.deepEqual(changeHistoryScope(criteria, "mine").range, criteria.range);
+  assert.equal(studioFilterSelection(groups, criteria.values).length, 2);
+  assert.deepEqual(studioHistoryCriteria({ gateId: "unassigned" }).range, { gateId: "unassigned" });
+  assert.deepEqual(studioHistoryCriteria({ gateId: "unknown", midnight: "unknown" }), studioHistoryCriteria({}));
+});
+
 test("bounded check-ins anchor once, including at a change of clocks, until refresh", () => {
   const end = Date.parse("2026-10-25T01:03:00.015Z");
   const criteria = studioHistoryCriteria({ scope: "mine", minutes: "15" }, end);

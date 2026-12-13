@@ -14,6 +14,7 @@ import s from "./documents.module.css";
 type Props = {
   subtitle?: string;
   testPrefix?: string;
+  searchRef?: React.RefObject<HTMLInputElement | null>;
   query: string;
   placeholder: string;
   groups: StudioFilterGroup[];
@@ -25,12 +26,13 @@ type Props = {
   onCancelPreview?: () => void;
 };
 
-export function FinanceFilters({ query, placeholder, onSearch, groups, values, onApply, count, onPreview, onCancelPreview, subtitle, testPrefix="finance" }: Props) {
+export function FinanceFilters({ query, placeholder, onSearch, groups, values, onApply, count, onPreview, onCancelPreview, subtitle, testPrefix="finance", searchRef }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<StudioFilterValues>();
   const [optionQuery, findOption] = useState("");
   const selected = studioFilterSelection(groups, values);
-  const input = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const input = searchRef ?? field;
   const opener = useRef<HTMLButtonElement>(null);
   const drag = useRef<number | null>(null);
   const close = () => { setDraft(undefined); findOption(""); };

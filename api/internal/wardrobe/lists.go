@@ -9,6 +9,25 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Physical occupancy covers the full event even when the list is filtered or
+// paged. Desk polling and older clients only need the counts.
+func inventoryZones(ctx context.Context, tx pgx.Tx, event string, places bool) ([]json.RawMessage, error) {
+	fields, slots := "", ""
+	if places {
+		fields = `,
+ 'storedNumbers',coalesce(jsonb_agg(s.number ORDER BY s.number) FILTER (WHERE d.status='stored'),'[]'::jsonb),
+ 'reservedNumbers',coalesce(jsonb_agg(s.number ORDER BY s.number) FILTER (WHERE d.status='reserved'),'[]'::jsonb),
+ 'storedItems',coalesce(sum((d.remaining->>'coat')::int+(d.remaining->>'bag')::int+(d.remaining->>'backpack')::int)
+   FILTER (WHERE d.status='stored'),0)`
+		slots = ` LEFT JOIN wardrobe_slots s ON s.id=d.slot_id`
+	}
+	return jsonRows(ctx, tx, `SELECT jsonb_build_object('id',z.id,'name',z.name,'prefix',z.prefix,'kind',z.kind,
+ 'capacity',z.capacity,'enabled',z.enabled,'revision',z.revision,'occupied',count(d.id)`+fields+`)
+ FROM wardrobe_zones z LEFT JOIN wardrobe_deposits d ON d.event_id=z.event_id AND d.zone_id=z.id
+ AND (d.status='stored' OR d.status='reserved' AND d.reserved_until>now())`+slots+`
+ WHERE z.event_id=$1::uuid GROUP BY z.id ORDER BY z.prefix`, event)
+}
+
 type listFilters struct {
 	zone, status, item, activity, outcome string
 	minutes                               int

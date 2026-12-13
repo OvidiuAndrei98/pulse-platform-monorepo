@@ -3,10 +3,12 @@ import { Pressable, View, useWindowDimensions } from "react-native";
 import { getRandomBytes } from "expo-crypto";
 import { ArrowLeft, Plus, CalendarDays, Megaphone } from "lucide-react-native";
 import { Grid, SmallButton, CheckRow, p } from "./managementUi";
+import { DesktopCampaign } from "../studio/DesktopCampaign";
 import { fin, StudioMetrics, StudioTabs } from "./FinancialUi";
 import {
   campaignMetrics,
   campaignPayment,
+  campaignReceipt,
   campaignPeriod,
   filterCampaigns,
   studioCopy,
@@ -54,6 +56,9 @@ export function Promotions({
   initialCreate,
   studioOffer,
   studioReceiptId,
+  desktopReceipt,
+  studioPreview,
+  onReceiptTitle,
   onExitCreate,
   onEditingChange,
   profile,
@@ -65,8 +70,11 @@ export function Promotions({
   events: DashboardEvent[];
   initialEventId?: string;
   initialCreate?: boolean;
-  studioOffer?: Pick<Plan, "placement" | "id">;
+  studioOffer?: Plan;
   studioReceiptId?: string;
+  desktopReceipt?: boolean;
+  studioPreview?(event: DashboardEvent, plan: Plan, date: string): React.ReactNode;
+  onReceiptTitle?(title: string | undefined): void;
   onExitCreate?(): void;
   onEditingChange?(editing: boolean): void;
   profile?: OrganizerProfile;
@@ -77,7 +85,7 @@ export function Promotions({
 }) {
   const { copy, language } = usePreferences(),
     { controller, user } = useAuth("account"),
-    plans = useDashboardQuery<Plan[] | null>("/dashboard/promotions/plans"),
+    plans = useDashboardQuery<Plan[] | null>("/dashboard/promotions/plans", !studioReceiptId),
     campaigns = useDashboardQuery<Campaign[] | null>(
       "/dashboard/promotions",
     ),
@@ -293,16 +301,34 @@ export function Promotions({
   const wide = width >= 640;
   const locale = language === "ro" ? "ro-RO" : "en-GB";
   const selected = campaigns.data?.find((item) => item.id === detailId);
-  const campaign =
-    selected &&
-    selected.status === "pending_payment" &&
-    currentAction === selected.id &&
+  const reconciled =
+    detailId &&
+    currentAction === detailId &&
     action.status &&
     action.status !== "connected" &&
     action.status !== "incomplete"
-      ? { ...selected, status: action.status }
+      ? action.status
+      : undefined;
+  const campaign =
+    selected?.status === "pending_payment" && reconciled
+      ? { ...selected, status: reconciled }
       : selected;
   const filtered = filterCampaigns(campaigns.data ?? [], filter, search);
+  // The return itself says nothing about payment. Use only a matching server
+  // campaign or the validated result for that exact campaign.
+  const payment = campaign ? campaignPayment(campaign) : reconciled && campaignPayment({ status: reconciled });
+  const receiptTitle = action.busy && detailId === currentAction
+    ? copy("promotions.checkingPayment")
+    : payment === "pending"
+      ? copy("promotions.status.pending_payment")
+      : payment === "paid" && detailId === currentAction
+        ? copy("promotions.paymentReceived")
+        : payment && payment !== "paid"
+          ? labels.payment + " · " + labels[payment]
+          : copy("studioFlow.advReceipt");
+  useLayoutEffect(() => {
+    if (detailId) onReceiptTitle?.(desktopReceipt && !campaign ? undefined : receiptTitle);
+  }, [detailId, desktopReceipt, campaign, onReceiptTitle, receiptTitle]);
   const closeCampaign = () => {
     if (action.busy) return;
     if (onExitCreate && (studioOffer || studioReceiptId || (creating && !currentAction))) return onExitCreate();
@@ -310,7 +336,10 @@ export function Promotions({
     setDetailId(undefined);
     setCheckoutMessage(undefined);
   };
-  useStudioBackStep(creating || detailId || action.busy ? closeCampaign : undefined);
+  // Studio already mounted a route for checkout/receipt. Intercept its removal
+  // only during a pending operation, never to pop the same page a second time.
+  const routed = !!onExitCreate && !!(studioOffer || studioReceiptId);
+  useStudioBackStep(action.busy || (!routed && (creating || detailId)) ? closeCampaign : undefined);
   const localHeader = width >= 1024 && !onExitCreate;
   const back = localHeader && (
     <Pressable
@@ -341,27 +370,77 @@ export function Promotions({
         ? { ...metric, label: copy("promotions.clickRate") }
         : metric,
     );
+  const receipt = campaign && campaignReceipt(
+    campaign, locale, key => copy(key),
+    copy("promotions.amount", { amount: campaign.amountRon }),
+  );
+  const actions = campaign && (
+    <>
+      {campaign.status === "pending_payment" &&
+        currentAction !== campaign.id && (
+          <SmallButton
+            title={copy("promotions.checkPayment")}
+            disabled={action.busy}
+            onPress={() =>
+              void action.refresh({
+                flow: "promotion",
+                campaignId: campaign.id,
+              })
+            }
+          />
+        )}
+      {campaign.invoiceDocumentUrl && (
+        <Action
+          secondary
+          title={copy("promotions.openInvoice")}
+          onPress={() => void link.open(campaign.invoiceDocumentUrl!)}
+        />
+      )}
+      {campaign.attentionRequired && (
+        <View style={[p.warning, { borderRadius: 12, gap: 4 }]}>
+          <Text style={[p.tiny, { color: "#fef3c7", fontWeight: "600" }]}>
+            {copy("promotions.invoiceAttentionTitle")}
+          </Text>
+          <Text style={[p.tiny, { color: "#fef3c7" }]}>
+            {copy("promotions.invoiceAttention")}
+          </Text>
+          {(campaign.invoiceRefundedRon ?? 0) > 0 && (
+            <Text style={[p.tiny, { color: "#fef3c7" }]}>
+              {copy("promotions.refundedAmount", {
+                amount: campaign.invoiceRefundedRon ?? 0,
+              })}
+            </Text>
+          )}
+        </View>
+      )}
+    </>
+  );
   if (detailId)
     return (
       <View testID="dashboard-promotions" style={{ gap: 16 }}>
         {back}
-        {action.busy && (
+        {action.busy && (!onReceiptTitle || (desktopReceipt && !returnCampaignId)) && (
           <Text accessibilityLiveRegion="polite" style={fin.muted}>
             {copy("promotions.checkingPayment")}
           </Text>
         )}
-        {!campaign ? (
+        {!campaign || !receipt ? (
           campaigns.isPending ? (
             <Loading />
           ) : (
             loadError
           )
+        ) : desktopReceipt ? (
+          <DesktopCampaign data={receipt} back={closeCampaign}
+            image={events.find(event => event.id === campaign.eventId)?.bannerUrl}>
+            {actions}
+          </DesktopCampaign>
         ) : (
           <>
             <View style={{ gap: 4 }}>
-              <Text style={fin.muted}>
+              {(!onReceiptTitle || campaign.status !== "pending_payment") && <Text style={fin.muted}>
                 {copy("promotions.status." + campaign.status)}
-              </Text>
+              </Text>}
               <Text style={p.title}>{campaign.eventTitle}</Text>
               <Text style={fin.muted}>{campaignPeriod(campaign, locale)}</Text>
             </View>
@@ -374,31 +453,7 @@ export function Promotions({
             )}
 
             <View style={[fin.panel, { paddingVertical: 0 }]}>
-              {[
-                [
-                  copy("promotions.placement"),
-                  copy(
-                    campaign.placement === "feed"
-                      ? "promotions.feedName"
-                      : "promotions.bannerName",
-                  ),
-                ],
-                [
-                  copy("promotions.plan"),
-                  copy("promotions.plans." + campaign.plan + ".name"),
-                ],
-                [
-                  copy("promotions.singlePayment"),
-                  copy("promotions.amount", { amount: campaign.amountRon }),
-                ],
-                [labels.payment, labels[campaignPayment(campaign)]],
-                [
-                  copy("promotions.invoiceStatusLabel"),
-                  campaign.invoiceStatus
-                    ? copy("promotions.invoiceStatus." + campaign.invoiceStatus)
-                    : labels.noInvoice,
-                ],
-              ].map(([label, value], index) => (
+              {receipt.compact.map(([label, value], index) => (
                 <View
                   key={label}
                   style={[
@@ -412,43 +467,7 @@ export function Promotions({
                 </View>
               ))}
             </View>
-            {campaign.status === "pending_payment" &&
-              currentAction !== campaign.id && (
-                <SmallButton
-                  title={copy("promotions.checkPayment")}
-                  disabled={action.busy}
-                  onPress={() =>
-                    void action.refresh({
-                      flow: "promotion",
-                      campaignId: campaign.id,
-                    })
-                  }
-                />
-              )}
-            {campaign.invoiceDocumentUrl && (
-              <Action
-                secondary
-                title={copy("promotions.openInvoice")}
-                onPress={() => void link.open(campaign.invoiceDocumentUrl!)}
-              />
-            )}
-            {campaign.attentionRequired && (
-              <View style={[p.warning, { borderRadius: 12, gap: 4 }]}>
-                <Text style={[p.tiny, { color: "#fef3c7", fontWeight: "600" }]}>
-                  {copy("promotions.invoiceAttentionTitle")}
-                </Text>
-                <Text style={[p.tiny, { color: "#fef3c7" }]}>
-                  {copy("promotions.invoiceAttention")}
-                </Text>
-                {(campaign.invoiceRefundedRon ?? 0) > 0 && (
-                  <Text style={[p.tiny, { color: "#fef3c7" }]}>
-                    {copy("promotions.refundedAmount", {
-                      amount: campaign.invoiceRefundedRon ?? 0,
-                    })}
-                  </Text>
-                )}
-              </View>
-            )}
+            {actions}
           </>
         )}
         {currentAction === detailId &&
@@ -571,12 +590,12 @@ export function Promotions({
           <>
             {studioOffer ? (
               <View style={{ gap: 6 }}>
-                <Text style={p.title}>{requested?.title}</Text>
-                <Text style={fin.label}>
-                  {copy(placement === "home_banner" ? "promotions.bannerName" : "promotions.feedName")} · {copy("promotions.plans." + planId + ".name")}
-                </Text>
+                {studioPreview && requested && plan ? studioPreview(requested, plan, dates.includes(date) ? date : "") : (
+                  <Text style={p.title}>{requested?.title}</Text>
+                )}
                 {!!issue && <Text style={fin.muted}>{copy(issue === "tooShort" ? "promotions.eventTooSoon" : "promotions.ineligible." + issue)}</Text>}
-                {!plan && <Text style={fin.muted}>{copy("promotions.priceChanged")}</Text>}
+                {!checkoutMessage && (!plan || !samePromotionOffer(studioOffer, plans.data)) &&
+                  <Text accessibilityLiveRegion="polite" style={fin.muted}>{copy("promotions.priceChanged")}</Text>}
                 {placement === "home_banner" && !!plan?.reservationSeconds && (
                   <Text style={p.tiny}>{copy("promotions.reservationTime", { minutes: plan.reservationSeconds / 60 })}</Text>
                 )}
@@ -787,7 +806,7 @@ export function Promotions({
             <View style={[p.line, { paddingTop: 20, gap: 16 }]}>
               <View style={{ gap: 4 }}>
                 <Text style={fin.heading}>
-                  03 · {copy("promotions.billing")}
+                  {!studioOffer && "03 · "}{copy("promotions.billing")}
                 </Text>
                 {!profileLoading &&
                   !profileError &&

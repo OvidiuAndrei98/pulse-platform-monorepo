@@ -1,28 +1,33 @@
 "use client";
 import Link from "next/link";
+import { useStudioDesktop } from "@/features/studio/useStudioDesktop";
+import { stripeGuidePath } from "@/features/studio/studioAccountLink";
 import { useEffect, useRef, useState } from "react";
-import { stripeAccess, studioCopy, type StripeAccess } from "@packages/app-core/dashboard/financialStudio";
-import {
-  AlertTriangle,
-  Building2,
-  CreditCard,
-  RefreshCw,
-  Unplug,
-} from "lucide-react";
+import { studioCopy, type StripeAccess } from "@packages/app-core/dashboard/financialStudio";
+import { ArrowUpRight, Building2, ChevronRight, CircleHelp, CreditCard, FileText,
+  Landmark, RefreshCw, Unplug, Wallet, type LucideIcon } from "lucide-react";
+import { studioStripeAccount } from "@packages/app-core/studio/finance";
+import { ApiError } from "@packages/api-client/client";
+import { ORGANIZER_AGREEMENT_VERSION } from "@/features/scanner/useTicketValidation.contracts";
+import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
+import s from "./stripeAccount.module.css";
 import { type OrganizerProfile } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { useTranslation } from "react-i18next";
-import { ModalFrame } from "@/components/ui/ModalFrame";
+import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { toast } from "sonner";
-import { ActionButton as UIActionButton } from "@/components/ui/ActionButton";
-import { ActionLink as UIActionLink } from "@/components/ui/ActionButton";
+import { ActionButton, ActionLink } from "@/components/ui/ActionButton";
 
 export function StripeAccountPanel({
-  onAccessChange,
+  onAccessChange, openDashboard, dashboardBusy, dashboardError,
 }: {
+  openDashboard(): void;
+  dashboardBusy: boolean;
+  dashboardError: string;
   onAccessChange(access: StripeAccess): void;
 }) {
   const { user } = useDataProvider();
+  const desktop = useStudioDesktop();
   const { t, i18n } = useTranslation();
   const labels = studioCopy(i18n.language);
   const request = useRef(0);
@@ -33,18 +38,26 @@ export function StripeAccountPanel({
   const [disconnectLoading, setDisconnectLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const readStatus = async () => {
+    if (!user) throw new Error("SESSION_CHANGED");
+    const current = await user.refreshStripeAccountStatus();
+    if (current.userId !== user.properties.id || (current.verificationStatus === "approved" && !current.isVerified))
+      throw new Error("INVALID_ORGANIZER_PROFILE");
+    return current;
+  };
+
   const loadProfile = async () => {
     if (!user) return;
     const generation = ++request.current;
     setLoading(true);
     setError("");
     try {
-      const current = await user.refreshStripeAccountStatus();
+      const current = await readStatus();
       if (generation === request.current) setProfile(current);
-    } catch {
+    } catch (reason) {
       if (generation === request.current) {
         setProfile(undefined);
-        setError(t("dashboard.paymentsStatusFailed"));
+        if (!(reason instanceof ApiError && reason.status === 404)) setError(t("dashboard.paymentsStatusFailed"));
       }
     } finally {
       if (generation === request.current) setLoading(false);
@@ -56,7 +69,7 @@ export function StripeAccountPanel({
     setStripeLoading(true);
     setError("");
     try {
-      setProfile(await user.refreshStripeAccountStatus());
+      setProfile(await readStatus());
     } catch {
       setError(t("dashboard.paymentsStatusFailed"));
     } finally {
@@ -83,8 +96,9 @@ export function StripeAccountPanel({
     setError("");
     try {
       await user.disconnectStripeAccount();
-      setProfile(await user.getOrganizerProfile());
       setDisconnectOpen(false);
+      setProfile(undefined);
+      await loadProfile();
       toast.success(t("dashboard.stripeDisconnected"));
     } catch {
       toast.error(t("dashboard.stripeDisconnectFailed"));
@@ -99,9 +113,11 @@ export function StripeAccountPanel({
     const stripeAction = url.searchParams.get("stripe");
     if (stripeAction) {
       url.searchParams.delete("stripe");
+      url.searchParams.set("view", "stripe");
       window.history.replaceState(window.history.state, "", url);
     }
-    void loadProfile();
+    const generation = request.current;
+    queueMicrotask(() => { if (generation === request.current) void loadProfile(); });
     if (stripeAction === "refresh") void startStripeOnboarding();
     const onReturn = (event: PageTransitionEvent) => {
       if (event.persisted) {
@@ -116,218 +132,95 @@ export function StripeAccountPanel({
     };
   }, [user]);
 
-  const companyReady = profile?.verificationStatus === "approved";
-  const access = stripeAccess(profile);
-  const stripeReady = access === "ready";
-  const agreementCurrent = profile?.organizerAgreementVersion === "2026-12-13";
-
+  const state = studioStripeAccount(profile, ORGANIZER_AGREEMENT_VERSION);
+  const busy = stripeLoading || disconnectLoading || dashboardBusy;
   useEffect(() => {
-    onAccessChange(access);
-  }, [access, onAccessChange]);
+    onAccessChange(state.access);
+  }, [state.access, onAccessChange]);
+
+  const details = "/studio/account?panel=company";
+  const agreement = desktop ? "/studio/account?panel=agreement" : "/organizers/agreement?returnTo=" + encodeURIComponent("/studio/finance?view=stripe");
+  const actionText = t("studioFlow.stripeAccount.action." + state.action);
+  const actionId = "stripe-" + state.action;
+  const capability = (Icon: LucideIcon, label: string, enabled?: boolean) => (
+    <div className={s.row}>
+      <Icon aria-hidden size={19} /><span>{label}</span>
+      <small className={enabled ? s.enabled : undefined}>{enabled ? labels.enabled : labels.disabled}</small>
+    </div>
+  );
   return (
-    <section data-testid="stripe-account-panel">
-      {loading ? (
-        <div className="divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
-          <div className="flex items-center gap-3 p-5">
-            <div className="h-11 w-11 animate-pulse bg-white/[0.08]" />
-            <div className="flex-1 space-y-2">
-              <div className="h-3 w-28 animate-pulse bg-white/[0.1]" />
-              <div className="h-3 w-48 animate-pulse bg-white/[0.06]" />
+    <section data-testid="stripe-account-panel" className={s.page} aria-busy={loading}>
+      {loading ? <RequestProgress /> : !profile && error ? (
+        <RequestError message={error} onRetry={() => void loadProfile()} />
+      ) : <>
+        <div className={s.summary}>
+          <div className={s.identity}>
+            <span className={s.mark}><Wallet aria-hidden size={24} /></span>
+            <div>
+              <h2>{state.name || t("dashboard.stripePayments")}</h2>
+              <p role="status" className={state.status === "active" ? s.enabled : undefined}>
+                {state.status === "reconnect" ? t("dashboard.reconnectExpress") : t("studioFlow.stripeAccount.status." + state.status)}
+              </p>
+              {state.reconnect && !state.accepted && <p>{t("dashboard.reconnectExpress")}</p>}
             </div>
           </div>
+          {state.action === "company" || state.action === "agreement" ?
+            <ActionLink className={s.action} data-testid={actionId} href={state.action === "company" ? details : agreement}>
+              {state.action === "company" ? <Building2 aria-hidden size={19} /> : <FileText aria-hidden size={19} />}{actionText}
+            </ActionLink> :
+            <ActionButton className={s.action} data-testid={actionId} disabled={busy}
+              onClick={state.action === "open" ? openDashboard : startStripeOnboarding}>
+              <ArrowUpRight aria-hidden size={19} />{actionText}
+            </ActionButton>}
         </div>
-      ) : !profile && error ? (
-        <button
-          type="button"
-          className="min-h-11 text-sm font-semibold text-primary"
-          onClick={() => void loadProfile()}
-        >
-          {labels.refresh}
-        </button>
-      ) : !companyReady ? (
-        <section className="overflow-hidden rounded-xl border border-amber-400/20 bg-amber-400/[0.04]">
-          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-lg bg-amber-400/10 text-amber-300">
-                <Building2 className="h-5 w-5" />
+        <div className={s.groups}>
+          {state.linked && (
+            <section>
+              <div className={s.heading}>
+                <h3>{t("studioFlow.ledger.payments")}</h3>
+                <button type="button" className={s.refresh} data-testid="stripe-refresh" disabled={busy}
+                  onClick={refreshStripeStatus} aria-label={t("studioFlow.stripeAccount.refresh")}>
+                  <RefreshCw aria-hidden size={17} />
+                </button>
               </div>
-              <div>
-                <p className="text-sm font-semibold">
-                  {profile?.verificationStatus === "pending"
-                    ? t("organizerProfile.companyPending")
-                    : profile?.verificationStatus === "rejected"
-                      ? t("organizerProfile.companyRejected")
-                      : t("dashboard.companyMissing")}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {profile?.verificationStatus === "pending"
-                    ? t("dashboard.companyPendingHint")
-                    : profile?.verificationStatus === "rejected"
-                      ? t("dashboard.companyRejectedHint")
-                      : t("dashboard.companyRequired")}
-                </p>
-              </div>
-            </div>
-            <UIActionLink
-              href="/dashboard/company"
-              className="inline-flex min-h-11 items-center justify-center  bg-[var(--ui-action)] px-3 text-xs font-semibold  transition hover:opacity-90"
-            >
-              {t("organizerProfile.configureCompany")}
-            </UIActionLink>
-          </div>
-        </section>
-      ) : (
-        <section className="divide-y divide-white/10 overflow-hidden rounded-[20px] border border-white/10 bg-[#121214]">
-          <div className="flex flex-col gap-4 p-4">
-            <div className="flex items-center gap-3">
-              <div
-                className={`grid h-11 w-11 place-items-center rounded-lg ${stripeReady ? "bg-primary/15 text-primary" : "bg-white/5 text-muted-foreground"}`}
-              >
-                <CreditCard className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold">
-                  {t("dashboard.stripePayments")}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {!companyReady
-                    ? t("dashboard.availableAfterVerification")
-                    : !agreementCurrent
-                      ? t("dashboard.acceptAgreementBeforeStripe")
-                      : stripeReady
-                        ? t("dashboard.paymentsActive")
-                        : t("dashboard.connectStripeToSell")}
-                </p>
-                {profile?.stripeReconnectRequired && <p role="status">{t("dashboard.reconnectExpress")}</p>}
-                {!!profile?.stripeAccountId && (
-                  <div className="mt-2 text-sm text-muted-foreground">
-                    <p>
-                      {labels.charges} ·{" "}
-                      {profile.stripeChargesEnabled
-                        ? labels.enabled
-                        : labels.disabled}
-                    </p>
-                    <p>
-                      {labels.transfers} ·{" "}
-                      {profile.stripePayoutsEnabled
-                        ? labels.enabled
-                        : labels.disabled}
-                    </p>
-                  </div>
-                )}
-                {!stripeReady && (
-                  <Link
-                    href="/organizers/stripe-connect"
-                    className="mt-1 inline-block text-[11px] font-semibold text-primary transition hover:opacity-80"
-                  >
-                    {t("dashboard.stripeExplainer")}
-                  </Link>
-                )}
-              </div>
-            </div>
-            {companyReady && !agreementCurrent && (
-              <Link
-                href="/organizers/agreement?returnTo=/dashboard/finance"
-                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-primary/35 px-3 text-xs font-semibold text-primary transition hover:bg-primary/10"
-              >
-                {t("dashboard.acceptAgreement")}
+              {capability(CreditCard, labels.charges, profile?.stripeChargesEnabled)}
+              {capability(Landmark, labels.transfers, profile?.stripePayoutsEnabled)}
+            </section>
+          )}
+          <section>
+            <div className={s.heading}><h3>{t("studioFlow.stripeAccount.manage")}</h3></div>
+            {state.linked && state.action !== "open" && (
+              <button type="button" className={s.row} disabled={busy} onClick={openDashboard} data-testid="stripe-history">
+                <ArrowUpRight aria-hidden size={19} /><span>{t("studioFlow.ledger.external")}</span>
+              </button>
+            )}
+            <Link href={stripeGuidePath} data-testid="stripe-info" className={s.row}>
+              <CircleHelp aria-hidden size={19} /><span>{t("dashboard.stripeExplainer")}</span><ChevronRight aria-hidden size={16} />
+            </Link>
+            {state.linked ? (
+              <button type="button" data-testid="stripe-disconnect" className={s.row} disabled={busy}
+                aria-haspopup="dialog" onClick={() => setDisconnectOpen(true)}>
+                <Unplug aria-hidden size={19} /><span>{t("studioFlow.stripeAccount.disconnect")}</span>
+              </button>
+            ) : state.verified && (
+              <Link href={details} data-testid="stripe-details" className={s.row}>
+                <Building2 aria-hidden size={19} /><span>{t("studioFlow.profileSettings.company")}</span><ChevronRight aria-hidden size={16} />
               </Link>
             )}
-            {companyReady &&
-              (agreementCurrent || Boolean(profile?.stripeAccountId)) && (
-                <div className="flex flex-wrap gap-2">
-                  {profile?.stripeAccountId && (
-                    <button
-                      type="button"
-                      onClick={refreshStripeStatus}
-                      disabled={stripeLoading}
-                      aria-label={t("dashboard.refreshStripe")}
-                      className="grid h-11 w-11 place-items-center rounded-lg border border-white/15 transition hover:bg-white/5 disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={`h-4 w-4 ${stripeLoading ? "animate-spin" : ""}`}
-                      />
-                    </button>
-                  )}
-                  {agreementCurrent && !stripeReady && !profile?.stripeReconnectRequired && (
-                    <UIActionButton
-                      type="button"
-                      onClick={startStripeOnboarding}
-                      disabled={stripeLoading}
-                      className="inline-flex min-h-11 items-center gap-2 px-3 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
-                    >
-                      <CreditCard className="h-4 w-4" />
-                      {profile?.stripeAccountId
-                        ? t("dashboard.continueStripe")
-                        : t("dashboard.connectStripe")}
-                    </UIActionButton>
-                  )}
-                  {profile?.stripeAccountId && (
-                    <button
-                      type="button"
-                      onClick={() => setDisconnectOpen(true)}
-                      disabled={stripeLoading}
-                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-red-500/30 px-3 text-xs font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"
-                    >
-                      <Unplug className="h-4 w-4" />
-                      {t("dashboard.disconnectStripe")}
-                    </button>
-                  )}
-                </div>
-              )}
-          </div>
-        </section>
-      )}
-
-      {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+          </section>
+        </div>
+        {(error || dashboardError) && <p role="alert">{error || dashboardError}</p>}
+      </>}
       {disconnectOpen && (
-        <ModalFrame
-          open
-          onClose={() => setDisconnectOpen(false)}
-          dismissible={!disconnectLoading}
-          label={t("dashboard.disconnectStripeTitle")}
-        >
-          <div className="p-5 sm:p-6">
-            <div className="flex items-start gap-3">
-              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-red-500/10 text-red-300">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div>
-                <h2
-                  id="disconnect-stripe-title"
-                  className="text-lg font-semibold"
-                >
-                  {t("dashboard.disconnectStripeTitle")}
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                  {t("dashboard.disconnectStripeHint")}
-                </p>
-              </div>
-            </div>
-            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                data-dialog-initial-focus
-                onClick={() => setDisconnectOpen(false)}
-                disabled={disconnectLoading}
-                className="h-10 rounded-lg border border-white/15 px-4 text-sm font-semibold transition hover:bg-white/5 disabled:opacity-50"
-              >
-                {t("common.cancel")}
-              </button>
-              <button
-                type="button"
-                onClick={disconnectStripe}
-                disabled={disconnectLoading}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
-              >
-                {disconnectLoading ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Unplug className="h-4 w-4" />
-                )}
-                {t("dashboard.confirmDisconnectStripe")}
-              </button>
-            </div>
+        <ModalFrame open sheet onClose={() => setDisconnectOpen(false)}
+          dismissible={!disconnectLoading} label={t("dashboard.disconnectStripeTitle")}>
+          <ModalHeader title={t("dashboard.disconnectStripeTitle")}
+            onClose={() => setDisconnectOpen(false)} disabled={disconnectLoading} />
+          <div className={s.confirm}>
+            <p>{t("dashboard.disconnectStripeHint")}</p>
+            <ActionButton disabled={disconnectLoading} tone="danger" data-testid="stripe-confirm-disconnect" onClick={disconnectStripe}>
+              <Unplug aria-hidden size={18} />{t("dashboard.confirmDisconnectStripe")}
+            </ActionButton>
           </div>
         </ModalFrame>
       )}

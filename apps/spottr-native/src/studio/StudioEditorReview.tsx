@@ -3,74 +3,98 @@ import { View } from "react-native";
 import { CalendarDays, LockKeyhole, Mic2, Pencil, ShieldCheck, Ticket, Tickets } from "lucide-react-native";
 import { dashboardEventCapabilities, studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
 import type { DashboardEvent, EventDraft } from "../dashboard/data";
+import { sameEditorValues } from "@packages/app-core/events/editorSections";
+import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
+import { profilePanel } from "../profile/settingsStyles";
 import { Text } from "../ui/Text";
 import { displayDate, e, EditorCard, EditorPoster, summary, useEditorText } from "./StudioEditorControls";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
-import { editorDraft } from "./editorDraft";
+import { artistCount } from "./editorDraft";
 
 type Props = {
-  event: DashboardEvent; draft: EventDraft; locked: boolean; review: boolean;
+  event: DashboardEvent; initial: EventDraft; draft: EventDraft; locked: boolean; review: boolean;
+  cover?: React.ReactNode;
   go(step: number, panel?: "lineup" | number): void;
 };
 
-export function StudioEditorReview({ event, draft, locked, review, go }: Props) {
+export function StudioEditorReview({ event, initial, draft, locked, review, go, cover }: Props) {
   const { t, copy, language } = useEditorText();
   const { wide, desktop } = useFlowLayout();
-  const original = editorDraft(event);
   const metrics = studioEventMetrics(event);
-  if (locked) return <View style={[e.box, { marginTop: 25, padding: 22, minHeight: 294, alignItems: "center", gap: 25, justifyContent: "center" }]}>
+  if (locked) return <View style={[e.box, { marginTop: 26, padding: 22, minHeight: 294, alignItems: "center", gap: 25, justifyContent: "center" }]}>
     <View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: "#322C29", alignItems: "center", justifyContent: "center" }}>
       <LockKeyhole color="#FFBF77" size={32} />
     </View>
-    <Text style={e.title}>{t("paused")}</Text>
-    <Text style={[e.label, { textAlign: "center" }]}>{event.status === "cancel_pending" ? t("locked") :
+    <Text style={[e.title, { fontSize: 23, lineHeight: 29, textAlign: "center" }]}>{t("paused")}</Text>
+    <Text style={[e.label, { textAlign: "center", fontSize: 14, lineHeight: 19 }]}>{event.status === "cancel_pending" ? t("locked") :
       ["refunding", "cancelled"].includes(event.status) ? copy("eventCancellation.locked") : t("finished")}</Text>
   </View>;
-  const date = displayDate(draft.startTime, language);
+  const date = displayDate(draft.startTime, language, false);
+  const end = displayDate(draft.endTime, language, false);
+  const range = date && end && date !== end ?
+    (draft.startTime.slice(0, 7) === draft.endTime.slice(0, 7) ? date.split(" ")[0] : date) + " – " + end : date;
   const caption = summary(draft.locationName, date, draft.startTime.slice(11));
-  const joined = { icon: Pencil, color: c.pink, flat: true, style: { minHeight: desktop ? 87 : wide ? 73 : 77, borderBottomWidth: 1, borderColor: c.line } };
   const total = (value: EventDraft) => value.ticketTypes?.reduce((sum, type) => sum + type.capacity, 0) ?? 0;
   const diff = (from: string | number, to: string | number) => from + " → " + to;
-  const rows = [
+  const sections = [
     { key: 0, label: t("details"), icon: Pencil, hint: t("basics"), fields: ["title", "category", "description", "vibe", "bannerUrl"] },
-    { key: 1, label: t("date"), icon: CalendarDays, hint: summary(date, draft.locationName), fields: ["startTime", "endTime", "locationName", "city", "googlePlaceId", "latitude", "longitude"] },
-    { key: 0, label: t("lineup"), icon: Mic2, hint: copy("eventEditor.artistCount", { count: draft.lineup?.length ?? 0 }), fields: ["lineup"] },
+    { key: 1, label: t("date"), icon: CalendarDays, hint: summary(range, draft.locationName), fields: ["startTime", "endTime", "locationName", "city", "googlePlaceId", "latitude", "longitude"] },
+    { key: 0, label: t("lineup"), icon: Mic2, hint: artistCount(language, draft.lineup?.length ?? 0), fields: ["lineup"] },
     { key: 2, label: t("ticketsAccess"), icon: Tickets, hint: metrics.capacity ?
       (metrics.sold ?? "—") + " / " + metrics.capacity : t("tickets"), fields: ["externalTicketUrl", "vatPercentage", "organizerAbsorbsServiceFee"] },
-  ];
-  return <View style={{ gap: review ? 30 : 15 }}>
-    <EditorPoster title={draft.title} caption={caption} size={desktop ? 58 : wide ? 52 : 48} height={desktop ? 218 : wide ? 177 : 193}
-      uri={draft.bannerUrl}>
+  ] as const;
+  const rows: (React.ComponentProps<typeof ProfileSettingsRow> & { id: string })[] = [];
+  sections.forEach(({ key, label, icon, hint, fields }, index) => {
+    const changes = fields.filter(field => !sameEditorValues(initial[field], draft[field]));
+    if (review && !changes.length) return;
+    const caption = review && index === 0 ? summary(...changes.map(field => field === "bannerUrl" ?
+      copy("eventEditor.poster") : String(draft[field]))) : hint;
+    rows.push({
+      id: fields[0], icon, title: label, testID: "flow-edit-" + index,
+      ...(index < 2 ? { hint: caption } : { value: caption }),
+      onPress: () => go(key, index === 2 ? "lineup" : undefined),
+    });
+  });
+  if (review) {
+    draft.ticketTypes?.forEach((row, i) => {
+      const before = row.id ? initial.ticketTypes?.find(item => item.id === row.id) : undefined;
+      if (sameEditorValues(row, before)) return;
+      const value = before ? [
+        before.capacity !== row.capacity && diff(before.capacity, row.capacity),
+        before.priceRon !== row.priceRon && diff(before.priceRon, row.priceRon) + " RON",
+        before.startSales !== row.startSales && row.startSales.replace("T", " "),
+        before.endSales !== row.endSales && row.endSales.replace("T", " "),
+      ].filter(Boolean).join(" · ") : "+ " + row.capacity;
+      rows.push({ id: "ticket-" + (row.id ?? i), icon: Ticket, title: row.name, value, onPress: () => go(2, i) });
+    });
+    for (const item of initial.ticketTypes ?? []) {
+      if (item.id && draft.removedTicketTypeIds?.includes(item.id)) {
+        rows.push({ id: "removed-" + item.id, icon: Ticket, title: item.name, value: "− " + item.capacity });
+      }
+    }
+    const before = total(initial);
+    const after = total(draft);
+    if (before !== after) rows.push({ id: "capacity", icon: Tickets, title: t("capacity"), value: diff(before, after) });
+  }
+  return <View>
+    <EditorPoster title={draft.title} caption={caption} size={desktop ? 58 : wide ? 54 : 49}
+      height={review ? desktop ? 209 : wide ? 174 : 186 : desktop ? 222 : wide ? 184 : 197}
+      uri={draft.bannerUrl} cover={cover}>
       {!review && dashboardEventCapabilities(event, Date.now()).live &&
-        <Text style={[e.strong, { padding: 8, borderRadius: 18, backgroundColor: "#08080CDC" }]}>{copy("studioFlow.live")}</Text>}
+        <View style={[e.line, { gap: 7, minHeight: 29, paddingHorizontal: 13, borderRadius: 18, borderWidth: 1, borderColor: c.line, backgroundColor: "#08080CC9" }]}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: "#FF3663" }} />
+          <Text style={[e.strong, { fontSize: 11.5, lineHeight: 15, letterSpacing: -.17 }]}>{copy("studioFlow.live")}</Text>
+        </View>}
     </EditorPoster>
-    <Text style={[e.section, { marginTop: 12 }]}>{t(review ? "changes" : "change")}</Text>
-    <View style={[e.box, { overflow: "hidden" }]}>
-      {rows.map(({ key, label, icon, hint, fields }, i) => {
-        const changes = fields.filter(field =>
-          JSON.stringify(original[field as keyof EventDraft]) !== JSON.stringify(draft[field as keyof EventDraft]));
-        if (review && !changes.length) return null;
-        const content = review && i === 0 ? summary(...changes.map(field => field === "bannerUrl" ?
-          copy("eventEditor.poster") : String(draft[field as keyof EventDraft]))) : hint;
-        return <EditorCard key={label} {...joined} label={label} icon={icon} id={"flow-edit-" + i}
-          hint={i < 2 ? content : undefined} value={i >= 2 ? content : undefined} onPress={() => go(key, i === 2 ? "lineup" : undefined)} />;
-      })}
-      {review && draft.ticketTypes?.map((row, i) => {
-        const before = original.ticketTypes?.find(item => item.id === row.id);
-        if (JSON.stringify(row) === JSON.stringify(before)) return null;
-        const value = before ? [before.capacity !== row.capacity && diff(before.capacity, row.capacity),
-          before.priceRon !== row.priceRon && diff(before.priceRon, row.priceRon) + " RON",
-          before.startSales !== row.startSales && row.startSales.replace("T", " "), before.endSales !== row.endSales && row.endSales.replace("T", " ")]
-          .filter(Boolean).join(" · ") : "+ " + row.capacity;
-        return <EditorCard {...joined} key={row.id ?? i} icon={Ticket} label={row.name} value={value}
-          onPress={() => go(2, i)} />;
-      })}
-      {review && original.ticketTypes?.filter(item => item.id && draft.removedTicketTypeIds?.includes(item.id)).map(item =>
-        <EditorCard {...joined} key={item.id} icon={Ticket} label={item.name} value={"− " + item.capacity} />)}
-      {review && total(draft) !== total(original) &&
-        <EditorCard {...joined} icon={Tickets} label={t("capacity")} value={diff(total(original), total(draft))} />}
+    <Text style={[e.section, { marginTop: wide ? 20 : review ? 33 : 28, marginBottom: wide ? 15 : review ? 23 : 24,
+      fontSize: wide ? 22 : 19, lineHeight: wide ? 28 : 24 }]}>{t(review ? "changes" : "change")}</Text>
+    <View style={profilePanel}>
+      {rows.map(({ id, ...row }, index) =>
+        <ProfileSettingsRow key={id} {...row} tileColor={c.pink} separator={index > 0} trailing={row.onPress ? undefined : false} />)}
     </View>
     {review && metrics.sold != null ? <EditorCard color={c.green} icon={ShieldCheck} label={t("sold", { count: metrics.sold })}
-      hint={t("preserved")} style={{ minHeight: 112, backgroundColor: "#13221F" }} /> : <Text style={e.label}>{t("linked")}</Text>}
+      hint={t("preserved")} style={{ marginTop: wide ? 28 : 37, paddingTop: 16, alignItems: "flex-start",
+        minHeight: desktop ? 139 : wide ? 116 : 124, backgroundColor: "#12201E" }} /> :
+      <Text style={[e.label, { marginTop: 15, fontSize: 13.5 }]}>{t("linked")}</Text>}
   </View>;
 }

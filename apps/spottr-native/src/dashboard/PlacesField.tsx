@@ -1,64 +1,87 @@
-import { FormInput as TextInput } from '../ui/FormInput';
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, Platform, Pressable, View, type TextStyle } from "react-native";
+import { Keyboard, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { MapPin } from "lucide-react-native";
-import { randomUUID } from "expo-crypto";
+import { getRandomValues } from "expo-crypto";
+import {
+  createPlaceSearch, initialPlaceState, placeSession, venueAddress, venueMessage, type Venue,
+} from "@packages/app-core/events/places";
 import { accountApi, useAuth } from "../auth/AuthProvider";
-import { usePreferences } from "../usePreferences";
+import { StudioSearch } from "../studio/StudioFilters";
+import { StudioPickerTrigger } from "../studio/StudioPicker";
+import { e } from "../studio/editorStyles";
+import { flowColors as c } from "../studio/flowTheme";
+import { AppModal } from "../ui/AppModal";
 import { Text } from "../ui/Text";
-import { colors } from "../ui/theme";
-import { s, dColors } from "./common";
-import { e } from "./EditorControls";
-import { createPlacesApi, createPlaceSearch, type PlaceSearchState, type Venue } from "./places";
+import { usePreferences } from "../usePreferences";
+import { createPlacesApi } from "./places";
 
-const initial: PlaceSearchState = { query: "", predictions: [], loading: false, selecting: false, error: false, searched: false };
-export function PlacesField({ value, onChange, onSelect, disabled = false, error, inputRef }: {
-  inputRef?: React.Ref<import("react-native").TextInputInstance>;
-  value: string;
-  onChange: (value: string) => void;
-  onSelect: (place: Venue) => void;
-  disabled?: boolean;
-  error?: string;
-}) {
-  const { copy, language } = usePreferences(), { user } = useAuth('account');
-  const [state, setState] = useState(initial);
-  const [focused, setFocused] = useState(false);
-  const selected = useRef(onSelect); selected.current = onSelect;
-  const search = useRef<ReturnType<typeof createPlaceSearch> | null>(null);
-  useEffect(() => {
-    setState(initial);
-    if (!disabled) search.current = createPlaceSearch({ api: createPlacesApi(accountApi), nonce: randomUUID, language,
-      onState: setState, onSelect: place => { Keyboard.dismiss(); selected.current(place); } });
-    return () => { search.current?.dispose(); search.current = null; };
-  }, [disabled, language, user?.id]);
-  const active = state.loading || state.selecting;
-  return <View style={{ gap: 7 }}>
-    <Text style={s.label}>{copy("eventForm.venue")}</Text>
-    <View style={[e.input, s.row, { gap: 8 }, focused && { borderColor: "#ff004499" }, (error || state.error) && { borderColor: colors.danger }, disabled && { opacity: 0.5 }]}>
-      <MapPin size={16} color={colors.accent} />
-      <TextInput ref={inputRef} variant="bare" testID="event-venue-input" accessibilityLabel={copy("eventForm.venue")} editable={!disabled}
-        value={value} maxLength={120} autoCorrect={false} placeholder={copy("common.locationSearchPlaceholder")}
-        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        placeholderTextColor={dColors.muted} style={[e.text, { flex: 1, padding: 0, minHeight: 20, borderWidth: 0, backgroundColor: "transparent", ...Platform.select({ web: { outlineWidth: 0, outlineStyle: "none" } as unknown as TextStyle, default: {} }) }]}
-        onChangeText={value => { onChange(value); search.current?.change(value); }} />
-      {active && <ActivityIndicator size="small" color={colors.accent} accessibilityLabel={copy("common.loading")} />}
-    </View>
-    {state.predictions.length > 0 && <View testID="event-venue-results" style={{ backgroundColor: "#111111", borderRadius: 16, overflow: "hidden", borderWidth: 1, borderColor: colors.line }}>
-      {state.predictions.map(prediction => <Pressable key={prediction.placeId} testID={`event-venue-${prediction.placeId}`} accessibilityRole="button"
-        disabled={state.selecting} onPress={() => void search.current?.select(prediction)}
-        style={({ pressed }) => ({ padding: 14, gap: 5, opacity: state.selecting ? 0.5 : 1, backgroundColor: pressed ? "#ffffff0d" : "transparent" })}>
-        <Text style={s.text}>{prediction.name}</Text>
-        <Text style={[s.muted, { fontSize: 12 }]}>{prediction.description}</Text>
-      </Pressable>)}
-      <Text accessibilityLabel="Google Maps" style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, alignSelf: "flex-end", color: "#ffffff", fontSize: 12, fontWeight: "400" }}>Google Maps</Text>
-    </View>}
-    {!active && state.searched && !state.error && !state.predictions.length && <Text accessibilityLiveRegion="polite" style={s.muted}>
-      {language === "ro" ? "Nu am găsit locații. Încearcă un alt nume." : "No locations found. Try another name."}
-    </Text>}
-    {state.error && <View style={{ gap: 8 }}>
-      <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: 12 }}>{copy("feedback.loadFailed")}</Text>
-      <Pressable accessibilityRole="button" onPress={() => search.current?.retry()}><Text style={{ color: colors.accent }}>{copy("common.retry")}</Text></Pressable>
-    </View>}
-    {!!error && <Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: 12 }}>{error}</Text>}
-  </View>;
+type Props = { value: string; error?: string; onSelect(venue: Venue): void };
+
+export function PlacesField({ value, error, onSelect }: Props) {
+  const { copy, language } = usePreferences("copy");
+  const { user } = useAuth("account");
+  const [open, show] = useState(false);
+  const title = copy("eventForm.venue");
+  const close = () => { Keyboard.dismiss(); show(false); };
+  return <>
+    <StudioPickerTrigger testID="event-venue-trigger" label={title} value={value}
+      placeholder={copy("studioFlow.editor.chooseVenue")} open={open} onPress={() => show(true)} error={error} />
+    {open && <VenueSearch key={user?.id + ":" + language} onClose={close}
+      onSelect={venue => { onSelect(venue); close(); }} />}
+  </>;
 }
+
+// Keep the session above AppModal, which swaps between sheet and dialog on rotation.
+function VenueSearch({ onSelect, onClose }: Pick<Props, "onSelect"> & { onClose(): void }) {
+  const { copy, language } = usePreferences("copy");
+  const { width } = useWindowDimensions();
+  const [state, setState] = useState(initialPlaceState);
+  const search = useRef<ReturnType<typeof createPlaceSearch> | null>(null);
+  const selected = useRef(onSelect);
+  useEffect(() => { selected.current = onSelect; }, [onSelect]);
+  useEffect(() => {
+    const session = createPlaceSearch({
+      api: createPlacesApi(accountApi), nonce: () => placeSession(getRandomValues(new Uint8Array(16))), language,
+      onState: setState, onSelect: place => selected.current(place),
+    });
+    search.current = session;
+    return () => { session.dispose(); search.current = null; };
+  }, [language]);
+
+  const message = venueMessage(state);
+  return <AppModal presentation="sheet" title={copy("eventForm.venue")} open onClose={onClose}>
+    <View style={s.body}>
+    <StudioSearch testID="event-venue-input" autoFocus inSheet={width < 700}
+      placeholder={copy("common.locationSearchPlaceholder")} query={state.query}
+      onQueryChange={value => search.current?.change(value)} />
+    {message && <Text testID={message.endsWith(".venueEmpty") ? "event-venue-empty" : undefined}
+      accessibilityLiveRegion="polite" style={[e.label, s.message, state.error && e.error]}>{copy(message)}</Text>}
+    {state.error && <Pressable testID="event-venue-retry" accessibilityRole="button"
+      onPress={() => search.current?.retry()} style={s.retry}><Text style={e.link}>{copy("common.retry")}</Text></Pressable>}
+    {!!state.predictions.length && <View testID="event-venue-results">
+      {state.predictions.map(item => {
+        const address = venueAddress(item);
+        return <Pressable key={item.placeId} testID={"event-venue-" + item.placeId} accessibilityRole="button"
+          disabled={state.selecting} onPress={() => void search.current?.select(item)}
+          style={({ pressed }) => [s.result, pressed && { opacity: .7 }]}>
+          <MapPin size={18} color={c.muted} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={e.strong}>{item.name}</Text>
+            {!!address && <Text style={e.label}>{address}</Text>}
+          </View>
+        </Pressable>;
+      })}
+      <Text style={[e.label, s.attribution]}>Google Maps</Text>
+    </View>}
+    </View>
+  </AppModal>;
+}
+
+const s = StyleSheet.create({
+  body: { gap: 8, minHeight: 208 },
+  message: { paddingHorizontal: 4, paddingTop: 10, fontSize: 14, lineHeight: 20 },
+  retry: { minHeight: 44, justifyContent: "center", paddingHorizontal: 4 },
+  result: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 13, paddingHorizontal: 4,
+    minHeight: 54, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
+  attribution: { alignSelf: "flex-end", marginTop: 12 },
+});

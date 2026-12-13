@@ -1,7 +1,9 @@
 import { openAccountPage } from '../navigation/accountNavigation';
 import { AccentPressable } from '../ui/AccentPressable';
 import { GlassPressable } from '../ui/GlassPressable';
-import { SavedEventRows, profilePanel } from '../profile/SavedEventRows';
+import { ProfileSettingsRow as Row } from "../profile/ProfileSettingsRow";
+import { profilePanel, settingsStyles } from "../profile/settingsStyles";
+import { SavedEventRows } from '../profile/SavedEventRows';
 import { SPOTTR_SUPPORT_EMAIL } from '@packages/app-core/legal/publicLegalDocuments';
 import { uploadProfileAvatar } from "../profile/avatar";
 import { DeleteAccountSheet } from "../profile/DeleteAccountSheet";
@@ -20,14 +22,12 @@ import { MotionPressable as Pressable } from "../ui/MotionPressable";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
-import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
 import {
   Bookmark,
   Camera,
   Check,
   CircleAlert,
-  ChevronRight,
   CircleHelp,
   FileText,
   Globe2,
@@ -43,7 +43,6 @@ import {
   UserRound,
   ShieldCheck,
   UsersRound,
-  type LucideIcon,
 } from "lucide-react-native";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
@@ -53,7 +52,7 @@ import {
 } from "../profile/PreferencesSheet";
 import { QuickConnectSheet } from "../profile/QuickConnectSheet";
 import { WardrobeCard } from "../wardrobe/WardrobeScreen";
-import { ProfileDisclosure, PROFILE_DISCLOSURE_MOTION } from "../profile/ProfileDisclosure";
+import { ProfileDisclosure } from "../profile/ProfileDisclosure";
 import { ProfileEmptyState } from '../profile/ProfileEmptyState';
 import { ProfileDetailsEditor } from '../profile/ProfileDetailsEditor';
 import { FormScrollView } from '../ui/KeyboardForms';
@@ -487,6 +486,7 @@ export function ProfileScreen() {
             {nativeCrashReporting && <CrashReportingSetting reporting={nativeCrashReporting} ro={language === 'ro'} />}
           </View>
         </View>
+        {__DEV__ && React.createElement(require("../dev/TouchSetting").TouchSetting)}
         {supportError && <AuthMessage text={copy("feedback.actionFailed")} />}
         <NativePressable testID="profile-logout"
           accessibilityRole="button"
@@ -560,78 +560,6 @@ function CrashReportingSetting({ reporting, ro }: { reporting: NonNullable<typeo
   </>;
 }
 
-function Row({
-  icon: Icon,
-  tileColor,
-  value,
-  title,
-  hint,
-  onPress,
-  trailing,
-  disabled,
-  danger,
-  expanded,
-  separator,
-  testID,
-}: {
-  icon: LucideIcon;
-  tileColor?: string;
-  value?: string;
-  title: string;
-  hint?: string;
-  onPress?: () => void;
-  trailing?: React.ReactNode;
-  disabled?: boolean;
-  danger?: boolean;
-  expanded?: boolean;
-  separator?: boolean;
-  testID?: string;
-}) {
-  const rotation = useSharedValue(0);
-  useEffect(() => {
-    rotation.value = withTiming(expanded ? 90 : 0, PROFILE_DISCLOSURE_MOTION);
-    return () => cancelAnimation(rotation);
-  }, [expanded, rotation]);
-  const chevronMotion = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
-  const foreground = danger ? "#f87171" : colors.text;
-  const content = (
-    <>
-      <View style={tileColor ? s.settingsTile : s.rowIcon}>
-        <Icon size={tileColor ? 20 : 19} color={tileColor ?? (danger || expanded ? foreground : colors.muted)} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text
-          style={[tileColor ? s.settingsLabel : s.rowLabel, { color: foreground }]}
-        >
-          {title}
-        </Text>
-        {hint && <Text style={s.hint}>{hint}</Text>}
-      </View>
-      {value && <Text style={s.settingsValue}>{value}</Text>}
-      {trailing ?? <Animated.View style={chevronMotion}><ChevronRight size={16} color={expanded ? colors.accent : colors.muted} /></Animated.View>}
-    </>
-  );
-  return (
-    <View>
-      {separator && <View style={s.separator} />}
-      {onPress ? (
-        <NativePressable
-          testID={testID}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !!disabled, ...(expanded === undefined ? {} : { expanded }) }}
-          aria-expanded={expanded}
-          onPress={onPress}
-          disabled={disabled}
-          style={({ pressed }) => [s.row, tileColor && s.settingsRow, expanded && s.settingsSelected, pressed && s.settingsPressed, disabled && s.settingsDisabled]}
-        >
-          {content}
-        </NativePressable>
-      ) : (
-        <View style={[s.row, tileColor && s.settingsRow]}>{content}</View>
-      )}
-    </View>
-  );
-}
 const s = StyleSheet.create({
   avatar: {
     width: 80,
@@ -673,31 +601,11 @@ const s = StyleSheet.create({
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   seeAll: { alignSelf: 'stretch', justifyContent: 'center', flexShrink: 0 },
   more: { color: colors.accent, fontSize: 12, fontWeight: '600' },
-  hint: { fontSize: 12, lineHeight: 18, color: colors.muted, marginTop: 3 },
+  hint: settingsStyles.hint,
   panel: profilePanel,
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: "#38383a", marginLeft: 54, marginRight: 14 },
-  settingsRow: { minHeight: 50, paddingVertical: 9, paddingHorizontal: 14 },
-  settingsSelected: { backgroundColor: "#252527" },
-  settingsPressed: { backgroundColor: "#303032" },
-  settingsDisabled: { opacity: 0.5 },
-  settingsTile: { width: 28, height: 28, flexShrink: 0, borderRadius: 8, borderCurve: "continuous", backgroundColor: "#121214", alignItems: "center", justifyContent: "center" },
-  settingsLabel: { fontSize: 16, lineHeight: 22, fontWeight: "500" },
-  settingsValue: { maxWidth: "44%", color: colors.muted, fontSize: 15, textAlign: "right" },
-  rowLabel: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    minHeight: 60,
-  },
-  rowIcon: {
-    width: 20,
-    height: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  settingsSelected: settingsStyles.settingsSelected,
+  settingsPressed: settingsStyles.settingsPressed,
+  settingsDisabled: settingsStyles.settingsDisabled,
   quickConnect: {
     width: 44,
     height: 44,

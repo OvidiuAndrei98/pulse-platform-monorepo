@@ -1,5 +1,5 @@
 import type { FieldPath } from "react-hook-form";
-import { venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
+import { orderedPerformers, venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
 import { basicsFields, scheduleFields } from "@packages/app-core/events/editorSections";
 import { eventFormSchema, eventSubmission, getDefaultValues, type EventFormValues } from "@/app/dashboard/components/EventsForm";
 import type { Event, UpdateEventPayload } from "@/core/DataProvider";
@@ -39,6 +39,7 @@ export function editorValidation(values: Draft, original?: Event) {
   }
   const normalized = {
     ...values,
+    lineup:orderedPerformers(values.lineup,values.startTime),
     title:values.title.trim(), description:values.description.trim(), locationName:values.locationName.trim(),
     externalTicketUrl:values.externalTicketUrl.trim(),
     startTime:resolve("startTime",values.startTime,original?.startTime),

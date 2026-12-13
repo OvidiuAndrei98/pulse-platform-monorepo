@@ -786,7 +786,7 @@ func (h *Handler) HandleQuickValidateTicket(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	response, statusCode, message := h.validateTicketForEvent(ctx, eventID, req.ValidationHash, pgtype.UUID{}, accessID)
-	h.recordOnlineRejection(ctx, eventID, response.Status, statusCode)
+	h.recordOnlineRejection(ctx, eventID, accessID, response.Status, statusCode)
 	if message != "" {
 		respondValidationError(w, response.Status, statusCode, message)
 		return
@@ -1160,14 +1160,14 @@ func (h *Handler) HandleSyncOfflineScans(w http.ResponseWriter, r *http.Request)
 
 // Only completed, authorized admission attempts contribute. A telemetry
 // failure cannot change the gate decision. Never log a submitted code.
-func (h *Handler) recordOnlineRejection(ctx context.Context, eventID pgtype.UUID, verdict string, status int) {
+func (h *Handler) recordOnlineRejection(ctx context.Context, eventID, accessID pgtype.UUID, verdict string, status int) {
 	if status != http.StatusNotFound && verdict != "already_validated" && verdict != "invalid" && verdict != "revoked" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
 	if err := h.Queries.CountOnlineRejection(ctx, db.CountOnlineRejectionParams{
-		EventID: eventID, Duplicate: verdict == "already_validated",
+		EventID: eventID, ScannerAccessID: accessID, Duplicate: verdict == "already_validated",
 	}); err != nil {
 		slog.Warn("Could not count rejected admission")
 	}
@@ -1311,13 +1311,13 @@ func (h *Handler) HandleValidateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if handled {
 		verdict, _ := invitation["status"].(string)
-		h.recordOnlineRejection(ctx, eventID, verdict, http.StatusOK)
+		h.recordOnlineRejection(ctx, eventID, pgtype.UUID{}, verdict, http.StatusOK)
 		router.RespondWithJSON(w, http.StatusOK, invitation)
 		return
 	}
 
 	response, status, message := h.validateTicketForEvent(ctx, eventID, req.ValidationHash, userID, pgtype.UUID{})
-	h.recordOnlineRejection(ctx, eventID, response.Status, status)
+	h.recordOnlineRejection(ctx, eventID, pgtype.UUID{}, response.Status, status)
 	if status != http.StatusOK {
 		respondValidationError(w, response.Status, status, message)
 		return

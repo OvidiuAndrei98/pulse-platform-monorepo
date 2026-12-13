@@ -16,9 +16,9 @@ import s from "./shift.module.css";
 
 type Station = Omit<StudioOperatorStation, "desk" | "scan">;
 
-async function loadShifts(user: User, signal: AbortSignal) {
+async function loadShifts(user: User, signal: AbortSignal, deskOnly: boolean) {
   const [entry, desk] = await Promise.allSettled([
-    user.getValidationEvents().catch(async error => {
+    deskOnly ? Promise.resolve([]) : user.getValidationEvents().catch(async error => {
       if (error instanceof ApiError && error.status < 500) throw error;
       const cached = await getOfflineValidationEvents(user.properties.id);
       if (!cached.length) throw error;
@@ -41,7 +41,7 @@ function stationLink(item: StudioOperatorStation) {
   return item.scan ? entryLink(item.id, "scan") : deskLink(item.id);
 }
 
-export function StudioShift({ user }: { user: User }) {
+export function StudioShift({ user, deskOnly = false }: { user: User; deskOnly?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const { t } = useTranslation("studio");
@@ -59,7 +59,7 @@ export function StudioShift({ user }: { user: User }) {
     const controller = new AbortController();
     const refresh = () => { if (!document.hidden) retry(n => n + 1); };
     setData(undefined);
-    void loadShifts(user, controller.signal).then(result => {
+    void loadShifts(user, controller.signal, deskOnly).then(result => {
       if (!controller.signal.aborted) setData(result);
     });
     document.addEventListener("visibilitychange", refresh);
@@ -69,7 +69,7 @@ export function StudioShift({ user }: { user: User }) {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", refresh);
     };
-  }, [user, attempt]);
+  }, [user, attempt, deskOnly]);
   if (!data || redirect) return <RequestProgress className="min-h-dvh justify-center" />;
   const heading = <header><div><h1>{t("shift")}</h1>
     <p>{item ? t(item.scan ? item.desk ? "dual" : "entry" : "cloakroom") : t("myEvents")}</p></div>
@@ -82,7 +82,7 @@ export function StudioShift({ user }: { user: User }) {
       <div>{row.title}<p>{label(row)}</p></div><ChevronRight size={20} />
     </Link>)}
     {!data.failed && !items.length && <p>{t("noAssignments")}</p>}
-    <Link href="/users/me">{t("account")}</Link>
+    <Link href={deskOnly ? "/studio" : "/users/me"}>{t(deskOnly ? "back" : "account")}</Link>
   </main>;
   const links = <>
     {item.scan && <Link href={entryLink(item.id, "scan")} data-operation="scan">

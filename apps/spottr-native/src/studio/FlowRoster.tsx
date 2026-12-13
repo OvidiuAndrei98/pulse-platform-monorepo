@@ -1,10 +1,10 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { Keyboard, Pressable, StyleSheet, View } from "react-native";
 import { StationCover } from "./StationCover";
 import { History, ScanLine, Ticket } from "lucide-react-native";
-import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import {
-  registryFilters,
+  initialRegistrySelections,
+  applyRegistryFilters,
   registryGroups,
   registryOptions,
   registryStatuses,
@@ -48,16 +48,17 @@ export function FlowRoster({
   history,
   onTotals,
 }: Props) {
-  const { t } = useFlowText();
+  const { t, language } = useFlowText();
   const { top, inset, pad, wide, height } = useFlowLayout();
   const [query, search] = useState("");
   const [status, tab] = useState<RegistryStatus>("all");
-  const [applied, apply] = useState<Partial<Record<RegistryStatus, StudioFilterValues>>>({});
+  const [applied, apply] = useState(initialRegistrySelections);
+  const [gates, setGates] = useState<RegistryType[]>();
   const [types, setTypes] = useState<RegistryType[]>([]);
   const [totals, show] = useState<Totals>();
-  const values = applied[status] ?? empty;
-  const filters = useMemo(() => registryFilters(values, status), [values, status]);
+  const { values, filters } = applied[status];
   const report = useCallback((page: RegistryPage | undefined) => {
+    setGates(page?.gates);
     if (!page) {
       show(undefined);
       setTypes([]);
@@ -71,9 +72,11 @@ export function FlowRoster({
     });
   }, []);
   const selection = {
-    groups: registryGroups(types, t, status),
+    groups: registryGroups(types, t, status, language, gates),
     values,
-    onApply: (value: StudioFilterValues) => apply((old) => ({ ...old, [status]: value })),
+    onApply: (value: typeof values) => {
+      apply(applyRegistryFilters(applied, status, value, gates));
+    },
   };
   const progress =
     totals && active ? (
@@ -106,7 +109,7 @@ export function FlowRoster({
   );
   const action = scan && (
     <View style={{ flexDirection: "row" }}>
-      <FlowButton onPress={scan} icon={ScanLine} label={t("scan")} id="flow-registry-scan" />
+      <FlowButton squircle onPress={scan} icon={ScanLine} label={t("scan")} id="flow-registry-scan" />
     </View>
   );
   return (
@@ -147,7 +150,7 @@ export function FlowRoster({
         {height >= 540 && progress}
         <StudioFilters
           {...selection}
-          title={t("regTickets")}
+          title={t(status === "checked_in" ? "regIn" : "regTickets")}
           count={() => null}
           placeholder={t("regSearch")}
           query={query}
@@ -178,7 +181,6 @@ export function FlowRoster({
     </View>
   );
 }
-const empty: StudioFilterValues = {};
 const s = StyleSheet.create({
   panel: { backgroundColor: "#101013", borderRadius: 24, borderCurve: "continuous", padding: 24 },
   row: { flexDirection: "row", alignItems: "center", gap: 11 },

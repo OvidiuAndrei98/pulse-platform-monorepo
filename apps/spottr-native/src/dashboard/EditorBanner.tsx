@@ -1,145 +1,65 @@
-import React from "react";
-import { Pressable, View } from "react-native";
-import { ImagePlus, Plus, Trash2 } from "lucide-react-native";
-import { ActionButton } from "../ui/ActionButton";
-import { LinearGradient } from "expo-linear-gradient";
-import { usePreferences } from "../usePreferences";
+import React, { useState } from "react";
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, View } from "react-native";
+import { Images, Trash2 } from "lucide-react-native";
+import { sessionController } from "../auth/AuthProvider";
 import { Text } from "../ui/Text";
-import { EventImage } from "../ui/common";
-import { colors } from "../ui/theme";
-import { useAction } from "./common";
 import { uploadDashboardImage } from "./media";
-import { e } from "./EditorControls";
+import { e, useEditorText } from "../studio/StudioEditorControls";
+import { flowColors as c, useFlowLayout } from "../studio/flowTheme";
 
-export function EditorBanner({
-  value,
-  onChange,
-  disabled,
-  onBusy,
-  error,
-}: {
+type Props = {
   value?: string;
-  onChange: (url: string) => void;
+  onChange(url: string): void;
   disabled: boolean;
-  onBusy: (busy: boolean) => void;
+  onBusy(busy: boolean): void;
+  picking: React.RefObject<boolean>;
+  preview?: boolean;
   error?: string;
-}) {
-  const { copy } = usePreferences(),
-    upload = useAction();
+};
+
+/** The poster itself opens the system picker, including on the first tap on web. */
+export function EditorBanner({ value, onChange, disabled, onBusy, picking, preview, error }: Props) {
+  const { t, copy } = useEditorText();
+  const { wide } = useFlowLayout();
+  const [failed, setFailed] = useState(false);
+  const label = t(value ? "changePhoto" : "addPhoto");
   const pick = async () => {
+    if (picking.current || disabled) return;
+    const token = sessionController.getToken();
+    picking.current = true;
+    Keyboard.dismiss();
+    setFailed(false);
     onBusy(true);
     try {
-      await upload.run(
-        () => uploadDashboardImage(),
-        undefined,
-        (url) => {
-          if (url) onChange(url);
-        },
-      );
+      const url = await uploadDashboardImage("event-banner");
+      if (url && sessionController.getToken() === token) onChange(url);
+    } catch {
+      if (sessionController.getToken() === token) setFailed(true);
     } finally {
+      picking.current = false;
       onBusy(false);
     }
   };
-  return (
-    <View style={{ gap: 6 }}>
-      <View
-        style={{
-          overflow: "hidden",
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: colors.line,
-          backgroundColor: colors.surface,
-        }}
-      >
-        {value ? (
-          <View style={{ aspectRatio: 16 / 7 }}>
-            <EventImage uri={value} style={{ width: "100%", height: "100%" }} />
-            <LinearGradient
-              colors={["transparent", "#000000b3"]}
-              style={{ position: "absolute", inset: 0 }}
-            />
-            <View
-              style={{
-                position: "absolute",
-                right: 12,
-                bottom: 12,
-                flexDirection: "row",
-                gap: 8,
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                disabled={disabled || upload.busy}
-                onPress={() => void pick()}
-                style={{
-                  minHeight: 44,
-                  justifyContent: "center",
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor: "#ffffff33",
-                  backgroundColor: "#00000099",
-                  paddingHorizontal: 12,
-                }}
-              >
-                <Text style={[e.text, { color: "white", fontWeight: "600" }]}>
-                  {copy("media.replaceImage")}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={copy("media.deleteImage")}
-                disabled={disabled || upload.busy}
-                onPress={() => onChange("")}
-                style={{
-                  width: 44,
-                  height: 44,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor: "#ffffff33",
-                  backgroundColor: "#00000099",
-                }}
-              >
-                <Trash2 size={16} color="white" />
-              </Pressable>
-            </View>
-          </View>
-        ) : (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              padding: 16,
-            }}
-          >
-            <ImagePlus size={18} color={colors.muted} />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={[e.text, { fontWeight: "600" }]}>
-                {copy("eventEditor.poster")}
-              </Text>
-              <Text style={[e.small, { fontSize: 13, lineHeight: 18 }]}>
-                {copy("eventEditor.posterFormats")}
-              </Text>
-            </View>
-            <ActionButton
-              testID="editor-banner-upload"
-              accessibilityLabel={copy("media.addEventImage")}
-              accessibilityHint={copy("media.supportedImages")}
-              tone="secondary"
-              disabled={disabled || upload.busy}
-              icon={upload.busy ? undefined : <Plus size={18} />}
-              busy={upload.busy}
-              title={upload.busy ? undefined : copy("eventEditor.addPoster")}
-              onPress={() => void pick()}
-              style={{ paddingHorizontal: 14, maxWidth: "48%" }}
-            />
-          </View>
-        )}
+  return <>
+    <Pressable testID={preview ? "flow-preview-cover" : "flow-cover"} accessibilityRole="button" accessibilityLabel={label}
+      accessibilityHint={copy("media.supportedImages")} accessibilityState={{ busy: picking.current, disabled }}
+      disabled={disabled} onPress={pick}
+      style={[StyleSheet.absoluteFill, { left: wide && !preview ? 66 : 0 }]} />
+    {!preview && <View pointerEvents="box-none"
+      style={[e.line, { gap: 7, position: "absolute", right: wide ? 15 : 10, top: wide ? 15 : 10, maxWidth: "80%" }]}>
+      {!!value && <Pressable testID="flow-remove-cover" accessibilityRole="button" disabled={disabled}
+        accessibilityLabel={copy("media.deleteImage")} onPress={() => { setFailed(false); onChange(""); }}
+        style={[e.chip, { width: 44, height: 44, justifyContent: "center", flexShrink: 0 }]}>
+        <Trash2 size={17} color={c.ink} />
+      </Pressable>}
+      <View pointerEvents="none" style={[e.chip, { minHeight: 44 }]}>
+        {picking.current ? <ActivityIndicator size="small" color={c.ink} /> : <Images color={c.ink} size={16} />}
+        <Text style={[e.strong, { fontSize: 13 }]}>{label}</Text>
       </View>
-      {upload.feedback}
-      {error && <Text style={e.error}>{error}</Text>}
-    </View>
-  );
+    </View>}
+    {(failed || error) && <View pointerEvents="none" style={{ marginTop: 6 }}>
+      <Text testID="flow-cover-error" style={[e.error, { backgroundColor: c.bg, padding: 8, borderRadius: 10 }]}
+        accessibilityLiveRegion="polite">{failed ? t("photoError") : error}</Text>
+    </View>}
+  </>;
 }

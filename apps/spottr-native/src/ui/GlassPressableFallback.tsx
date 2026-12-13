@@ -6,6 +6,7 @@ export type GlassPressableProps = Omit<PressableProps, 'style'> & {
   style?: StyleProp<ViewStyle>;
   /** Layout refinements for the native material; the web/Android design stays intact. */
   glassStyle?: StyleProp<ViewStyle>;
+  glassShape?: 'icon' | 'capsule';
   /** Disable UIKit's separate press deformation when a shared morph owns it. */
   nativePressEffect?: boolean;
   /** Preserve each existing control's press feedback on unsupported platforms. */
@@ -13,7 +14,7 @@ export type GlassPressableProps = Omit<PressableProps, 'style'> & {
 };
 
 export const GlassPressableFallback = forwardRef<ViewInstance, GlassPressableProps>(
-  function GlassPressableFallback({ glassStyle: _glassStyle, nativePressEffect: _nativePressEffect, fallback: Control = MotionPressable, ...props }, ref) {
+  function GlassPressableFallback({ glassStyle: _glassStyle, glassShape: _glassShape, nativePressEffect: _nativePressEffect, fallback: Control = MotionPressable, ...props }, ref) {
     return <Control ref={ref} {...props} />;
   },
 );

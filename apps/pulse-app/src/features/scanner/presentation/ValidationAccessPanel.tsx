@@ -5,6 +5,7 @@ import { Copy, Loader2, Link2, Trash2 } from "lucide-react";
 import { formatEventDateTime } from "@/features/events/dateFormat";
 import { ActionButton as UIActionButton } from '@/components/ui/ActionButton';
 import { Input as UIInput } from '@/components/ui/Field';
+import { StudioWhen } from "@/features/studio/StudioWhen";
 
 import type { TicketValidationWorkspaceModel } from "../useTicketValidation";
 
@@ -39,26 +40,10 @@ export function ValidationAccessPanel({model}: {model: Pick<TicketValidationWork
                 className="h-11"
               />
               <div className="hidden md:block" />
-              <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
-                <span>{t("validation.activeFrom")}</span>
-                <UIInput
-                  type="datetime-local"
-                  value={scannerStartsAt}
-                  onChange={(event) => setScannerStartsAt(event.target.value)}
-                  required
-                  className="h-11 w-full text-foreground"
-                />
-              </label>
-              <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
-                <span>{t("validation.activeUntil")}</span>
-                <UIInput
-                  type="datetime-local"
-                  value={scannerEndsAt}
-                  onChange={(event) => setScannerEndsAt(event.target.value)}
-                  required
-                  className="h-11 w-full text-foreground"
-                />
-              </label>
+              <StudioWhen id="accessFrom" label={t("validation.activeFrom")}
+                value={scannerStartsAt} disabled={creatingScannerAccess} onChange={setScannerStartsAt} />
+              <StudioWhen id="accessUntil" label={t("validation.activeUntil")}
+                value={scannerEndsAt} disabled={creatingScannerAccess} onChange={setScannerEndsAt} />
               <button
                 type="submit"
                 disabled={

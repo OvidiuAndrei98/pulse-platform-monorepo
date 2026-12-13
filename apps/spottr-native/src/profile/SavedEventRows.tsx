@@ -11,8 +11,8 @@ import { EventImage } from '../ui/common';
 import { MotionPressable } from '../ui/MotionPressable';
 import { Text } from '../ui/Text';
 import { colors } from '../ui/theme';
-
-export const profilePanel = {borderRadius:26,borderCurve:'continuous' as const,backgroundColor:colors.profilePanel,overflow:'hidden' as const};
+import { profilePanel } from "./settingsStyles";
+export { profilePanel };
 
 export function SavedEventRows({events}:{events:readonly Event[]}) {
   const navigation=useNavigation<NativeStackNavigationProp<RootParamList>>();

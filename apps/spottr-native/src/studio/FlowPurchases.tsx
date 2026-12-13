@@ -21,7 +21,6 @@ import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
-import { HubNavigation } from "./FlowHub";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 
@@ -29,8 +28,6 @@ type Order = components["schemas"]["UserOrderResponse"];
 type Props = {
   active?: boolean;
   dock?: React.ReactNode;
-  open(page: "profile" | "purchases" | "promotions" | "finance" | "invoicing"): void;
-  onOverview(): void;
   exit(): void;
 };
 
@@ -58,7 +55,7 @@ function OrderSheet({ order, close }: { order: Order; close(): void }) {
     [copy(orderStatusKey(order.status)), order.refundedAmountBani > 0 ? order.status === "refunded"
       ? money(order.refundedAmountBani) : copy("orders.refundedAmount", { amount: money(order.refundedAmountBani) }) : ""],
   ];
-  return <AppModal open onClose={close} title={order.eventTitle}>
+  return <AppModal open presentation="sheet" onClose={close} title={order.eventTitle}>
     <Text style={s.muted}>{order.locationName}</Text>
     <Text selectable style={s.muted}>{copy("profileWallet.orderId")} · {order.id}</Text>
     <View style={[s.box, { paddingHorizontal: 15 }]}>
@@ -88,7 +85,7 @@ function FeaturedTicket({ ticket }: { ticket: UserTicket }) {
   </View>;
 }
 
-function Workspace({ active = true, dock, open, onOverview, exit, account }: Props & { account: string }) {
+function Workspace({ active = true, dock, exit }: Props) {
   const { wide, desktop, width, top, bottom, pad, inset, height } = useFlowLayout();
   const { language, t } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -115,7 +112,7 @@ function Workspace({ active = true, dock, open, onOverview, exit, account }: Pro
     if (ticket) selectTicket(undefined);
     else if (order) selectOrder(undefined);
     else exit();
-  });
+  }, !!(ticket || order));
   const offset = wide ? desktop ? top : top - 6 : top + 6;
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const pending = orders.isPending || tickets.isPending;
@@ -138,10 +135,6 @@ function Workspace({ active = true, dock, open, onOverview, exit, account }: Pro
   return <StudioBackBoundary {...back} enabled={active}>
     <View testID="flow-purchases" style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: offset, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
-        {wide && <ScrollView showsVerticalScrollIndicator={false} style={{ width: Math.min(desktop ? 378 : 328, width * .31), flexGrow: 0 }}
-          contentContainerStyle={{ minHeight: height - offset - foot }}>
-          <HubNavigation current="purchases" account={account || t("account")} open={open} overview={onOverview} close={back.back} hideBack />
-        </ScrollView>}
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={[s.line, { minHeight: wide ? 96 : 68, gap: 10, alignItems: "flex-start" }]}>
             {!wide && <FlowBack onPress={back.back} />}
@@ -192,7 +185,7 @@ function Workspace({ active = true, dock, open, onOverview, exit, account }: Pro
 export function FlowPurchases(props: Props) {
   const { user } = useAuth("account");
   if (!user || (user.role !== "organizer" && user.role !== "admin")) return <FlowBack onPress={props.exit} />;
-  return <Workspace key={JSON.stringify([user.id, user.role])} account={user.username || ""} {...props} />;
+  return <Workspace key={JSON.stringify([user.id, user.role])} {...props} />;
 }
 
 const s = StyleSheet.create({

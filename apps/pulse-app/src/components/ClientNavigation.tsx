@@ -17,6 +17,9 @@ const pageKey = (value: string) => {
   // Never copy auth/reset/checkout credentials into session storage keys.
   const query = new URLSearchParams();
   const keys = url.pathname === "/profiles" ? ["userId"]
+    : url.pathname === "/studio/manage" || url.pathname === "/studio/event" ? ["eventId", "from", "view", "section"]
+    : url.pathname === "/studio/report" ? ["eventId", "view", "from", "origin"]
+    : url.pathname === "/studio/scan" ? ["eventId", "action", "from", "origin"]
     : url.pathname === "/events" ? ["date", "city", "categories", "vibes", "distance", "view"] : [];
   for (const key of keys) {
     const value = url.searchParams.get(key);
@@ -188,6 +191,12 @@ export function ClientNavigation() {
     history.replaceState = function (state, unused, target) {
       const next = new URL(target?.toString() ?? location.href, location.href);
       const nextUrl = pageKey(next.href);
+      // Next can refresh the restored entry before our popstate listener runs.
+      // Keep that entry's id and previous page. onPop will restore its scroll.
+      const restored: NavigationEntry | undefined = this.state?.[ENTRY];
+      if (restored && restored.id !== entry.id && restored.url === nextUrl && state?.[ENTRY]?.id === restored.id) {
+        return replace.call(this, { ...state, [ENTRY]: restored, [TAB_DEPTH]: this.state[TAB_DEPTH] }, unused, target);
+      }
       const changed = nextUrl !== url;
       const tabArrival = switchingTab === next.pathname && isMainTabRoot(next.pathname, next.search);
       const depth = tabArrival ? 0 : (this.state?.[TAB_DEPTH] ?? (isMainTabRoot(next.pathname, next.search) ? 0 : null));

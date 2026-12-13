@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
-import { ChevronRight, RefreshCw } from "lucide-react-native";
+import {
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+  type TextInputInstance,
+} from "react-native";
+import { ChevronRight, History, RefreshCw, Search } from "lucide-react-native";
 import {
   studioWardrobeCriteria,
   studioWardrobeFilterGroups,
@@ -13,14 +21,22 @@ import {
   wardrobeError,
   wardrobeListPath,
   wardrobeText,
+  type Deposit,
   type Overview,
+  type Zone,
 } from "@packages/app-core/wardrobe/model";
+import {
+  wardrobePlaceGrid,
+  wardrobePlaceText,
+  withWardrobePlaces,
+} from "@packages/app-core/wardrobe/inventory";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { useStudioBackStep } from "../dashboard/StudioBack";
 import { Text } from "../ui/Text";
 import { Feedback, Loading } from "../ui/common";
 import type { WardrobeDeskProps } from "../wardrobe/WardrobeScreen";
-import { FlowBack, RoundControl, useFlowText } from "./FlowControls";
+import { FlowBack, FlowButton, RoundControl, useFlowText } from "./FlowControls";
+import { StudioPicker } from "./StudioPicker";
 import { StudioFilters, StudioFilterTabs, StudioFilterChips } from "./StudioFilters";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { StationCover } from "./StationCover";
@@ -37,6 +53,137 @@ type Props = WardrobeDeskProps & {
   exit(): void;
 };
 type Result = { path: string; data?: Overview; error?: unknown; account?: string };
+
+function InventoryPlaces({
+  data,
+  zone,
+  ro,
+  chooseZone,
+  select,
+  search,
+  disabled,
+}: {
+  data: Overview;
+  zone: Zone;
+  ro: boolean;
+  disabled: boolean;
+  chooseZone(id: string): void;
+  select(row: Deposit): void;
+  search(number: string): void;
+}) {
+  const [page, show] = useState("0");
+  const grid = wardrobePlaceGrid(data, zone, page);
+  const text = wardrobePlaceText(ro);
+  const { narrow } = useFlowLayout();
+  return (
+    <View
+      style={[s.places, data.zones.length > 1 && { gap: 14, marginTop: 8, marginBottom: 22 }]}
+      testID="studio-places"
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        {data.zones.length > 1 ? (
+          <View style={{ flex: 1 }}>
+            <StudioPicker
+              hideLabel
+              testID="studio-place-zone"
+              label={text.zone}
+              placeholder={text.zone}
+              value={zone.id}
+              options={data.zones.map((z) => ({ value: z.id, label: z.name }))}
+              onChange={chooseZone}
+            />
+          </View>
+        ) : (
+          <Text accessibilityRole="header" style={s.zone}>
+            {zone.name}
+          </Text>
+        )}
+        {grid?.items != null && <Text style={s.items}>{text.items(grid.items)}</Text>}
+      </View>
+      {!grid ? (
+        <Text style={s.note}>{text.unavailable}</Text>
+      ) : (
+        <>
+          {grid.ranges.length > 1 && (
+            <StudioPicker
+              hideLabel
+              testID="studio-place-range"
+              label={text.range}
+              placeholder={text.range}
+              value={grid.range.value}
+              options={grid.ranges}
+              onChange={show}
+            />
+          )}
+          <View style={{ gap: 9 }}>
+            {Array.from({ length: Math.ceil(grid.places.length / grid.columns) }, (_, i) => (
+              <View key={i} style={{ flexDirection: "row", gap: narrow ? 6 : 10 }}>
+                {Array.from({ length: grid.columns }, (_, j) => {
+                  const place = grid.places[i * grid.columns + j];
+                  if (!place) return <View key={j} style={{ flex: 1 }} />;
+                  const { state, number, row } = place;
+                  const taken = state === "reserved" || state === "stored";
+                  return (
+                    <Pressable
+                      key={number}
+                      testID={"studio-place-" + number}
+                      accessibilityRole="button"
+                      accessibilityLabel={number + " · " + text.state(state)}
+                      disabled={!taken || disabled}
+                      onPress={() => (row ? select(row) : search(number))}
+                      style={({ pressed }) => [
+                        s.place,
+                        taken && s.taken,
+                        state === "reserved" && s.reserved,
+                        pressed && { opacity: 0.75 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          s.number,
+                          narrow && { fontSize: 12 },
+                          taken && { color: c.ink },
+                          state === "closed" && { textDecorationLine: "line-through" },
+                        ]}
+                      >
+                        {number}
+                      </Text>
+                      {taken && <View style={[s.tick, state === "reserved" && s.reservedTick]} />}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+          <View style={s.legend} accessibilityLiveRegion="polite">
+            {grid.legend.map(({ state, count }) => (
+              <View key={state} style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
+                <View
+                  style={[
+                    s.dot,
+                    {
+                      backgroundColor:
+                        state === "stored" ? "#ff295c" : state === "reserved" ? "#ffca76" : "#8f8f98",
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    s.note,
+                    { fontSize: 14, fontWeight: "500" },
+                    state === "stored" && { color: c.ink },
+                  ]}
+                >
+                  {count} {text.state(state, count)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
 
 // The transactional desk owns the clock. A tick must not abort a slow list request.
 function usePage(id: string, path: string, enabled: boolean, signalTick?: Overview) {
@@ -116,6 +263,9 @@ export function FlowInventory({
     ro = language === "ro",
     labels = wardrobeText(ro);
   const { wide, top, inset, pad } = useFlowLayout();
+  const phone = !wide && !initial.eventEnded;
+  const places = wardrobePlaceText(ro);
+  const search = useRef<TextInputInstance>(null);
   const [draft, preview] = useState<StudioFilterValues>();
   const closePreview = useCallback(() => preview(undefined), []);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -125,9 +275,11 @@ export function FlowInventory({
   const current = navigation.search?.[view] ?? { q: "", values: {}, pages: [] };
   const { q, values, pages } = current;
   const id = initial.eventId;
-  const pathFor = (filters: StudioFilterValues, cursor?: string) =>
-    wardrobeListPath(id, studioWardrobeCriteria(view, q, filters, cursor));
-  const path = pathFor(values, pages.at(-1)),
+  const filtersFor = (filters: StudioFilterValues, cursor?: string) =>
+    withWardrobePlaces(studioWardrobeCriteria(view, q, filters, cursor), phone);
+  const pathFor = (filters: StudioFilterValues) => wardrobeListPath(id, filtersFor(filters));
+  const applied = filtersFor(values, pages.at(-1));
+  const path = wardrobeListPath(id, applied),
     trial = draft ? pathFor(draft) : "";
   const enabled = active && !state.syncError && !state.error;
   const page = usePage(id, path, enabled, initial),
@@ -139,6 +291,10 @@ export function FlowInventory({
   const pending = usePage(id, trial === path ? "" : trial, enabled);
   const error = state.syncError || state.error || result?.error;
   const data = result?.data;
+  const zone =
+    applied.places &&
+    data &&
+    (values.zoneId ? data.zones.find((z) => z.id === values.zoneId) : data.zones[0]);
   const groups = studioWardrobeFilterGroups(view, language, data?.zones ?? initial.zones);
   const count = (o?: Overview) => (history ? o?.matchedAudit : o?.matchedDeposits);
   const cursor = history ? data?.nextAuditCursor : data?.nextCursor;
@@ -155,12 +311,21 @@ export function FlowInventory({
   const back = () => {
     Keyboard.dismiss();
     if (pages.length) update({ pages: pages.slice(0, -1) });
-    else if (initial.eventEnded && history) switchView("unclaimed");
+    else if ((initial.eventEnded || phone) && history) switchView(stock);
     else exit();
   };
   useStudioBackStep(back);
   const selection = { groups, values, onApply: (value: StudioFilterValues) => update({ values: value }) };
   const filtered = !!q.trim() || Object.keys(values).length > 0;
+  const found =
+    phone && !history && q.trim() && data?.matchedDeposits != null
+      ? places.found(data.matchedDeposits)
+      : undefined;
+  const select = (row: Deposit) => {
+    Keyboard.dismiss();
+    start(stock, row);
+  };
+  const refresh = <RoundControl label={labels.refresh} icon={RefreshCw} onPress={retry} />;
   const name = t(history ? "deskActivity" : initial.eventEnded ? "deskEnded" : "deskInventory");
   const time = (at: string) =>
     new Date(at).toLocaleString(ro ? "ro-RO" : "en-GB", {
@@ -187,25 +352,39 @@ export function FlowInventory({
         </View>
       )}
       <View style={[{ flex: 1, gap: 12 }, wide && s.panel]}>
-        <View style={s.row}>
+        <View style={[s.row, phone && { marginBottom: 20 }]}>
           <FlowBack onPress={back} />
           <View style={{ flex: 1, gap: 4 }}>
             <Text accessibilityRole="header" style={s.title}>
-              {initial.eventEnded ? name : t("wardrobe")}
+              {phone ? (history ? t("deskLog") : places.title) : initial.eventEnded ? name : t("wardrobe")}
             </Text>
             <Text style={s.note} numberOfLines={1}>
               {initial.title}
             </Text>
           </View>
-          <RoundControl label={labels.refresh} icon={RefreshCw} onPress={retry} />
+          {phone && !history ? (
+            <RoundControl
+              id="studio-place-history"
+              label={t("deskLog")}
+              icon={History}
+              onPress={() => switchView("history")}
+            />
+          ) : (
+            refresh
+          )}
         </View>
         <ScrollView
           ref={scroll}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ gap: 14, paddingBottom: 16 }}
+          showsVerticalScrollIndicator={!phone}
+          style={phone && { marginHorizontal: -pad }}
+          contentContainerStyle={[
+            { gap: 14, paddingBottom: 16 },
+            phone && { paddingHorizontal: pad, paddingTop: 4 },
+          ]}
         >
-          {!initial.eventEnded && (
+          {!initial.eventEnded && !phone && (
             <StudioFilterTabs
               options={[
                 { value: stock, label: t(initial.eventEnded ? "deskEnded" : "deskInventory") },
@@ -220,7 +399,8 @@ export function FlowInventory({
             key={view}
             title={name}
             query={q}
-            placeholder={t(history ? "deskFindLog" : "deskFind")}
+            searchRef={search}
+            placeholder={phone && !history ? places.search : t(history ? "deskFindLog" : "deskFind")}
             onQueryChange={(term) => update({ q: term.slice(0, 100) })}
             count={(candidate) => {
               const p = pathFor(candidate);
@@ -239,16 +419,33 @@ export function FlowInventory({
             <Loading />
           ) : (
             <View testID="flow-inventory-data">
+              {zone && (
+                <InventoryPlaces
+                  key={zone.id}
+                  data={data}
+                  zone={zone}
+                  ro={ro}
+                  disabled={state.busy || !active}
+                  select={select}
+                  search={(q) => update({ q })}
+                  chooseZone={(zoneId) => update({ values: { ...values, zoneId } })}
+                />
+              )}
               {view === "unclaimed" && !filtered && (
                 <Text style={[s.name, { paddingVertical: 16 }]}>
                   {labels.unclaimedSummary(data.unclaimedCount, data.unclaimedItems)}
                 </Text>
               )}
-              {count(data) != null && (view !== "unclaimed" || filtered) && (
-                <Text accessibilityLiveRegion="polite" style={s.note}>
-                  {name} · {count(data)}
-                </Text>
-              )}
+              {count(data) != null &&
+                (!zone || data.zones.length > 1) &&
+                (view !== "unclaimed" || filtered) && (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={found ? [s.zone, { marginTop: 28, marginBottom: 14 }] : s.note}
+                  >
+                    {found ?? name + " · " + count(data)}
+                  </Text>
+                )}
               {history
                 ? data.audit.map((entry) => (
                     <View key={entry.id} style={[s.row, s.line]}>
@@ -269,16 +466,14 @@ export function FlowInventory({
                       accessibilityRole="button"
                       disabled={state.busy || !active}
                       style={[s.row, s.line]}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        start(stock, row);
-                      }}
+                      onPress={() => select(row)}
                     >
                       <Text style={[s.name, s.slot]}>{row.number}</Text>
                       <View style={{ flex: 1, gap: 4 }}>
                         <Text style={s.name}>{row.customerName || labels.unknown}</Text>
                         <Text style={s.note}>
-                          {itemsText(row.remaining, ro)} · {row.zoneName}
+                          {itemsText(row.remaining, ro)}
+                          {(!phone || data.zones.length > 1) && " · " + row.zoneName}
                         </Text>
                         {row.status === "reserved" && <Text style={s.note}>{labels.reserved}</Text>}
                       </View>
@@ -287,17 +482,26 @@ export function FlowInventory({
                     </Pressable>
                   ))}
               {view === "unclaimed" && <Text style={[s.note, { marginTop: 24 }]}>{t("deskRestricted")}</Text>}
-              {!(history ? data.audit : data.deposits).length && (filtered || !initial.eventEnded) && (
-                <Text style={[s.note, { marginVertical: 28 }]}>{t("deskNoMatch")}</Text>
-              )}
-              <View style={[s.row, { justifyContent: "space-between" }]}>
+              {!found &&
+                !(history ? data.audit : data.deposits).length &&
+                (filtered || !initial.eventEnded) && (
+                  <Text style={[s.note, { marginVertical: 28 }]}>{t("deskNoMatch")}</Text>
+                )}
+              <View style={[s.row, { justifyContent: "space-between" }, phone && { marginTop: 16 }]}>
+                {phone && !history && refresh}
                 {pages.length > 0 && (
-                  <Pressable onPress={back} accessibilityRole="button" style={s.row}>
+                  <Pressable
+                    testID="studio-list-prev"
+                    onPress={back}
+                    accessibilityRole="button"
+                    style={s.row}
+                  >
                     <Text style={s.name}>{t("deskPrev")}</Text>
                   </Pressable>
                 )}
                 {!!cursor && (
                   <Pressable
+                    testID="studio-list-next"
                     onPress={() => update({ pages: [...pages, cursor] })}
                     accessibilityRole="button"
                     style={[s.row, { marginLeft: "auto" }]}
@@ -320,11 +524,48 @@ export function FlowInventory({
             </Pressable>
           )}
         </ScrollView>
+        {zone && (
+          <View style={s.find}>
+            <FlowButton
+              id="studio-place-find"
+              stacked
+              icon={Search}
+              label={places.find}
+              onPress={() => {
+                scroll.current?.scrollTo({ y: 0, animated: false });
+                search.current?.focus();
+              }}
+            />
+          </View>
+        )}
       </View>
     </View>
   );
 }
 const s = StyleSheet.create({
+  places: { gap: 22, marginTop: 26, marginBottom: 42 },
+  zone: { flex: 1, color: c.ink, fontSize: 20, fontWeight: "700", lineHeight: 26, letterSpacing: -0.8 },
+  items: { color: "#ff3669", fontSize: 14, fontWeight: "500" },
+  place: {
+    flex: 1,
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: "#ffffff14",
+    backgroundColor: "#141417",
+    paddingVertical: 8,
+  },
+  number: { fontSize: 13, fontWeight: "500", color: "#9999a4", letterSpacing: -0.3, textAlign: "center" },
+  taken: { backgroundColor: "#29292f" },
+  reserved: { backgroundColor: "#31281e" },
+  tick: { position: "absolute", bottom: 4, width: 14, height: 2, backgroundColor: "#ff295c" },
+  reservedTick: { width: 4, height: 4, borderRadius: 2, backgroundColor: "#ffca76" },
+  legend: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", rowGap: 10, columnGap: "12%" },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  find: { paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line },
   panel: { backgroundColor: "#101013", borderRadius: 24, borderCurve: "continuous", padding: 24 },
   row: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 44 },
   line: {

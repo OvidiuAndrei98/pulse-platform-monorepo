@@ -1,20 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Keyboard, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ViewInstance,
+  Keyboard, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ViewInstance,
 } from "react-native";
-import BottomSheet, { BottomSheetBackdrop, BottomSheetScrollView, type BottomSheetBackdropProps } from "@gorhom/bottom-sheet";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { drawerDesign } from "@packages/app-core/presentation/drawerDesign";
 import { ChevronLeft, ChevronRight, X } from "lucide-react-native";
 import {
   changeStudioFilter, normalizeStudioSearch, type StudioFilterGroup, type StudioFilterValues,
 } from "@packages/app-core/studio/filters";
 import { usePreferences } from "../usePreferences";
+import { AppModal } from "../ui/AppModal";
+import { AppSheet } from "../ui/AppSheet";
+import { AppSheetScrollView } from "../ui/AppSheetScrollView";
 import { FormInput } from "../ui/FormInput";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { useReducedMotionPreference } from "../ui/useReducedMotionPreference";
 import { StudioFilterDates } from "./StudioFilterDates";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { flowColors as c } from "./flowTheme";
 
 export type StudioFilterPanelProps = {
@@ -32,10 +35,6 @@ export type StudioFilterPanelProps = {
   onClose(): void;
 };
 
-function Backdrop(props: BottomSheetBackdropProps) {
-  return <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} opacity={.56} pressBehavior="close" />;
-}
-
 export function StudioFilterPanel({ anchor, groups, values, count, title, resultLabel, onApply, onClose, onRetry, onPreview, onCancelPreview }: StudioFilterPanelProps) {
   const { copy } = usePreferences("copy");
   const { width, height, fontScale } = useWindowDimensions();
@@ -46,8 +45,10 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
   const [query, setQuery] = useState("");
   const [position, setPosition] = useState({ right: 24, top: 88 });
   const cancel = useRef<ViewInstance>(null);
-  const sheet = useRef<BottomSheet>(null);
+  const [closing, setClosing] = useState(false);
+  const applied = useRef(false);
   const wide = width >= 700;
+  const desktop = useStudioDesktop();
   const documents = !!onPreview;
   const panelWidth = documents ? 418 : 382;
   useEffect(() => {
@@ -56,7 +57,7 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
   }, [draft, onPreview, onCancelPreview]);
   const selected = groups.find(group => group.key === sublist);
   const total = count(draft);
-  const disabled = total === "loading" || total === 0 || (total === "error" && !onRetry);
+  const disabled = closing || total === "loading" || total === 0 || (total === "error" && !onRetry);
   const action = total === null ? copy("studioFlow.regApply") : total === "loading" ? copy("common.loading") : total === "error" ? copy("common.retry")
     : total === 0 ? copy("studioFlow.filter.noResults") : resultLabel?.(total) ?? copy("studioFlow.filter.show", { count: total });
   const bottom = Math.max(safe.bottom, 8);
@@ -66,14 +67,24 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
   const columns = Math.max(1, Math.floor((width - 54 + 6) / (choiceWidth + 6)));
   const extraRows = groups.reduce((sum, group) => sum + (group.options.length > 6 ? 0 :
     Math.max(0, Math.ceil(group.options.length / columns) - 1)), 0);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [optionsHeight, setOptionsHeight] = useState(0);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const measure = !wide && !selected && !documents && draft.period !== "custom";
+  // Wrapped option labels (e.g. General Admission) can make a row taller
+  // than the initial estimate. The detached footer already owns its space.
+  const footerGap = wide || documents ? 17 : 20;
+  const measured = headerHeight && optionsHeight && footerHeight
+    ? drawerDesign.handleAreaHeight + headerHeight + 19 + optionsHeight + footerGap + footerHeight + 2
+    : 0;
+  const estimate = (199 + groups.length * 103 + extraRows * 52) * Math.max(1, fontScale);
   const heightTarget = draft.period === "custom" ? available : selected ? height * .78 :
-    (documents ? 637 : 195 + groups.length * 103 + extraRows * 52) * fontScale;
-  const snapPoints = React.useMemo(() => [Math.max(1, Math.min(heightTarget, available))], [heightTarget, available]);
+    documents ? 641 * fontScale : Math.min(available, measured || estimate);
   const resetSublist = () => { Keyboard.dismiss(); setSublist(undefined); setQuery(""); };
   const dismiss = () => {
     if (selected) resetSublist();
-    else if (!wide && sheet.current) sheet.current.close();
-    else onClose();
+    else if (wide) onClose();
+    else setClosing(true);
   };
   useEffect(() => {
     if (!wide) return;
@@ -83,9 +94,9 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
     });
   }, [wide, width, height, anchor, safe, bottom, panelWidth]);
   const visible = selected ? [selected] : groups;
-  const Body = wide ? ScrollView : BottomSheetScrollView;
+  const Body = wide ? ScrollView : AppSheetScrollView;
   const content = <>
-    <View style={s.header}>
+    <View style={s.header} onLayout={measure ? e => setHeaderHeight(e.nativeEvent.layout.height) : undefined}>
       <Pressable ref={cancel} testID="studio-filters-close" accessibilityRole="button"
         accessibilityLabel={copy(selected ? "common.back" : "common.close")} onPress={dismiss} style={s.cancel}>
         {selected ? <ChevronLeft size={20} color={c.ink} /> : <X size={20} color={c.ink} />}
@@ -99,7 +110,10 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
         <Text style={s.resetText}>{copy("common.reset")}</Text>
       </Pressable>
     </View>
-    <Body key={selected?.key ?? ""} keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}
+    <Body key={selected?.key ?? ""} testID="studio-filter-options" keyboardShouldPersistTaps="handled"
+      style={wide ? { flexShrink: 1 } : { flex: 1, minHeight: 0 }}
+      onContentSizeChange={measure ? (_, h) => setOptionsHeight(Math.ceil(h)) : undefined}
+      {...(!wide && { enableFooterMarginAdjustment: false })}
       showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: wide ? 19 : documents ? 22 : 28 }}>
       {selected && <FormInput inSheet={!wide} value={query} onChangeText={setQuery} autoCorrect={false}
         accessibilityLabel={selected.label} placeholder={selected.label} returnKeyType="search" />}
@@ -136,47 +150,42 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
         </View>;
       })}
     </Body>
-    {!selected && <View style={[s.footer, { marginTop: wide || documents ? 17 : 30 }]}>
+  </>;
+  const footer = !selected && <View style={[s.footer, !wide && s.phoneFooter, { marginTop: footerGap }]}
+    onLayout={measure ? e => setFooterHeight(e.nativeEvent.layout.height) : undefined}>
       <MotionPressable testID="studio-apply-filters" accessibilityRole="button" disabled={disabled}
         accessibilityState={{ disabled, busy: total === "loading" }}
         onPress={() => {
+          if (closing || applied.current) return;
           if (total === "error") return onRetry?.(draft);
           if (total !== null && (typeof total !== "number" || total < 1)) return;
+          applied.current = true;
           onApply(draft);
-          onClose();
+          dismiss();
         }} style={[s.action, disabled && { backgroundColor: "#33343C" }]}>
         <Text accessibilityLiveRegion="polite" style={s.actionText}>{action}</Text>
       </MotionPressable>
-    </View>}
-  </>;
-
-  return <Modal transparent visible animationType="none" statusBarTranslucent onRequestClose={dismiss}
-    onShow={() => { if (wide) cancel.current?.focus(); }}>
-    {wide ? <View style={StyleSheet.absoluteFill}>
-      <Pressable testID="studio-filters-outside" accessible={false} style={s.backdrop} onPress={onClose} />
-      <View testID="studio-filter-popover" accessibilityViewIsModal style={[s.surface, s.popover, { width: panelWidth }, position,
-        { maxHeight: Math.max(1, height - position.top - bottom) }]}>
-        {content}
-      </View>
-    </View> : <GestureHandlerRootView style={{ flex: 1 }}>
-      <BottomSheet ref={sheet} snapPoints={snapPoints} index={0} detached bottomInset={bottom}
-        enableDynamicSizing={false} enableOverDrag={false} enablePanDownToClose
-        animateOnMount={!reduced} onClose={onClose} backdropComponent={Backdrop}
-        keyboardBlurBehavior="restore" keyboardBehavior="interactive" android_keyboardInputMode="adjustResize"
-        style={{ marginHorizontal: 8 }} backgroundStyle={[s.surface, { borderRadius: 36 }]}
-        handleStyle={{ height: 28, paddingTop: 9 }} handleIndicatorStyle={s.handle}>
-        <View testID="studio-filter-sheet" style={s.sheet}>{content}</View>
-      </BottomSheet>
-    </GestureHandlerRootView>}
-  </Modal>;
+    </View>;
+  if (wide) return <AppModal open title={copy("common.filters")} onClose={onClose} popover={{
+    transparent: desktop, focus: cancel, testID: "studio-filter-popover", outsideID: "studio-filters-outside", onRequestClose: dismiss,
+    style: [s.surface, s.popover, desktop && { backgroundColor:"#1D1D23", borderRadius:16, borderColor:"#ffffff1f" }, { width: panelWidth }, position, { maxHeight: Math.max(1, height - position.top - bottom) }],
+  }}>{content}{footer}</AppModal>;
+  return <AppSheet open contentSized label={copy("common.close")} closing={closing}
+    onClose={onClose} onRequestClose={dismiss} animateOnMount={!reduced}
+    maxSurfaceWidth={Math.max(1, width - 16)} bottomInset={bottom} surfaceStyle={s.phone}
+    height={heightTarget / Math.max(1, height)} footer={footer}>
+    <View testID="studio-filter-sheet" pointerEvents={closing ? "none" : "auto"} style={[s.sheet, !!selected && { paddingBottom: 35 }]}>
+      {content}
+    </View>
+  </AppSheet>;
 }
 
 const s = StyleSheet.create({
   surface: { borderWidth: 1, borderColor: "#FBFBFC24", backgroundColor: "#19191F", borderCurve: "continuous" },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: "#0D0D1266" },
   popover: { position: "absolute", width: 382, paddingHorizontal: 21, paddingVertical: 16, borderRadius: 24, backgroundColor: "#18181E" },
-  handle: { width: 38, height: 5, borderRadius: 3, backgroundColor: "#777782" },
-  sheet: { flex: 1, minHeight: 0, paddingHorizontal: 18, paddingBottom: 35, justifyContent: "space-between" },
+  phone: { borderWidth: 1, borderColor: "#FBFBFC24", borderCurve: "continuous", borderRadius: 36 },
+  sheet: { flex: 1, minHeight: 0, paddingHorizontal: 17 },
+  phoneFooter: { marginHorizontal: 17, paddingBottom: 34 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 19, minHeight: 44 },
   heading: { flex: 1, gap: 2, alignItems: "center", marginLeft: 26 },
   title: { color: c.ink, fontSize: 19, lineHeight: 24, fontWeight: "700", letterSpacing: -.57 },

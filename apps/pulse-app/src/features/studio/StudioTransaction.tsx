@@ -11,12 +11,16 @@ import { availableZones, changeItemCount, deskStatus } from "@packages/app-core/
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { formatEventTime } from "@/features/events/dateFormat";
 import { EntryCamera } from "./EntryCamera";
+import { StudioChoice } from "./StudioChoice";
 import { DeskInventory } from "./StudioDesk";
+import { DesktopRack } from "./DesktopCloakroom";
+import { useStudioDesktop } from "./useStudioDesktop";
 import desk from "./desk.module.css";
 import s from "./transaction.module.css";
 
 type Props = {
   store: WardrobeStore;
+  initialZone?: string;
   state: ReturnType<WardrobeStore["snapshot"]>;
   event: WardrobeEvent;
   mode: "receive" | "pickup";
@@ -38,7 +42,7 @@ function Quantities({ value, change, limit }: { value: Items; change(items: Item
     </div>)}</div>;
 }
 
-export function StudioTransaction({ store, state, event, mode, inventory, back }: Props) {
+export function StudioTransaction({ store, state, event, mode, inventory, back, initialZone }: Props) {
   const { t, i18n } = useTranslation(undefined, {keyPrefix: "studioFlow"});
   const { t: local } = useTranslation("studio");
   const { t: labels } = useTranslation();
@@ -48,7 +52,9 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
   const [manual, showManual] = useState(false);
   const [editing, edit] = useState(false);
   const [code, setCode] = useState("");
-  const [zoneId, setZone] = useState("");
+  const desktop = useStudioDesktop();
+  const [identified, identifyProfile] = useState(false);
+  const [zoneId, setZone] = useState(initialZone || "");
   const [items, setItems] = useState(coat);
   const [retrieving, setRetrieving] = useState<Items>();
   const [error, fail] = useState("");
@@ -68,7 +74,9 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
   const critical = locked || waiting || busy;
   const zones = availableZones(items, overview?.zones ?? []);
   const selected = zones.find(zone => zone.id === zoneId) ?? (zones.length === 1 ? zones[0] : undefined);
-  const scanAllowed = !blocked && (!drop || !!selected && totalItems(items) > 0 && !!overview?.accepting);
+  const locating = desktop && drop && !identified;
+  const scanAllowed = !blocked && (!drop || !!overview?.accepting && (locating || !!selected && totalItems(items)>0));
+  const rack = overview?.zones.find(zone=>zone.id===(row?.zoneId ?? selected?.id ?? zoneId)) ?? overview?.zones[0];
   const listing = !profile && !row && !handover;
   const deposits = matches ?? overview?.deposits.filter(item => item.status === "stored") ?? [];
   const recent = !state.search && !state.cursor && !matches && !expanded;
@@ -79,7 +87,7 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
   useEffect(() => {
     const resume = () => {
       setActive(!document.hidden && navigator.onLine);
-      if (document.hidden) { last.current = ""; setCode(""); }
+      if (document.hidden) { last.current = ""; setCode(""); identifyProfile(false); }
     };
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("offline", resume);
@@ -106,7 +114,8 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
     store.select(undefined);
     last.current = "";
     setItems(coat());
-    setZone("");
+    setZone(initialZone || "");
+    identifyProfile(false);
     setCode("");
     showManual(false);
     edit(false);
@@ -123,6 +132,7 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
   function leave() {
     if (critical || latch.current) return;
     if (manual) { showManual(false); setCode(""); fail(""); return; }
+    if (desktop && identified && !row) { reset(); return; }
     if (editing) { edit(false); return; }
     if (!drop && (profile || row)) { reset(); return; }
     last.current = "";
@@ -137,7 +147,12 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
     fail("");
     setCode("");
     try {
-      if (drop && selected) {
+      if (locating && !additional) {
+        const response = await store.command({action:"lookup",code:credential});
+        if (!response || document.hidden) return;
+        last.current = credential;
+        identifyProfile(true);
+      } else if (drop && selected) {
         last.current = credential;
         await store.reserve(credential, selected.id, items, additional, () => crypto.randomUUID());
       } else {
@@ -161,7 +176,7 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
         ...(action === "cancel-pickup" || action === "return" ? { pickupId: row.pickupId ?? undefined } : {})});
       if (!result) return;
       if (action === "store" && result.deposit?.status === "stored") stored(true);
-      if (action === "cancel") { last.current = ""; store.select(undefined); }
+      if (action === "cancel") { last.current = ""; identifyProfile(false); store.select(undefined); }
       if (action === "cancel-pickup") request(undefined);
     } finally { latch.current = false; }
   }
@@ -194,7 +209,7 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
   const time = countdown && !expired && <p className={s.timer}><Clock3 size={16} />{t(drop ? "reservedTime" : "expires", { time: countdown })}</p>;
   const failure = error || (state.error || syncError ? wardrobeError(state.error ?? syncError, ro) : "");
   return <main className={desk.owner + " " + s.page} data-testid={"studio-transaction-" + mode}
-    data-studio-busy={critical} data-profile={profile && !row && !handover} data-pickup={!drop}>
+    data-desktop={desktop || undefined} data-studio-busy={critical} data-profile={profile && !row && !handover} data-pickup={!drop}>
     {heading}
     <section className={s.work}>
       {failure && <RequestError message={failure} onRetry={() => { fail(""); void store.refresh(true); }} />}
@@ -234,6 +249,18 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
           <footer>{action("requestPickup", () => void commit("request-pickup"), false, !totalItems(chosen))}
             {action("inventoryAccess", () => inventory(row), true)}</footer>
         </>}
+      </> : desktop && drop && identified ? <>
+        <h2>{ro?"Profil verificat":"Profile verified"}</h2>
+        <p>{ro?"Alege obiectele și zona pentru rezervare.":"Choose the items and zone to reserve a place."}</p>
+        <Quantities value={items} change={setItems}/>
+        {!zones.length ? <p>{t("fullZone")}</p> : zones.length === 1 && selected ?
+          <p>{selected.name} · {local("free",{count:selected.capacity-selected.occupied})}</p> :
+          <StudioChoice value={selected?.id ?? ""} label={ro?"Zonă":"Zone"} placeholder={t("pickZone")}
+            options={zones.map(zone=>({value:zone.id,label:zone.name+" · "+local("free",{count:zone.capacity-zone.occupied})}))}
+            onChange={setZone}/>}
+
+        <button type="button" className={s.action} data-testid="studio-reserve" disabled={!scanAllowed}
+          onClick={()=>void identify(last.current)}>{ro?"Rezervă locul":"Reserve place"}</button>
       </> : listing ? <>
         <label className={s.search}><Search size={19} /><input type="search" value={query} placeholder={t("customerQuery")}
           enterKeyHint="done" onKeyDown={e => { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
@@ -256,9 +283,9 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
           <div><h2>{title}</h2><h3>{t("guestQR")}</h3></div>
           {!failure && scanAllowed && <EntryCamera onRead={value => void identify(value)} />}
           {loading && <RequestProgress />}
-          <p>{drop && t("autoReserve")}</p>
+          {!desktop && <p>{drop && t("autoReserve")}</p>}
         </div>}
-        {drop && <>
+        {drop && !desktop && <>
           <button type="button" disabled={busy} className={s.change} data-testid="studio-change-items"
             onClick={() => { showManual(false); edit(!editing); }} aria-expanded={editing}>
             <Shirt /><div>{itemsText(items, ro)}<p>{selected && selected.name + " · " + local("free", { count: selected.capacity - selected.occupied })}</p></div>
@@ -279,7 +306,8 @@ export function StudioTransaction({ store, state, event, mode, inventory, back }
         </> : action("manualProfile", () => { showManual(true); edit(false); }, true)}
       </>}
     </section>
-    {overview && <DeskInventory compact overview={overview} failed={false} refresh={() => void store.refresh(true)}
+    {desktop && overview && rack && <DesktopRack overview={overview} zone={rack} current={row?.number}/>}
+    {!desktop && overview && <DeskInventory compact overview={overview} failed={false} refresh={() => void store.refresh(true)}
       blocked={blocked || critical} open={(_, item) => inventory(item)} current={row?.number} />}
   </main>;
 }

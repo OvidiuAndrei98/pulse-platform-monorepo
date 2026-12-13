@@ -7,6 +7,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@packages/api-client/client";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
+import { sameEditorValues } from "@packages/app-core/events/editorSections";
+import { isEditionSection } from "@packages/app-core/studio/editionSummary";
 import { inventoryErrorKey } from "@packages/app-core/events/ticketInventory";
 import type { Event } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
@@ -14,7 +16,7 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { studioDraftPrefix } from "@/lib/native/sessionStorage";
 import { useBackLayer } from "@/lib/navigation/useBackLayer";
 import { useStudio } from "./StudioWorkspace";
-import { adminLink, manageLink } from "./edition";
+import { adminLink, editionOrigin, manageLink, returnToEdition } from "./edition";
 import { draftValues, editorPayload, editorValidation, readEditorDraft, type Draft, type Panel } from "./editorData";
 import { EditorMenu } from "./StudioEditorMenu";
 import { EditorFields } from "./StudioEditorFields";
@@ -25,10 +27,13 @@ export function StudioEditor() {
   const id = params.get("eventId") || params.get("template") || "";
   const from = params.get("from");
   const section = params.get("section");
-  const back = id && from === "manage" ? adminLink(id) : id && from === "event" ? manageLink(id,"studio-events") :
+  const origin = editionOrigin(params.get("origin"));
+  const summary = params.get("summary");
+  const back = id && from === "manage" ? adminLink(id, origin) + (isEditionSection(summary) ? "&section=" + summary : "") :
+    id && from === "event" ? manageLink(id, origin) :
     from === "studio-account" ? "/studio/account" : from === "studio-events" ? "/studio/events" : "/studio";
   return <EditorLoad key={params.toString()} id={id} back={back} template={!params.has("eventId") && params.has("template")}
-    section={section === "lineup" || section === "tickets" ? section : undefined}/>;
+    section={section === "lineup" || section === "tickets" || section === "details" || section === "templates" && !id ? section : undefined}/>;
 }
 
 type Route = { id: string; back: string; template: boolean; section?: Panel };
@@ -74,8 +79,8 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
   const identity = studioDraftPrefix + user.properties.id + ":" + user.properties.role + ":" + (original?.id ?? (template ? "template-"+template.id : "new"));
   const [resume, offer] = useState(()=>locked ? undefined : readEditorDraft(identity,original));
   const [restored, restore] = useState(false);
-  const dirty = form.formState.isDirty || !!source || restored;
   const values = form.watch();
+  const dirty = original ? !sameEditorValues(initial, values) : form.formState.isDirty || !!source || restored;
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -85,6 +90,7 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
   function leave(href = back) {
     if (busy) return;
     if (dirty) confirm(href);
+    else if (href === back) returnToEdition(router, href);
     else router.push(href);
   }
   useBackLayer(dirty,()=>{ if (!busy) confirm(back); return false; });

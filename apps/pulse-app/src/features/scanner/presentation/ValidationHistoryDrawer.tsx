@@ -11,10 +11,11 @@ import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { formatEventDateTime } from "@/features/events/dateFormat";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import {
-  changeHistoryScope, changeStudioFilter, studioFilterSelection, studioHistoryCriteria, studioHistoryGroups,
+  changeHistoryScope, changeStudioFilter, studioFilterSelection, studioHistoryCriteria, studioCheckInGroups,
   type StudioFilterValues, type StudioHistoryCriteria,
 } from "@packages/app-core/studio/filters";
 import { TicketRegistry } from "./TicketRegistry";
+import { DesktopLog } from "@/features/studio/DesktopEntries";
 import styles from "./historyFilters.module.css";
 
 type Page = ReadableSchema<"ValidationScanHistoryResponse">;
@@ -26,7 +27,9 @@ export function ValidationHistoryDrawer({
   totals,
   startTime,
   onScan,
+  desktop,
 }: {
+  desktop?: boolean;
   eventId: string;
   title: string;
   onClose(): void;
@@ -42,10 +45,11 @@ export function ValidationHistoryDrawer({
   const [criteria, setCriteria] = useState(() => studioHistoryCriteria({}));
   const { scope, values, range } = criteria;
   const [draft, setDraft] = useState<StudioFilterValues>();
-  const groups = studioHistoryGroups(i18n.language);
-  const selection = studioFilterSelection(groups, values);
-  const interval = selection.find(option => option.key === "minutes");
   const [page, setPage] = useState<Page>();
+  const groups = studioCheckInGroups(i18n.language, page);
+  const filterTitle = page?.archived ? (ro ? "Istoric intrări" : "Past entry log") : (ro ? "Intrări" : "Check-ins");
+  const selection = studioFilterSelection(groups, values);
+  const filterSummary = selection.filter(option => option.key !== "scope").map(option => option.label).join(" · ");
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
@@ -75,6 +79,7 @@ export function ValidationHistoryDrawer({
           const seen = new Set(previous.scans.map((scan) => scan.ticketId));
           return {
             ...result,
+            gates: previous.gates,
             scans: [...previous.scans, ...result.scans.filter((scan) => !seen.has(scan.ticketId))],
           };
         });
@@ -101,7 +106,12 @@ export function ValidationHistoryDrawer({
     };
   }, [read]);
 
-  const count = scope === "all" && !interval ? (page?.totalScans ?? totals?.totalScanned) : totals?.totalScanned;
+  if (desktop) return <DesktopLog criteria={criteria} groups={groups} rows={page?.scans ?? []}
+    more={page?.nextCursor ? () => void read(page.nextCursor) : undefined}
+    loading={loading} failed={failed} retry={() => void read(retryCursor.current)}
+    apply={apply} refresh={() => range.until ? apply(studioHistoryCriteria(values)) : void read()}/>;
+
+  const count = scope === "all" && !filterSummary ? (page?.totalScans ?? totals?.totalScanned) : totals?.totalScanned;
   const eventDate =
     startTime && Number.isFinite(Date.parse(startTime))
       ? new Date(startTime).toLocaleDateString(i18n.language, { day: "numeric", month: "short" })
@@ -181,9 +191,9 @@ export function ValidationHistoryDrawer({
           <TicketRegistry eventId={eventId} query={query} />
         ) : (
           <>
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-lg font-bold">{ro ? "Ultimele intrări" : "Latest entries"}</h3>
-              <span className="text-sm text-muted-foreground">{interval?.label ?? groups[1].label}</span>
+              <span className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{filterSummary || groups.at(-1)?.label}</span>
             </div>
             <div className="flex flex-wrap items-center gap-x-2">
               {(["all", "mine"] as const).map((value) => (
@@ -209,7 +219,7 @@ export function ValidationHistoryDrawer({
                 data-testid="scanner-history-refresh"
                 aria-label={t("validation.historyRefresh")}
                 disabled={loading}
-                onClick={() => interval ? apply(studioHistoryCriteria(values)) : void read()}
+                onClick={() => range.until ? apply(studioHistoryCriteria(values)) : void read()}
               >
                 <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
               </button>
@@ -219,7 +229,7 @@ export function ValidationHistoryDrawer({
               <header>
                 <button type="button" data-dialog-initial-focus data-testid="studio-filters-close"
                   aria-label={t("common.close")} onClick={() => setDraft(undefined)}><X size={20} /></button>
-                <div><h3>{t("common.filters")}</h3><p>{ro ? "Intrări" : "Check-ins"}</p></div>
+                <div><h3>{t("common.filters")}</h3><p>{filterTitle}</p></div>
                 <button type="button" data-testid="studio-filters-reset" onClick={() => setDraft({})}>{t("common.reset")}</button>
               </header>
               {groups.map(group => <fieldset key={group.key}>
@@ -279,7 +289,7 @@ export function ValidationHistoryDrawer({
             )}
             {!loading && !failed && page?.scans.length === 0 && (
               <p className="mt-4 text-sm text-muted-foreground">
-                {t(interval ? "studioFlow.filter.noResults" : scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
+                {t(filterSummary ? "studioFlow.filter.noResults" : scope === "all" ? "validation.historyEmptyAll" : "validation.historyEmptyMine")}
               </p>
             )}
             {page?.nextCursor && !failed && (

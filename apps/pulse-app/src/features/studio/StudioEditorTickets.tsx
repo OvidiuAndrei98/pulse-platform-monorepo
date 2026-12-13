@@ -7,6 +7,7 @@ import type { UseFormReturn } from "react-hook-form";
 import { canRemoveTicket, stockFloor } from "@packages/app-core/events/ticketInventory";
 import { StepperInput } from "@/features/events/form/FormField";
 import { useStudio } from "./StudioWorkspace";
+import { StudioWhen } from "./StudioWhen";
 import type { Draft } from "./editorData";
 import s from "./editor.module.css";
 
@@ -73,10 +74,12 @@ export function EditorTickets({form, values, active, open}: {
       </div>
       {!!ticket.ticketsSold && <p>{copy("ticketForm.occupied",{count:ticket.ticketsSold})}</p>}
       <h2>{t("sales")}</h2>
-      <label>{t("starts")}<input type="datetime-local" {...form.register(`ticketTypes.${active}.startSales`)}
-        aria-invalid={!!fields?.startSales}/><small role="alert">{fields?.startSales?.message}</small></label>
-      <label>{t("ends")}<input type="datetime-local" {...form.register(`ticketTypes.${active}.endSales`)}
-        aria-invalid={!!fields?.endSales}/><small role="alert">{fields?.endSales?.message}</small></label>
+      {(["startSales","endSales"] as const).map(key => <StudioWhen id={key} key={key} value={ticket[key]}
+        label={t(key === "startSales" ? "starts" : "ends")} error={fields?.[key]?.message}
+        onChange={value=>{
+          form.setValue(`ticketTypes.${active}.${key}`,value,change);
+          form.clearErrors(`ticketTypes.${active}.${key}`);
+        }}/>)}
       <label>{t("optional")}<input maxLength={1000} {...form.register(`ticketTypes.${active}.description`)}/></label>
       {canRemoveTicket(ticket,values.ticketTypesRevision) && <button className={s.text} type="button" onClick={()=>removeTicket(active)}><Trash2 size={16}/>{copy("ticketForm.deleteType")}</button>}
     </>;

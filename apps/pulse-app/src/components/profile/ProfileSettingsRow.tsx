@@ -8,20 +8,29 @@ type Props = Omit<ComponentPropsWithoutRef<"button">, "children"> & {
   label: string;
   hint?: ReactNode;
   value?: string;
+  valueColor?: string;
   trailing?: ReactNode;
   danger?: boolean;
 };
 
-export function ProfileSettingsRow({ icon: Icon, tint, label, hint, value, trailing, danger, ...button }: Props) {
+export function ProfileSettingsContent({ icon: Icon, tint, label, hint, value, valueColor, trailing, danger }: Props) {
   return (
-    <button type="button" className={styles.row} {...button}>
+    <>
       <span className={styles.tile} style={{ color: tint }} aria-hidden="true"><Icon size={20} /></span>
       <span className={styles.copy}>
         <span className={danger ? styles.danger : undefined}>{label}</span>
         {hint && <span className={styles.hint}>{hint}</span>}
       </span>
-      {value && <span className={styles.value}>{value}</span>}
+      {value && <span className={styles.value} style={{ color: valueColor }}>{value}</span>}
       {trailing ?? <ChevronRight className={styles.chevron} size={16} aria-hidden="true" />}
+    </>
+  );
+}
+
+export function ProfileSettingsRow({ icon, tint, label, hint, value, valueColor, trailing, danger, ...button }: Props) {
+  return (
+    <button type="button" className={styles.row} {...button}>
+      <ProfileSettingsContent {...{ icon, tint, label, hint, value, valueColor, trailing, danger }} />
     </button>
   );
 }

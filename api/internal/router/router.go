@@ -188,6 +188,7 @@ type HandlersConfig struct {
 	ListValidationEvents    http.HandlerFunc
 	ListMyValidationScans   http.HandlerFunc
 	ListValidationScans     http.HandlerFunc
+	TouchStudioStation      http.HandlerFunc
 	SearchValidationTickets http.HandlerFunc
 	ValidateManualTicket    http.HandlerFunc
 	ListValidationStaff     http.HandlerFunc
@@ -430,6 +431,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.Get("/events", cfg.ListValidationEvents)
 				r.Get("/events/{id}/my-scans", cfg.ListMyValidationScans)
 				r.With(identityLimit("scan_history", 120, time.Minute)).Get("/events/{id}/scans", cfg.ListValidationScans)
+				if cfg.TouchStudioStation != nil {
+					r.With(identityLimit("studio_station", 12, time.Minute)).Post("/events/{id}/presence", cfg.TouchStudioStation)
+				}
 				r.With(identityLimit("ticket_registry", 60, time.Minute)).Post("/events/{id}/tickets/search", cfg.SearchValidationTickets)
 				r.With(identityLimit("ticket_code", 30, time.Minute)).Post("/events/{id}/tickets/validate-code", cfg.ValidateManualTicket)
 				r.Get("/events/{id}/staff", cfg.ListValidationStaff)

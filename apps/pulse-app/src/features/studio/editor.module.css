@@ -17,10 +17,12 @@
 .progress span { flex:1; height:4px; background:#2b2b31; border-radius:10px; }
 .progress span[data-active=true] { background:var(--studio-pink); }
 .fields { margin:0; min-width:0; display:flex; flex-direction:column; gap:16px; }
-.fields > label, .columns > * { font-size:.84rem; color:var(--studio-muted); }
-.fields > label > :is(input,textarea,select), .columns > label :is(input,select) { width:100%; min-width:0; height:52px; border-radius:16px; border:1px solid #ffffff14; background:#1b1b20; color:white; margin-top:8px; padding:0 12px; font-size:1rem; color-scheme:dark; }
+.fields > label, .columns > *, .choice { font-size:.84rem; color:var(--studio-muted); }
+.choice > button { margin-top:8px; }
+.fields .duration { display:flex; align-items:center; gap:9px; color:white; background:#1b1b20; border-radius:16px; padding:11px 14px; }
+.duration svg { color:var(--studio-pink); }
+.fields > label > :is(input,textarea), .columns > label input { width:100%; min-width:0; height:52px; border-radius:16px; border:1px solid #ffffff14; background:#1b1b20; color:white; margin-top:8px; padding:0 12px; font-size:1rem; color-scheme:dark; }
 .fields > label > textarea { height:auto; padding-block:12px; resize:vertical; display:block; }
-.fields > label > input[type=datetime-local] { display:block; appearance:none; }
 .columns { align-items:flex-start; }
 .columns > * { min-width:0; flex:1; }
 .columns > div > div { border-radius:16px; margin-top:8px; height:52px; background:#1b1b20; color:white; }

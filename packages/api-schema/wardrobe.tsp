@@ -4,7 +4,16 @@ namespace Pulse;
 
 model WardrobeItems { coat: int32; bag: int32; backpack: int32; }
 model WardrobeEvent { id: string; title: string; canManage: boolean; startTime?:string; endTime?:string; status?:string; location?:string; bannerUrl?:string; configured?:boolean; occupiedCount?:int64; storedItems?:int64; }
-model WardrobeZone { id: string; name: string; @pattern("^[A-Z]{1,8}$") prefix: string; kind: "any" | "coat" | "bag"; capacity: int32; enabled: boolean; revision: int32; occupied: int32; }
+model WardrobeZone {
+ id: string; name: string; @pattern("^[A-Z]{1,8}$") prefix: string; kind: "any" | "coat" | "bag";
+ capacity: int32; enabled: boolean; revision: int32; occupied: int32;
+ @doc("One-based place numbers for all stored deposits in this zone when places is true.")
+ storedNumbers?: int32[];
+ @doc("One-based place numbers for all unexpired reservations in this zone when places is true.")
+ reservedNumbers?: int32[];
+ @doc("Total items remaining in stored deposits in this zone when places is true.")
+ storedItems?: int32;
+}
 model WardrobeDeposit {
  id: string; eventId: string; eventTitle: string; userId: string | null; customerName: string;
  zoneId: string; zoneName: string; number: string; status: "reserved" | "stored" | "returned" | "cancelled";
@@ -13,7 +22,7 @@ model WardrobeDeposit {
  pickupId: string | null; pickupItems: WardrobeItems | null; pickupExpiresAt: utcDateTime | null; pickupApproved: boolean | null;
 }
 model WardrobeMine { deposits: WardrobeDeposit[]; staffAccess: boolean; }
-model WardrobeStaff { id: string; name: string; role: "operator" | "supervisor"; }
+model WardrobeStaff { id: string; name: string; role: "operator" | "supervisor"; online?: boolean; }
 model WardrobeAudit { id: string; action: string; actor: string; depositId: string | null; details: Record<unknown>; at: utcDateTime; }
 model WardrobeOverview {
  eventId: string; title: string; canManage: boolean; canRecover: boolean; accepting: boolean;
@@ -45,7 +54,9 @@ model WardrobeCommandResult { deposit?: WardrobeDeposit; deposits?: WardrobeDepo
    @query zoneId?: string, @query status?: "reserved" | "stored" | "returned" | "cancelled",
    @query item?: "coat" | "bag" | "backpack", @query minutes?: 15 | 60,
    @query activity?: "drop" | "pickup", @query outcome?: "completed" | "cancelled",
-   @query auditBefore?: string
+   @query auditBefore?: string,
+   @doc("Include the full place inventory for each zone independently of list filters and pagination.")
+   @query places?: boolean
  ): WardrobeOverview | WardrobeError;
  @get @route("/events/{eventId}/deposits/{depositId}") wardrobeDeposit(@path eventId: string, @path depositId: string): { deposit: WardrobeDeposit; } | WardrobeError;
  @post @route("/events/{eventId}/commands") wardrobeCommand(@path eventId: string, @body payload: WardrobeCommand): WardrobeCommandResult | WardrobeError;

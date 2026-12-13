@@ -22,7 +22,9 @@ export function TicketRegistry({
   query,
   filters,
   onResult,
+  renderRow,
 }: {
+  renderRow?: (row: RegistryPage["tickets"][number]) => React.ReactElement;
   eventId: string;
   userId: string;
   onTotals: (value: Pick<RegistryPage, "totalScanned" | "totalTickets"> | null) => void;
@@ -143,7 +145,7 @@ export function TicketRegistry({
               </Pressable>
             ) : undefined
           }
-          renderItem={({ item }) => (
+          renderItem={({ item }) => renderRow ? renderRow(item) : (
             <View style={s.row}>
               <View style={s.icon}>
                 {item.validatedAt ? (

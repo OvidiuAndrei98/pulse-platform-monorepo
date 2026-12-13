@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, View, type ViewInstance } from "react-native";
+import { Alert, Keyboard, Platform, Pressable, StyleSheet, View, type ViewInstance } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { usePreventRemove } from "@react-navigation/native";
 import {
@@ -18,42 +18,54 @@ import {
 import * as Clipboard from "expo-clipboard";
 import type { Overview, Command } from "@packages/app-core/wardrobe/model";
 import type { StudioFilterValues } from "@packages/app-core/studio/filters";
+import { matchesTeamMember, teamFilterGroups, teamStatus } from "@packages/app-core/studio/scanReport";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import type { DashboardEvent } from "../dashboard/data";
 import { DateTimeField } from "../dashboard/DateTimeField";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
+import { useDashboardPolling } from "../dashboard/useDashboardPolling";
 import { scannerApi } from "../scanner/runtime";
 import { FormInput } from "../ui/FormInput";
 import { FormScrollView } from "../ui/KeyboardForms";
 import { Feedback, Loading } from "../ui/common";
-import { AppModal } from "../ui/AppModal";
+import { AppModal, AppSideMenu } from "../ui/AppModal";
+import { DesktopTeam } from "./DesktopTeam";
+import { StudioPicker } from "./StudioPicker";
+import { desktopCopy } from "@packages/app-core/studio/desktopEvent";
 import { Text } from "../ui/Text";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, useFlowText } from "./FlowControls";
-import { StudioFilterTabs, StudioFilterButton } from "./StudioFilters";
+import { StudioFilterTabs, StudioFilterButton, StudioFilterChips } from "./StudioFilters";
 import { StudioFilterPanel } from "./StudioFilterPanel";
 import { StationCover } from "./StationCover";
 
 type Props = {
+  initialSection?: string;
+  events?: readonly DashboardEvent[];
+  selectEvent?(id:string):void;
   event: DashboardEvent;
   active: boolean;
   exit: () => void;
   dock: React.ReactNode;
   open: (page: "event" | "manage" | "social") => void;
 };
-type Member = { role: "entry" | "desk"; name: string; id: string; subtitle: string };
+type Member = { role: "entry" | "desk"; name: string; id: string; subtitle: string; online?: boolean };
 type Removal = { role: Member["role"] | "link"; id: string; name: string };
 
-export function FlowTeam({ event, active, exit, dock, open }: Props) {
+export function FlowTeam({ event, active, exit, dock, open, events, selectEvent, initialSection }: Props) {
   const { t, language } = useFlowText();
+  const ui=desktopCopy(language==="ro");
+  const [both,combine]=useState(false);
+  const [partial,partialGrant]=useState(false);
   const { wide, top, pad, inset, bottom } = useFlowLayout();
   const { user, controller } = useAuth("account"),
     token = controller.getToken();
   const owner =
     user?.id === event.organizerId && !!token && (user.role === "organizer" || user.role === "admin");
-  const [page, show] = useState<"team" | "link" | "member">("team");
+  const directLink = initialSection === "temporary" && !event.externalTicketUrl && !events;
+  const [page, show] = useState<"team" | "link" | "member">(directLink ? "link" : "team");
   const [role, assign] = useState<"entry" | "desk">("entry"),
     [lead, supervise] = useState(false);
   const [email, setEmail] = useState(""),
@@ -66,7 +78,7 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
   const [removal, remove] = useState<Removal>(),
     [error, fail] = useState(false),
     [busy, lock] = useState(false);
-  const [filters, filter] = useState<StudioFilterValues>({}),
+  const [filters, filter] = useState<StudioFilterValues>(initialSection === "entry" && !event.externalTicketUrl ? { role: "entry" } : {}),
     [panel, setPanel] = useState(false);
   const anchor = useRef<ViewInstance>(null),
     pending = useRef(false),
@@ -84,7 +96,7 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
     queryKey: ["scanner-staff", id, user?.id],
     enabled: read && !event.externalTicketUrl,
     retry: false,
-    queryFn: () => scannerApi.staff(id, token!),
+    queryFn: ({ signal }) => scannerApi.staff(id, token!, signal),
   });
   const desk = useQuery({
     queryKey: ["studio-desk-staff", id, user?.id],
@@ -104,6 +116,9 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
     queryFn: () => scannerApi.accesses(id, token!),
   });
   const external = !!event.externalTicketUrl;
+  const watchTeam = read && !events && page === "team" && Date.parse(event.endTime) > Date.now();
+  useDashboardPolling(entry.refetch, watchTeam && !external, 30_000);
+  useDashboardPolling(desk.refetch, watchTeam, 30_000);
   const canEntry = !external && entry.isSuccess,
     canDesk = desk.isSuccess;
   const editable =
@@ -115,6 +130,7 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
           id: p.id,
           name: p.username || p.email,
           role: "entry" as const,
+          online: p.online,
           subtitle: t("gateCamera"),
         }))
       : []),
@@ -123,6 +139,7 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
           id: p.id,
           name: p.name,
           role: "desk" as const,
+          online: p.online,
           subtitle: t(p.role === "operator" ? "deskRole" : "deskLead"),
         }))
       : []),
@@ -131,7 +148,10 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
     ...(!external ? [{ value: "entry" as const, label: t("entryRole") }] : []),
     { value: "desk" as const, label: t("wardrobe") },
   ];
+  const groups = teamFilterGroups(external, !!filters.availability || rows.some(m => typeof m.online === "boolean"), t);
   const go = (next: typeof page) => {
+    combine(false);
+    partialGrant(false);
     setPanel(false);
     show(next);
     fail(false);
@@ -148,9 +168,9 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
     if (panel) return setPanel(false);
     if (removal) return remove(undefined);
     if (preview && !link) return setPreview(false);
-    if (page !== "team") return go("team");
+    if (page !== "team" && !directLink) return go("team");
     exit();
-  });
+  }, !!panel || !!removal || (preview && !link) || page !== "team");
   usePreventRemove(busy, () => {});
   const act = async (operation: () => Promise<unknown>, done?: () => void) => {
     if (pending.current || !owner || !active || controller.getToken() !== token) return;
@@ -194,8 +214,14 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
   const add = () =>
     act(
       async () => {
-        if (role === "entry") await scannerApi.addStaff(id, email.trim(), token!);
-        else await wardrobe({ action: "staff", email: email.trim(), role: lead ? "supervisor" : "operator" });
+        if (role === "entry" || both) await scannerApi.addStaff(id, email.trim(), token!);
+        if (both && mounted.current && controller.getToken() === token) {
+          combine(false);assign("desk");partialGrant(true);
+          await refresh("entry");
+        }
+        if (role==="desk" && mounted.current && controller.getToken()===token) {
+          await wardrobe({ action: "staff", email: email.trim(), role: lead ? "supervisor" : "operator" });
+        }
         await refresh(role);
       },
       () => {
@@ -277,12 +303,13 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
   );
   const team = (
     <>
+      <StudioFilterChips values={filters} groups={groups} onApply={filter} wrap />
       {choices
         .filter((x) => !filters.role || filters.role === x.value)
         .map((choice) => {
           const gate = choice.value === "entry",
             query = gate ? entry : desk;
-          const people = rows.filter((m) => m.role === choice.value);
+          const people = rows.filter((m) => m.role === choice.value && matchesTeamMember(m, filters));
           return (
             <View key={choice.value}>
               <View style={[s.row, { minHeight: 50 }]}>
@@ -303,12 +330,12 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
               ) : query.isError ? (
                 retry
               ) : !people.length ? (
-                <Text style={s.note}>{t("unassigned")}</Text>
+                <Text style={s.note}>{t(filters.availability ? "filter.noResults" : "unassigned")}</Text>
               ) : (
                 people.map((m) => (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={m.name + " · " + m.subtitle + " · " + t("memberRemove")}
+                    accessibilityLabel={[m.name, m.subtitle, t(teamStatus(m.online)), t("memberRemove")].join(" · ")}
                     key={m.id}
                     testID={"flow-person-" + m.role}
                     onPress={() => {
@@ -317,17 +344,20 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
                     }}
                     style={[s.row, s.line]}
                   >
-                    <View style={s.avatar}>
+                    <View style={[s.avatar, m.online === false && { opacity: 0.58 }]}>
                       <Text style={s.text}>{m.name.slice(0, 1).toLocaleUpperCase()}</Text>
                     </View>
                     <View style={{ flex: 1, gap: 5 }}>
                       <Text style={s.text}>{m.name}</Text>
                       <Text style={s.note}>{m.subtitle}</Text>
                     </View>
-                    <Text accessibilityLabel={t("teamUnknown")} style={s.note}>
-                      —
-                    </Text>
-                    <ChevronRight size={17} color={c.muted} />
+                    <View style={[s.row, { gap: 6 }]}>
+                      {m.online === true && <View style={s.online} />}
+                      <Text style={[s.note, { fontSize: 13, fontWeight: "600" }, m.online === true && { color: c.green }]}>
+                        {typeof m.online === "boolean" ? t(teamStatus(m.online)) : "—"}
+                      </Text>
+                      <ChevronRight size={14} color={c.muted} />
+                    </View>
                   </Pressable>
                 ))
               )}
@@ -338,17 +368,23 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
   );
   const member = (
     <>
+      {events ? <StudioPicker label={ui.eventAccess} placeholder={ui.eventAccess} disabled={busy || partial}
+        testID="team-role-picker" value={both?"both":role}
+        options={[...choices.filter(v=>v.value==="entry"?canEntry:canDesk).map(v=>v.value==="entry"?{...v,label:t("scans")}:v),
+          ...(canEntry&&canDesk?[{value:"both",label:ui.both}]:[])]}
+        onChange={value=>{combine(value==="both");assign(value==="entry"?"entry":"desk");}}/> :
       <StudioFilterTabs<"entry" | "desk">
         value={role}
         options={choices.filter((v) => (v.value === "entry" ? canEntry : canDesk))}
         onChange={assign}
-      />
+      />}
       <FormInput
         testID="flow-member-email"
         accessibilityLabel={t("memberEmail")}
         placeholder={t("memberEmail")}
         value={email}
         onChangeText={setEmail}
+        editable={!partial}
         autoCorrect={false}
         autoCapitalize="none"
         maxLength={254}
@@ -504,9 +540,41 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
   const title = t(page === "team" ? "edition.team" : page === "link" ? "gateTemporary" : "addTeammate");
   const problem = error && (
     <Text accessibilityLiveRegion="polite" style={[s.note, { color: "#FF829E" }]}>
-      {t("teamFailure")}
+        {partial?ui.partial:t("teamFailure")}
     </Text>
   );
+  if(events && selectEvent && owner){
+    const dismiss=()=>{
+      if(busy)return;
+      if(preview&&!link)return setPreview(false);
+      if(email || (!!label&&!link)){
+        if(Platform.OS==="web"){if(!window.confirm(ui.discard))return;}
+        else return Alert.alert(ui.discard,undefined,[{text:ui.cancel,style:"cancel"},{text:language==="ro"?"Renunță":"Discard",style:"destructive",onPress:()=>go("team")}]);
+      }
+      go("team");
+    };
+    const failed=(!external&&entry.isError)||desk.isError;
+    const feedback=failed?<Feedback title={t("loadError")} retry={()=>{if(!external)void entry.refetch();void desk.refetch();}}/>:
+      (!external&&entry.isPending)||desk.isPending?<Loading/>:null;
+    return <StudioBackBoundary enabled {...back}>
+      <DesktopTeam event={event} events={events} selectEvent={selectEvent} busy={busy} feedback={feedback}
+        unavailable={{entry:!canEntry,desk:!canDesk}}
+        rows={rows.map(row=>({...row,supervisor:row.role==="desk" && desk.data?.some(item=>item.id===row.id && item.role==="supervisor")}))}
+        add={editable&&(canDesk||canEntry)?()=>go("member"):undefined} gate={canEntry?()=>go("link"):undefined}
+        revoke={row=>{fail(false);remove(row);}}>
+        {page!=="team" && <AppSideMenu open title={title} onClose={dismiss}>
+          <View style={{gap:20}}>{page==="member"?member:temporary}{!removal && problem}{footer}</View>
+        </AppSideMenu>}
+        {removal && <AppModal title={t("memberRemove")} dismissible={!busy} open onClose={()=>remove(undefined)}>
+          <View style={{gap:16}}>
+            <Text style={s.text}>{t(removal.role==="link"?"gateRevoke":"memberConfirm",{name:removal.name})}</Text>
+            <Text style={s.note}>{t("teamRoleOnly")}</Text>{problem}
+            {button("memberRemove",()=>void erase(removal))}
+          </View>
+        </AppModal>}
+      </DesktopTeam>
+    </StudioBackBoundary>;
+  }
   return (
     <StudioBackBoundary enabled {...back}>
       <View
@@ -564,13 +632,13 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
                     {event.title}
                   </Text>
                 </View>
-                {page === "team" && !external && (
+                {page === "team" && groups.length > 0 && (
                   <StudioFilterButton
                     id="flow-team-filter"
                     ref={anchor}
                     icon={SlidersHorizontal}
-                    label={t("teamAssignment")}
-                    badge={filters.role ? 1 : 0}
+                    label={t("reportFilters")}
+                    badge={Object.keys(filters).length}
                     onPress={() => setPanel(true)}
                   />
                 )}
@@ -590,33 +658,19 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
             {panel && (
               <StudioFilterPanel
                 title={title}
-                groups={[
-                  {
-                    key: "role",
-                    label: t("teamAssignment"),
-                    options: [{ value: "", label: t("teamEveryone") }, ...choices],
-                  },
-                ]}
+                groups={groups}
                 values={filters}
                 anchor={anchor}
                 onClose={() => setPanel(false)}
                 onApply={filter}
-                count={(draft) =>
-                  entry.isError || desk.isError
-                    ? "error"
-                    : entry.isPending || desk.isPending
-                      ? "loading"
-                      : rows.filter((m) => !draft.role || draft.role === m.role).length
-                }
-                onRetry={() => {
-                  void entry.refetch();
-                  void desk.refetch();
-                }}
+                count={() => null}
               />
             )}
             {removal && (
               <AppModal
                 title={t("memberRemove")}
+                presentation="sheet"
+                dismissible={!busy}
                 open
                 onClose={() => {
                   if (!busy) {
@@ -658,6 +712,7 @@ export function FlowTeam({ event, active, exit, dock, open }: Props) {
 }
 const s = StyleSheet.create({
   row: { flexDirection: "row", gap: 12, alignItems: "center" },
+  online: { width: 7, height: 7, borderRadius: 4, backgroundColor: c.green },
   tap: { minHeight: 44, justifyContent: "center" },
   line: { minHeight: 68, paddingVertical: 8, borderBottomWidth: 1, borderColor: c.line },
   button: {

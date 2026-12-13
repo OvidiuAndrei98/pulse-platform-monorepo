@@ -37,6 +37,8 @@ export function useBackLayer(open: boolean, onBack: () => boolean | void) {
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || history.state?.[LAYER]?.at(-1) !== id) return;
+      // A focused popover handles Escape before its owning dialog.
+      if (event.target instanceof Element && event.target.closest("[data-escape-layer]")) return;
       event.preventDefault(); event.stopImmediatePropagation();
       history.back();
     };

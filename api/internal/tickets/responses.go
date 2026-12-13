@@ -79,7 +79,14 @@ type ValidationScanActor struct {
 	Kind            string `json:"kind"`
 }
 
+type HistoryGate struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type ValidationScanHistoryResponse struct {
+	Archived   bool                        `json:"archived"`
+	Gates      []HistoryGate               `json:"gates,omitempty"`
 	TotalScans int64                       `json:"totalScans"`
 	Scans      []ValidationScanHistoryItem `json:"scans"`
 	NextCursor string                      `json:"nextCursor,omitempty"`
@@ -157,6 +164,7 @@ type ValidationEventResponse struct {
 }
 
 type ValidationStaffResponse struct {
+	Online    bool   `json:"online"`
 	ID        string `json:"id"`
 	Username  string `json:"username"`
 	Email     string `json:"email"`
@@ -211,6 +219,7 @@ func MapScannerAccess(access db.ListScannerAccessRow) ScannerAccessResponse {
 
 func MapValidationStaff(member db.ListValidationStaffRow) ValidationStaffResponse {
 	return ValidationStaffResponse{
+		Online:    member.Online,
 		ID:        common.UUIDToString(member.ID),
 		Username:  member.Username,
 		Email:     member.Email,

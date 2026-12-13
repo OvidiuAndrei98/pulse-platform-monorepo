@@ -5,13 +5,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { withBrowser } = require('./browser-harness.cjs');
 
-withBrowser(async ({ base, call, evaluate, until, delay, capture, errors }) => {
+withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors, click }) => {
+  const base = process.env.SPOTTR_TEST_EXPO === "1" ? 'http://127.0.0.1:8083' : local;
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function bootstrap() {
     const originalFetch = window.fetch.bind(window);
     const id = number => '00000000-0000-4000-8000-' + String(number).padStart(12, '0');
     const role = new URL(location.href).searchParams.get('role') || 'organizer';
     const user = { id: id(1), username: 'Navbar QA', email: 'navbar@example.test', role, preferredLanguage: 'en', hasPassword: true, createdAt: '2026-01-01T00:00:00Z' };
     localStorage.setItem('spottr-native.session.v1', JSON.stringify({ token: 'navbar-role-fixture-only', user }));
+    localStorage.setItem('spottr.home.city.v1', 'Bucuresti');
+    localStorage.setItem('spottr:home-city', 'Bucuresti');
+    sessionStorage.setItem('spottr:home-location-requested', '1');
     const qa = window.__navbarQA = { user, requests: [], writes: [], unexpected: [], me: false, samples: [], recording: false, frame: 0 };
     const event = { id: id(10), organizerId: user.id, title: 'Navbar fixture event', status: 'published', category: 'TECHNO', locationName: 'QA Club', city: 'Bucuresti', description: 'A fixture event used only by isolated navigation tests.', startTime: '2035-10-15T18:00:00Z', endTime: '2035-10-16T06:00:00Z', latitude: 44.432, longitude: 26.106, ticketTypes: [], lineup: [] };
     const profile = { userId: user.id, companyName: 'Navbar QA SRL', cui: 'RO123456', fiscalAddress: 'QA Address', verificationStatus: 'approved', isVerified: true, stripeChargesEnabled: true, stripePayoutsEnabled: true };
@@ -26,12 +30,14 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors }) => {
       if (method !== 'GET') qa.writes.push({ route, method });
       const reply = data => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
       if (route === '/wardrobe/mine') return reply({ deposits: [], staffAccess: false });
+      if (route === '/users/me/home-genres') return reply({ genres: [] });
       if (route === '/diagnostics/errors') return new Response(null, { status: 204 });
       if (route === '/users/me') {
         if (new URL(location.href).searchParams.has('pending')) await new Promise(resolve => { qa.resolveMe = resolve; });
         qa.me = true; return reply(user);
       }
-      if (route === '/events' || route === '/dashboard/events') return reply([event]);
+      if (route === '/events') return reply([event]);
+      if (route === '/dashboard/events') return reply([]);
       if (route === '/events/' + event.id) return reply(event);
       if (route.startsWith('/dashboard/organizer/profile/') || route === '/dashboard/stripe/status') return reply(profile);
       if (route === '/notifications') return reply({ items: [], unreadCount: 0 });
@@ -64,7 +70,7 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors }) => {
       // CSS animation geometry belongs to the document's current frame. A
       // performance.now() read after a slow layout can mislabel that geometry
       // by tens of milliseconds, then falsely report a jump on the next frame.
-      return { t: Number(document.timeline.currentTime ?? performance.now()), sampledAt: performance.now(), x: r.x - b.x, width: r.width, node: nodeId(indicator), path: location.pathname, dashboard: qa.visible('organizer-dashboard'), profile: qa.visible('profile-list'), selected: bar.querySelector('[aria-selected="true"]')?.dataset.testid };
+      return { t: Number(document.timeline.currentTime ?? performance.now()), sampledAt: performance.now(), x: r.x - b.x, width: r.width, node: nodeId(indicator), path: location.pathname, studio: qa.visible('studio-flow'), profile: qa.visible('profile-list'), selected: bar.querySelector('[aria-selected="true"]')?.dataset.testid };
     };
     qa.start = () => {
       cancelAnimationFrame(qa.frame); qa.samples = [qa.read()]; qa.recording = true;
@@ -92,7 +98,7 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors }) => {
     check(present.length === samples.length, label + ': navbar must remain visible throughout route transition');
     // Separate native stack scenes own their own navbar views, so modals cover
     // them correctly. They share motion state: judge visual continuity below,
-    // not DOM identity between Home and Dashboard. Sheet DOM identity is tested
+    // not DOM identity between Home and Profile. Sheet DOM identity is tested
     // separately in browser-navbar-sheets.cjs.
     check(last?.selected === 'tab-' + expectedTab, label + ': final active icon is ' + expectedTab);
     const distance = Math.abs((last?.x ?? 0) - (first?.x ?? 0));
@@ -119,73 +125,72 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors }) => {
 
   await open('/?role=organizer');
   await evaluate(`window.__navbarQA.home=document.querySelector('[data-testid="home-list"]'); true`);
-  await transition('cold-organizer-profile', 'Profile', 'organizer-dashboard');
-  check(!await evaluate(`document.querySelector('[data-testid="dashboard-open-admin"]')`), 'Organizers do not see the administration shortcut');
-  await evaluate(`window.__navbarQA.workspace=document.querySelector('[data-testid="organizer-dashboard"]'); true`);
-  check(!(await evaluate(`window.__navbarQA.visible('profile-list')`)), 'Cold organizer Profile must not show ordinary account page');
-  await transition('dashboard-restores-home', 'Home', 'home-list');
-  check(await evaluate(`window.__navbarQA.home===document.querySelector('[data-testid="home-list"]')`), 'Dashboard round trip preserves the original Home component');
+  const enterStudio = async () => {
+    await until("window.__navbarQA?.visible('flow-tab-home')");
+    check(await evaluate("!!window.__navbarQA.bar()?.querySelector('[data-testid=flow-tab-home]') && !window.__navbarQA.visible('tab-Profile')"), 'Only the Studio bar is available in the workspace');
+    check(!await evaluate("window.__navbarQA.visible('profile-list')"), 'Organizer does not land on the user profile');
+  };
+  const exitStudio = async () => {
+    await click('flow-tab-studio');
+    await until("window.__navbarQA.visible('flow-hub')");
+    await click('flow-profile-settings');
+    await delay(450);
+    await click('flow-profile-actions');
+    await delay(450);
+    await until("window.__navbarQA.visible('flow-profile-close')");
+    check(!await evaluate("!!document.querySelector('[data-testid=flow-profile-admin]')"), 'Organizer has no Admin shortcut');
+    await click('flow-profile-close');
+    await until("window.__navbarQA.visible('home-list') && window.__navbarQA.bar()");
+  };
+  await press('Profile');
+  await enterStudio();
+  await exitStudio();
 
   await call('Page.navigate', { url: base + '/?role=organizer&pending=1' });
   await until('window.__navbarQA?.resolveMe && window.__navbarQA.bar()'); await delay(100);
   await evaluate('window.__navbarQA.start()'); await press('Profile'); await delay(75);
   await evaluate('window.__navbarQA.resolveMe()'); await until('window.__navbarQA.me'); await delay(650);
-  const hydration = await evaluate('window.__navbarQA.stop()'); analyze('profile-before-session-hydrates', hydration, 'Profile');
-  check(await evaluate(`window.__navbarQA.visible('organizer-dashboard')`), 'Profile pressed while session is loading resolves to organizer dashboard');
-  check(!await evaluate(`window.__navbarQA.visible('profile-list')`), 'Hydrated organizer does not remain on consumer profile after early tap');
-  console.log('profile-before-session-hydrates', JSON.stringify(hydration.at(-1)));
+  await evaluate("window.__navbarQA.stop()");
+  await enterStudio();
   await capture('organizer-navbar-session-hydration');
 
   await call('Page.navigate', { url: base + '/?role=organizer&pending=1' });
   await until('window.__navbarQA?.resolveMe && window.__navbarQA.bar()'); await delay(100);
   await press('Profile'); await delay(35); await press('Home'); await evaluate('window.__navbarQA.resolveMe()'); await until('window.__navbarQA.me'); await delay(600);
   check(await evaluate(`window.__navbarQA.bar()?.querySelector('[aria-selected="true"]')?.dataset.testid==='tab-Home' && window.__navbarQA.visible('home-list')`), 'Home tapped during hydration cancels the earlier pending Profile intent');
-  check(!await evaluate(`window.__navbarQA.visible('organizer-dashboard')`), 'Late account resolution does not override the latest Home tap');
+  check(!await evaluate(`window.__navbarQA.visible('studio-flow')`), 'Late account resolution does not override the latest Home tap');
 
-  // A direct dashboard URL must behave the same as a dashboard opened from Home.
-  await open('/dashboard?role=organizer'); await until(`window.__navbarQA.visible('organizer-dashboard')`);
-  await transition('dashboard-to-home', 'Home', 'home-list');
-  await transition('home-back-to-dashboard', 'Profile', 'organizer-dashboard');
-  await evaluate(`window.__navbarQA.workspace=document.querySelector('[data-testid="organizer-dashboard"]'); true`);
-  await transition('dashboard-to-feed', 'Feed', 'feed-list');
-  await transition('feed-back-to-dashboard', 'Profile', 'organizer-dashboard');
-  check(await evaluate(`window.__navbarQA.workspace!==document.querySelector('[data-testid="organizer-dashboard"]')`), 'Organizer Profile uses a fresh screen instead of demoting a previously visible native screen');
-
-  // The reported path: change event categories, then leave using the navbar.
-  await evaluate(`document.querySelector('[data-testid="dashboard-nav-events"]').click()`);
-  await until(`document.querySelector('[data-testid="dashboard-event-filters"]')`);
-  for (const filter of ['draft', 'completed']) {
-    await evaluate(`document.querySelector('[data-testid="dashboard-filter-${filter}"]').click()`);
-    await delay(80);
+  // A legacy URL uses the same workspace. Its independent bar owns all three tabs.
+  await call('Page.navigate', { url: base + '/dashboard?role=organizer' });
+  await enterStudio();
+  await click('flow-tab-events');
+  for (const filter of ['drafts', 'past']) {
+    await click('studio-tab-' + filter);
+    await until(`document.querySelector('[data-testid="studio-tab-${filter}"][aria-selected="true"]')`);
   }
-  await transition('events-filters-to-home', 'Home', 'home-list');
-  await transition('events-home-back-to-dashboard', 'Profile', 'organizer-dashboard');
-
-  // Interrupt the running animation in both directions; last contact wins.
-  await transition('dashboard-before-interruption', 'Home', 'home-list');
-  await evaluate('window.__navbarQA.start()');
-  await press('Profile'); await delay(75); await press('Feed'); await delay(55); await press('Home'); await delay(55); await press('Profile'); await delay(600);
-  const rapid = await evaluate('window.__navbarQA.stop()'); analyze('rapid-role-route-interruptions', rapid, 'Profile');
-  check(await evaluate(`window.__navbarQA.visible('organizer-dashboard')`), 'Rapid taps end on organizer dashboard');
-  check(!await evaluate(`window.__navbarQA.visible('auth-screen')`), 'Rapid organizer tabs never open Auth');
+  for (const name of ['studio', 'events', 'home', 'studio', 'home']) await click('flow-tab-' + name);
+  await until("window.__navbarQA.visible('flow-home-empty')");
+  check(!await evaluate("window.__navbarQA.visible('auth-screen')"), 'Rapid tab changes never open Auth');
   await capture('organizer-navbar-rapid-interruptions');
-  check((await evaluate('window.__navbarQA.writes')).length === 0, 'Navbar navigation must never mutate account or event data');
-  check((await evaluate('window.__navbarQA.unexpected')).length === 0, 'Organizer navbar fixtures cover all API requests');
+  await exitStudio();
+  assert.deepEqual(await evaluate('window.__navbarQA.writes'), [], 'Navbar navigation does not mutate data');
+  assert.deepEqual(await evaluate('window.__navbarQA.unexpected'), [], 'Fixtures cover Studio navigation');
 
   // Explicit ticket/account links are intentional consumer-stack destinations,
-  // even for organizers. Only the bottom Profile tab routes to Dashboard.
+  // even for organizers. Only the bottom Profile tab routes to Studio.
   await call('Page.navigate', { url: base + '/users/me/tickets?role=organizer' });
   await until(`window.__navbarQA?.me && window.__navbarQA.visible('tickets-page')`);
-  check(!await evaluate(`window.__navbarQA.bar()`), 'Organizer ticket deep link hides the navbar');
+  check(!await evaluate(`!!window.__navbarQA.bar()`), 'Organizer ticket deep link hides the navbar');
   await evaluate(`document.querySelector('[data-testid="account-back"]').click()`);
   await until(`window.__navbarQA.visible('profile-list')`);
   check(await evaluate(`window.__navbarQA.bar()?.querySelector('[aria-selected="true"]')?.dataset.testid==='tab-Profile'`), 'Returning from tickets restores Profile highlighted');
-  check(!await evaluate(`window.__navbarQA.visible('organizer-dashboard')`), 'Account Back keeps the intentional Profile destination');
-  await transition('organizer-account-profile-to-dashboard', 'Profile', 'organizer-dashboard');
+  check(!await evaluate(`window.__navbarQA.visible('studio-flow')`), 'Account Back keeps the intentional Profile destination');
+  await press('Profile');
+  await enterStudio();
 
   await open('/?role=user');
   await transition('ordinary-user-profile', 'Profile', 'profile-list');
-  check(!await evaluate(`window.__navbarQA.visible('organizer-dashboard')`), 'Ordinary user still opens the consumer profile');
+  check(!await evaluate(`window.__navbarQA.visible('studio-flow')`), 'Ordinary user still opens the consumer profile');
   await transition('ordinary-user-home', 'Home', 'home-list');
   await transition('ordinary-user-profile-again', 'Profile', 'profile-list');
   await evaluate(`window.__navbarQA.consumer=document.querySelector('[data-testid="profile-list"]'); true`);
@@ -199,7 +204,13 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors }) => {
   check(reducedPresent.length === reduced.length, 'Reduced motion keeps the navbar visible');
   check(reducedPresent.at(-1)?.selected === 'tab-Home', 'Reduced motion still navigates to the selected tab');
   const reducedStart = reducedPresent[0]?.x, reducedEnd = reducedPresent.at(-1)?.x;
-  check(Math.abs(reducedEnd - 9) < 1, 'Reduced motion aligns the capsule with Home');
+  // The edge hit areas extend past the icons. Measure the artwork itself.
+  const homeCenter = await evaluate(`{
+    const bar = window.__navbarQA.bar(), home = bar.querySelector('[data-testid="tab-Home"] svg').getBoundingClientRect();
+    home.x + home.width / 2 - bar.getBoundingClientRect().x;
+  }`);
+  check(Math.abs(reducedEnd + reducedPresent.at(-1)?.width / 2 - homeCenter) < 1,
+    'Reduced motion aligns the capsule with the rendered Home icon');
   check(reducedPresent.every(sample => Math.abs(sample.x - reducedStart) < 1 || Math.abs(sample.x - reducedEnd) < 1), 'Reduced motion jumps to the target without intermediate animation');
   results.push({ label: 'reduced-motion', samples: reduced });
   await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
@@ -214,16 +225,20 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors }) => {
   await transition('administrator-profile-again', 'Profile', 'admin-profile');
   check(await evaluate(`window.__navbarQA.admin!==document.querySelector('[data-testid="admin-profile"]')`), 'Admin Profile prepares a fresh screen without demoting a previously visible native screen');
   await evaluate(`document.querySelector('[data-testid="admin-organizer-account"]').click()`);
-  await until(`window.__navbarQA.visible('organizer-dashboard')`);
-  check(await evaluate(`window.__navbarQA.bar()?.querySelector('[aria-selected="true"]')?.dataset.testid==='tab-Profile'`), 'Admin also retains access to the organizer workspace');
-  await evaluate(`document.querySelector('[data-testid="dashboard-open-admin"]').click()`);
-  await until(`window.__navbarQA.visible('admin-profile')`);
-  check(!await evaluate(`window.__navbarQA.visible('organizer-dashboard')`), 'Administration shortcut returns from Dashboard to Admin');
+  await enterStudio();
+  await click('flow-tab-studio');
+  await click('flow-profile-settings');
+  await delay(450);
+  await click('flow-profile-actions');
+  await delay(450);
+  await click('flow-profile-admin');
+  await until("window.__navbarQA.visible('admin-profile')");
+  check(!await evaluate(`window.__navbarQA.visible('studio-flow')`), 'Administration shortcut returns from Studio to Admin');
 
   check((await evaluate('window.__navbarQA.unexpected')).length === 0, 'Ordinary account fixtures cover all API requests');
   check((await evaluate('window.__navbarQA.writes')).length === 0, 'Ordinary navigation has no mutation side effects');
   fs.writeFileSync(path.join(__dirname, '../artifacts/organizer-navbar-motion.json'), JSON.stringify({ results, failures }, null, 2));
   assert.deepEqual(errors, [], 'No unhandled browser exceptions');
   assert.deepEqual(failures, [], 'Role-aware navbar routing and animation regressions');
-  console.log('PASS cold organizer destination, dashboard tab returns, interruptible indicator motion and ordinary user behavior');
+  console.log('PASS cold organizer destination, Studio tab returns, interruptible indicator motion and ordinary user behavior');
 }).catch(error => { console.error(error); process.exitCode = 1; });

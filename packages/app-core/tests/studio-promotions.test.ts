@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { campaignPeriod } from "../src/dashboard/financialStudio";
+import { campaignPeriod, campaignReceipt } from "../src/dashboard/financialStudio";
 import { promotionDates } from "../src/promotions/promotionDates";
 import { samePromotionOffer, studioCampaignDays, studioCampaigns, studioPromotionEligibility } from "../src/studio/promotions";
 
@@ -61,4 +61,30 @@ test("campaign results use matching rows, authoritative statuses and weighted CT
   assert.equal(scheduled.ctr, null);
   assert.equal(studioCampaigns(rows, { eventId: "b", now }).ctr?.toFixed(2), "33.33");
   assert.equal(studioCampaigns(rows, { search: "unknown", now }).rows.length, 0);
+});
+
+const finished = {
+  ...spring, id: "campaign", eventId: "event", eventTitle: "Night shift", plan: "full_week",
+  placement: "home_banner", status: "completed", createdAt: spring.startsAt, amountRon: 200,
+  impressionsCount: 176, clicksCount: 10, ctr: .0568, attentionRequired: false,
+} as const;
+
+test("receipt keeps a single campaign's numbers and local date, independent of aggregate filters", () => {
+  const view = campaignReceipt(finished, "en-GB", key => key, "200 RON");
+  assert.deepEqual(view.metrics.map(item => item.value), ["176", "10", "5.68%"]);
+  assert.deepEqual(view.offer.map(row => row[1]), ["promotions.bannerName", "promotions.plans.full_week.name", campaignPeriod(spring, "en-GB")]);
+  assert.deepEqual(view.billing.map(row => row[1]), ["200 RON", "Confirmed", "Not issued"]);
+  assert.deepEqual(view.compact, [...view.offer.slice(0, 2), ...view.billing]);
+});
+
+test("pending campaigns show no results and a partial refund stays distinct from a missing invoice", () => {
+  const wait = campaignReceipt({ ...finished, status: "pending_payment" }, "ro-RO", key => key, "200 RON");
+  assert.equal(wait.pending, "promotions.paymentAwaiting");
+  assert.deepEqual(wait.metrics, []);
+  assert.equal(wait.billing[1]?.[1], "În așteptare");
+  const refund = campaignReceipt({
+    ...finished, status: "cancelled", invoiceRefundStatus: "partial", invoiceStatus: "issued",
+  }, "ro-RO", key => key, "200 RON");
+  assert.equal(refund.billing[1]?.[1], "Rambursată parțial");
+  assert.equal(refund.billing[2]?.[1], "promotions.invoiceStatus.issued");
 });

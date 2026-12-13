@@ -2483,9 +2483,11 @@ func (q *Queries) ListValidationEvents(ctx context.Context, organizerID pgtype.U
 }
 
 const listValidationStaff = `-- name: ListValidationStaff :many
-SELECT u.id, u.username, u.email, staff.created_at
+SELECT u.id, u.username, u.email, staff.created_at,
+       coalesce(p.last_seen_at > statement_timestamp() - interval '75 seconds' AND u.is_active, false)::boolean AS online
 FROM event_validation_staff staff
 JOIN users u ON u.id = staff.user_id
+LEFT JOIN studio_staff_presence p ON p.event_id=staff.event_id AND p.user_id=u.id AND p.station='entry'
 WHERE staff.event_id = $1
 ORDER BY u.username ASC
 `
@@ -2495,6 +2497,7 @@ type ListValidationStaffRow struct {
 	Username  string             `json:"username"`
 	Email     string             `json:"email"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Online    bool               `json:"online"`
 }
 
 func (q *Queries) ListValidationStaff(ctx context.Context, eventID pgtype.UUID) ([]ListValidationStaffRow, error) {
@@ -2511,6 +2514,7 @@ func (q *Queries) ListValidationStaff(ctx context.Context, eventID pgtype.UUID) 
 			&i.Username,
 			&i.Email,
 			&i.CreatedAt,
+			&i.Online,
 		); err != nil {
 			return nil, err
 		}

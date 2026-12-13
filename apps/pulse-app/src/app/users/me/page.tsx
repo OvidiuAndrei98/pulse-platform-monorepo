@@ -85,7 +85,7 @@ export default function MePage() {
 
   useEffect(() => {
     if (!loading && isOrganizer) {
-      router.replace("/dashboard");
+      router.replace("/studio");
     }
   }, [isOrganizer, loading, router]);
 

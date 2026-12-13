@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { ArrowUpRight, Camera, Check, Globe2, KeyRound, LogOut, MonitorSmartphone, Shield } from "lucide-react-native";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { Action, Field, useAction } from "../dashboard/common";
@@ -14,12 +14,14 @@ import { usePreferences } from "../usePreferences";
 import { useFlowText } from "./FlowControls";
 import { flowColors as c } from "./flowTheme";
 
-export function ProfileAvatar({ account, uri }: { account: string; uri?: string }) {
-  return uri ? <EventImage fallback="neutral" style={s.avatar} uri={uri} /> :
-    <View style={s.avatar}><Text style={s.initials}>{Array.from(account).slice(0, 2).join("")}</Text></View>;
+export function ProfileAvatar({ account, uri, compact }: { account: string; uri?: string; compact?: boolean }) {
+  const avatar = [s.avatar, compact && { width: 56, height: 56, borderRadius: 28 }];
+  return uri ? <EventImage fallback="neutral" style={avatar} uri={uri} /> :
+    <View style={avatar}><Text style={s.initials}>{Array.from(account).slice(0, 2).join("")}</Text></View>;
 }
 
 export function EditPublicProfile({ dismiss }: { dismiss(): void }) {
+  const inSheet = useWindowDimensions().width < 700;
   const { user, controller } = useAuth("account");
   const { t } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -40,7 +42,8 @@ export function EditPublicProfile({ dismiss }: { dismiss(): void }) {
       setBio(saved.bio ?? "");
     });
   };
-  return <AppModal open title={t(discard ? "profileSettings.discard" : "profileSettings.edit")} dismissible={!busy}
+  return <AppModal key={discard ? "discard" : "edit"} open presentation="sheet"
+    title={t(discard ? "profileSettings.discard" : "profileSettings.edit")} dismissible={!busy}
     onClose={() => discard ? setDiscard(false) : dirty ? setDiscard(true) : dismiss()}>
     {discard ? <>
       <Action title={t("profileSettings.keepEditing")} onPress={() => setDiscard(false)} />
@@ -54,10 +57,10 @@ export function EditPublicProfile({ dismiss }: { dismiss(): void }) {
         <Text style={s.title}>{copy("profile.changeAvatar")}</Text>
       </MotionPressable>
       {avatar.feedback}
-      <Field label={copy("profile.displayName")} testID="flow-profile-name" maxLength={50} value={name}
+      <Field inSheet={inSheet} label={copy("profile.displayName")} testID="flow-profile-name" maxLength={50} value={name}
         disabled={busy} onChange={value => { setName(value); edit.clear(); }}
         error={attempted && invalid ? copy("profile.displayNameTooShort") : undefined} />
-      <Field label={copy("profile.bio")} testID="flow-profile-bio" maxLength={500} multiline value={bio}
+      <Field inSheet={inSheet} label={copy("profile.bio")} testID="flow-profile-bio" maxLength={500} multiline value={bio}
         disabled={busy} placeholder={copy("profile.bioPlaceholder")} onChange={value => { setBio(value); edit.clear(); }} />
       {edit.feedback}
       <Action testID="flow-profile-save" title={copy(edit.busy ? "profile.saving" : "profile.saveChanges")}
@@ -66,7 +69,7 @@ export function EditPublicProfile({ dismiss }: { dismiss(): void }) {
   </AppModal>;
 }
 
-function SignOut({ cancel, close }: { cancel(): void; close(): void }) {
+export function SignOut({ cancel, close }: { cancel(): void; close(): void }) {
   const { user, controller } = useAuth("account");
   const { t } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -97,8 +100,8 @@ function SignOut({ cancel, close }: { cancel(): void; close(): void }) {
   </>;
 }
 
-export function AccountActions({ devices, dismiss, close, admin }: {
-  devices: boolean; dismiss(): void; close(): void; admin?(): void;
+export function AccountActions({ devices, dismiss, close, admin, compact }: {
+  compact?: boolean; devices: boolean; dismiss(): void; close(): void; admin?(): void;
 }) {
   const { controller, user } = useAuth("account");
   const { language, setLanguage, copy } = usePreferences();
@@ -119,7 +122,8 @@ export function AccountActions({ devices, dismiss, close, admin }: {
       method: "POST", token: null, body: { email: user.email },
     }), undefined, () => setSent(true));
   };
-  return <AppModal open dismissible={!busy} onClose={() => logout ? setLogout(false) : dismiss()}
+  return <AppModal key={logout ? "logout" : "account"} open presentation="sheet"
+    dismissible={!busy} onClose={() => logout ? setLogout(false) : dismiss()}
     title={logout ? copy("dashboardNav.logout") : t(devices ? "profileSettings.devices" : "hub.actions")}>
     {logout ? <SignOut close={close} cancel={() => setLogout(false)} /> : <>
       {devices ? <>
@@ -130,9 +134,9 @@ export function AccountActions({ devices, dismiss, close, admin }: {
         <Text style={s.body}>{t("profileSettings.local")}</Text>
         <Text selectable style={s.title}>{user?.email}</Text>
       </> : <>
-        <Action secondary testID="flow-profile-language" icon={Globe2} disabled={busy}
+        {!compact && <Action secondary testID="flow-profile-language" icon={Globe2} disabled={busy}
           title={copy("profile.language") + " · " + copy(language === "ro" ? "profile.romanian" : "profile.english")}
-          onPress={changeLanguage} />
+          onPress={changeLanguage} />}
         {lang.feedback}
         <Text style={s.body}>{copy("profile.resetHint", { email: user?.email || copy("profile.yourAccount") })}</Text>
         <Action secondary testID="flow-profile-reset" icon={sent ? Check : KeyRound}
@@ -143,8 +147,8 @@ export function AccountActions({ devices, dismiss, close, admin }: {
           <Action secondary testID="flow-profile-admin" disabled={busy} icon={Shield} title={t("hub.admin")} onPress={admin} />}
         <Action secondary testID="flow-profile-close" disabled={busy} icon={ArrowUpRight} title={t("hub.spottr")} onPress={close} />
       </>}
-      <Action secondary disabled={busy} icon={LogOut} title={copy("dashboardNav.logout")}
-        testID="flow-profile-signout" onPress={() => setLogout(true)} />
+      {(!compact || devices) && <Action secondary disabled={busy} icon={LogOut} title={copy("dashboardNav.logout")}
+        testID="flow-profile-signout" onPress={() => setLogout(true)} />}
       {!devices && <OrganizerAccountClosure />}
     </>}
   </AppModal>;

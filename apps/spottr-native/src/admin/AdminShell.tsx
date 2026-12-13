@@ -133,7 +133,7 @@ export function AdminOverview() {
         }}
       >
         <Text style={{ color: colors.text }}>
-          {ro ? "Cont organizator" : "Organizer account"}
+          SPOTTR Studio
         </Text>
       </Pressable>
       <Text style={{ fontSize: 14, lineHeight: 22, color: colors.muted }}>

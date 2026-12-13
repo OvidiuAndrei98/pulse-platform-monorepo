@@ -6,9 +6,6 @@
   margin: auto;
   gap: 32px;
 }
-.page aside {
-  display: none;
-}
 .panel {
   display: flex;
   flex-direction: column;
@@ -232,7 +229,7 @@
   border-radius: 0 0 18px 18px;
 }
 .filters label,
-.filters select {
+.filters > button {
   min-width: 0;
   background: #1c1c22;
   min-height: 48px;
@@ -254,7 +251,7 @@
   background: none;
   outline: 0;
 }
-.filters select {
+.filters > button {
   max-width: 45%;
   font-size: 0.85rem;
   color: white;
@@ -277,13 +274,27 @@
 .foot .primary {
   background: var(--studio-pink);
 }
+.page[data-no-period] { padding-top:max(53px, var(--top)); }
+.page[data-no-period] .panel { min-height:calc(100dvh - max(53px, var(--top)) - var(--floor)); }
+.page[data-no-period] .cover { min-height:212px; }
+.page[data-no-period] .cover h2 { font-size:3.0625rem; }
+.page[data-no-period] .cover span { border-radius:18px; background:#070709b8; padding:7px 10px; font-size:.75rem; }
+.page[data-no-period] .foot { display:grid; gap:11px; padding-block:5px; font-size:.9375rem; }
+.page[data-no-period] .foot a { min-height:54px; }
+.notice {
+  display:flex;
+  gap:14px;
+  min-height:166px;
+  margin:29px 0 16px;
+  padding:16px;
+  border:1px solid #fbfbfc0f;
+  border-radius:18px;
+  background:#261f19;
+  font-size:.9375rem;
+}
+.notice svg { color:#ffbf78; }
+.notice p { margin-top:8px; color:#d5cfd3; font-size:.8125rem; line-height:1.32; }
 @media (min-width: 900px) {
-  .page {
-    grid-template-columns: min(31vw, 328px) minmax(0, 1fr);
-  }
-  .page aside {
-    display: block;
-  }
   .hero {
     grid-template-columns: minmax(0, 1fr) min(14vw, 160px);
   }
@@ -300,15 +311,13 @@
   .stats {
     padding: 16px;
   }
-  .filters select {
+  .filters > button {
     min-width: 185px;
   }
 }
-@media (min-width: 1300px) {
-  .page {
-    grid-template-columns: 378px minmax(0, 1fr);
-    gap: 37px;
-  }
+@media (min-width: 760px) {
+  .back[data-root=true] { display: none; }
+  .page { padding-top: max(20px, var(--top)); padding-bottom: var(--floor); }
 }
 @media (max-width: 759px) {
   .page {

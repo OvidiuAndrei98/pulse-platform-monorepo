@@ -12,7 +12,8 @@ import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 
 type Page = ReadableSchema<"TicketRegistryResponse">;
 
-export function TicketRegistry({ eventId, query, filters, onResult }: {
+export function TicketRegistry({ eventId, query, filters, onResult, renderRow }: {
+  renderRow?: (row: Page["tickets"][number]) => React.ReactNode;
   eventId: string; query: string;
   filters?: ReturnType<typeof registryFilters>;
   onResult?: (page:Page|undefined)=>void;
@@ -99,7 +100,7 @@ export function TicketRegistry({ eventId, query, filters, onResult }: {
           </header>}
           {!page.tickets.length && <p className="text-sm text-muted-foreground">{labels.empty}</p>}
           <ul className="space-y-0">
-            {page.tickets.map((ticket) => (
+            {page.tickets.map((ticket) => renderRow ? renderRow(ticket) : (
               <li key={ticket.ticketId} className="flex items-center gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#101012]">
                   {ticket.validatedAt ? (

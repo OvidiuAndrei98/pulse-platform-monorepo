@@ -14,6 +14,9 @@ export type Zone = {
   enabled: boolean;
   revision: number;
   occupied: number;
+  storedNumbers?: number[];
+  reservedNumbers?: number[];
+  storedItems?: number;
 };
 export type Deposit = {
   id: string;
@@ -50,7 +53,7 @@ export type Overview = {
   unclaimedItems: number;
   storedItems?: number;
   zones: Zone[];
-  staff: { id: string; name: string; role: "operator" | "supervisor" }[];
+  staff: { id: string; name: string; role: "operator" | "supervisor"; online?: boolean }[];
   deposits: Deposit[];
   nextCursor: string;
   matchedDeposits?: number;
@@ -67,6 +70,7 @@ export type Overview = {
 };
 export type WardrobeListFilters = {
   history: boolean;
+  places?: boolean;
   q?: string;
   minutes?: 15 | 60;
   zoneId?: string;
@@ -92,6 +96,7 @@ export function wardrobeListPath(eventId: string, filters: WardrobeListFilters) 
     if (filters.auditBefore) params.set("auditBefore", filters.auditBefore);
   } else {
     if (filters.unclaimed) params.set("unclaimed", "true");
+    else if (filters.places) params.set("places", "true");
     if (filters.zoneId) params.set("zoneId", filters.zoneId);
     if (filters.item) params.set("item", filters.item);
     if (filters.status) params.set("status", filters.status);
@@ -237,6 +242,8 @@ function wardrobeAccessFailure(error: unknown): boolean {
 type State = {
   mine?: Mine;
   events: WardrobeEvent[];
+  /** A not-yet-started catalog request must not be interpreted as a denial. */
+  catalogLoaded?: boolean;
   eventId: string;
   overview?: Overview;
   selected?: Deposit;
@@ -360,7 +367,7 @@ export class WardrobeStore {
         if (!this.state.eventId || (this.readForeground && !listed)) {
           const events = await this.request<WardrobeEvent[]>("/wardrobe/events");
           if (epoch !== this.epoch || this.disposed) return;
-          this.set({ events });
+          this.set({ events, catalogLoaded: true });
           if (!this.state.eventId && events[0] && this.options.autoSelectFirst !== false)
             this.set({ eventId: events[0].id });
         }
@@ -429,6 +436,7 @@ export class WardrobeStore {
                 handover: undefined,
                 mine: undefined,
                 events: [],
+                catalogLoaded: false,
                 eventId: "",
                 search: "",
                 cursor: "",

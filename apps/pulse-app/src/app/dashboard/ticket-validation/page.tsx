@@ -16,7 +16,9 @@ import { useDataProvider } from "@/core/DataProviderContext";
 
 
 import { useRouter } from "next/navigation";
-import { routeForPlatform } from "@/lib/native/navigation";
+import { isNativePlatform } from "@/lib/native/platform";
+import { manageLink } from "@/features/studio/edition";
+import { StudioRedirect } from "../components/StudioRedirect";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import { ValidationEventPicker } from "@/features/scanner/presentation/ValidationEventPicker";
 
@@ -25,6 +27,13 @@ import { ActionButton as UIActionButton } from '@/components/ui/ActionButton';
 
 export default function TicketValidationPage() {
   const { user } = useDataProvider();
+  const [studio, route] = useState<boolean>();
+  useEffect(() => {
+    // Capacitor camera and older cached shells still need their prepared scanner.
+    route(!isNativePlatform() && navigator.onLine);
+  }, []);
+  if (studio === undefined) return null;
+  if (studio) return <StudioRedirect to="/studio/scan" />;
   return <TicketValidationAccount key={user?.properties.id} />;
 }
 
@@ -76,12 +85,9 @@ function TicketValidationWorkspace(props: Parameters<typeof useTicketValidation>
     if (params.get("from") === "studio") return router.push(isOrganizer ? "/studio" : "/studio?choose=1");
     if (selectedEventId && selectedEventId !== params.get("eventId")) return setSelectedEventId("");
     if (params.get("from") === "event" && params.get("eventId")) {
-      const query = new URLSearchParams();
-      if (params.get("origin") === "dashboard") query.set("from","dashboard");
-      for (const key of ["q","filter"]) if (params.has(key)) query.set(key,params.get(key)!);
-      return router.push(routeForPlatform("/dashboard/events/"+encodeURIComponent(params.get("eventId")!)+(query.size ? "?"+query : "")));
+      return router.push(manageLink(params.get("eventId")!, params.get("origin") === "dashboard" ? "studio" : "studio-events"));
     }
-    router.push(isOrganizer ? "/dashboard" : "/users/me");
+    router.push(isOrganizer ? "/studio" : "/users/me");
   };
   const backControl = <button type="button" onClick={back} disabled={busy} aria-label={t("common.back")}
     className="grid size-11 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.07] disabled:opacity-50">
@@ -110,7 +116,7 @@ function TicketValidationWorkspace(props: Parameters<typeof useTicketValidation>
       <div className="mx-auto max-w-[1200px] space-y-4 px-5 pt-4 sm:px-8 lg:pt-7" data-testid="validation-event-list">
         <header className="space-y-2">
           <div className="flex items-center gap-3">
-            {(!isOrganizer || !!props.selectedEventId) && backControl}
+            {backControl}
             <h1 ref={eventHeading} tabIndex={-1} className="text-[28px] leading-9 font-bold tracking-tight outline-none lg:text-[32px]">{t("validation.title")}</h1>
           </div>
           <p className="text-sm text-muted-foreground">{labels.choose}</p>

@@ -1,4 +1,9 @@
 export const studioEnglish = {
+  firstGuest: "Waiting for the first guest", summaryEdit: "Edit", summaryUnassigned: "Unassigned",
+  summaryShare: "{{count}} share", summaryShares: "{{count}} shares", summaryTeam: "Team & access",
+  upNextTitle: "Up next", validatedBy: "Checked by", closeSearch: "Close search", checkLabel: "checked in",
+  freeNow: "{{free}} of {{capacity}} free", overviewTitle: "Overview", recentAdmissions: "Recent check-ins",
+  viaFriends: "via friends", latestTime: "Time", ticketColumn: "Ticket type", seeAll: "View all",
   allRoles: "All",
   oneGuest: "One place can hold several items belonging to the same guest.",
   overview: "Event overview", resultsTitle: "Event results", promote: "Promote", available: "Available",
@@ -51,6 +56,11 @@ export const studioEnglish = {
 };
 
 export const studioRomanian: typeof studioEnglish = {
+  firstGuest: "În așteptarea primei intrări", summaryEdit: "Editează", summaryUnassigned: "Nealocată",
+  summaryShare: "{{count}} distribuire", summaryShares: "{{count}} distribuiri", summaryTeam: "Echipă și acces",
+  upNextTitle: "Urmează", validatedBy: "Validat de", closeSearch: "Închide căutarea", checkLabel: "intrări",
+  freeNow: "{{free}} din {{capacity}} libere", overviewTitle: "Prezentare", recentAdmissions: "Ultimele intrări",
+  viaFriends: "prin prieteni", latestTime: "Ora", ticketColumn: "Tip de bilet", seeAll: "Vezi toate",
   allRoles: "Toate",
   oneGuest: "Un loc poate ține mai multe obiecte ale aceluiași client.",
   overview: "Prezentare eveniment", resultsTitle: "Rezultate", promote: "Promovează", available: "Disponibile",

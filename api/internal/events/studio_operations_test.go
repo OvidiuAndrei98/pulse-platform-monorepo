@@ -17,8 +17,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func studioResponse(h *Handler, actor, event string) *httptest.ResponseRecorder {
+func studioResponse(h *Handler, actor, event string, query ...string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodGet, "/dashboard/events/"+event+"/operations", nil)
+	if len(query) > 0 {
+		r.URL.RawQuery = query[0]
+	}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("id", event)
 	ctx := context.WithValue(r.Context(), chi.RouteCtxKey, route)
@@ -49,10 +52,20 @@ type studioSnapshot struct {
 	TotalRevenueBani *int
 	Scans            struct {
 		TotalTickets, TotalScanned, Staff int
-		Minutes                           []int
-		Duplicates, Refusals              *int
-		RecordedSince                     *time.Time
-		Latest                            *struct {
+		Online                            int
+		Report                            *struct {
+			Total                int
+			Duplicates, Refusals *int
+			Minutes              []int
+			Gates                []struct {
+				ID, Name      string
+				Total, Recent int
+			}
+		}
+		Minutes              []int
+		Duplicates, Refusals *int
+		RecordedSince        *time.Time
+		Latest               *struct {
 			At         time.Time
 			TicketType string
 		}
@@ -128,6 +141,11 @@ func TestStudioOperationsIntegration(t *testing.T) {
 	run(`DELETE FROM events WHERE id=$1`, external)
 	run(`INSERT INTO event_validation_staff(event_id,user_id,added_by) VALUES($1,$2,$3)`, f.eventID, f.otherOwnerID, f.ownerID)
 	run(`INSERT INTO wardrobe_staff(event_id,user_id,role) VALUES($1,$2,'supervisor')`, f.eventID, f.otherOwnerID)
+	for _, invalid := range []string{"entryMinutes=32", "gateId=invalid", "result=refusals", "entryMinutes=15&result=unknown"} {
+		if w := studioResponse(h, owner, event, invalid); w.Code != 400 {
+			t.Fatalf("unvalidated report filter %s: %d", invalid, w.Code)
+		}
+	}
 	if w := studioResponse(h, other, event); w.Code != 403 {
 		t.Fatal("a second organizer with both staff assignments can read owner-only statistics")
 	}
@@ -209,6 +227,47 @@ func TestStudioOperationsIntegration(t *testing.T) {
 	if got.TotalRevenueBani == nil || *got.TotalRevenueBani != 123400 {
 		t.Fatal("revenue counted ticket rows or included unsettled orders")
 	}
+	t.Run("entry reports and expiring presence", func(t *testing.T) {
+		run("SAVEPOINT report")
+		defer run("ROLLBACK TO SAVEPOINT report")
+		if got.Scans.Online != 0 || got.Scans.Report != nil {
+			t.Fatal("default snapshot includes an unsolicited report or invented activity")
+		}
+		gate := insert(`INSERT INTO event_scanner_access(event_id,created_by,label,token_hash,starts_at,ends_at)
+		    VALUES($1,$2,'North',md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text),now()-interval '1 hour',now()+interval '1 day')`, f.eventID, f.ownerID)
+		run("UPDATE tickets SET validated_by_scanner_access_id=$2 WHERE order_id=$1 AND validated_at<now()-interval '15 minutes'", order, gate)
+		for i := 0; i < 2; i++ {
+			if err := q.CountOnlineRejection(ctx, db.CountOnlineRejectionParams{EventID: f.eventID, ScannerAccessID: gate, Duplicate: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := q.CountOnlineRejection(ctx, db.CountOnlineRejectionParams{EventID: f.eventID}); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := q.TouchStudioStation(ctx, db.TouchStudioStationParams{EventID: f.eventID, UserID: f.otherOwnerID, Station: "entry"}); err != nil || n != 1 {
+			t.Fatalf("touch: %d %v", n, err)
+		}
+		for query, expected := range map[string]int{"15": 0, "30": 1, "60&result=duplicates": 2, "15&result=refusals": 0} {
+			w := studioResponse(h, owner, event, "gateId="+gate.String()+"&entryMinutes="+query)
+			var data studioSnapshot
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil || data.Scans.Report == nil || data.Scans.Online != 1 || data.Scans.TotalScanned != 43 {
+				t.Fatalf("incomplete report %q: %d %+v", query, w.Code, data.Scans)
+			}
+			report := data.Scans.Report
+			sum := 0
+			for _, v := range report.Minutes {
+				sum += v
+			}
+			if sum != expected || len(report.Minutes) != 15 || report.Total != 1 || report.Duplicates == nil || *report.Duplicates != 2 || report.Refusals == nil || *report.Refusals != 0 ||
+				len(report.Gates) != 2 || report.Gates[0].Name != "North" || report.Gates[0].Total != 1 || report.Gates[1].ID != "unassigned" || report.Gates[1].Total != 42 {
+				t.Fatalf("incorrect gate or interval %q: %+v", query, report)
+			}
+		}
+		run("UPDATE studio_staff_presence SET last_seen_at=now()-interval '80 seconds' WHERE event_id=$1", f.eventID)
+		if read().Scans.Online != 0 {
+			t.Fatal("expired station still online")
+		}
+	})
 	zone := insert(`INSERT INTO wardrobe_zones(event_id,name,prefix,kind,capacity) VALUES($1,'Main','A','any',10)`, f.eventID)
 	run(`INSERT INTO wardrobe_slots(zone_id,number) SELECT $1,n FROM generate_series(1,4) n`, zone)
 	run(`INSERT INTO wardrobe_deposits(event_id,zone_id,slot_id,request_id,request_hash,status,items,remaining,reserved_until)

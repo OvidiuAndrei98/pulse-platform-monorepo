@@ -81,7 +81,7 @@ func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, sc
 		router.RespondWithError(w, http.StatusBadRequest, "ID-ul evenimentului este invalid")
 		return
 	}
-	_, allowed, err := h.canValidateEvent(ctx, eventID, userID)
+	event, allowed, err := h.canValidateEvent(ctx, eventID, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		router.RespondWithError(w, http.StatusNotFound, "Evenimentul nu a fost gasit")
 		return
@@ -119,39 +119,55 @@ func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, sc
 			LEFT JOIN offline ovr ON ovr.validation_hash=i.validation_hash
 			WHERE i.event_id = $1 AND i.validated_at IS NOT NULL
 			  AND ($2::boolean = FALSE OR i.validated_by_user_id = $3)
+		), night AS (
+			SELECT (date_trunc('day',(start_time AT TIME ZONE 'Europe/Bucharest') - interval '6 hours')
+			        + interval '1 day') AT TIME ZONE 'Europe/Bucharest' AS midnight FROM events WHERE id=$1
 		), matching AS (
 			SELECT * FROM admissions
 			WHERE ($7::uuid IS NULL OR ticket_type_id=$7)
 			  AND ($8::text='' OR kind=$8) AND ($9::text='' OR source=$9)
 			  AND ($10::timestamptz IS NULL OR validated_at >= $10)
 			  AND ($11::timestamptz IS NULL OR validated_at < $11)
+			  AND ($12::text='' OR coalesce(validated_by_scanner_access_id::text,'unassigned')=$12)
+			  AND ($13::text='' OR ($13='before' AND validated_at < (SELECT midnight FROM night))
+			                    OR ($13='after' AND validated_at >= (SELECT midnight FROM night)))
 		), page AS (
 			SELECT * FROM matching
 			WHERE $4::timestamptz IS NULL OR (validated_at, id) < ($4, $5::uuid)
 			ORDER BY validated_at DESC, id DESC LIMIT $6
 		)
 		SELECT total.n, p.id, COALESCE(tt.name, 'Invitație'), p.validated_at, p.validated_by_user_id,
-		       a.id, COALESCE(u.username, a.label, ''), tt.id, p.kind, p.source
+		       a.id, COALESCE(u.username, a.label, ''), tt.id, p.kind, p.source,
+		       CASE WHEN row_number() OVER (ORDER BY p.validated_at DESC,p.id DESC)=1 AND $4::timestamptz IS NULL THEN
+		           (SELECT jsonb_agg(jsonb_build_object('id',g.id,'name',g.label) ORDER BY g.label,g.id)
+		            FROM event_scanner_access g WHERE g.event_id=$1 AND EXISTS (
+		              SELECT 1 FROM tickets t WHERE t.validated_by_scanner_access_id=g.id AND t.is_validated))
+		       END
 		FROM (SELECT COUNT(*) AS n FROM matching) total
 		LEFT JOIN page p ON TRUE
 		LEFT JOIN ticket_types tt ON tt.id = p.ticket_type_id AND tt.event_id=$1
 		LEFT JOIN users u ON u.id = p.validated_by_user_id
 		LEFT JOIN event_scanner_access a ON a.id = p.validated_by_scanner_access_id AND a.event_id=$1
 		ORDER BY p.validated_at DESC, p.id DESC`, eventID, scope == "mine", userID, beforeAt, beforeID, limit+1,
-		filters.tier, filters.kind, filters.source, filters.from, filters.until)
+		filters.tier, filters.kind, filters.source, filters.from, filters.until, filters.gate, filters.midnight)
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Istoricul scanarilor nu a putut fi incarcat")
 		return
 	}
 	defer rows.Close()
-	response := ValidationScanHistoryResponse{Scans: []ValidationScanHistoryItem{}}
+	response := ValidationScanHistoryResponse{
+		Archived: event.EndTime.Valid && !time.Now().Before(event.EndTime.Time),
+		Scans:    []ValidationScanHistoryItem{},
+	}
 	var last scanHistoryCursor
 	for rows.Next() {
 		var ticketID, actorID, accessID, tierID pgtype.UUID
 		var ticketType, kind, source pgtype.Text
 		var at pgtype.Timestamptz
 		var name string
-		if err := rows.Scan(&response.TotalScans, &ticketID, &ticketType, &at, &actorID, &accessID, &name, &tierID, &kind, &source); err != nil {
+		var gateData []byte
+		if err := rows.Scan(&response.TotalScans, &ticketID, &ticketType, &at, &actorID, &accessID, &name, &tierID, &kind, &source, &gateData); err != nil ||
+			(len(gateData) > 0 && json.Unmarshal(gateData, &response.Gates) != nil) {
 			router.RespondWithError(w, http.StatusInternalServerError, "Istoricul scanarilor nu a putut fi citit")
 			return
 		}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { ThemedSelect } from "@/features/events/form/ThemedSelect";
+import { StudioChoice } from "@/features/studio/StudioChoice";
 
 import { isPromotionBucharestAddress, type PromotionBillingDetails, type PromotionBillingFieldErrors } from '@packages/app-core/promotions/promotionBilling';
 import {Input as UIInput} from '@/components/ui/Field';
@@ -85,7 +85,8 @@ export function PromotionBillingDetailsFields({
             <span className="mb-1.5 block text-xs font-semibold text-white/75">
               {t("checkout.billingSector")}
             </span>
-            <ThemedSelect
+            <StudioChoice
+              label={t("checkout.billingSector")}
               id={`${idPrefix}-billing-sector`}
               invalid={Boolean(errors.sector)}
               describedBy={errors.sector ? `${idPrefix}-billing-sector-error` : undefined}

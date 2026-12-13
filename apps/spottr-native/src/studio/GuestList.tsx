@@ -11,11 +11,12 @@ import { eventPath, promoPayload } from "../dashboard/data";
 import { useDashboardQuery, Field, Select, useAction } from "../dashboard/common";
 import { invitationBatches, invitationTickets } from "../dashboard/managementData";
 import { useInvitationExport } from "../dashboard/useInvitationExport";
-import { InvitationPreview } from "../dashboard/EventManagement";
+import { InvitationPreview } from "./InvitationPreview";
 import { DateTimeField } from "../dashboard/DateTimeField";
 import { Text } from "../ui/Text";
 import { Feedback, Loading } from "../ui/common";
 import { AppModal } from "../ui/AppModal";
+import { DesktopForm } from "./DesktopForm";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { flowColors as c } from "./flowTheme";
 import { StudioFilterButton, StudioFilterChips, StudioSearch } from "./StudioFilters";
@@ -36,6 +37,7 @@ function phase(row: Promo) {
   return "mActive";
 }
 export function GuestList({
+  embedded,
   event,
   readOnly,
   busy,
@@ -80,7 +82,7 @@ export function GuestList({
     if (creating) return create(false);
     exit();
   };
-  useStudioBackStep(back);
+  useStudioBackStep(panel || preview || confirm || creating || action.busy ? back : undefined);
   const title = t(invitations ? "mTickets" : "mPromo"),
     button = t(invitations ? "mNewInv" : "mNewCode");
   const all = { value: "", label: t("teamEveryone") };
@@ -309,7 +311,7 @@ export function GuestList({
         </View>
       )}
       <StudioFilterChips groups={groups} values={filters} onApply={filter} />
-      <LinearGradient
+      {(!embedded || !!query || (current.data?.length??0)>6) && <LinearGradient
         style={[s.card, s.row, { paddingVertical: 28 }]}
         colors={["#241A25", "#311D28", "#602038"]}
         start={{ x: 0, y: 0.6 }}
@@ -321,7 +323,7 @@ export function GuestList({
             <Text style={s.heading}>{n}</Text>
           </View>
         ))}
-      </LinearGradient>
+      </LinearGradient>}
     </>
   );
   function batchRows(batch: (typeof batches)[number]) {
@@ -403,13 +405,19 @@ export function GuestList({
       </View>
     );
   }
+  if(embedded && creating) return <DesktopForm title={button} busy={action.busy}
+    dirty={!!label || !!code || period || !!limit || quantity!=="1" || percent!=="10"} close={back}>
+    {form}
+    {action.feedback}
+    {primary("save",invitations ? copy("invitations.generate",{count:Number(quantity)||0}) : button,save,!valid)}
+  </DesktopForm>;
   return (
     <>
       <View style={s.row}>
-        <FlowBack onPress={back} />
+        {!embedded && <FlowBack onPress={back} />}
         <View style={{ flex: 1, gap: 4 }}>
-          <Text style={s.heading}>{creating ? button : title}</Text>
-          <Text style={s.note}>{event.title}</Text>
+          <Text style={[s.heading,embedded&&{fontSize:18}]}>{creating ? button : title}</Text>
+          {!embedded && <Text style={s.note}>{event.title}</Text>}
         </View>
         {!creating && (
           <StudioFilterButton
@@ -421,6 +429,7 @@ export function GuestList({
             badge={Object.keys(filters).length}
           />
         )}
+        {embedded && !readOnly && current.isSuccess && <View style={{minWidth:162}}>{primary("add",button,()=>create(true))}</View>}
       </View>
       {current.isPending ? (
         <Loading />
@@ -431,7 +440,7 @@ export function GuestList({
       ) : (
         <>
           {controls}
-          {invitations && <Text style={[s.heading, { fontSize: 19 }]}>{t("mBatches")}</Text>}
+          {!embedded && invitations && <Text style={[s.heading, { fontSize: 19 }]}>{t("mBatches")}</Text>}
           {partial && <Text style={s.note}>{t("mBatchError")}</Text>}
           {invitations
             ? batches.map(batchRows)
@@ -490,7 +499,7 @@ export function GuestList({
         </>
       )}
       {!confirm && action.feedback}
-      {!readOnly && current.isSuccess && (
+      {!embedded && !readOnly && current.isSuccess && (
         <View style={{ flexGrow: 1, justifyContent: "flex-end" }}>
           {creating
             ? primary(
@@ -523,6 +532,8 @@ export function GuestList({
       {confirm && (
         <AppModal
           title={confirm.title}
+          presentation="sheet"
+          dismissible={!action.busy}
           open
           onClose={() => {
             if (!action.busy) ask(undefined);

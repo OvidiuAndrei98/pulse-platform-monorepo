@@ -33,7 +33,7 @@ export function NativeAppBridge() {
         await saveAccessToken(token);
         await Browser.close();
         const returnTo = params.get("returnTo") || "/users/me";
-        window.location.replace(routeForPlatform(roleFromToken(token) === "organizer" ? "/dashboard" : returnTo));
+        window.location.replace(routeForPlatform(roleFromToken(token) === "organizer" ? "/studio" : returnTo));
         return;
       }
 

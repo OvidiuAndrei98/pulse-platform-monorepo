@@ -255,3 +255,44 @@ export function campaignPayment(
   if (c.status === "cancelled" && !c.invoiceStatus) return "unknown";
   return "paid";
 }
+
+// Keep the same receipt and payment evidence on web, tablet and phone.
+export function campaignReceipt(
+  campaign: Campaign,
+  language: string,
+  translate: (key: string) => string,
+  amount: string,
+) {
+  const labels = studioCopy(language);
+  const payment = campaignPayment(campaign);
+  const period = campaignPeriod(campaign, language);
+  const placement = translate(campaign.placement === "feed" ? "promotions.feedName" : "promotions.bannerName");
+  const plan = translate("promotions.plans." + campaign.plan + ".name");
+  const invoice = campaign.invoiceStatus
+    ? translate("promotions.invoiceStatus." + campaign.invoiceStatus)
+    : labels.noInvoice;
+  const offer = [
+    [translate("promotions.placement"), placement],
+    [translate("promotions.plan"), plan],
+  ];
+  const billing = [
+    [translate("promotions.singlePayment"), amount],
+    [labels.payment, labels[payment]],
+    [translate("promotions.invoiceStatusLabel"), invoice],
+  ];
+  return {
+    title: campaign.eventTitle,
+    status: campaign.status,
+    statusLabel: translate("promotions.status." + campaign.status),
+    parent: translate("studioFlow.hub.promotions"),
+    results: language.startsWith("ro") ? "Rezultatele campaniei" : "Campaign results",
+    caption: labels.campaign,
+    billingTitle: language.startsWith("ro") ? "Plată și factură" : "Payment and invoice",
+    offer: [...offer, [labels.period, period]],
+    billing,
+    compact: [...offer, ...billing],
+    pending: campaign.status === "pending_payment" ? translate("promotions.paymentAwaiting") : undefined,
+    metrics: campaign.status === "pending_payment" ? [] : campaignMetrics([campaign], language, false),
+  };
+}
+export type CampaignReceipt = ReturnType<typeof campaignReceipt>;

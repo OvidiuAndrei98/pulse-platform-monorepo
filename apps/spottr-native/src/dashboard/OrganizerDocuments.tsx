@@ -6,13 +6,8 @@ import {
   useWindowDimensions,
 } from "react-native";
 import {
-  ArrowRight,
-  Building2,
   Check,
   CheckCircle2,
-  CreditCard,
-  ShieldCheck,
-  WalletCards,
 } from "lucide-react-native";
 import { resources } from "@packages/app-core/i18n/resources";
 import { accountApi } from "../auth/AuthProvider";
@@ -25,9 +20,9 @@ import { AGREEMENT_VERSION, type OrganizerProfile } from "./data";
 
 const body = { fontSize: 14, lineHeight: 24, color: dColors.muted } as const;
 const button = {
-  height: 44,
+  minHeight: 52,
   paddingHorizontal: 16,
-  borderRadius: 8,
+  borderRadius: 32,
   flexDirection: "row",
   gap: 8,
   alignItems: "center",
@@ -35,6 +30,7 @@ const button = {
   backgroundColor: colors.accent,
 } as const;
 function HomeLink({ onHome }: { onHome?: () => void }) {
+  if (!onHome) return null;
   return (
     <Text
       accessibilityRole="link"
@@ -57,7 +53,7 @@ function DocumentHeader({
   updatedAt,
 }: {
   eyebrow: string;
-  title: string;
+  title?: string;
   intro: string;
   updatedAt?: string;
 }) {
@@ -66,7 +62,7 @@ function DocumentHeader({
   return (
     <View
       style={{
-        marginTop: 28,
+        marginTop: title ? 28 : 0,
         paddingBottom: updatedAt ? 28 : 32,
         borderBottomWidth: 1,
         borderBottomColor: "#ffffff1a",
@@ -83,7 +79,7 @@ function DocumentHeader({
       >
         {eyebrow}
       </Text>
-      <Text
+      {title && <Text
         accessibilityRole="header"
         style={{
           marginTop: 8,
@@ -94,148 +90,13 @@ function DocumentHeader({
         }}
       >
         {title}
-      </Text>
+      </Text>}
       <Text style={[body, { marginTop: 16, maxWidth: 672 }]}>{intro}</Text>
       {updatedAt && (
         <Text style={{ marginTop: 16, fontSize: 12, color: dColors.muted }}>
           {copy("legal.lastUpdated", { date: updatedAt })}
         </Text>
       )}
-    </View>
-  );
-}
-
-export function OrganizerStripeInformation({
-  onAgreement,
-  onHome,
-}: {
-  onAgreement(): void;
-  onHome?: () => void;
-}) {
-  const { copy } = usePreferences(),
-    wide = useWindowDimensions().width >= 640;
-  const steps = [
-    {
-      icon: Building2,
-      title: "stripeConnect.stepCompanyTitle",
-      text: "stripeConnect.stepCompanyText",
-    },
-    {
-      icon: CreditCard,
-      title: "stripeConnect.stepStripeTitle",
-      text: "stripeConnect.stepStripeText",
-    },
-    {
-      icon: WalletCards,
-      title: "stripeConnect.stepSalesTitle",
-      text: "stripeConnect.stepSalesText",
-    },
-  ];
-  return (
-    <View testID="organizer-stripe-information">
-      <HomeLink onHome={onHome} />
-      <DocumentHeader
-        eyebrow={copy("stripeConnect.eyebrow")}
-        title={copy("stripeConnect.title")}
-        intro={copy("stripeConnect.intro")}
-      />
-      <View
-        testID="stripe-information-steps"
-        style={{
-          flexDirection: wide ? "row" : "column",
-          gap: 1,
-          borderWidth: 1,
-          borderColor: "#ffffff1a",
-          backgroundColor: "#ffffff1a",
-          overflow: "hidden",
-        }}
-      >
-        {steps.map(({ icon: Icon, title, text }) => (
-          <View
-            key={title}
-            style={{
-              flex: wide ? 1 : undefined,
-              minWidth: 0,
-              backgroundColor: "#101311",
-              padding: 20,
-            }}
-          >
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 8,
-                backgroundColor: "#ff00441a",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Icon size={20} color={colors.accent} />
-            </View>
-            <Text
-              style={{
-                marginTop: 20,
-                fontSize: 14,
-                fontWeight: "600",
-                color: dColors.text,
-              }}
-            >
-              {copy(title)}
-            </Text>
-            <Text style={[body, { marginTop: 8 }]}>{copy(text)}</Text>
-          </View>
-        ))}
-      </View>
-      <View
-        style={{
-          marginTop: 32,
-          borderWidth: 1,
-          borderColor: "#ffffff1a",
-          backgroundColor: "#ffffff08",
-          padding: wide ? 24 : 20,
-          flexDirection: "row",
-          gap: 12,
-          alignItems: "flex-start",
-        }}
-      >
-        <ShieldCheck size={20} color={colors.accent} style={{ marginTop: 2 }} />
-        <View style={{ flex: 1 }}>
-          <Text
-            style={{ fontSize: 16, fontWeight: "600", color: dColors.text }}
-          >
-            {copy("stripeConnect.organizerResponsibility")}
-          </Text>
-          <Text style={[body, { marginTop: 8 }]}>
-            {copy("stripeConnect.organizerResponsibilityText")}
-          </Text>
-        </View>
-      </View>
-      <View
-        style={{
-          marginTop: 32,
-          borderWidth: 1,
-          borderColor: "#ff004440",
-          backgroundColor: "#ff00440a",
-          padding: 20,
-        }}
-      >
-        <Text style={{ fontSize: 16, fontWeight: "600", color: dColors.text }}>
-          {copy("stripeConnect.beforeActivation")}
-        </Text>
-        <Text style={[body, { marginTop: 8 }]}>
-          {copy("stripeConnect.beforeActivationText")}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onAgreement}
-          style={[button, { marginTop: 16, alignSelf: "flex-start" }]}
-        >
-          <Text style={{ color: "white", fontSize: 14, fontWeight: "600" }}>
-            {copy("stripeConnect.viewAgreement")}
-          </Text>
-          <ArrowRight size={16} color="white" />
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -250,6 +111,7 @@ export function OrganizerAgreement({
   onCompany,
   onAccepted,
   onHome,
+  titledPanel,
 }: {
   profile?: OrganizerProfile;
   signedIn?: boolean;
@@ -259,6 +121,7 @@ export function OrganizerAgreement({
   onRetry?: () => void;
   onCompany?: () => void;
   onAccepted?: () => void;
+  titledPanel?: boolean;
   onHome?: () => void;
 }) {
   const { language, copy } = usePreferences(),
@@ -291,7 +154,7 @@ export function OrganizerAgreement({
       <HomeLink onHome={onHome} />
       <DocumentHeader
         eyebrow={document.eyebrow}
-        title={document.title}
+        title={titledPanel ? undefined : document.title}
         intro={document.intro}
         updatedAt={document.updatedAt}
       />

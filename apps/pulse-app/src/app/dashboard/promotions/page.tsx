@@ -2,14 +2,14 @@
 
 import {
   ArrowLeft,
-  Plus,
-  Search,
   CalendarDays,
   Loader2,
   Megaphone,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useRouter, useSearchParams } from "next/navigation";
+import { RequestProgress } from "@/components/ui/RequestFeedback";
 import { campaignInterval } from "@packages/app-core/dashboard/polling";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { useTranslation } from "react-i18next";
@@ -21,7 +21,10 @@ import {
   User,
 } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
-import { ThemedSelect } from "@/features/events/form/ThemedSelect";
+import { DesktopCampaign } from "@/features/studio/DesktopCampaign";
+import { useStudioDesktop } from "@/features/studio/useStudioDesktop";
+import receiptStyles from "@/features/studio/campaign.module.css";
+import { StudioChoice } from "@/features/studio/StudioChoice";
 import {
   readSavedBillingDetails,
   saveBillingDetails,
@@ -50,28 +53,28 @@ import { promotionDates } from "@packages/app-core/promotions/promotionDates";
 import { samePromotionOffer, studioPromotionEligibility } from "@packages/app-core/studio/promotions";
 import {
   campaignMetrics,
-  campaignPayment,
+  campaignReceipt,
   campaignPeriod,
-  filterCampaigns,
   studioCopy,
-  type CampaignFilter,
 } from "@packages/app-core/dashboard/financialStudio";
 import {
   financialPanel,
   financialRoot,
   financialTitle,
   StudioMetrics,
-  StudioTabs,
 } from "../components/FinancialUi";
 import { ApiError } from "@packages/api-client/client";
 import { ActionButton as UIActionButton } from "@/components/ui/ActionButton";
 
 export default function PromotionsPage() {
   const { user } = useDataProvider();
-  return <OrganizerPromotions key={user?.properties.id} />;
+  const receipt = useSearchParams().get("receipt");
+  return <OrganizerPromotions key={user?.properties.id + ":" + (receipt ?? "")} receiptOnly={!!receipt} />;
 }
 
-function OrganizerPromotions() {
+function OrganizerPromotions({ receiptOnly }: { receiptOnly: boolean }) {
+  const router = useRouter();
+  const desktop = useStudioDesktop();
   const { t, i18n } = useTranslation();
   const { user, getToken } = useDataProvider();
   const token = getToken();
@@ -79,8 +82,6 @@ function OrganizerPromotions() {
   const labels = studioCopy(i18n.language);
   const [creating, setCreating] = useState(false);
   const [detailId, setDetailId] = useState<string>();
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<CampaignFilter>("all");
   const [loadError, setLoadError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [checkFailed, setCheckFailed] = useState(false);
@@ -174,7 +175,7 @@ function OrganizerPromotions() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || receiptOnly) return;
     let active = true;
     setBillingLoading(true);
     Promise.allSettled([
@@ -217,12 +218,12 @@ function OrganizerPromotions() {
     return () => {
       active = false;
     };
-  }, [t, user]);
+  }, [t, user, receiptOnly]);
 
   useEffect(() => {
     if (!user) return;
     let active = true;
-    Promise.allSettled([user.listPromotionPlans(), refreshCampaigns()]).then(
+    Promise.allSettled([receiptOnly ? Promise.resolve([]) : user.listPromotionPlans(), refreshCampaigns()]).then(
       ([plansResult]) => {
         if (!active || getToken() !== token) return;
         if (plansResult.status === "fulfilled") {
@@ -242,7 +243,7 @@ function OrganizerPromotions() {
     return () => {
       active = false;
     };
-  }, [t, user, getToken, token, refreshCampaigns, retry]);
+  }, [t, user, getToken, token, refreshCampaigns, retry, receiptOnly]);
 
   const interval = campaignInterval(campaigns);
   useEffect(() => {
@@ -323,14 +324,21 @@ function OrganizerPromotions() {
       } catch {
         /* private browsing */
       }
-      if (id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))
-        void verifyPayment(id);
+      if (!id || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return false;
+      void verifyPayment(id);
+      return true;
     };
     let returning = false;
     try {
       returning = Boolean(window.sessionStorage.getItem(storageKey));
     } catch {
       /* private browsing */
+    }
+    if (!explicit && !returning && !detailId && !creating &&
+        (url.searchParams.get("from") !== "studio-promotion" || (!newCampaign && !url.searchParams.has("receipt")))) {
+      if (url.searchParams.get("new") === "1" && !url.searchParams.has("eventId")) url.searchParams.set("view", "picker");
+      router.replace("/studio/promotions" + url.search);
+      return;
     }
     if (!explicit && !returning && url.searchParams.get("from") === "studio-promotion") {
       const receipt = url.searchParams.get("receipt");
@@ -347,7 +355,10 @@ function OrganizerPromotions() {
     if (!explicit && newCampaign && !returning) {
       setEventId(url.searchParams.get("eventId") ?? "");
       setCreating(true);
-    } else restore(requested);
+    } else if (!restore(requested) && (returning || explicit)) {
+      if (!requested) remember();
+      router.replace("/studio/promotions");
+    }
     function onReturn(event: PageTransitionEvent) {
       if (event.persisted) restore();
     }
@@ -368,16 +379,18 @@ function OrganizerPromotions() {
       if (document.referrer && new URL(document.referrer).origin === location.origin &&
         new URL(document.referrer).pathname === "/studio/promotions" && history.length > 1)
         history.back();
-      else location.assign("/studio/promotions");
+      else {
+        const source = new URLSearchParams(location.search);
+        const destination = new URL("/studio/promotions", location.origin);
+        for (const key of ["q", "status"]) {
+          const value = source.get(key);
+          if (value) destination.searchParams.set(key, value);
+        }
+        router.replace(destination.pathname + destination.search);
+      }
       return;
     }
-    setCreating(false);
-    setDetailId(undefined);
-    setCheckFailed(false);
-    const url = new URL(location.href);
-    url.searchParams.delete("new");
-    url.searchParams.delete("eventId");
-    window.history.replaceState(window.history.state, "", url);
+    router.replace("/studio/promotions");
   }
 
   const eligibleEvents = useMemo(
@@ -392,7 +405,6 @@ function OrganizerPromotions() {
   const selectedPlan = visiblePlans.find((plan) => plan.id === planId);
   const selectedEvent = eligibleEvents.find((event) => event.id === eventId);
   const campaign = campaigns.find((item) => item.id === detailId);
-  const filtered = filterCampaigns(campaigns, filter, search);
   useEffect(() => {
     if (!studioOffer && !visiblePlans.some((plan) => plan.id === planId) && visiblePlans.length)
       setPlanId(visiblePlans[0].id);
@@ -599,19 +611,89 @@ function OrganizerPromotions() {
       </button>
     </div>
   );
+  const receipt = campaign && campaignReceipt(
+    campaign, locale, key => t(key),
+    t("promotions.amount", { amount: campaign.amountRon }),
+  );
+  const actions = campaign && (
+    <>
+      {campaign.status === "pending_payment" && (
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            disabled={!!checkingCampaign || checkingOut}
+            className="min-h-11 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold disabled:opacity-50"
+            onClick={() => void verifyPayment(campaign.id)}
+          >
+            {checkingCampaign === campaign.id
+              ? t("promotions.checkingPayment")
+              : t("promotions.checkPayment")}
+          </button>
+          {resumable?.id === campaign.id && (
+            <UIActionButton
+              type="button"
+              disabled={!!checkingCampaign || checkingOut}
+              className="px-4 py-2 text-xs"
+              onClick={() => {
+                if (getToken() !== token) return;
+                try {
+                  remember(campaign.id);
+                  openPromotionCheckout(resumable.url);
+                } catch {
+                  toast.error(t("promotions.checkoutFailed"));
+                }
+              }}
+            >
+              {t("promotions.resumePayment")}
+            </UIActionButton>
+          )}
+        </div>
+      )}
+      {campaign.invoiceDocumentUrl && (
+        <a
+          className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary"
+          href={campaign.invoiceDocumentUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t("promotions.openInvoice")}
+        </a>
+      )}
+      {campaign.attentionRequired && (
+        <div
+          role="alert"
+          className="mt-3 rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100"
+        >
+          <span className="font-semibold">
+            {t("promotions.invoiceAttentionTitle")}
+          </span>
+          <span className="mt-1 block">
+            {t("promotions.invoiceAttention")}
+          </span>
+          {(campaign.invoiceRefundedRon ?? 0) > 0 && (
+            <span className="mt-1 block">
+              {t("promotions.refundedAmount", {
+                amount: campaign.invoiceRefundedRon,
+              })}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
   if (detailId)
     return (
-      <main className={financialRoot}>
-        {back}
-        <section className="mt-3 space-y-5">
+      <main className={desktop ? receiptStyles.page : financialRoot}>
+        {(!desktop || !receipt) && back}
+        <section className={desktop ? "space-y-4" : "mt-3 space-y-5"}>
           {checkingCampaign && (
             <p role="status">{t("promotions.checkingPayment")}</p>
           )}
           {checkFailed && (
             <p role="alert">{t("promotions.paymentCheckFailed")}</p>
           )}
-          {!campaign ? (
-            loading || checkingCampaign ? (
+          {!campaign || !receipt ? (
+            loadError ? unavailable : loading || checkingCampaign ? (
               <div className="h-28 animate-pulse rounded-2xl bg-white/5" />
             ) : (
               <button
@@ -622,6 +704,11 @@ function OrganizerPromotions() {
                 {t("promotions.checkPayment")}
               </button>
             )
+          ) : desktop ? (
+            <DesktopCampaign data={receipt} back={backToCampaigns}
+              image={events.find(event => event.id === campaign.eventId)?.bannerUrl}>
+              {actions}
+            </DesktopCampaign>
           ) : (
             <>
               <header>
@@ -648,34 +735,7 @@ function OrganizerPromotions() {
               )}
               <div className={financialPanel}>
                 <dl className="divide-y divide-white/10">
-                  {[
-                    [
-                      t("promotions.placement"),
-                      t(
-                        campaign.placement === "feed"
-                          ? "promotions.feedName"
-                          : "promotions.bannerName",
-                      ),
-                    ],
-                    [
-                      t("promotions.plan"),
-                      t("promotions.plans." + campaign.plan + ".name"),
-                    ],
-                    [
-                      t("promotions.singlePayment"),
-                      t("promotions.amount", { amount: campaign.amountRon }),
-                    ],
-                    [labels.payment, labels[campaignPayment(campaign)]],
-                    [
-                      t("promotions.invoiceStatusLabel"),
-                      campaign.invoiceStatus
-                        ? t(
-                            "promotions.invoiceStatus." +
-                              campaign.invoiceStatus,
-                          )
-                        : labels.noInvoice,
-                    ],
-                  ].map(([label, value]) => (
+                  {receipt.compact.map(([label, value]) => (
                     <div
                       key={label}
                       className="flex flex-wrap justify-between gap-2 py-3 text-sm first:pt-0 last:pb-0"
@@ -685,68 +745,7 @@ function OrganizerPromotions() {
                     </div>
                   ))}
                 </dl>
-                {campaign.status === "pending_payment" && (
-                  <div className="mt-3 flex flex-wrap justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={!!checkingCampaign || checkingOut}
-                      className="min-h-11 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold disabled:opacity-50"
-                      onClick={() => void verifyPayment(campaign.id)}
-                    >
-                      {checkingCampaign === campaign.id
-                        ? t("promotions.checkingPayment")
-                        : t("promotions.checkPayment")}
-                    </button>
-                    {resumable?.id === campaign.id && (
-                      <UIActionButton
-                        type="button"
-                        disabled={!!checkingCampaign || checkingOut}
-                        className="px-4 py-2 text-xs"
-                        onClick={() => {
-                          if (getToken() !== token) return;
-                          try {
-                            remember(campaign.id);
-                            openPromotionCheckout(resumable.url);
-                          } catch {
-                            toast.error(t("promotions.checkoutFailed"));
-                          }
-                        }}
-                      >
-                        {t("promotions.resumePayment")}
-                      </UIActionButton>
-                    )}
-                  </div>
-                )}
-                {campaign.invoiceDocumentUrl && (
-                  <a
-                    className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary"
-                    href={campaign.invoiceDocumentUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {t("promotions.openInvoice")}
-                  </a>
-                )}
-                {campaign.attentionRequired && (
-                  <div
-                    role="alert"
-                    className="mt-3 rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-xs leading-5 text-amber-100"
-                  >
-                    <span className="font-semibold">
-                      {t("promotions.invoiceAttentionTitle")}
-                    </span>
-                    <span className="mt-1 block">
-                      {t("promotions.invoiceAttention")}
-                    </span>
-                    {(campaign.invoiceRefundedRon ?? 0) > 0 && (
-                      <span className="mt-1 block">
-                        {t("promotions.refundedAmount", {
-                          amount: campaign.invoiceRefundedRon,
-                        })}
-                      </span>
-                    )}
-                  </div>
-                )}
+                {actions}
               </div>
             </>
           )}
@@ -754,100 +753,7 @@ function OrganizerPromotions() {
       </main>
     );
 
-  if (!creating)
-    return (
-      <main className={financialRoot}>
-        <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="hidden text-3xl font-bold tracking-tight lg:block">
-              {t("promotions.title")}
-            </h1>
-            <p className="text-sm text-muted-foreground lg:mt-1">
-              {labels.subtitle}
-            </p>
-          </div>
-          <UIActionButton
-            type="button"
-            onClick={() => setCreating(true)}
-            className="min-h-12 gap-2 px-6 text-sm"
-          >
-            <Plus size={18} />
-            {labels.create}
-          </UIActionButton>
-        </header>
-        <section className="mt-6 space-y-6">
-          {loadError && unavailable}
-          {loading ? (
-            <div className="h-28 animate-pulse rounded-2xl bg-white/5" />
-          ) : campaigns.length ? (
-            <>
-              <StudioMetrics items={campaignMetrics(campaigns, locale)} />
-              <div className="space-y-4">
-                <h2 className={financialTitle}>{labels.campaigns}</h2>
-                <StudioTabs
-                  labels={labels.filters}
-                  value={filter}
-                  onChange={setFilter}
-                />
-                <label className="flex min-h-12 items-center gap-3 rounded-2xl border border-white/10 bg-[#121214] px-4 focus-within:border-white/40">
-                  <Search size={18} className="text-muted-foreground" />
-                  <input
-                    aria-label={labels.search}
-                    placeholder={labels.search}
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="min-w-0 flex-1 bg-transparent outline-none"
-                  />
-                </label>
-                <div className="divide-y divide-white/10 rounded-[20px] border border-white/10 bg-[#121214] px-4">
-                  {filtered.map((item) => (
-                    <button
-                      key={item.id}
-                      className="flex w-full items-center justify-between gap-3 py-3.5 text-left text-sm hover:opacity-80"
-                      type="button"
-                      onClick={() => setDetailId(item.id)}
-                    >
-                      <span className="min-w-0">
-                        <span className="block font-semibold [overflow-wrap:anywhere]">
-                          {item.eventTitle}
-                        </span>
-                        <span className="mt-1 block text-muted-foreground">
-                          {t("promotions.status." + item.status)} ·{" "}
-                          {t(
-                            item.placement === "feed"
-                              ? "promotions.feedName"
-                              : "promotions.bannerName",
-                          )}{" "}
-                          · {campaignPeriod(item, locale)}
-                        </span>
-                        {item.attentionRequired && (
-                          <span className="text-amber-300">
-                            {t("promotions.invoiceAttentionTitle")}
-                          </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 font-semibold tabular-nums">
-                        {t("promotions.amount", { amount: item.amountRon })}
-                      </span>
-                    </button>
-                  ))}
-                  {!filtered.length && (
-                    <p className="py-5 text-sm text-muted-foreground">
-                      {labels.noMatch}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            !loadError && (
-              <p className={financialPanel}>{t("promotions.noCampaigns")}</p>
-            )
-          )}
-        </section>
-      </main>
-    );
+  if (!creating) return <RequestProgress />;
 
   return (
     <main data-studio-operation="active" className={financialRoot}>
@@ -872,7 +778,7 @@ function OrganizerPromotions() {
               <p className="mb-2 text-xs font-semibold text-muted-foreground">
                 {t("promotions.event")}
               </p>
-              <ThemedSelect
+              <StudioChoice
                 value={eventId}
                 onChange={setEventId}
                 placeholder={t("promotions.chooseEvent")}
@@ -968,7 +874,7 @@ function OrganizerPromotions() {
               <p className="mb-2 text-xs font-semibold text-muted-foreground">
                 {t("promotions.startDate")}
               </p>
-              <ThemedSelect
+              <StudioChoice
                 value={startDate}
                 onChange={setStartDate}
                 placeholder={t("promotions.chooseDate")}

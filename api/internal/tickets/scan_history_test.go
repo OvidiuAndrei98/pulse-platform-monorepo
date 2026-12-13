@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,7 +125,32 @@ func TestScanHistoryIntegration(t *testing.T) {
 		}
 		return w.Code, result
 	}
+	touch := func(actor, station string) int {
+		r := httptest.NewRequest("POST", "/presence", strings.NewReader(fmt.Sprintf(`{"station":%q}`, station)))
+		r.Header.Set("Content-Type", "application/json")
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", event)
+		w := httptest.NewRecorder()
+		h.HandleTouchStudioStation(w, r.WithContext(context.WithValue(context.WithValue(ctx, auth.UserIDKey, actor), chi.RouteCtxKey, route)))
+		return w.Code
+	}
+	if touch(staff, "entry") != 204 || touch(staff, "desk") != 403 || touch(outsider, "entry") != 403 || touch(staff, "other") != 400 {
+		t.Fatal("station permissions")
+	}
+	for _, query := range []string{"gateId=xx", "midnight=unknown"} {
+		if code, _ := request(staff, event, query, false); code != 400 {
+			t.Fatalf("invalid filter accepted %s", query)
+		}
+	}
+	for query, want := range map[string]int64{"gateId=" + access: 9, "gateId=unassigned": 36, "scope=mine&gateId=" + access: 0} {
+		if code, got := request(staff, event, query, false); code != 200 || got.TotalScans != want {
+			t.Fatalf("gate selection: status %d, got %d, want %d", code, got.TotalScans, want)
+		}
+	}
 	code, first := request(staff, event, "scope=all&limit=7", false)
+	if len(first.Gates) != 1 || first.Gates[0].ID != access || first.Gates[0].Name != "North entrance" || first.Archived {
+		t.Fatal("missing gate information or wrong event phase")
+	}
 	if code != 200 || first.TotalScans != 45 || len(first.Scans) != 7 || first.NextCursor == "" {
 		t.Fatalf("first page: %d %#v", code, first)
 	}
@@ -191,7 +217,30 @@ func TestScanHistoryIntegration(t *testing.T) {
 	if code, _ := request(outsider, event, "scope=all", false); code != 403 {
 		t.Fatal("unassigned user can read history")
 	}
+	for filters, want := range map[string]int{`"gateId":"` + access + `"`: 9, `"scope":"mine"`: int(mine.TotalScans) + 1, `"gateId":"unassigned","from":"2026-10-14T02:00:00Z"`: 1, `"until":"2026-10-14T02:00:00Z"`: 45} {
+		r := httptest.NewRequest("POST", "/tickets/search", strings.NewReader(`{"status":"checked_in","limit":3,`+filters+`}`))
+		r.Header.Set("Content-Type", "application/json")
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", event)
+		w := httptest.NewRecorder()
+		h.HandleSearchValidationTickets(w, r.WithContext(context.WithValue(context.WithValue(ctx, auth.UserIDKey, staff), chi.RouteCtxKey, route)))
+		var got ticketRegistryResponse
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Gates == nil || len(*got.Gates) != 1 || got.MatchedTickets == nil || *got.MatchedTickets != want || got.TotalScanned != 46 {
+			t.Fatalf("registry filter %s: %d, want %d", filters, w.Code, want)
+		}
+	}
+	exec(`UPDATE events SET start_time='2026-10-13T20:00:00Z',end_time='2026-10-14T04:00:00Z' WHERE id=$1`, event)
+	exec(`UPDATE tickets SET validated_at='2026-10-13T20:59:59Z' WHERE order_id=$1 AND validated_at='2026-10-14T02:00:00Z'`, order)
+	exec(`UPDATE tickets SET validated_at='2026-10-13T21:00:00Z' WHERE order_id=$1 AND validated_by_scanner_access_id=$2`, order, access)
+	for query, want := range map[string]int64{"midnight=before": 1, "midnight=after": 45, "midnight=after&gateId=" + access: 9} {
+		if status, page := request(staff, event, query, false); status != 200 || page.TotalScans != want || page.Archived != time.Now().After(time.Date(2026, 10, 14, 4, 0, 0, 0, time.UTC)) {
+			t.Fatalf("night boundary %s: %d %d", query, status, page.TotalScans)
+		}
+	}
 	exec(`DELETE FROM event_validation_staff WHERE event_id=$1 AND user_id=$2`, event, staff)
+	if touch(staff, "entry") != 403 {
+		t.Fatal("revoked staff still reported activity")
+	}
 	if code, _ := request(staff, event, "scope=all&cursor="+url.QueryEscape(first.NextCursor), false); code != 403 {
 		t.Fatal("revoked scanner can paginate")
 	}
