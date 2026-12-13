@@ -7,7 +7,9 @@ param(
     [ValidatePattern("^$|^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")]
     [string]$ExpoPushProjectId,
     [ValidatePattern("^$|^arn:aws:secretsmanager:eu-central-1:959222626220:secret:spottr/staging/expo-push-[a-zA-Z0-9_-]+$")]
-    [string]$ExpoPushAccessTokenSecretArn
+    [string]$ExpoPushAccessTokenSecretArn,
+    [ValidateSet("true", "false")]
+    [string]$GoogleMapsKeyConfigured
 )
 
 $ErrorActionPreference = "Stop"
@@ -202,6 +204,9 @@ try {
     }
     if ($PSBoundParameters.ContainsKey("StripeAccountsWebhookConfigured")) {
         $deploymentParameters += "StripeAccountsWebhookConfigured=$($StripeAccountsWebhookConfigured.ToLowerInvariant())"
+    }
+    if ($PSBoundParameters.ContainsKey("GoogleMapsKeyConfigured")) {
+        $deploymentParameters += "GoogleMapsKeyConfigured=$($GoogleMapsKeyConfigured.ToLowerInvariant())"
     }
     foreach ($pushParameter in @("ExpoPushProjectId", "ExpoPushAccessTokenSecretArn")) {
         if ($PSBoundParameters.ContainsKey($pushParameter)) {

@@ -17,6 +17,11 @@ Parameters:
     Default: ""
     AllowedPattern: "^$|^pk_test_[A-Za-z0-9]+$"
     Description: Public sandbox key from the same Stripe account as STRIPE_SECRET_KEY. Empty disables native PaymentSheet.
+  GoogleMapsKeyConfigured:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Enable only after adding GOOGLE_MAPS_API_KEY to pulse-api/app-staging.
   StripeAccountsWebhookConfigured:
     Type: String
     Default: "false"
@@ -78,6 +83,7 @@ Parameters:
     AllowedValues: [0, 1]
 
 Conditions:
+  HasGoogleMapsKey: !Equals [!Ref GoogleMapsKeyConfigured, "true"]
   HasAccountsWebhookSecret: !Equals [!Ref StripeAccountsWebhookConfigured, "true"]
   PushEnabled: !And
     - !Not [!Equals [!Ref ExpoPushProjectId, ""]]
@@ -363,6 +369,11 @@ Resources:
               - HasAccountsWebhookSecret
               - Name: STRIPE_CONNECT_V2_WEBHOOK_SECRET
                 ValueFrom: !Sub "${StagingApplicationSecrets}:STRIPE_CONNECT_V2_WEBHOOK_SECRET::"
+              - !Ref AWS::NoValue
+            - !If
+              - HasGoogleMapsKey
+              - Name: GOOGLE_MAPS_API_KEY
+                ValueFrom: !Sub "${StagingApplicationSecrets}:GOOGLE_MAPS_API_KEY::"
               - !Ref AWS::NoValue
             - Name: INVOICING_ENCRYPTION_KEY
               ValueFrom: !Sub "${StagingApplicationSecrets}:INVOICING_ENCRYPTION_KEY::"
