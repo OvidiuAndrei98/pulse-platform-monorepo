@@ -162,12 +162,12 @@ func (h *Handler) HandleAdminOrganizerDetail(w http.ResponseWriter, r *http.Requ
 		FiscalAddress: row.FiscalAddress, VerifiedAt: common.TimestampToString(row.VerifiedAt), StripeAccountID: row.StripeAccountID.String,
 		StripeChargesEnabled: row.StripeChargesEnabled, StripePayoutsEnabled: row.StripePayoutsEnabled, StripeDetailsSubmitted: row.StripeDetailsSubmitted,
 		AgreementVersion: row.AgreementVersion, AgreementAcceptedAt: common.TimestampToString(row.OrganizerAgreementAcceptedAt),
-		Standard: CommissionStandard{CommissionTerms{row.StandardRateBps, row.StandardPerTicketBani}, row.StandardRevision}, CommissionRevision: row.CommissionRevision,
+		Standard: CommissionStandard{CommissionTerms{row.StandardRateBps, row.StandardPerTicketBani, orderFixed(row.StandardPerOrderBani)}, row.StandardRevision}, CommissionRevision: row.CommissionRevision,
 		EventCount: row.EventCount, UpcomingCount: row.UpcomingCount, LiveRefundsAttention: row.LiveRefundsAttention, TestRefundsAttention: row.TestRefundsAttention, UnknownRefundsAttention: row.UnknownRefundsAttention,
 		RecentEvents: make([]DirectoryEvent, 0, len(events)),
 	}
 	if row.CustomRateBps.Valid {
-		result.CommissionOverride = &CommissionTerms{row.CustomRateBps.Int32, row.CustomPerTicketBani.Int32}
+		result.CommissionOverride = &CommissionTerms{row.CustomRateBps.Int32, row.CustomPerTicketBani.Int32, orderFixed(row.CustomPerOrderBani)}
 	}
 	for _, e := range events {
 		result.RecentEvents = append(result.RecentEvents, DirectoryEvent{common.UUIDToString(e.ID), e.Title, common.TimestampToString(e.StartTime), string(e.Status), e.LocationName})

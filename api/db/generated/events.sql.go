@@ -332,6 +332,7 @@ const getEventByID = `-- name: GetEventByID :one
 SELECT
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
     e.end_time, e.is_live, e.created_at,
@@ -409,6 +410,7 @@ type GetEventByIDParams struct {
 type GetEventByIDRow struct {
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
+	CommissionPerOrderBani     interface{}        `json:"commission_per_order_bani"`
 	ID                         pgtype.UUID        `json:"id"`
 	OrganizerID                pgtype.UUID        `json:"organizer_id"`
 	Title                      string             `json:"title"`
@@ -442,6 +444,7 @@ func (q *Queries) GetEventByID(ctx context.Context, arg GetEventByIDParams) (Get
 	err := row.Scan(
 		&i.CommissionRateBps,
 		&i.CommissionPerTicketBani,
+		&i.CommissionPerOrderBani,
 		&i.ID,
 		&i.OrganizerID,
 		&i.Title,
@@ -542,6 +545,7 @@ SELECT
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked,
     
     (
@@ -629,6 +633,7 @@ type GetEventWithStatsRow struct {
 	EditorSavedAt              pgtype.Timestamptz `json:"editor_saved_at"`
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
+	CommissionPerOrderBani     interface{}        `json:"commission_per_order_bani"`
 	ID                         pgtype.UUID        `json:"id"`
 	OrganizerID                pgtype.UUID        `json:"organizer_id"`
 	Title                      string             `json:"title"`
@@ -671,6 +676,7 @@ func (q *Queries) GetEventWithStats(ctx context.Context, id pgtype.UUID) (GetEve
 		&i.EditorSavedAt,
 		&i.CommissionRateBps,
 		&i.CommissionPerTicketBani,
+		&i.CommissionPerOrderBani,
 		&i.ID,
 		&i.OrganizerID,
 		&i.Title,
@@ -834,6 +840,7 @@ const listEvents = `-- name: ListEvents :many
 SELECT
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
     e.end_time, e.is_live, e.created_at,
@@ -956,6 +963,7 @@ type ListEventsParams struct {
 type ListEventsRow struct {
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
+	CommissionPerOrderBani     interface{}        `json:"commission_per_order_bani"`
 	ID                         pgtype.UUID        `json:"id"`
 	OrganizerID                pgtype.UUID        `json:"organizer_id"`
 	Title                      string             `json:"title"`
@@ -1014,6 +1022,7 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 		if err := rows.Scan(
 			&i.CommissionRateBps,
 			&i.CommissionPerTicketBani,
+			&i.CommissionPerOrderBani,
 			&i.ID,
 			&i.OrganizerID,
 			&i.Title,
@@ -1055,6 +1064,7 @@ SELECT
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked,
     (
         SELECT COUNT(*)::bigint 
@@ -1133,6 +1143,7 @@ type ListEventsWithStatsRow struct {
 	EditorSavedAt              pgtype.Timestamptz `json:"editor_saved_at"`
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
+	CommissionPerOrderBani     interface{}        `json:"commission_per_order_bani"`
 	ID                         pgtype.UUID        `json:"id"`
 	OrganizerID                pgtype.UUID        `json:"organizer_id"`
 	Title                      string             `json:"title"`
@@ -1183,6 +1194,7 @@ func (q *Queries) ListEventsWithStats(ctx context.Context, organizerID pgtype.UU
 			&i.EditorSavedAt,
 			&i.CommissionRateBps,
 			&i.CommissionPerTicketBani,
+			&i.CommissionPerOrderBani,
 			&i.ID,
 			&i.OrganizerID,
 			&i.Title,

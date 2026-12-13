@@ -1,5 +1,6 @@
 "use client";
 
+import { RefundLookup, OrderRefund } from "../../studio/OrderRefund";
 import { View } from "react-native";
 
 import { Feedback, Loading } from "../../ui/common";
@@ -40,6 +41,7 @@ export function RefundReviewPanel({
       title={copy("refundAttention.title")}
       hint={copy("refundAttention.adminSubtitle")}
     >
+      <RefundLookup/>
       {refunds.isPending ? (
         <Loading />
       ) : refunds.isError ? (
@@ -128,6 +130,7 @@ export function RefundReviewPanel({
               <Text style={styles.body}>
                 {copy("refundAttention.tickets")}: {item.ticketCount}
               </Text>
+              <OrderRefund admin id={item.orderId}/>
               <Action
                 title={copy(
                   reconciling === item.orderId

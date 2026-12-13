@@ -157,7 +157,7 @@ func ValidateRuntime(databaseURL, apiAddress, controlAddress, appURL string) err
 			return fmt.Errorf("simulator refuses %s=%s", key, v)
 		}
 	}
-	for _, key := range []string{"STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET", "AWS_EXECUTION_ENV", "S3_BUCKET", "GOOGLE_MAPS_API_KEY"} {
+	for _, key := range []string{"STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_CONNECT_WEBHOOK_SECRET", "STRIPE_CONNECT_V2_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET", "AWS_EXECUTION_ENV", "S3_BUCKET", "GOOGLE_MAPS_API_KEY"} {
 		if os.Getenv(key) != "" {
 			return fmt.Errorf("clear inherited %s; simulator never uses external payment/cloud credentials", key)
 		}

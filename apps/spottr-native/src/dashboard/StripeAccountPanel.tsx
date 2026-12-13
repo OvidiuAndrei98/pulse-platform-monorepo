@@ -5,16 +5,16 @@ import { accountApi } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
 import { Feedback, Loading } from "../ui/common";
-import { Action, Confirm, dColors as colors, useAction } from "./common";
+import { Action, Confirm, dColors as colors, useAction, useDashboardQuery } from "./common";
 import { AGREEMENT_VERSION, type OrganizerProfile } from "./data";
 import { useOrganizerFlow } from "./useOrganizerFlow";
-import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { stripeAccess, studioCopy } from "@packages/app-core/dashboard/financialStudio";
 import { fin } from "./FinancialUi";
 export function StripeAccountPanel({
-  profile,
-  loading,
-  error,
-  onRetry,
+  profile: company,
+  loading: profileLoading,
+  error: profileError,
+  onRetry: retryProfile,
   onCompany,
   onAgreement,
   onStripeInfo,
@@ -39,10 +39,18 @@ export function StripeAccountPanel({
   useEffect(() => {
     if (returning) void flow.refresh({ flow: "connect" });
   }, [returning]);
+  const linked = Boolean(company?.stripeAccountId);
+  const status = useDashboardQuery<OrganizerProfile>("/dashboard/stripe/status", linked);
+  // Only the status endpoint verifies the current dashboard and responsibilities.
+  const profile = linked ? status.data : company;
+  const loading = profileLoading || (linked && status.isPending);
+  const error = profileError || (linked && (status.isError || profile?.stripeAccountId !== company?.stripeAccountId));
+  const onRetry = () => {
+    retryProfile();
+    if (linked) void status.refetch();
+  };
   const companyReady = profile?.verificationStatus === "approved",
-    stripeReady = !!(
-      profile?.stripeChargesEnabled && profile.stripePayoutsEnabled
-    ),
+    stripeReady = stripeAccess(profile) === "ready",
     agreementCurrent = profile?.organizerAgreementVersion === AGREEMENT_VERSION;
   const tiny = { fontSize: 12, lineHeight: 16, color: colors.muted } as const;
   const connect = () =>
@@ -134,6 +142,7 @@ export function StripeAccountPanel({
                         : "dashboard.connectStripeToSell",
                 )}
               </Text>
+              {profile?.stripeReconnectRequired && <Text style={tiny}>{copy("dashboard.reconnectExpress")}</Text>}
               {companyReady && profile?.stripeAccountId && (
                 <View style={{ gap: 4, marginTop: 8 }}>
                   <Text style={fin.muted}>
@@ -219,7 +228,7 @@ export function StripeAccountPanel({
                   <RefreshCw size={16} color={colors.text} />
                 </Pressable>
               )}
-              {agreementCurrent && !stripeReady && (
+              {agreementCurrent && !stripeReady && !profile?.stripeReconnectRequired && (
                 <Action
                   title={copy(
                     profile?.stripeAccountId

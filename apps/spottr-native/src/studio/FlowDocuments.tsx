@@ -1,3 +1,4 @@
+import { OrderRefund } from "./OrderRefund";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, AppState, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -95,6 +96,7 @@ function DocumentDetail({ item, event, feed }: { item: StudioDocument; event?: D
       <PosterTitle title={item.eventTitle} size={wide ? 56 : 49} />
       {!!item.orderId && <Text style={s.muted}>{t("docs.order")} {item.orderId}</Text>}
     </View>}
+    {item.collection==="buyer" && !!item.orderId && <OrderRefund key={item.orderId} id={item.orderId}/>}
     <Text style={s.section}>{t("docs.documents")}</Text>
     <View style={s.group}>
       {links.map(({ title, label, url, amount, state, Icon }) =>

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,7 +34,8 @@ type Provider struct {
 }
 type providerSession struct {
 	ID, Account, Capability, SuccessURL, CancelURL    string
-	Amount                                            int64
+	Amount, ApplicationFee                            int64
+	IntentOrderID, IntentEventID                      string
 	OrderID, EventID, IntentID, Status, PaymentStatus string
 	CampaignID                                        string
 	Delivered                                         bool
@@ -90,6 +92,29 @@ func (s providerSession) object() map[string]any {
 	}
 	return map[string]any{"id": s.ID, "object": "checkout.session", "mode": "payment", "status": s.Status, "payment_status": s.PaymentStatus, "currency": "ron", "amount_total": s.Amount, "livemode": false, "payment_intent": s.IntentID, "client_reference_id": s.OrderID, "metadata": metadata}
 }
+
+// Like Stripe, the event carries a reference. The server independently
+// retrieves the session with expand[]=payment_intent before issuing tickets.
+func (s providerSession) retrieve(query url.Values) map[string]any {
+	obj := s.object()
+	for key, values := range query {
+		if (key != "expand" && !(strings.HasPrefix(key, "expand[") && strings.HasSuffix(key, "]"))) || !slices.Contains(values, "payment_intent") {
+			continue
+		}
+		status, received := "requires_payment_method", int64(0)
+		if s.PaymentStatus == "paid" && s.Status == "complete" {
+			status, received = "succeeded", s.Amount
+		}
+		obj["payment_intent"] = map[string]any{
+			"id": s.IntentID, "object": "payment_intent", "status": status, "livemode": false,
+			"currency": "ron", "amount": s.Amount, "amount_received": received, "application_fee_amount": s.ApplicationFee,
+			"metadata": map[string]string{"spottr_order_id": s.IntentOrderID, "spottr_event_id": s.IntentEventID},
+		}
+		break
+	}
+	return obj
+}
+
 func jsonResponse(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -97,6 +122,23 @@ func jsonResponse(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
+	// Only IDs in the simulator's synthetic format can pass the actual v2 sale check.
+	if suffix, ok := strings.CutPrefix(r.URL.Path, "/v2/core/accounts/acct_sim_"); ok && r.Method == http.MethodGet && len(suffix) == 32 {
+		if _, err := hex.DecodeString(suffix); err == nil {
+			active := map[string]string{"status": "active"}
+			jsonResponse(w, http.StatusOK, map[string]any{
+				"object": "v2.core.account", "id": "acct_sim_" + suffix, "livemode": false, "dashboard": "express",
+				"identity":     map[string]string{"country": "RO", "entity_type": "company"},
+				"defaults":     map[string]any{"currency": "ron", "responsibilities": map[string]string{"fees_collector": "application", "losses_collector": "stripe", "requirements_collector": "stripe"}},
+				"requirements": map[string]any{"entries": []any{}},
+				"configuration": map[string]any{
+					"merchant":  map[string]any{"applied": true, "capabilities": map[string]any{"card_payments": active, "stripe_balance": map[string]any{"payouts": active}}},
+					"recipient": map[string]any{"applied": true, "capabilities": map[string]any{"stripe_balance": map[string]any{"stripe_transfers": active, "payouts": active}}},
+				},
+			})
+			return
+		}
+	}
 	if r.Method == "POST" && r.URL.Path == "/v1/checkout/sessions" {
 		_ = r.ParseForm()
 		key := r.Header.Get("Stripe-Account") + ":" + r.Header.Get("Idempotency-Key")
@@ -116,7 +158,22 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 				price, _ := strconv.ParseInt(r.Form.Get(prefix+"[price_data][unit_amount]"), 10, 64)
 				amount += quantity * price
 			}
-			s = &providerSession{ID: "cs_test_sim_" + strings.ReplaceAll(ID(), "-", ""), IntentID: "pi_sim_" + strings.ReplaceAll(ID(), "-", ""), Account: r.Header.Get("Stripe-Account"), Capability: secret(), Amount: amount, OrderID: r.Form.Get("metadata[spottr_order_id]"), EventID: r.Form.Get("metadata[spottr_event_id]"), SuccessURL: r.Form.Get("success_url"), CancelURL: r.Form.Get("cancel_url"), Status: "open", PaymentStatus: "unpaid"}
+			var fee int64
+			if raw := r.PostForm.Get("payment_intent_data[application_fee_amount]"); raw != "" {
+				var err error
+				if fee, err = strconv.ParseInt(raw, 10, 64); err != nil || fee < 0 || fee > amount {
+					jsonResponse(w, 400, map[string]any{"error": map[string]string{"type": "invalid_request_error", "message": "Invalid simulated fee"}})
+					return
+				}
+			}
+			s = &providerSession{
+				ID: "cs_test_sim_" + strings.ReplaceAll(ID(), "-", ""), IntentID: "pi_sim_" + strings.ReplaceAll(ID(), "-", ""),
+				Account: r.Header.Get("Stripe-Account"), Capability: secret(), Amount: amount, ApplicationFee: fee,
+				OrderID: r.Form.Get("metadata[spottr_order_id]"), EventID: r.Form.Get("metadata[spottr_event_id]"),
+				IntentOrderID: r.PostForm.Get("payment_intent_data[metadata][spottr_order_id]"),
+				IntentEventID: r.PostForm.Get("payment_intent_data[metadata][spottr_event_id]"),
+				SuccessURL:    r.Form.Get("success_url"), CancelURL: r.Form.Get("cancel_url"), Status: "open", PaymentStatus: "unpaid",
+			}
 			if s.OrderID == "" {
 				s.OrderID = r.Form.Get("client_reference_id")
 			}
@@ -143,7 +200,7 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 		if expire && s.Status != "complete" {
 			s.Status = "expired"
 		}
-		jsonResponse(w, 200, s.object())
+		jsonResponse(w, 200, s.retrieve(r.URL.Query()))
 		return
 	}
 	jsonResponse(w, 501, map[string]any{"error": map[string]string{"type": "invalid_request_error", "message": "Provider operation not implemented by isolated simulator"}})

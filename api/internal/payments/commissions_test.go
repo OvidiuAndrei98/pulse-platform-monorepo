@@ -28,8 +28,8 @@ func TestStandardCommissionCheckoutAndStaleQuotes(t *testing.T) {
 	ctx := context.Background()
 	q := db.New(pool)
 	standard, err := q.GetStandardCommission(ctx)
-	if err != nil || standard.RateBps != 500 || standard.PerTicketBani != 150 {
-		t.Fatalf("migrated standard must be 5%% + 1.50 RON: %+v, %v", standard, err)
+	if err != nil || standard.RateBps != 550 || !standard.PerOrderBani.Valid || standard.PerOrderBani.Int32 != 150 {
+		t.Fatalf("migrated standard must be 5.5%% + 1.50 RON: %+v, %v", standard, err)
 	}
 	for _, tc := range []struct {
 		name     string
@@ -38,9 +38,9 @@ func TestStandardCommissionCheckoutAndStaleQuotes(t *testing.T) {
 		quote    int64
 		fee      int32
 	}{
-		{"one ticket", 1, false, 5400, 400},
-		{"two tickets", 2, false, 10800, 800},
-		{"organizer covers two tickets", 2, true, 10000, 800},
+		{"one ticket", 1, false, 5425, 425},
+		{"two tickets", 2, false, 10700, 700},
+		{"organizer covers two tickets", 2, true, 10000, 700},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := seedFreeBookingFixture(t, pool)
@@ -54,7 +54,7 @@ func TestStandardCommissionCheckoutAndStaleQuotes(t *testing.T) {
 				// standard. Neither may reserve stock or initiate a Stripe payment.
 				oldQuote := int64(tc.count) * 5450
 				for _, quote := range []*int64{nil, &oldQuote} {
-					request := context.WithValue(ctx, expectedCheckoutTotalKey{}, quote)
+					request := testQuote(t, h, ctx, f, quote, int64(tc.fee))
 					_, _, _, _, _, _, err := h.reserveOrder(request, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): tc.count}, tc.count, "", BillingDetailsRequest{Type: "individual", Country: "RO"})
 					var changed *checkoutRequestError
 					if !errors.As(err, &changed) || changed.message != "CHECKOUT_PRICE_CHANGED" {
@@ -66,7 +66,7 @@ func TestStandardCommissionCheckoutAndStaleQuotes(t *testing.T) {
 					t.Fatalf("stale quote consumed inventory/orders: sold=%d orders=%d err=%v", sold, orders, err)
 				}
 			}
-			request := context.WithValue(ctx, expectedCheckoutTotalKey{}, &tc.quote)
+			request := testQuote(t, h, ctx, f, &tc.quote, int64(tc.fee))
 			order, _, _, _, _, _, err := h.reserveOrder(request, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): tc.count}, tc.count, "", BillingDetailsRequest{Type: "individual", Country: "RO"})
 			if err != nil {
 				t.Fatal(err)
@@ -88,8 +88,9 @@ func TestCheckoutNegotiatedCommissionAndPriceProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	negotiated := int64(213)
 	reserve := func(expected *int64) (db.Orders, error) {
-		requestCtx := context.WithValue(ctx, expectedCheckoutTotalKey{}, expected)
+		requestCtx := testQuote(t, h, ctx, f, expected, negotiated)
 		order, _, _, _, _, _, err := h.reserveOrder(requestCtx, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Test", County: "Test", Country: "RO"})
 		return order, err
 	}
@@ -124,6 +125,7 @@ func TestCheckoutNegotiatedCommissionAndPriceProtection(t *testing.T) {
 	if snapshot != 213 {
 		t.Fatal("existing payment repriced")
 	}
+	negotiated = 650
 	expected = 5650
 	next, err := reserve(&expected)
 	if err != nil || next.PlatformFeeBani != 650 {

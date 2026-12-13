@@ -6,6 +6,21 @@ type Campaign = components["schemas"]["PromotionCampaignResponse"];
 export type CampaignFilter = "all" | Campaign["status"];
 export type Metric = { label: string; value: string; hint?: string };
 
+export type StripeAccess = "setup" | "dashboard" | "ready";
+
+type StripeProfile = Pick<
+  components["schemas"]["OrganizerProfile"],
+  "verificationStatus" | "isVerified" | "stripeAccountId" | "stripeReconnectRequired" | "stripeChargesEnabled" | "stripePayoutsEnabled"
+>;
+
+// Access to existing Stripe history is independent of permission to sell.
+export function stripeAccess(profile?: StripeProfile | null): StripeAccess {
+  if (profile?.verificationStatus !== "approved" || !profile.isVerified || !profile.stripeAccountId) return "setup";
+  return !profile.stripeReconnectRequired && profile.stripeChargesEnabled && profile.stripePayoutsEnabled
+    ? "ready"
+    : "dashboard";
+}
+
 export function studioCopy(language: string) {
   const ro = language.startsWith("ro");
   return {
@@ -70,7 +85,7 @@ export function studioCopy(language: string) {
     transfers: ro ? "Transferuri către bancă" : "Bank payouts",
     enabled: ro ? "Active" : "Enabled",
     disabled: ro ? "Inactive" : "Disabled",
-    beforeStripe: ro ? "Înainte de costurile Stripe" : "Before Stripe costs",
+    beforeStripe: ro ? "Sold estimat organizator" : "Estimated organizer balance",
     fees: ro ? "Comisionul raportat" : "Reported fee",
     paidByCustomers: ro
       ? "Total încasat de la clienți"

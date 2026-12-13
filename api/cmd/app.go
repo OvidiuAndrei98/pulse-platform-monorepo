@@ -235,7 +235,6 @@ func (app *Application) BuildRouter() http.Handler {
 		app.Queries,
 		os.Getenv("STRIPE_SECRET_KEY"),
 		os.Getenv("PUBLIC_APP_URL"),
-		os.Getenv("STRIPE_CONNECT_COUNTRY"),
 	)
 	spotifyHandler := spotify.NewHandler(
 		os.Getenv("SPOTIFY_CLIENT_ID"),
@@ -361,6 +360,7 @@ func (app *Application) BuildRouter() http.Handler {
 		RemoveSavedEvent:               eventsHandler.HandleRemoveSavedEvent,
 		StripeWebhook:                  stripeWebhookHandler.HandleStripeWebhook,
 		StripeConnectWebhook:           stripeConnectWebhookHandler.HandleStripeConnectWebhook,
+		StripeAccountsWebhook:          stripeConnectHandler.AccountWebhook(os.Getenv("STRIPE_CONNECT_V2_WEBHOOK_SECRET"), os.Getenv("STRIPE_CONNECT_WEBHOOK_SECRET"), os.Getenv("STRIPE_WEBHOOK_SECRET")),
 		ReconcileCheckout:              stripeCheckoutHandler.HandleReconcileCheckout,
 		ReconcilePaymentSheet:          stripeCheckoutHandler.HandleReconcilePaymentSheet,
 		CancelPaymentSheet:             stripeCheckoutHandler.HandleCancelPaymentSheet,
@@ -391,8 +391,8 @@ func (app *Application) BuildRouter() http.Handler {
 		ListOrganizerRefundAttention:   stripeCheckoutHandler.HandleListOrganizerRefundsRequiringAttention,
 		ReconcileOrganizerRefund:       stripeCheckoutHandler.HandleReconcileOrganizerRefundAttention,
 		ListAdminRefundAttention:       stripeCheckoutHandler.HandleAdminListRefundsRequiringAttention,
-		ReconcileAdminRefund:           stripeCheckoutHandler.HandleAdminReconcileRefundAttention,
-		ListPromotionInvoiceAttention:  promotionHandler.HandleAdminInvoiceAttention,
+		StudioRefund:                   stripeCheckoutHandler.HandleStudioRefund, AdminCost: stripeCheckoutHandler.HandleAdminCost, ReconcileAdminRefund: stripeCheckoutHandler.HandleAdminReconcileRefundAttention,
+		ListPromotionInvoiceAttention: promotionHandler.HandleAdminInvoiceAttention,
 
 		// Interactions / Checkins
 		CreateCheckIn: interactionsHandler.HandleCreateCheckIn,

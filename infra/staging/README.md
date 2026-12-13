@@ -10,7 +10,7 @@ The staging API must have its own:
 
 - PostgreSQL database and login (`spottr_staging` / `spottr_staging_api`);
 - Secrets Manager secret;
-- Stripe sandbox secret key and two sandbox webhook signing secrets;
+- Stripe sandbox secret key and three sandbox webhook signing secrets;
 - Stripe Connect accounts created while the API uses the sandbox key;
 - S3 bucket;
 - ECS task definition, service, target group, log group, and hostname;
@@ -264,14 +264,14 @@ server at `api-staging.spottr.ro`. See [native payment deployment](../../api/PAY
 for the required Connect webhook events and device checks.
 
 Open `pulse-api/app-staging` in AWS Secrets Manager and edit its key/value
-pairs. Do not put these values in Git, shell scripts, tickets, or chat:
+pairs. Keep these values out of Git, shell scripts, tickets and chat.
 
-- `STRIPE_SECRET_KEY`: the Stripe sandbox `sk_test_...` key;
-- `STRIPE_WEBHOOK_SECRET`: signing secret for the platform-account endpoint;
-- `STRIPE_CONNECT_WEBHOOK_SECRET`: signing secret for the connected-accounts
-  endpoint;
-- `INVOICING_ENCRYPTION_KEY`: a separate base64-encoded 32-byte key;
-- `SMTP_PASSWORD`: a dedicated Resend API key for staging.
+- `STRIPE_SECRET_KEY` for the sandbox API key beginning with `sk_test_`
+- `STRIPE_WEBHOOK_SECRET` for the platform Snapshot destination
+- `STRIPE_CONNECT_WEBHOOK_SECRET` for the connected-accounts Snapshot destination
+- `STRIPE_CONNECT_V2_WEBHOOK_SECRET` for the platform Accounts v2 Thin destination
+- `INVOICING_ENCRYPTION_KEY` for a separate base64-encoded 32-byte key
+- `SMTP_PASSWORD` for a dedicated Resend API key for staging
 
 Create a separate sending-only API key in Resend, then store it without putting
 the value in command history:
@@ -302,38 +302,32 @@ try {
 }
 ```
 
-Create these webhook destinations in Stripe while the Dashboard is in test
-mode:
+Set up three Stripe destinations in the same sandbox. Use the exact
+[event lists and cutover checks](../../engineering/stripe-accounts-v2.md).
 
-1. Platform account:
-   `https://api-staging.spottr.ro/api/v1/stripe/webhook`
-2. Events on connected accounts:
-   `https://api-staging.spottr.ro/api/v1/stripe/connect/webhook`
+| Source | Format | URL |
+| --- | --- | --- |
+| Your account | Snapshot | `https://api-staging.spottr.ro/api/v1/stripe/webhook` |
+| Connected accounts | Snapshot | `https://api-staging.spottr.ro/api/v1/stripe/connect/webhook` |
+| Your account | Thin | `https://api-staging.spottr.ro/api/v1/stripe/connect/v2/webhook` |
 
-For the second destination, explicitly select **Events on connected accounts**.
-An ordinary account destination pointed at the Connect URL is not equivalent
-and direct-charge events from organizers will never reach SPOTTR. Stripe's
-webhook endpoint response does not echo the create-only `connect` parameter, so
-verify this configuration by delivering a real test event from a connected
-account. Recreate the destination if it was created in the wrong mode.
+Keep both Snapshot destinations for payment and refund events. Remove
+`account.updated` from the connected Snapshot subscription at cutover.
+Keep `account.application.deauthorized` there. Select the Accounts v2
+notifications on the platform Thin destination.
 
-The platform endpoint needs:
+Add the new key to the existing JSON secret in Secrets Manager before the
+first deployment that enables the ECS reference. Preserve every other key.
+Run the deployment from a clean `staging` branch at the repository root.
 
-- `checkout.session.completed`
-- `checkout.session.expired`
-- `payment_intent.payment_failed`
-- `charge.refunded`
-- `refund.created`
-- `refund.updated`
-- `refund.failed`
+```powershell
+./infra/staging/Deploy-SpottrStagingApi.ps1 -StripeAccountsWebhookConfigured true
+```
 
-The connected-accounts endpoint needs the same payment/refund events plus:
-
-- `account.updated`
-- `account.application.deauthorized`
-
-After saving the three Stripe values, start the staging service. ECS injects
-the latest secret version whenever it starts a new task.
+Omitting the parameter on later stack updates preserves the setting. The
+parameter only controls secret injection. Without its own secret the Thin
+handler returns 503. Confirm the new task revision and test actual deliveries
+from a connected sandbox account on all three destinations.
 
 ## Local web app against staging
 

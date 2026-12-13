@@ -7,6 +7,17 @@ const expected = { flow: 'promotion' as const, campaignId: id };
 const checkout = { url: 'https://checkout.stripe.com/c/pay/cs_test_owned', expected };
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r; }); return { promise, resolve }; }
 
+test('Connect accepts Stripe-hosted onboarding domains only and keeps promotion URLs separate', () => {
+  for (const host of ['accounts.stripe.com', 'connect.stripe.com']) {
+    const link = 'https://' + host + '/r/acct_example#link';
+    assert.equal(validateOrganizerURL(link, 'connect'), link);
+    assert.throws(() => validateOrganizerURL(link, 'promotion'));
+  }
+  for (const bad of ['https://accounts.stripe.com.evil.test', 'https://accounts.stripe.com:1234', 'https://evil@accounts.stripe.com', 'http://accounts.stripe.com', 'https://checkout.stripe.com']) {
+    assert.throws(() => validateOrganizerURL(bad, 'connect'));
+  }
+});
+
 test('organizer return bridge requires valid flow, status, campaign and fixed scheme/path', () => {
   assert.equal(nativeOrganizerReturn(new URLSearchParams(`flow=promotion&status=complete&campaignId=${id}`)), `spottr-native://organizer/return?flow=promotion&status=complete&campaignId=${id}`);
   assert.deepEqual(parseOrganizerReturn(new URLSearchParams('flow=connect&status=refresh')), { flow: 'connect', status: 'refresh' });

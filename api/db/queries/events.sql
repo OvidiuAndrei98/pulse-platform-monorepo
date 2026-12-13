@@ -16,6 +16,7 @@ WHERE is_live = true
 SELECT
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
     e.end_time, e.is_live, e.created_at,
@@ -118,6 +119,7 @@ SELECT
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.*,
     (
         SELECT COUNT(*)::bigint 
@@ -253,6 +255,7 @@ WHERE status IN ('draft', 'scheduled', 'published') AND end_time <= CURRENT_TIME
 SELECT
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
     e.end_time, e.is_live, e.created_at,
@@ -326,6 +329,7 @@ SELECT
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
+    (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.*,
     
     (

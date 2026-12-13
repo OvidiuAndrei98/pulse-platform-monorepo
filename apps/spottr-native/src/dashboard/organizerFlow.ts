@@ -33,7 +33,8 @@ export function validateOrganizerURL(
 ) {
   const url = new URL(value);
   const allowed =
-    flow === "connect" ? ["connect.stripe.com"] : ["checkout.stripe.com"];
+    flow === "connect" ? ["accounts.stripe.com", "connect.stripe.com"]
+      : ["checkout.stripe.com"];
   if (
     url.protocol !== "https:" ||
     url.username ||

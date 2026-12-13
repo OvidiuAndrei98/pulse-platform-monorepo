@@ -101,21 +101,21 @@ func TestCommissionInheritanceResetConflictAndAudit(t *testing.T) {
 		}
 	}
 	assertFee(first, current.RateBps, current.PerTicketBani)
-	call(first.String(), `{"override":{"rateBps":225,"perTicketBani":100},"revision":0}`, 200)
+	call(first.String(), `{"basis":"per_ticket","override":{"rateBps":225,"perTicketBani":100},"revision":0}`, 200)
 	assertFee(first, 225, 100)
-	call("", fmt.Sprintf(`{"rateBps":600,"perTicketBani":300,"revision":%d}`, current.Revision), 200)
+	call("", fmt.Sprintf(`{"basis":"per_ticket","rateBps":600,"perTicketBani":300,"revision":%d}`, current.Revision), 200)
 	assertFee(first, 225, 100)
 	assertFee(second, 600, 300)
-	call("", fmt.Sprintf(`{"rateBps":900,"perTicketBani":300,"revision":%d}`, current.Revision), 409)
-	call(first.String(), `{"override":null,"revision":0}`, 409)
+	call("", fmt.Sprintf(`{"basis":"per_ticket","rateBps":900,"perTicketBani":300,"revision":%d}`, current.Revision), 409)
+	call(first.String(), `{"basis":"inherit","override":null,"revision":0}`, 409)
 	assertFee(first, 225, 100)
-	call(first.String(), `{"override":null,"revision":1}`, 200)
+	call(first.String(), `{"basis":"inherit","override":null,"revision":1}`, 200)
 	assertFee(first, 600, 300)
-	call("", fmt.Sprintf(`{"rateBps":700,"perTicketBani":400,"revision":%d}`, current.Revision+1), 200)
+	call("", fmt.Sprintf(`{"basis":"per_ticket","rateBps":700,"perTicketBani":400,"revision":%d}`, current.Revision+1), 200)
 	assertFee(first, 700, 400)
 	assertFee(second, 700, 400)
 	// A negotiated zero is distinct from inheritance.
-	call(first.String(), `{"override":{"rateBps":0,"perTicketBani":0},"revision":2}`, 200)
+	call(first.String(), `{"basis":"per_ticket","override":{"rateBps":0,"perTicketBani":0},"revision":2}`, 200)
 	assertFee(first, 0, 0)
 	w := commissionRequest(h, http.MethodGet, actor, "admin", "", "")
 	var settings CommissionSettings

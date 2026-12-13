@@ -12,9 +12,9 @@ test('commission forms accept precise decimal values and explicit zero, reject a
   assert.equal(parseCommissionInputs('4', '1000.01'), null);
 });
 test('preview uses the negotiated fee and the same ceiling to one ban as the server', () => {
-  assert.equal(calculateServiceFeeRon(50, 1), 4);
-  assert.equal(calculateServiceFeeRon(100, 2), 8);
-  assert.equal(calculateServiceFeeRon(9.99, 1), 2);
+  assert.equal(calculateServiceFeeRon(50, 1), 4.25);
+  assert.equal(calculateServiceFeeRon(100, 2), 7);
+  assert.equal(calculateServiceFeeRon(9.99, 1), 2.05);
   assert.equal(calculateServiceFeeRon(50, 1, { commissionRateBps: 225, commissionPerTicketBani: 100 }), 2.13);
   assert.equal(calculateServiceFeeRon(99, 3, { commissionRateBps: 225, commissionPerTicketBani: 125 }), 5.98);
   assert.equal(calculateServiceFeeRon(50, 1, { commissionRateBps: 0, commissionPerTicketBani: 0 }), 0);

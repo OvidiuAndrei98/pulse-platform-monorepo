@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { StripeAccountPanel } from "@/app/dashboard/components/StripeAccountPanel";
 import { RefundAttentionList } from "@/app/dashboard/components/RefundAttentionList";
-import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { studioCopy, type StripeAccess } from "@packages/app-core/dashboard/financialStudio";
 import { StudioDocuments } from "./StudioDocuments";
 import { StudioFinance } from "./StudioFinance";
 import { FinanceFilters } from "./FinanceFilters";
@@ -61,7 +61,7 @@ function FinanceAccount() {
   const [invoicesLoading, setInvoicesLoading] = useState(true);
   const [invoicesError, setInvoicesError] = useState("");
   const [salesPage, setSalesPage] = useState(1);
-  const [stripeReady, setStripeReady] = useState(false);
+  const [stripeAccess, setStripeAccess] = useState<StripeAccess>("setup");
   const [stripeDashboardLoading, setStripeDashboardLoading] = useState(false);
   const [stripeDashboardError, setStripeDashboardError] = useState("");
   const [refunds, setRefunds] = useState<RefundAttentionItem[]>([]);
@@ -227,8 +227,8 @@ function FinanceAccount() {
   if (studio) return <StudioFinance sales={error ? [] : revenueRows} refunds={refundsError ? [] : refunds}
     salesLoading={loading} salesError={error} refundsLoading={refundsLoading} refundsError={refundsError}
     refreshSales={() => void loadFinance()} refreshRefunds={() => void loadRefunds()}
-    stripeReady={stripeReady} stripeBusy={stripeDashboardLoading} stripeError={stripeDashboardError}
-    openStripe={() => void openStripeDashboard()} stripe={<StripeAccountPanel onReadyChange={setStripeReady} />}
+    stripeAccess={stripeAccess} stripeBusy={stripeDashboardLoading} stripeError={stripeDashboardError}
+    openStripe={() => void openStripeDashboard()} stripe={<StripeAccountPanel onAccessChange={setStripeAccess} />}
     refundList={(rows, summary) => <RefundAttentionList summary={summary} items={rows} loading={false} reconcilingOrderId={reconcilingOrderId}
       onReconcile={id => void reconcileRefund(id)} />} />;
 
@@ -241,7 +241,7 @@ function FinanceAccount() {
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">{labels.finance}</p>
         </div>
-        {stripeReady && (
+        {stripeAccess !== "setup" && (
           <button
             type="button"
             onClick={openStripeDashboard}
@@ -584,7 +584,7 @@ function FinanceAccount() {
               </div>
             )}
           </section>
-          <StripeAccountPanel onReadyChange={setStripeReady} />
+          <StripeAccountPanel onAccessChange={setStripeAccess} />
         </div>
       </div>
     </main>

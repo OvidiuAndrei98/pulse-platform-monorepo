@@ -17,7 +17,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     qa.legacyPromotionApi = parameters.get('legacyPromotionApi') === '1';
     qa.savedBilling = billingFixture ? { type: 'company', name: 'Fixture Club', taxId: 'RO123456', registrationNumber: '', address: 'Saved street 1', city: 'Bucuresti', county: 'Bucuresti', sector: 'Sector 3', country: 'Romania' } : null;
     if (parameters.get('legacyBilling') === '1') qa.savedBilling.sector = '';
-    qa.profile = { id: id(2), userId: id(1), cui: 'RO123456', companyName: 'Fixture Club', verificationStatus: 'approved', isVerified: true, stripeAccountId: 'acct_fixture', stripeChargesEnabled: false, stripePayoutsEnabled: false, organizerAgreementVersion: '2026-10-18' };
+    qa.profile = { id: id(2), userId: id(1), cui: 'RO123456', companyName: 'Fixture Club', verificationStatus: 'approved', isVerified: true, stripeAccountId: 'acct_fixture', stripeChargesEnabled: false, stripePayoutsEnabled: false, organizerAgreementVersion: '2026-12-13' };
     qa.event = { id: id(10), organizerId: id(1), title: 'Organizer QA night', status: 'published', category: 'TECHNO', locationName: 'Fixture venue', city: 'Bucuresti', startTime: '2035-01-01T18:00Z', endTime: '2035-01-02T06:00Z', latitude: 44, longitude: 26, ticketTypes: [], lineup: [] };
     window.open = () => {
       if (qa.blockPopup) return null;
@@ -37,8 +37,15 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       }
       if (route.startsWith('/dashboard/organizer/profile/')) return qa.failProfile ? reply({}, 503) : reply({ ...qa.profile, stripeChargesEnabled: qa.stripe, stripePayoutsEnabled: qa.stripe });
       if (route === '/dashboard/events') return reply([qa.event]);
-      if (route === '/dashboard/stripe/status') return reply({ ...qa.profile, stripeChargesEnabled: qa.stripe, stripePayoutsEnabled: qa.stripe });
-      if (route === '/dashboard/stripe/account-link') return reply({ url: 'https://connect.stripe.com/setup/fixture' });
+      if (route === '/dashboard/stripe/login-link') return reply({ url: 'https://dashboard.stripe.com/test/acct_fixture/dashboard' });
+      if (route === '/dashboard/stripe/status') {
+        if (parameters.has('holdStatus') && !qa.released) {
+          await new Promise(resolve => { qa.releaseStatus = () => { qa.released = true; resolve(); }; });
+        }
+        if (parameters.has('holdStatus') && !qa.allowStatus) return reply({}, 503);
+        return reply({ ...qa.profile, stripeReconnectRequired: parameters.has('history'), stripeChargesEnabled: qa.stripe, stripePayoutsEnabled: qa.stripe });
+      }
+      if (route === '/dashboard/stripe/account-link') return reply({ url: 'https://accounts.stripe.com/r/acct_fixture#onboarding' });
       if (route === '/dashboard/promotions/plans') return reply([{ id: 'one_day', placement: 'home_banner', name: 'One day', description: 'Fixture', days: 1, amountRon: qa.catalogPrice ?? 50 }, { id: 'one_day', placement: 'feed', name: 'One day', description: 'Fixture', days: 1, amountRon: 10 }].map(plan => qa.legacyPromotionApi ? plan : { ...plan, acceptsExpectedTotal: true }));
       if (route === '/dashboard/promotions/availability') return reply({ capacity: 5, availableSlots: 5 });
       if (route.startsWith('/dashboard/promotions/') && route.endsWith('/reconcile')) return qa.failReconcile ? reply({}, 503) : reply({ campaignId: route.split('/')[3], status: qa.status, ...(qa.status === 'pending_payment' ? { checkoutUrl: 'https://checkout.stripe.com/c/pay/owned_session' } : {}) });
@@ -82,7 +89,25 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await evaluate(`{const el=Array.from(document.querySelectorAll('[role="button"]')).find(el=>/Continue.*Stripe|Continue.*setup/i.test(el.textContent));el.click();el.click();}`);
   await until(`window.__qa.opened.length===1 && window.__qa.requests.filter(r=>r.route==='/dashboard/stripe/status').length>=2`);
   assert.equal(await evaluate(`window.__qa.requests.filter(r=>r.route==='/dashboard/stripe/account-link').length`), 1);
+  assert.equal(await evaluate(`window.__qa.opened[0]`), 'https://accounts.stripe.com/r/acct_fixture#onboarding');
   assert.match(await evaluate(`window.__qa.requests.find(r=>r.route==='/dashboard/stripe/account-link').query`), /client=native-preview/);
+  await call('Page.navigate', { url: base + '/dashboard/finance?history=1&holdStatus=1' });
+  await until(`window.__qa?.releaseStatus && window.__qa.requests.some(r=>r.route.startsWith('/dashboard/organizer/profile/')) && document.querySelector('[data-testid="stripe-account-panel"]')`);
+  await delay(150);
+  const continueVisible = `document.querySelector('[data-testid="stripe-account-panel"]')?.innerText.includes('Continue Stripe')`;
+  assert.equal(await evaluate(continueVisible), false, 'Wait for authoritative status before offering onboarding');
+  await evaluate(`window.__qa.releaseStatus()`);
+  await until(`document.querySelector('[data-testid="stripe-account-panel"]')?.innerText.includes("We couldn't load")`);
+  assert.equal(await evaluate(continueVisible), false, 'An unavailable status cannot enable onboarding');
+  await evaluate(`{window.__qa.allowStatus=true;document.querySelector('[data-testid="stripe-account-panel"] [role="button"]').click()}`);
+  await press('Open Stripe');
+  await until(`window.__qa.requests.some(r=>r.route==='/dashboard/stripe/login-link')`);
+  assert.equal(await evaluate(`document.body?.innerText.includes('Continue Stripe')`), false, 'A historical account cannot resume Express onboarding');
+  if (process.argv.includes('--connect-only')) {
+    assert.deepEqual(errors, []);
+    console.log('PASS Connect onboarding, return, duplicate taps, blocked popup and dashboard access');
+    return;
+  }
   await call('Page.navigate', { url: base + '/organizer/return?flow=promotion&status=complete&campaignId=' + campaignId });
   await until(`window.__qa.requests.some(r=>r.route.endsWith('/reconcile')) && document.body?.innerText.includes('Awaiting payment')`);
   assert.equal(await evaluate(`window.__qa.status`), 'pending_payment', 'Do not present paid state from redirect');

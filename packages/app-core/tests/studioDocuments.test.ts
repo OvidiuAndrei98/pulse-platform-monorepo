@@ -72,7 +72,7 @@ test("revenue uses the complete matching editions and never assumes an unknown p
   const paid = { grossCollectedBani: 530500, refundedBani: 0, platformFeeBani: 34700, refundsNeedingAttention: 0 };
   assert.deepEqual(studioRevenue([paid]), {
     grossCollectedBani: 530500, platformFeeBani: 34700, beforeProcessorBani: 495800, refundedBani: 0,
-    processorFeeBani: null, estimatedPayoutBani: null,
+    ticketValueBani:null, returnedFeeBani:null, processorFeeBani: null, estimatedPayoutBani: null,
   });
   assert.equal(studioRevenue([{ ...paid, refundedBani: 511 }]).beforeProcessorBani, 495289);
   assert.equal(studioRevenue([{ ...paid, refundsNeedingAttention: 1 }]).beforeProcessorBani, null);

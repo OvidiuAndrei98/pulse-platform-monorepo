@@ -18,6 +18,9 @@ WITH reviewed AS (
         reviewed_by = $3, reviewed_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
     WHERE event_cancellation_requests.id = $4 AND event_cancellation_requests.status = 'pending'
+      AND NOT EXISTS (SELECT 1 FROM orders other WHERE other.event_id=event_cancellation_requests.event_id
+        AND other.status='completed' AND other.total_amount>0 AND other.stripe_livemode IS DISTINCT FROM $5::boolean
+        )
     RETURNING id, event_id, organizer_id, previous_event_status, previous_publish_at, previous_is_live, reason, evidence_url, status, fee_policy, admin_note, reviewed_by, reviewed_at, completed_at, created_at, updated_at
 ), fees_held AS (
     UPDATE orders
@@ -25,8 +28,8 @@ WITH reviewed AS (
     FROM reviewed
     WHERE orders.event_id = reviewed.event_id
       AND orders.status = 'completed'
-      AND orders.stripe_livemode IS TRUE
-      AND reviewed.fee_policy = 'refund'
+      AND (orders.stripe_livemode=$5::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))
+      AND (reviewed.fee_policy = 'refund' OR orders.processing_model='express_v1')
     RETURNING orders.id
 ), free_bookings_cancelled AS (
     UPDATE orders
@@ -44,18 +47,24 @@ WITH reviewed AS (
       AND orders.stripe_checkout_session_id IS NULL
     RETURNING orders.id
 ), jobs AS (
-    INSERT INTO order_refund_operations (order_id, cancellation_request_id, source, fee_policy, refund_amount_bani)
-    SELECT orders.id, reviewed.id, 'event_cancellation', reviewed.fee_policy,
+    INSERT INTO order_refund_operations (order_id, cancellation_request_id, source, fee_policy, actor_id, reason, responsibility, refund_amount_bani)
+    SELECT orders.id, reviewed.id, 'event_cancellation', CASE WHEN orders.processing_model='express_v1' THEN 'actual' ELSE reviewed.fee_policy END,
+           reviewed.reviewed_by, reviewed.reason, 'organizer',
            (orders.total_amount::BIGINT * 100) + orders.customer_ticketing_fee_bani
     FROM reviewed
     JOIN orders ON orders.event_id = reviewed.event_id
-    WHERE orders.status = 'completed'
-      AND orders.stripe_livemode IS TRUE
+    WHERE (orders.status = 'completed' OR (orders.status='refunded' AND orders.processing_model='express_v1'))
+      AND (orders.stripe_livemode=$5::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))
     ON CONFLICT (order_id) DO UPDATE SET
         cancellation_request_id = EXCLUDED.cancellation_request_id,
-        source = EXCLUDED.source,
+        source = CASE WHEN EXCLUDED.fee_policy='actual' THEN order_refund_operations.source ELSE EXCLUDED.source END,
         fee_policy = EXCLUDED.fee_policy,
-        status = CASE WHEN order_refund_operations.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
+        attempt_count=CASE WHEN order_refund_operations.status='needs_review' THEN 0 ELSE order_refund_operations.attempt_count END,
+        decision_revision=order_refund_operations.decision_revision+CASE WHEN order_refund_operations.fee_state='customer_failed' THEN 1 ELSE 0 END,
+        requested_bani=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN NULL ELSE order_refund_operations.requested_bani END,
+        stripe_refund_id=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN NULL ELSE order_refund_operations.stripe_refund_id END,
+        fee_state=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN 'waiting_customer' ELSE order_refund_operations.fee_state END,
+        status = CASE WHEN EXCLUDED.fee_policy='actual' AND order_refund_operations.status IN ('processing','stripe_pending') THEN order_refund_operations.status WHEN order_refund_operations.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
         next_attempt_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
     RETURNING order_id
@@ -71,6 +80,7 @@ type ApproveEventCancellationParams struct {
 	AdminNote  pgtype.Text `json:"admin_note"`
 	ReviewedBy pgtype.UUID `json:"reviewed_by"`
 	ID         pgtype.UUID `json:"id"`
+	IsLive     bool        `json:"is_live"`
 }
 
 func (q *Queries) ApproveEventCancellation(ctx context.Context, arg ApproveEventCancellationParams) (pgtype.UUID, error) {
@@ -79,6 +89,7 @@ func (q *Queries) ApproveEventCancellation(ctx context.Context, arg ApproveEvent
 		arg.AdminNote,
 		arg.ReviewedBy,
 		arg.ID,
+		arg.IsLive,
 	)
 	var request_id pgtype.UUID
 	err := row.Scan(&request_id)
@@ -89,24 +100,29 @@ const claimOrderRefundOperations = `-- name: ClaimOrderRefundOperations :many
 WITH claimable AS (
     SELECT id
     FROM order_refund_operations
-    WHERE attempt_count < 10
+    WHERE EXISTS (SELECT 1 FROM orders ord WHERE ord.id=order_refund_operations.order_id AND ord.stripe_livemode=$1::boolean) AND (attempt_count < 10 OR (fee_policy='actual' AND status='processing'))
       AND ((status IN ('pending', 'failed') AND next_attempt_at <= CURRENT_TIMESTAMP)
         OR (status = 'processing' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes')
         OR (status = 'stripe_pending' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes'))
     ORDER BY next_attempt_at, created_at
     FOR UPDATE SKIP LOCKED
-    LIMIT $1
+    LIMIT $2
 )
 UPDATE order_refund_operations operation
 SET status = 'processing', attempt_count = attempt_count + 1,
     error_message = NULL, updated_at = CURRENT_TIMESTAMP
 FROM claimable
 WHERE operation.id = claimable.id
-RETURNING operation.id, operation.order_id, operation.cancellation_request_id, operation.source, operation.fee_policy, operation.status, operation.stripe_refund_id, operation.stripe_application_fee_id, operation.stripe_fee_refund_id, operation.refund_amount_bani, operation.application_fee_refunded_bani, operation.attempt_count, operation.next_attempt_at, operation.error_message, operation.created_at, operation.updated_at
+RETURNING operation.id, operation.order_id, operation.cancellation_request_id, operation.source, operation.fee_policy, operation.status, operation.stripe_refund_id, operation.stripe_application_fee_id, operation.stripe_fee_refund_id, operation.refund_amount_bani, operation.application_fee_refunded_bani, operation.attempt_count, operation.next_attempt_at, operation.error_message, operation.created_at, operation.updated_at, operation.actor_id, operation.reason, operation.responsibility, operation.processing_cost_bani, operation.cost_evidence, operation.fee_target_bani, operation.shortfall_bani, operation.fee_state, operation.requested_bani, operation.decision_revision
 `
 
-func (q *Queries) ClaimOrderRefundOperations(ctx context.Context, batchSize int32) ([]OrderRefundOperations, error) {
-	rows, err := q.db.Query(ctx, claimOrderRefundOperations, batchSize)
+type ClaimOrderRefundOperationsParams struct {
+	IsLive    bool  `json:"is_live"`
+	BatchSize int32 `json:"batch_size"`
+}
+
+func (q *Queries) ClaimOrderRefundOperations(ctx context.Context, arg ClaimOrderRefundOperationsParams) ([]OrderRefundOperations, error) {
+	rows, err := q.db.Query(ctx, claimOrderRefundOperations, arg.IsLive, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +147,16 @@ func (q *Queries) ClaimOrderRefundOperations(ctx context.Context, batchSize int3
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ActorID,
+			&i.Reason,
+			&i.Responsibility,
+			&i.ProcessingCostBani,
+			&i.CostEvidence,
+			&i.FeeTargetBani,
+			&i.ShortfallBani,
+			&i.FeeState,
+			&i.RequestedBani,
+			&i.DecisionRevision,
 		); err != nil {
 			return nil, err
 		}
@@ -231,7 +257,7 @@ func (q *Queries) FinalizeEmptyCancellationRequests(ctx context.Context) (int64,
 }
 
 const getAdminRefundAttentionOrder = `-- name: GetAdminRefundAttentionOrder :one
-SELECT orders.id, orders.user_id, orders.event_id, orders.email, orders.stripe_payment_intent_id, orders.status, orders.total_amount, orders.created_at, orders.stripe_checkout_session_id, orders.platform_fee_bani, orders.ticket_email_sent_at, orders.promo_code_id, orders.discount_amount_ron, orders.invoice_requested, orders.billing_type, orders.billing_name, orders.billing_tax_id, orders.billing_registration_number, orders.billing_address, orders.billing_city, orders.billing_county, orders.billing_country, orders.billing_sector, orders.completed_at, orders.customer_ticketing_fee_bani, orders.stripe_livemode, orders.stripe_connected_account_id, orders.stripe_charge_type, orders.stripe_charge_id, orders.stripe_amount_refunded_bani, orders.stripe_refund_status, orders.stripe_refund_needs_attention, orders.stripe_refund_updated_at, orders.automatic_invoice_refund_enabled, orders.platform_fee_status, orders.platform_fee_refunded_bani, orders.refund_origin, orders.reservation_ip_hash, orders.ticket_vat_percentage, orders.ticket_vat_name, orders.account_owner_deleted_at, orders.ticket_email_claim, orders.ticket_email_claim_until, orders.ticket_email_next_attempt_at, orders.ticket_email_attempts, orders.checkout_reconcile_after, orders.invoice_service_fee_bani, orders.invoice_service_fee_state, orders.invoice_service_fee_refund_id, orders.invoice_service_fee_next_attempt_at
+SELECT orders.id, orders.user_id, orders.event_id, orders.email, orders.stripe_payment_intent_id, orders.status, orders.total_amount, orders.created_at, orders.stripe_checkout_session_id, orders.platform_fee_bani, orders.ticket_email_sent_at, orders.promo_code_id, orders.discount_amount_ron, orders.invoice_requested, orders.billing_type, orders.billing_name, orders.billing_tax_id, orders.billing_registration_number, orders.billing_address, orders.billing_city, orders.billing_county, orders.billing_country, orders.billing_sector, orders.completed_at, orders.customer_ticketing_fee_bani, orders.stripe_livemode, orders.stripe_connected_account_id, orders.stripe_charge_type, orders.stripe_charge_id, orders.stripe_amount_refunded_bani, orders.stripe_refund_status, orders.stripe_refund_needs_attention, orders.stripe_refund_updated_at, orders.automatic_invoice_refund_enabled, orders.platform_fee_status, orders.platform_fee_refunded_bani, orders.refund_origin, orders.reservation_ip_hash, orders.ticket_vat_percentage, orders.ticket_vat_name, orders.account_owner_deleted_at, orders.ticket_email_claim, orders.ticket_email_claim_until, orders.ticket_email_next_attempt_at, orders.ticket_email_attempts, orders.checkout_reconcile_after, orders.invoice_service_fee_bani, orders.invoice_service_fee_state, orders.invoice_service_fee_refund_id, orders.invoice_service_fee_next_attempt_at, orders.processing_model, orders.commission_basis, orders.commission_rate_bps, orders.commission_fixed_bani, orders.fee_absorbed, orders.refund_policy_version, orders.policy_accepted_at, orders.policy_organizer_id, orders.refund_checked_at
 FROM orders
 WHERE orders.id = $1
   AND orders.stripe_refund_needs_attention IS TRUE
@@ -291,12 +317,21 @@ func (q *Queries) GetAdminRefundAttentionOrder(ctx context.Context, orderID pgty
 		&i.InvoiceServiceFeeState,
 		&i.InvoiceServiceFeeRefundID,
 		&i.InvoiceServiceFeeNextAttemptAt,
+		&i.ProcessingModel,
+		&i.CommissionBasis,
+		&i.CommissionRateBps,
+		&i.CommissionFixedBani,
+		&i.FeeAbsorbed,
+		&i.RefundPolicyVersion,
+		&i.PolicyAcceptedAt,
+		&i.PolicyOrganizerID,
+		&i.RefundCheckedAt,
 	)
 	return i, err
 }
 
 const getOrderRefundExecutionData = `-- name: GetOrderRefundExecutionData :one
-SELECT operation.id, operation.order_id, operation.cancellation_request_id, operation.source, operation.fee_policy, operation.status, operation.stripe_refund_id, operation.stripe_application_fee_id, operation.stripe_fee_refund_id, operation.refund_amount_bani, operation.application_fee_refunded_bani, operation.attempt_count, operation.next_attempt_at, operation.error_message, operation.created_at, operation.updated_at,
+SELECT operation.id, operation.order_id, operation.cancellation_request_id, operation.source, operation.fee_policy, operation.status, operation.stripe_refund_id, operation.stripe_application_fee_id, operation.stripe_fee_refund_id, operation.refund_amount_bani, operation.application_fee_refunded_bani, operation.attempt_count, operation.next_attempt_at, operation.error_message, operation.created_at, operation.updated_at, operation.actor_id, operation.reason, operation.responsibility, operation.processing_cost_bani, operation.cost_evidence, operation.fee_target_bani, operation.shortfall_bani, operation.fee_state, operation.requested_bani, operation.decision_revision,
        orders.stripe_payment_intent_id,
        orders.stripe_charge_id,
        orders.stripe_connected_account_id,
@@ -305,7 +340,7 @@ SELECT operation.id, operation.order_id, operation.cancellation_request_id, oper
        orders.platform_fee_bani,
        orders.platform_fee_status,
        orders.stripe_amount_refunded_bani,
-       orders.status AS order_status
+       orders.processing_model, orders.status AS order_status
 FROM order_refund_operations operation
 JOIN orders ON orders.id = operation.order_id
 WHERE operation.id = $1
@@ -328,6 +363,16 @@ type GetOrderRefundExecutionDataRow struct {
 	ErrorMessage               pgtype.Text        `json:"error_message"`
 	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+	ActorID                    pgtype.UUID        `json:"actor_id"`
+	Reason                     string             `json:"reason"`
+	Responsibility             string             `json:"responsibility"`
+	ProcessingCostBani         pgtype.Int8        `json:"processing_cost_bani"`
+	CostEvidence               pgtype.Text        `json:"cost_evidence"`
+	FeeTargetBani              pgtype.Int8        `json:"fee_target_bani"`
+	ShortfallBani              int64              `json:"shortfall_bani"`
+	FeeState                   string             `json:"fee_state"`
+	RequestedBani              pgtype.Int8        `json:"requested_bani"`
+	DecisionRevision           int64              `json:"decision_revision"`
 	StripePaymentIntentID      pgtype.Text        `json:"stripe_payment_intent_id"`
 	StripeChargeID             pgtype.Text        `json:"stripe_charge_id"`
 	StripeConnectedAccountID   pgtype.Text        `json:"stripe_connected_account_id"`
@@ -336,6 +381,7 @@ type GetOrderRefundExecutionDataRow struct {
 	PlatformFeeBani            int32              `json:"platform_fee_bani"`
 	PlatformFeeStatus          string             `json:"platform_fee_status"`
 	StripeAmountRefundedBani   int64              `json:"stripe_amount_refunded_bani"`
+	ProcessingModel            string             `json:"processing_model"`
 	OrderStatus                OrderStatus        `json:"order_status"`
 }
 
@@ -359,6 +405,16 @@ func (q *Queries) GetOrderRefundExecutionData(ctx context.Context, id pgtype.UUI
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ActorID,
+		&i.Reason,
+		&i.Responsibility,
+		&i.ProcessingCostBani,
+		&i.CostEvidence,
+		&i.FeeTargetBani,
+		&i.ShortfallBani,
+		&i.FeeState,
+		&i.RequestedBani,
+		&i.DecisionRevision,
 		&i.StripePaymentIntentID,
 		&i.StripeChargeID,
 		&i.StripeConnectedAccountID,
@@ -367,13 +423,14 @@ func (q *Queries) GetOrderRefundExecutionData(ctx context.Context, id pgtype.UUI
 		&i.PlatformFeeBani,
 		&i.PlatformFeeStatus,
 		&i.StripeAmountRefundedBani,
+		&i.ProcessingModel,
 		&i.OrderStatus,
 	)
 	return i, err
 }
 
 const getOrderRefundOperation = `-- name: GetOrderRefundOperation :one
-SELECT id, order_id, cancellation_request_id, source, fee_policy, status, stripe_refund_id, stripe_application_fee_id, stripe_fee_refund_id, refund_amount_bani, application_fee_refunded_bani, attempt_count, next_attempt_at, error_message, created_at, updated_at FROM order_refund_operations WHERE order_id = $1
+SELECT id, order_id, cancellation_request_id, source, fee_policy, status, stripe_refund_id, stripe_application_fee_id, stripe_fee_refund_id, refund_amount_bani, application_fee_refunded_bani, attempt_count, next_attempt_at, error_message, created_at, updated_at, actor_id, reason, responsibility, processing_cost_bani, cost_evidence, fee_target_bani, shortfall_bani, fee_state, requested_bani, decision_revision FROM order_refund_operations WHERE order_id = $1
 `
 
 func (q *Queries) GetOrderRefundOperation(ctx context.Context, orderID pgtype.UUID) (OrderRefundOperations, error) {
@@ -396,6 +453,16 @@ func (q *Queries) GetOrderRefundOperation(ctx context.Context, orderID pgtype.UU
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ActorID,
+		&i.Reason,
+		&i.Responsibility,
+		&i.ProcessingCostBani,
+		&i.CostEvidence,
+		&i.FeeTargetBani,
+		&i.ShortfallBani,
+		&i.FeeState,
+		&i.RequestedBani,
+		&i.DecisionRevision,
 	)
 	return i, err
 }
@@ -439,7 +506,7 @@ func (q *Queries) GetOrganizerEventCancellationRequest(ctx context.Context, arg 
 }
 
 const getOrganizerRefundAttentionOrder = `-- name: GetOrganizerRefundAttentionOrder :one
-SELECT orders.id, orders.user_id, orders.event_id, orders.email, orders.stripe_payment_intent_id, orders.status, orders.total_amount, orders.created_at, orders.stripe_checkout_session_id, orders.platform_fee_bani, orders.ticket_email_sent_at, orders.promo_code_id, orders.discount_amount_ron, orders.invoice_requested, orders.billing_type, orders.billing_name, orders.billing_tax_id, orders.billing_registration_number, orders.billing_address, orders.billing_city, orders.billing_county, orders.billing_country, orders.billing_sector, orders.completed_at, orders.customer_ticketing_fee_bani, orders.stripe_livemode, orders.stripe_connected_account_id, orders.stripe_charge_type, orders.stripe_charge_id, orders.stripe_amount_refunded_bani, orders.stripe_refund_status, orders.stripe_refund_needs_attention, orders.stripe_refund_updated_at, orders.automatic_invoice_refund_enabled, orders.platform_fee_status, orders.platform_fee_refunded_bani, orders.refund_origin, orders.reservation_ip_hash, orders.ticket_vat_percentage, orders.ticket_vat_name, orders.account_owner_deleted_at, orders.ticket_email_claim, orders.ticket_email_claim_until, orders.ticket_email_next_attempt_at, orders.ticket_email_attempts, orders.checkout_reconcile_after, orders.invoice_service_fee_bani, orders.invoice_service_fee_state, orders.invoice_service_fee_refund_id, orders.invoice_service_fee_next_attempt_at
+SELECT orders.id, orders.user_id, orders.event_id, orders.email, orders.stripe_payment_intent_id, orders.status, orders.total_amount, orders.created_at, orders.stripe_checkout_session_id, orders.platform_fee_bani, orders.ticket_email_sent_at, orders.promo_code_id, orders.discount_amount_ron, orders.invoice_requested, orders.billing_type, orders.billing_name, orders.billing_tax_id, orders.billing_registration_number, orders.billing_address, orders.billing_city, orders.billing_county, orders.billing_country, orders.billing_sector, orders.completed_at, orders.customer_ticketing_fee_bani, orders.stripe_livemode, orders.stripe_connected_account_id, orders.stripe_charge_type, orders.stripe_charge_id, orders.stripe_amount_refunded_bani, orders.stripe_refund_status, orders.stripe_refund_needs_attention, orders.stripe_refund_updated_at, orders.automatic_invoice_refund_enabled, orders.platform_fee_status, orders.platform_fee_refunded_bani, orders.refund_origin, orders.reservation_ip_hash, orders.ticket_vat_percentage, orders.ticket_vat_name, orders.account_owner_deleted_at, orders.ticket_email_claim, orders.ticket_email_claim_until, orders.ticket_email_next_attempt_at, orders.ticket_email_attempts, orders.checkout_reconcile_after, orders.invoice_service_fee_bani, orders.invoice_service_fee_state, orders.invoice_service_fee_refund_id, orders.invoice_service_fee_next_attempt_at, orders.processing_model, orders.commission_basis, orders.commission_rate_bps, orders.commission_fixed_bani, orders.fee_absorbed, orders.refund_policy_version, orders.policy_accepted_at, orders.policy_organizer_id, orders.refund_checked_at
 FROM orders
 JOIN events ON events.id = orders.event_id
 WHERE orders.id = $1
@@ -506,6 +573,15 @@ func (q *Queries) GetOrganizerRefundAttentionOrder(ctx context.Context, arg GetO
 		&i.InvoiceServiceFeeState,
 		&i.InvoiceServiceFeeRefundID,
 		&i.InvoiceServiceFeeNextAttemptAt,
+		&i.ProcessingModel,
+		&i.CommissionBasis,
+		&i.CommissionRateBps,
+		&i.CommissionFixedBani,
+		&i.FeeAbsorbed,
+		&i.RefundPolicyVersion,
+		&i.PolicyAcceptedAt,
+		&i.PolicyOrganizerID,
+		&i.RefundCheckedAt,
 	)
 	return i, err
 }
@@ -516,12 +592,14 @@ SELECT request.id, request.event_id, request.organizer_id, request.previous_even
        event.start_time,
        users.email AS organizer_email,
        profile.company_name,
-       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS order_count,
-       (SELECT COALESCE(SUM(items.quantity), 0)::BIGINT FROM order_items items JOIN orders ON orders.id = items.order_id WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS ticket_count,
-       (SELECT COALESCE(SUM((orders.total_amount::BIGINT * 100) + orders.customer_ticketing_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS customer_total_bani,
-       (SELECT COALESCE(SUM(orders.platform_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS platform_fee_bani,
-       (SELECT COALESCE(SUM(orders.stripe_amount_refunded_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.stripe_livemode IS TRUE) AS already_refunded_bani,
-       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status = 'refunded' AND orders.stripe_livemode IS TRUE) AS succeeded_refunds,
+       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=$1::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS order_count,
+       (SELECT COALESCE(SUM(items.quantity), 0)::BIGINT FROM order_items items JOIN orders ON orders.id = items.order_id WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=$1::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS ticket_count,
+       (SELECT COALESCE(SUM((orders.total_amount::BIGINT * 100) + orders.customer_ticketing_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=$1::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS customer_total_bani,
+       (SELECT COALESCE(SUM(orders.platform_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=$1::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS platform_fee_bani,
+       (SELECT COALESCE(SUM(orders.stripe_amount_refunded_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND (orders.stripe_livemode=$1::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS already_refunded_bani,
+       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id=request.event_id AND orders.status IN ('completed','refunded') AND orders.stripe_livemode=$1::boolean AND orders.processing_model='express_v1') AS express_orders,
+       (SELECT COUNT(*)::BIGINT FROM order_refund_operations operation JOIN orders o ON o.id=operation.order_id WHERE o.event_id=request.event_id AND o.stripe_livemode=$1::boolean AND operation.fee_policy='actual' AND operation.status='succeeded') AS settled_fees,
+       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status = 'refunded' AND (orders.stripe_livemode=$1::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS succeeded_refunds,
        (SELECT COUNT(*)::BIGINT FROM order_refund_operations operation WHERE operation.cancellation_request_id = request.id AND operation.status IN ('pending', 'processing', 'stripe_pending')) AS pending_refunds,
        (SELECT COUNT(*)::BIGINT FROM order_refund_operations operation WHERE operation.cancellation_request_id = request.id AND operation.status IN ('failed', 'needs_review')) AS failed_refunds
 FROM event_cancellation_requests request
@@ -558,13 +636,15 @@ type ListAdminEventCancellationRequestsRow struct {
 	CustomerTotalBani   int64              `json:"customer_total_bani"`
 	PlatformFeeBani     int64              `json:"platform_fee_bani"`
 	AlreadyRefundedBani int64              `json:"already_refunded_bani"`
+	ExpressOrders       int64              `json:"express_orders"`
+	SettledFees         int64              `json:"settled_fees"`
 	SucceededRefunds    int64              `json:"succeeded_refunds"`
 	PendingRefunds      int64              `json:"pending_refunds"`
 	FailedRefunds       int64              `json:"failed_refunds"`
 }
 
-func (q *Queries) ListAdminEventCancellationRequests(ctx context.Context) ([]ListAdminEventCancellationRequestsRow, error) {
-	rows, err := q.db.Query(ctx, listAdminEventCancellationRequests)
+func (q *Queries) ListAdminEventCancellationRequests(ctx context.Context, isLive bool) ([]ListAdminEventCancellationRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listAdminEventCancellationRequests, isLive)
 	if err != nil {
 		return nil, err
 	}
@@ -598,6 +678,8 @@ func (q *Queries) ListAdminEventCancellationRequests(ctx context.Context) ([]Lis
 			&i.CustomerTotalBani,
 			&i.PlatformFeeBani,
 			&i.AlreadyRefundedBani,
+			&i.ExpressOrders,
+			&i.SettledFees,
 			&i.SucceededRefunds,
 			&i.PendingRefunds,
 			&i.FailedRefunds,
@@ -1010,9 +1092,12 @@ const retryEventCancellationRefunds = `-- name: RetryEventCancellationRefunds :e
 WITH retried AS (
     UPDATE order_refund_operations
     SET status = 'pending', attempt_count = 0, next_attempt_at = CURRENT_TIMESTAMP,
+        decision_revision=decision_revision+CASE WHEN fee_state='customer_failed' THEN 1 ELSE 0 END,
+        requested_bani=CASE WHEN fee_state='customer_failed' THEN NULL ELSE requested_bani END, stripe_refund_id=CASE WHEN fee_state='customer_failed' THEN NULL ELSE stripe_refund_id END,
+        fee_state=CASE WHEN fee_state='customer_failed' THEN 'waiting_customer' ELSE fee_state END,
         error_message = NULL, updated_at = CURRENT_TIMESTAMP
     WHERE cancellation_request_id = $1
-      AND status IN ('failed', 'needs_review')
+      AND status IN ('failed', 'needs_review') AND (fee_policy <> 'actual' OR status='failed' OR fee_state IN ('customer_failed','waiting_customer'))
     RETURNING cancellation_request_id
 )
 UPDATE event_cancellation_requests
@@ -1040,7 +1125,7 @@ ON CONFLICT (order_id) DO UPDATE SET
     stripe_refund_id = COALESCE(order_refund_operations.stripe_refund_id, EXCLUDED.stripe_refund_id),
     refund_amount_bani = GREATEST(order_refund_operations.refund_amount_bani, EXCLUDED.refund_amount_bani),
     updated_at = CURRENT_TIMESTAMP
-RETURNING id, order_id, cancellation_request_id, source, fee_policy, status, stripe_refund_id, stripe_application_fee_id, stripe_fee_refund_id, refund_amount_bani, application_fee_refunded_bani, attempt_count, next_attempt_at, error_message, created_at, updated_at
+RETURNING id, order_id, cancellation_request_id, source, fee_policy, status, stripe_refund_id, stripe_application_fee_id, stripe_fee_refund_id, refund_amount_bani, application_fee_refunded_bani, attempt_count, next_attempt_at, error_message, created_at, updated_at, actor_id, reason, responsibility, processing_cost_bani, cost_evidence, fee_target_bani, shortfall_bani, fee_state, requested_bani, decision_revision
 `
 
 type UpsertManualRefundOperationParams struct {
@@ -1077,6 +1162,16 @@ func (q *Queries) UpsertManualRefundOperation(ctx context.Context, arg UpsertMan
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ActorID,
+		&i.Reason,
+		&i.Responsibility,
+		&i.ProcessingCostBani,
+		&i.CostEvidence,
+		&i.FeeTargetBani,
+		&i.ShortfallBani,
+		&i.FeeState,
+		&i.RequestedBani,
+		&i.DecisionRevision,
 	)
 	return i, err
 }

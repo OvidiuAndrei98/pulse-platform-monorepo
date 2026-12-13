@@ -35,13 +35,13 @@ func TestAutomaticInvoicingNeverAddsCheckoutFee(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := &CheckoutHandler{db: pool, queries: db.New(pool), expectedLiveMode: tc.live, expectedLiveModeKnown: true}
-			expected := int64(16200)
-			request := context.WithValue(ctx, expectedCheckoutTotalKey{}, &expected)
+			expected := int64(15975)
+			request := testQuote(t, h, ctx, f, &expected, 975)
 			order, _, _, _, _, _, err := h.reserveOrder(request, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 3}, 3, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Test", County: "Test", Country: "RO"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if order.TotalAmount != 150 || order.CustomerTicketingFeeBani != 1200 || order.PlatformFeeBani != 1200+tc.want || order.InvoiceServiceFeeBani != tc.want || order.Status != db.OrderStatusPending {
+			if order.TotalAmount != 150 || order.CustomerTicketingFeeBani != 975 || order.PlatformFeeBani != 975+tc.want || order.InvoiceServiceFeeBani != tc.want || order.Status != db.OrderStatusPending {
 				t.Fatalf("customer quote or fee changed: customer=%d fee=%d service=%d", order.CustomerTicketingFeeBani, order.PlatformFeeBani, order.InvoiceServiceFeeBani)
 			}
 			var invoices int

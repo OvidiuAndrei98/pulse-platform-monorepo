@@ -1,4 +1,5 @@
 "use client";
+import { calculateServiceFeeRon } from "@packages/app-core/events/serviceFee";
 import { checkoutTotals } from "@packages/app-core/checkout/totals";
 import { checkoutRequestKey, isDefinitiveCheckoutRejection } from "@packages/app-core/checkout/requestKey";
 import {outingCheckoutRecovery,type OutingCheckoutRecovery} from '@packages/app-core/outings/experience';
@@ -454,7 +455,8 @@ export function useTicketCheckout({
     try {
       const body = {
         ...(outing?{outing}:{}),
-        expectedTotalBani: Math.round(total * 100),
+        expectedPlatformFeeBani: Math.round(calculateServiceFeeRon(ticketSubtotal - discountAmount, ticketCount, event) * 100),
+          expectedTotalBani: Math.round(total * 100),
         email,
         items: selectedTickets.map((ticket) => ({ticketTypeId: ticket.id, quantity: quantities[ticket.id] ?? 0})),
         promoCode: promo.applied?.code,
@@ -501,7 +503,7 @@ export function useTicketCheckout({
         error instanceof ApiError
           ? error.detail || error.title
           : t("eventSheet.purchaseError");
-      toast.error(message === 'CHECKOUT_PRICE_CHANGED' ? t('checkout.priceChanged') : message === 'OUTING_RECIPIENTS_CHANGED' ? t('outings.v2.recipientChanged') : message === 'TICKET_GIFT_WINDOW_CLOSED' ? t('outings.v2.giftWindowClosed') : message);
+      toast.error(message === 'STRIPE_EXPRESS_REQUIRED' ? t('checkout.expressRequired') : message === 'CHECKOUT_PRICE_CHANGED' ? t('checkout.priceChanged') : message === 'OUTING_RECIPIENTS_CHANGED' ? t('outings.v2.recipientChanged') : message === 'TICKET_GIFT_WINDOW_CLOSED' ? t('outings.v2.giftWindowClosed') : message);
       resetCheckoutPending();
     }
   };

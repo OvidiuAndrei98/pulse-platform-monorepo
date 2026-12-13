@@ -317,6 +317,7 @@ model EventResponse {
   giftPurchasesAvailable?:boolean;
   commissionRateBps?: int32;
   commissionPerTicketBani?: int32;
+  commissionPerOrderBani?: int32;
   id: string;
   organizerId: string;
   title: string;
@@ -368,6 +369,7 @@ model Comment {
 }
 
 model OrganizerProfile {
+  stripeReconnectRequired?: boolean;
   id: string;
   userId: string;
   companyName: string;
@@ -478,6 +480,7 @@ model EventCancellationRequestResponse {
   customerTotalBani?: int64;
   platformFeeBani?: int64;
   alreadyRefundedBani?: int64;
+  expressOrders?: int64; settledFees?: int64;
   succeededRefunds?: int64;
   pendingRefunds?: int64;
   failedRefunds?: int64;
@@ -784,6 +787,7 @@ model BillingDetailsPayload {
 
 model CreateCheckoutSessionPayload {
   outing?: OutingPurchase;
+  expectedPlatformFeeBani?: int64;
   expectedTotalBani?: int64;
   email: string;
   items: CheckoutTicketItemPayload[];
@@ -1026,6 +1030,8 @@ model OrganizerFinanceEventResponse {
   eventTitle: string;
   startTime: utcDateTime;
   @doc("Gross customer charges in bani including the ticket fee and subsequently refunded orders.")
+  ticketValueBani?: int64;
+  returnedFeeBani?: int64;
   grossCollectedBani?: int64;
   @doc("Recorded customer refunds in bani. Missing when historical refund amounts are incomplete.")
   refundedBani?: int64;
@@ -1037,6 +1043,20 @@ model OrganizerFinanceEventResponse {
   refundsNeedingAttention: int64;
 }
 
+model RefundQuote {
+  paymentReference?: string; resume?: boolean;
+  orderId: string; eventTitle: string; tickets: int64; eligible: boolean;
+  grossBani: int64; feeBani: int64; customerReturnedBani: int64;
+  costBani?: int64; targetBani?: int64; returnedBani?: int64; shortfallBani: int64;
+  responsibility: string; source: string; reason: string; customerStatus: string;
+  feeStatus: string; revision: string; history: string[];
+}
+model RefundDecision {
+  revision: string; reason: string; confirmed: boolean;
+}
+model CostDecision extends RefundDecision {
+  responsibility: "organizer" | "spottr"; costBani?: int64; evidence: string;
+}
 model RefundAttentionResponse {
   orderId: string;
   eventId: string;
@@ -1051,7 +1071,7 @@ model RefundAttentionResponse {
   platformFeeBani: int64;
   platformFeeStatus: "earned" | "refund_pending" | "refunded" | "needs_review";
   stripeRefundStatus: "none" | "pending" | "partial" | "succeeded" | "failed" | "requires_action";
-  refundOrigin: "event_cancellation" | "stripe_dashboard";
+  refundOrigin: "event_cancellation" | "stripe_dashboard" | "studio";
   operationStatus: "pending" | "processing" | "stripe_pending" | "succeeded" | "failed" | "needs_review";
   errorMessage?: string;
   ticketCount: int64;
@@ -1663,6 +1683,9 @@ interface DashboardOperations {
     @body response: {error: string};
   };
 
+  @get @route("/finance/orders/{id}/refund") previewRefund(@path id:string): RefundQuote;
+  @post @route("/finance/orders/{id}/refund") refundOrder(@path id:string, @body body:RefundDecision): RefundQuote;
+
   @get
   @route("/finance/refunds-attention")
   @summary("Refundurile parțiale sau neclare care necesită verificare pentru organizator")
@@ -2021,11 +2044,12 @@ model ValidationScanActor {
   kind: "user" | "access" | "unknown";
 }
 
-model CommissionTerms { @minValue(0) @maxValue(10000) rateBps: int32; @minValue(0) @maxValue(100000) perTicketBani: int32; }
+model CommissionTerms { @minValue(0) @maxValue(10000) rateBps: int32; @minValue(0) @maxValue(100000) perTicketBani: int32; @minValue(0) @maxValue(100000) perOrderBani?: int32; }
 model CommissionStandard extends CommissionTerms { revision: int64; }
 model OrganizerCommission { organizerId: string; companyName: string; email: string; override: CommissionTerms | null; revision: int64; }
 model CommissionSettings { standard: CommissionStandard; organizers: OrganizerCommission[]; }
-model SetOrganizerCommissionPayload { override: CommissionTerms | null; revision: int64; }
+model SetStandardCommissionPayload extends CommissionStandard { basis: "per_order" | "per_ticket"; }
+model SetOrganizerCommissionPayload { basis: "per_order" | "per_ticket" | "inherit"; override: CommissionTerms | null; revision: int64; }
 model CommissionSaved { saved: boolean; }
 model OrganizerDirectorySearch { search: string; status: string; after: string; }
 model OrganizerDirectoryItem {
@@ -2046,7 +2070,7 @@ interface AdminOperations {
   @post @route("/organizer-directory") searchOrganizerDirectory(@body payload: OrganizerDirectorySearch): OrganizerDirectoryPage;
   @get @route("/organizer-directory/{id}") getOrganizerDirectoryDetail(@path id: string): OrganizerDirectoryDetail;
   @get @route("/commissions") getCommissions(): CommissionSettings;
-  @put @route("/commissions/standard") setStandardCommission(@body payload: CommissionStandard): CommissionSaved;
+  @put @route("/commissions/standard") setStandardCommission(@body payload: SetStandardCommissionPayload): CommissionSaved;
   @put @route("/organizers/{id}/commission") setOrganizerCommission(@path id: string, @body payload: SetOrganizerCommissionPayload): CommissionSaved;
   @get
   @route("/organizers")
@@ -2087,6 +2111,8 @@ interface AdminOperations {
     @body response: { status: "refunding" };
   };
 
+  @get @route("/refunds/{id}/cost") reviewCost(@path id:string): RefundQuote;
+  @post @route("/refunds/{id}/cost") confirmCost(@path id:string, @body body:CostDecision): RefundQuote;
   @get
   @route("/refunds-attention")
   listRefundsRequiringAttention(): RefundAttentionResponse[];

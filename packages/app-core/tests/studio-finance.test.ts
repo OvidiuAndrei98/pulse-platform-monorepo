@@ -9,7 +9,7 @@ test("the organizer subtotal uses integer bani, subtracting customer refunds and
   ];
   assert.deepEqual(studioRevenue(rows), {
     grossCollectedBani: 530_500, refundedBani: 0, platformFeeBani: 34_700, beforeProcessorBani: 495_800,
-    processorFeeBani: null, estimatedPayoutBani: null,
+    ticketValueBani:null, returnedFeeBani:null, processorFeeBani: null, estimatedPayoutBani: null,
   });
   assert.equal(studioRevenue([{ ...rows[0]!, refundedBani: 2_101 }]).beforeProcessorBani, 466_580);
   assert.equal(studioRevenue([{ ...rows[0]!, refundsNeedingAttention: 1 }]).beforeProcessorBani, null);

@@ -44,6 +44,8 @@ type CancellationRequestResponse struct {
 	CustomerTotalBani   int64  `json:"customerTotalBani,omitempty"`
 	PlatformFeeBani     int64  `json:"platformFeeBani,omitempty"`
 	AlreadyRefundedBani int64  `json:"alreadyRefundedBani,omitempty"`
+	ExpressOrders       int64  `json:"expressOrders"`
+	SettledFees         int64  `json:"settledFees"`
 	SucceededRefunds    int64  `json:"succeededRefunds,omitempty"`
 	PendingRefunds      int64  `json:"pendingRefunds,omitempty"`
 	FailedRefunds       int64  `json:"failedRefunds,omitempty"`
@@ -260,6 +262,19 @@ func (h *CheckoutHandler) HandleAdminReconcileRefundAttention(w http.ResponseWri
 }
 
 func (h *CheckoutHandler) reconcileRefundAttention(w http.ResponseWriter, r *http.Request, order db.Orders) {
+	if order.ProcessingModel == expressModel {
+		if err := h.syncExpressRefund(r.Context(), order.ID, false); err != nil {
+			router.RespondWithError(w, 502, "Reconciliation pending")
+			return
+		}
+		current, err := h.queries.GetOrderForUpdate(r.Context(), order.ID)
+		if err != nil {
+			router.RespondWithError(w, 503, "Unavailable")
+			return
+		}
+		router.RespondWithJSON(w, 200, RefundReconciliationResponse{RequiresAttention: current.StripeRefundNeedsAttention, RefundStatus: current.StripeRefundStatus, RefundedAmountBani: current.StripeAmountRefundedBani, CustomerTotalBani: customerGross(current)})
+		return
+	}
 	charge, connectedAccountID, err := h.retrieveOrderCharge(r.Context(), order)
 	if err != nil {
 		log.Printf("refund attention Stripe refresh failed: order=%s err=%v", common.UUIDToString(order.ID), err)
@@ -319,7 +334,7 @@ func (h *CheckoutHandler) retrieveOrderCharge(ctx context.Context, order db.Orde
 }
 
 func (h *CheckoutHandler) HandleAdminListEventCancellationRequests(w http.ResponseWriter, r *http.Request) {
-	rows, err := h.queries.ListAdminEventCancellationRequests(r.Context())
+	rows, err := h.queries.ListAdminEventCancellationRequests(r.Context(), h.expectedLiveMode)
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Cererile de anulare nu au putut fi incarcate")
 		return
@@ -333,7 +348,7 @@ func (h *CheckoutHandler) HandleAdminListEventCancellationRequests(w http.Respon
 			Status: row.Status, FeePolicy: row.FeePolicy.String, AdminNote: row.AdminNote.String,
 			StartTime: common.TimestampToString(row.StartTime), OrderCount: row.OrderCount, TicketCount: row.TicketCount,
 			CustomerTotalBani: row.CustomerTotalBani, PlatformFeeBani: row.PlatformFeeBani,
-			AlreadyRefundedBani: row.AlreadyRefundedBani, SucceededRefunds: row.SucceededRefunds,
+			AlreadyRefundedBani: row.AlreadyRefundedBani, SucceededRefunds: row.SucceededRefunds, ExpressOrders: row.ExpressOrders, SettledFees: row.SettledFees,
 			PendingRefunds: row.PendingRefunds, FailedRefunds: row.FailedRefunds,
 			CreatedAt: common.TimestampToString(row.CreatedAt), UpdatedAt: common.TimestampToString(row.UpdatedAt),
 		})
@@ -342,6 +357,10 @@ func (h *CheckoutHandler) HandleAdminListEventCancellationRequests(w http.Respon
 }
 
 func (h *CheckoutHandler) HandleAdminApproveEventCancellation(w http.ResponseWriter, r *http.Request) {
+	if !h.expectedLiveModeKnown {
+		router.RespondWithError(w, 503, "Stripe mode unavailable")
+		return
+	}
 	adminID, ok := authenticatedUUID(w, r)
 	if !ok {
 		return
@@ -359,7 +378,7 @@ func (h *CheckoutHandler) HandleAdminApproveEventCancellation(w http.ResponseWri
 		router.RespondWithError(w, http.StatusBadRequest, "Politica taxei trebuie sa fie retain sau refund")
 		return
 	}
-	_, err := h.queries.ApproveEventCancellation(r.Context(), db.ApproveEventCancellationParams{
+	_, err := h.queries.ApproveEventCancellation(r.Context(), db.ApproveEventCancellationParams{IsLive: h.expectedLiveMode,
 		ID: requestID, ReviewedBy: adminID, FeePolicy: optionalText(request.FeePolicy), AdminNote: optionalText(strings.TrimSpace(request.AdminNote)),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -432,16 +451,17 @@ func (h *CheckoutHandler) StartRefundWorker(ctx context.Context) {
 				return
 			case <-ticker.C:
 				h.processRefundBatch(ctx)
+				h.pollExpress(ctx)
 			}
 		}
 	}()
 }
 
 func (h *CheckoutHandler) processRefundBatch(ctx context.Context) {
-	if h == nil || h.queries == nil || h.client == nil {
+	if h == nil || h.queries == nil || h.client == nil || !h.expectedLiveModeKnown {
 		return
 	}
-	operations, err := h.queries.ClaimOrderRefundOperations(ctx, refundWorkerBatchSize)
+	operations, err := h.queries.ClaimOrderRefundOperations(ctx, db.ClaimOrderRefundOperationsParams{IsLive: h.expectedLiveMode, BatchSize: refundWorkerBatchSize})
 	if err != nil {
 		log.Printf("refund worker claim failed: %v", err)
 		return
@@ -480,6 +500,19 @@ func (h *CheckoutHandler) processRefundOperation(ctx context.Context, operationI
 		return h.failRefundOperation(ctx, data, errors.New("mediul Stripe al comenzii nu corespunde cheii configurate"), true)
 	}
 
+	if data.ProcessingModel == expressModel {
+		err = h.syncExpressRefund(ctx, data.OrderID, true)
+		if err != nil {
+			_, writeErr := h.db.Exec(ctx, `WITH failed AS (
+ UPDATE order_refund_operations SET status=CASE WHEN attempt_count>=10 THEN 'needs_review' ELSE 'failed' END,
+ error_message='Reconciliation pending',updated_at=now(),next_attempt_at=now()+interval '5 minutes'
+ WHERE id=$1 AND status='processing' AND attempt_count=$2 AND decision_revision=$3 RETURNING *)
+ , flagged AS (UPDATE orders o SET stripe_refund_needs_attention=true FROM failed f WHERE o.id=f.order_id AND f.status='needs_review')
+ UPDATE event_cancellation_requests c SET status='failed' FROM failed f WHERE c.id=f.cancellation_request_id AND f.status='needs_review' AND c.status='refunding'`, data.ID, data.AttemptCount, data.DecisionRevision)
+			return errors.Join(err, writeErr)
+		}
+		return nil
+	}
 	if data.OrderStatus == db.OrderStatusRefunded || data.Source == "stripe_dashboard" {
 		return h.refundApplicationFee(ctx, data, true)
 	}

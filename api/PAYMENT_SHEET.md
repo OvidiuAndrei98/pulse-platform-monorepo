@@ -33,11 +33,13 @@ contains the updated standard and the negotiated-commission exception.
    platform account and mode**. Use a test pair for staging. The backend checks the
    key prefixes/modes before reserving stock; the deployment owner must also verify
    that both keys belong to the same account. Do not expose the secret key to the app.
-3. Keep `STRIPE_CONNECT_WEBHOOK_SECRET` configured and deliver Connect account events
-   `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed`,
-   `payment_intent.processing`, `payment_intent.requires_action`,
-   plus the existing Checkout, charge refund, refund and account events, to
-   `/api/v1/stripe/connect/webhook`. Keep hosted Checkout webhooks enabled.
+3. Deliver connected-account Snapshot events to `/api/v1/stripe/connect/webhook`
+   with `STRIPE_CONNECT_WEBHOOK_SECRET`. Keep `payment_intent.succeeded`,
+   `payment_intent.canceled`, `payment_intent.payment_failed`,
+   `payment_intent.processing`, `payment_intent.requires_action`, hosted Checkout,
+   refund and access revocation events enabled. Send account status changes to
+   the platform Thin destination `/api/v1/stripe/connect/v2/webhook` using
+   `STRIPE_CONNECT_V2_WEBHOOK_SECRET`. See the [full destination matrix](../engineering/stripe-accounts-v2.md).
 4. Run the API reconciliation worker. A native payment reservation expires after
    30 minutes, but stock is released only after Stripe confirms cancellation. A
    processing payment or unknown provider result stays reserved for reconciliation.

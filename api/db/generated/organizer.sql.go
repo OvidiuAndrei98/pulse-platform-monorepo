@@ -19,7 +19,7 @@ SET organizer_agreement_version = $2,
     organizer_agreement_accepted_ip = $4,
     updated_at = NOW()
 WHERE user_id = $1
-RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type
+RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation
 `
 
 type AcceptOrganizerAgreementParams struct {
@@ -56,20 +56,43 @@ func (q *Queries) AcceptOrganizerAgreement(ctx context.Context, arg AcceptOrgani
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }
 
+const beginConnectCreation = `-- name: BeginConnectCreation :one
+INSERT INTO connect_creation_attempts(generation, accounts_api_version)
+SELECT connect_generation, 2 FROM organizer_profiles
+WHERE user_id=$1 AND stripe_account_id IS NULL AND connect_generation=$2
+ON CONFLICT(generation) DO UPDATE SET started_at=connect_creation_attempts.started_at
+WHERE connect_creation_attempts.accounts_api_version = 2
+  AND connect_creation_attempts.started_at > now()-interval '23 hours'
+RETURNING generation
+`
+
+type BeginConnectCreationParams struct {
+	UserID     pgtype.UUID `json:"user_id"`
+	Generation pgtype.UUID `json:"generation"`
+}
+
+func (q *Queries) BeginConnectCreation(ctx context.Context, arg BeginConnectCreationParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, beginConnectCreation, arg.UserID, arg.Generation)
+	var generation pgtype.UUID
+	err := row.Scan(&generation)
+	return generation, err
+}
+
 const clearOrganizerStripeAccount = `-- name: ClearOrganizerStripeAccount :one
 UPDATE organizer_profiles
-SET stripe_account_id = NULL,
+SET stripe_account_id = NULL, connect_generation=gen_random_uuid(),
     stripe_charges_enabled = FALSE,
     stripe_payouts_enabled = FALSE,
     stripe_details_submitted = FALSE,
     stripe_charge_type = NULL,
     updated_at = NOW()
 WHERE stripe_account_id = $1
-RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type
+RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation
 `
 
 func (q *Queries) ClearOrganizerStripeAccount(ctx context.Context, stripeAccountID pgtype.Text) (OrganizerProfiles, error) {
@@ -94,6 +117,7 @@ func (q *Queries) ClearOrganizerStripeAccount(ctx context.Context, stripeAccount
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }
@@ -115,7 +139,7 @@ SET
     organizer_agreement_version = EXCLUDED.organizer_agreement_version,
     organizer_agreement_accepted_at = EXCLUDED.organizer_agreement_accepted_at,
     organizer_agreement_accepted_ip = EXCLUDED.organizer_agreement_accepted_ip
-RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type
+RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation
 `
 
 type CreateOrganizerProfileParams struct {
@@ -164,6 +188,7 @@ func (q *Queries) CreateOrganizerProfile(ctx context.Context, arg CreateOrganize
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }
@@ -187,8 +212,39 @@ func (q *Queries) CreatePendingOrganizerProfile(ctx context.Context, arg CreateP
 	return err
 }
 
+const getCheckoutOrganizerProfile = `-- name: GetCheckoutOrganizerProfile :one
+SELECT id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation FROM organizer_profiles WHERE user_id=$1 FOR SHARE
+`
+
+func (q *Queries) GetCheckoutOrganizerProfile(ctx context.Context, userID pgtype.UUID) (OrganizerProfiles, error) {
+	row := q.db.QueryRow(ctx, getCheckoutOrganizerProfile, userID)
+	var i OrganizerProfiles
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Cui,
+		&i.CompanyName,
+		&i.FiscalAddress,
+		&i.IsVerified,
+		&i.VerifiedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.VerificationStatus,
+		&i.StripeAccountID,
+		&i.StripeChargesEnabled,
+		&i.StripePayoutsEnabled,
+		&i.StripeDetailsSubmitted,
+		&i.OrganizerAgreementVersion,
+		&i.OrganizerAgreementAcceptedAt,
+		&i.OrganizerAgreementAcceptedIp,
+		&i.StripeChargeType,
+		&i.ConnectGeneration,
+	)
+	return i, err
+}
+
 const getOrganizerByCUI = `-- name: GetOrganizerByCUI :one
-SELECT id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type FROM organizer_profiles WHERE cui = $1 LIMIT 1
+SELECT id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation FROM organizer_profiles WHERE cui = $1 LIMIT 1
 `
 
 func (q *Queries) GetOrganizerByCUI(ctx context.Context, cui string) (OrganizerProfiles, error) {
@@ -213,12 +269,44 @@ func (q *Queries) GetOrganizerByCUI(ctx context.Context, cui string) (OrganizerP
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
+	)
+	return i, err
+}
+
+const getOrganizerByStripeAccount = `-- name: GetOrganizerByStripeAccount :one
+SELECT id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation FROM organizer_profiles WHERE stripe_account_id = $1
+`
+
+func (q *Queries) GetOrganizerByStripeAccount(ctx context.Context, stripeAccountID pgtype.Text) (OrganizerProfiles, error) {
+	row := q.db.QueryRow(ctx, getOrganizerByStripeAccount, stripeAccountID)
+	var i OrganizerProfiles
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Cui,
+		&i.CompanyName,
+		&i.FiscalAddress,
+		&i.IsVerified,
+		&i.VerifiedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.VerificationStatus,
+		&i.StripeAccountID,
+		&i.StripeChargesEnabled,
+		&i.StripePayoutsEnabled,
+		&i.StripeDetailsSubmitted,
+		&i.OrganizerAgreementVersion,
+		&i.OrganizerAgreementAcceptedAt,
+		&i.OrganizerAgreementAcceptedIp,
+		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }
 
 const getOrganizerProfile = `-- name: GetOrganizerProfile :one
-SELECT id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type FROM organizer_profiles WHERE user_id = $1 LIMIT 1
+SELECT id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation FROM organizer_profiles WHERE user_id = $1 LIMIT 1
 `
 
 func (q *Queries) GetOrganizerProfile(ctx context.Context, userID pgtype.UUID) (OrganizerProfiles, error) {
@@ -243,6 +331,7 @@ func (q *Queries) GetOrganizerProfile(ctx context.Context, userID pgtype.UUID) (
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }
@@ -340,7 +429,7 @@ SET verification_status = $1,
     END,
     updated_at = NOW()
 WHERE user_id = $3
-RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type
+RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation
 `
 
 type ReviewOrganizerVerificationParams struct {
@@ -371,6 +460,7 @@ func (q *Queries) ReviewOrganizerVerification(ctx context.Context, arg ReviewOrg
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }
@@ -383,8 +473,8 @@ SET stripe_account_id = $2,
     stripe_details_submitted = $5,
     stripe_charge_type = $6,
     updated_at = NOW()
-WHERE user_id = $1
-RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type
+WHERE user_id = $1 AND stripe_account_id IS NULL AND connect_generation=$7
+RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation
 `
 
 type SetOrganizerStripeAccountParams struct {
@@ -394,6 +484,7 @@ type SetOrganizerStripeAccountParams struct {
 	StripePayoutsEnabled   bool        `json:"stripe_payouts_enabled"`
 	StripeDetailsSubmitted bool        `json:"stripe_details_submitted"`
 	StripeChargeType       pgtype.Text `json:"stripe_charge_type"`
+	ConnectGeneration      pgtype.UUID `json:"connect_generation"`
 }
 
 func (q *Queries) SetOrganizerStripeAccount(ctx context.Context, arg SetOrganizerStripeAccountParams) (OrganizerProfiles, error) {
@@ -404,6 +495,7 @@ func (q *Queries) SetOrganizerStripeAccount(ctx context.Context, arg SetOrganize
 		arg.StripePayoutsEnabled,
 		arg.StripeDetailsSubmitted,
 		arg.StripeChargeType,
+		arg.ConnectGeneration,
 	)
 	var i OrganizerProfiles
 	err := row.Scan(
@@ -425,6 +517,7 @@ func (q *Queries) SetOrganizerStripeAccount(ctx context.Context, arg SetOrganize
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }
@@ -434,16 +527,19 @@ UPDATE organizer_profiles
 SET stripe_charges_enabled = $2,
     stripe_payouts_enabled = $3,
     stripe_details_submitted = $4,
-    updated_at = NOW()
-WHERE stripe_account_id = $1
-RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type
+    updated_at = clock_timestamp()
+WHERE stripe_account_id = $1 AND connect_generation = $5
+  AND updated_at IS NOT DISTINCT FROM $6
+RETURNING id, user_id, cui, company_name, fiscal_address, is_verified, verified_at, created_at, updated_at, verification_status, stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled, stripe_details_submitted, organizer_agreement_version, organizer_agreement_accepted_at, organizer_agreement_accepted_ip, stripe_charge_type, connect_generation
 `
 
 type UpdateOrganizerStripeAccountStatusParams struct {
-	StripeAccountID        pgtype.Text `json:"stripe_account_id"`
-	StripeChargesEnabled   bool        `json:"stripe_charges_enabled"`
-	StripePayoutsEnabled   bool        `json:"stripe_payouts_enabled"`
-	StripeDetailsSubmitted bool        `json:"stripe_details_submitted"`
+	StripeAccountID        pgtype.Text        `json:"stripe_account_id"`
+	StripeChargesEnabled   bool               `json:"stripe_charges_enabled"`
+	StripePayoutsEnabled   bool               `json:"stripe_payouts_enabled"`
+	StripeDetailsSubmitted bool               `json:"stripe_details_submitted"`
+	ConnectGeneration      pgtype.UUID        `json:"connect_generation"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) UpdateOrganizerStripeAccountStatus(ctx context.Context, arg UpdateOrganizerStripeAccountStatusParams) (OrganizerProfiles, error) {
@@ -452,6 +548,8 @@ func (q *Queries) UpdateOrganizerStripeAccountStatus(ctx context.Context, arg Up
 		arg.StripeChargesEnabled,
 		arg.StripePayoutsEnabled,
 		arg.StripeDetailsSubmitted,
+		arg.ConnectGeneration,
+		arg.UpdatedAt,
 	)
 	var i OrganizerProfiles
 	err := row.Scan(
@@ -473,6 +571,7 @@ func (q *Queries) UpdateOrganizerStripeAccountStatus(ctx context.Context, arg Up
 		&i.OrganizerAgreementAcceptedAt,
 		&i.OrganizerAgreementAcceptedIp,
 		&i.StripeChargeType,
+		&i.ConnectGeneration,
 	)
 	return i, err
 }

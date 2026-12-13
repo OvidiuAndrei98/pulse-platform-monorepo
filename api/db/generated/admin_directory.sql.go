@@ -18,7 +18,7 @@ SELECT op.user_id, op.company_name, op.cui, u.username, u.email,
        op.stripe_account_id, op.stripe_charges_enabled, op.stripe_payouts_enabled, op.stripe_details_submitted,
        COALESCE(op.organizer_agreement_version, '')::text AS agreement_version,
        op.organizer_agreement_accepted_at,
-       standard.rate_bps AS standard_rate_bps, standard.per_ticket_bani AS standard_per_ticket_bani, standard.revision AS standard_revision,
+       standard.per_order_bani AS standard_per_order_bani, override.per_order_bani AS custom_per_order_bani, standard.rate_bps AS standard_rate_bps, standard.per_ticket_bani AS standard_per_ticket_bani, standard.revision AS standard_revision,
        override.rate_bps AS custom_rate_bps, override.per_ticket_bani AS custom_per_ticket_bani, COALESCE(override.revision,0)::bigint AS commission_revision,
        (SELECT count(*) FROM events e WHERE e.organizer_id = op.user_id)::bigint AS event_count,
        (SELECT count(*) FROM events e WHERE e.organizer_id = op.user_id AND e.start_time > now() AND e.status IN ('published','scheduled'))::bigint AS upcoming_count,
@@ -49,6 +49,8 @@ type AdminOrganizerDetailRow struct {
 	StripeDetailsSubmitted       bool                   `json:"stripe_details_submitted"`
 	AgreementVersion             string                 `json:"agreement_version"`
 	OrganizerAgreementAcceptedAt pgtype.Timestamptz     `json:"organizer_agreement_accepted_at"`
+	StandardPerOrderBani         pgtype.Int4            `json:"standard_per_order_bani"`
+	CustomPerOrderBani           pgtype.Int4            `json:"custom_per_order_bani"`
 	StandardRateBps              int32                  `json:"standard_rate_bps"`
 	StandardPerTicketBani        int32                  `json:"standard_per_ticket_bani"`
 	StandardRevision             int64                  `json:"standard_revision"`
@@ -83,6 +85,8 @@ func (q *Queries) AdminOrganizerDetail(ctx context.Context, userID pgtype.UUID) 
 		&i.StripeDetailsSubmitted,
 		&i.AgreementVersion,
 		&i.OrganizerAgreementAcceptedAt,
+		&i.StandardPerOrderBani,
+		&i.CustomPerOrderBani,
 		&i.StandardRateBps,
 		&i.StandardPerTicketBani,
 		&i.StandardRevision,

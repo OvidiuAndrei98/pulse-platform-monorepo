@@ -37,7 +37,7 @@ const transferSelect = `SELECT x.id::text,x.ticket_id::text,o.event_id::text,e.t
         OR NOT s.is_active
         OR e.status NOT IN ('published','scheduled') OR o.status<>'completed' OR o.stripe_refund_status<>'none'
         OR o.stripe_amount_refunded_bani>0 OR o.stripe_refund_needs_attention OR t.is_validated OR t.user_id IS DISTINCT FROM x.sender_id
-        OR EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id)) THEN 'expired' ELSE x.status END,x.expires_at,
+        OR EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed')) THEN 'expired' ELSE x.status END,x.expires_at,
     CASE WHEN x.status IN ('pending','expired') AND t.offline_credential_exposed THEN 'offline_snapshot'
       WHEN x.status IN ('pending','expired') AND e.start_time<=CURRENT_TIMESTAMP THEN 'event_started' ELSE '' END
     FROM ticket_transfers x JOIN tickets t ON t.id=x.ticket_id JOIN orders o ON o.id=t.order_id JOIN events e ON e.id=o.event_id
@@ -81,7 +81,7 @@ func expireTransfers(ctx context.Context, q queryer, actor pgtype.UUID) error {
           OR NOT EXISTS(SELECT 1 FROM users sender WHERE sender.id=x.sender_id AND sender.is_active)
           OR e.status NOT IN ('published','scheduled') OR o.status<>'completed' OR o.stripe_refund_status<>'none'
           OR o.stripe_amount_refunded_bani>0 OR o.stripe_refund_needs_attention OR t.is_validated OR t.user_id IS DISTINCT FROM x.sender_id
-          OR EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id))`, actor)
+          OR EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed'))`, actor)
 	return err
 }
 
@@ -170,7 +170,7 @@ func lockTransferTicket(ctx context.Context, tx pgx.Tx, ticketID pgtype.UUID, re
 	if requireEligible && t.locked {
 		return t, conflict("TRANSFER_WINDOW_CLOSED")
 	}
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM order_refund_operations WHERE order_id=$1)`, t.orderID).Scan(&t.refundOperation)
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM order_refund_operations WHERE order_id=$1 AND fee_state<>'customer_failed')`, t.orderID).Scan(&t.refundOperation)
 	return t, err
 }
 func (t transferTicket) eligible(actor pgtype.UUID, now time.Time) error {

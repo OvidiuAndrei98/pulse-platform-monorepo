@@ -1,5 +1,6 @@
 "use client";
 
+import { OrderRefund, RefundLookup } from "../finance/OrderRefund";
 import {
   AlertTriangle,
   Building2,
@@ -49,6 +50,7 @@ export function RefundAttentionList({
 
   return (
     <section className={admin ? "border-t border-white/10 pt-6" : ""}>
+      {admin && <RefundLookup/>}
       {summary && !admin ? null : !admin ? (
         <h2 className={financialTitle}>{studioCopy(locale).refunds}</h2>
       ) : (
@@ -213,6 +215,7 @@ export function RefundAttentionList({
                         value={formatMoney(item.platformFeeBani)}
                       />
                     </dl>
+                    <OrderRefund admin={admin} id={item.orderId}/>
 
                     <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <p className="text-xs text-muted-foreground">

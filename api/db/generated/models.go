@@ -327,10 +327,17 @@ type CommissionChangeLog struct {
 	NewValues      []byte             `json:"new_values"`
 }
 
+type ConnectCreationAttempts struct {
+	Generation         pgtype.UUID        `json:"generation"`
+	StartedAt          pgtype.Timestamptz `json:"started_at"`
+	AccountsApiVersion pgtype.Int2        `json:"accounts_api_version"`
+}
+
 type EffectiveOrganizerCommissions struct {
 	OrganizerID   pgtype.UUID `json:"organizer_id"`
 	RateBps       int32       `json:"rate_bps"`
 	PerTicketBani int32       `json:"per_ticket_bani"`
+	PerOrderBani  interface{} `json:"per_order_bani"`
 }
 
 type EventArtists struct {
@@ -724,6 +731,16 @@ type OrderRefundOperations struct {
 	ErrorMessage               pgtype.Text        `json:"error_message"`
 	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                  pgtype.Timestamptz `json:"updated_at"`
+	ActorID                    pgtype.UUID        `json:"actor_id"`
+	Reason                     string             `json:"reason"`
+	Responsibility             string             `json:"responsibility"`
+	ProcessingCostBani         pgtype.Int8        `json:"processing_cost_bani"`
+	CostEvidence               pgtype.Text        `json:"cost_evidence"`
+	FeeTargetBani              pgtype.Int8        `json:"fee_target_bani"`
+	ShortfallBani              int64              `json:"shortfall_bani"`
+	FeeState                   string             `json:"fee_state"`
+	RequestedBani              pgtype.Int8        `json:"requested_bani"`
+	DecisionRevision           int64              `json:"decision_revision"`
 }
 
 type Orders struct {
@@ -780,6 +797,15 @@ type Orders struct {
 	InvoiceServiceFeeState         string             `json:"invoice_service_fee_state"`
 	InvoiceServiceFeeRefundID      pgtype.Text        `json:"invoice_service_fee_refund_id"`
 	InvoiceServiceFeeNextAttemptAt pgtype.Timestamptz `json:"invoice_service_fee_next_attempt_at"`
+	ProcessingModel                string             `json:"processing_model"`
+	CommissionBasis                pgtype.Text        `json:"commission_basis"`
+	CommissionRateBps              pgtype.Int4        `json:"commission_rate_bps"`
+	CommissionFixedBani            pgtype.Int4        `json:"commission_fixed_bani"`
+	FeeAbsorbed                    pgtype.Bool        `json:"fee_absorbed"`
+	RefundPolicyVersion            pgtype.Text        `json:"refund_policy_version"`
+	PolicyAcceptedAt               pgtype.Timestamptz `json:"policy_accepted_at"`
+	PolicyOrganizerID              pgtype.UUID        `json:"policy_organizer_id"`
+	RefundCheckedAt                pgtype.Timestamptz `json:"refund_checked_at"`
 }
 
 type OrganizerCommissionOverrides struct {
@@ -789,6 +815,7 @@ type OrganizerCommissionOverrides struct {
 	Revision      int64              `json:"revision"`
 	UpdatedBy     pgtype.UUID        `json:"updated_by"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	PerOrderBani  pgtype.Int4        `json:"per_order_bani"`
 }
 
 type OrganizerFollows struct {
@@ -844,7 +871,8 @@ type OrganizerProfiles struct {
 	OrganizerAgreementAcceptedAt pgtype.Timestamptz     `json:"organizer_agreement_accepted_at"`
 	OrganizerAgreementAcceptedIp *netip.Addr            `json:"organizer_agreement_accepted_ip"`
 	// Payment flow supported by the currently linked Stripe account. New Spottr accounts use direct charges.
-	StripeChargeType pgtype.Text `json:"stripe_charge_type"`
+	StripeChargeType  pgtype.Text `json:"stripe_charge_type"`
+	ConnectGeneration pgtype.UUID `json:"connect_generation"`
 }
 
 type OutingAttendance struct {
@@ -980,6 +1008,7 @@ type PlatformCommissionSettings struct {
 	Revision      int64              `json:"revision"`
 	UpdatedBy     pgtype.UUID        `json:"updated_by"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	PerOrderBani  pgtype.Int4        `json:"per_order_bani"`
 }
 
 type PromoCodes struct {
@@ -1121,6 +1150,27 @@ type PromotionRefundStates struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type RefundDecisions struct {
+	ID         int64              `json:"id"`
+	OrderID    pgtype.UUID        `json:"order_id"`
+	ActorID    pgtype.UUID        `json:"actor_id"`
+	Action     string             `json:"action"`
+	Reason     string             `json:"reason"`
+	Evidence   pgtype.Text        `json:"evidence"`
+	AmountBani pgtype.Int8        `json:"amount_bani"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type RefundLedger struct {
+	ID         int64              `json:"id"`
+	OrderID    pgtype.UUID        `json:"order_id"`
+	Kind       string             `json:"kind"`
+	ExternalID pgtype.Text        `json:"external_id"`
+	AmountBani int64              `json:"amount_bani"`
+	State      string             `json:"state"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type RequestRateLimits struct {
 	Scope        string             `json:"scope"`
 	SubjectHash  []byte             `json:"subject_hash"`
@@ -1140,6 +1190,14 @@ type StripeEventVatRates struct {
 	Livemode           bool           `json:"livemode"`
 	Percentage         pgtype.Numeric `json:"percentage"`
 	StripeTaxRateID    string         `json:"stripe_tax_rate_id"`
+}
+
+type StripeRefundObservations struct {
+	OrderID    pgtype.UUID        `json:"order_id"`
+	RefundID   string             `json:"refund_id"`
+	AmountBani int64              `json:"amount_bani"`
+	Status     string             `json:"status"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
 type TicketEntryCodes struct {

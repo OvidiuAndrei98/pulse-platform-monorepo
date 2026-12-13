@@ -52,8 +52,8 @@ func TestPlanPurchaseSerializesGiftAgainstSelfPurchase(t *testing.T) {
 	attachPermanentPurchaseGroup(t, pool, plan, f.buyerID)
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM outing_plans WHERE id=$1`, plan) })
 	h := &CheckoutHandler{queries: db.New(pool), db: pool}
-	expected := int64(5400)
-	base := context.WithValue(ctx, expectedCheckoutTotalKey{}, &expected)
+	expected := int64(5425)
+	base := testQuote(t, h, ctx, f, &expected, 425)
 	selected := context.WithValue(base, outingPurchaseKey{}, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}})
 	start := make(chan struct{})
 	results := make(chan error, 2)
@@ -174,8 +174,8 @@ func TestRetryableStripeFailureKeepsRecipientUntilVerifiedClosure(t *testing.T) 
 		t.Fatal(err)
 	}
 	h := &CheckoutHandler{db: pool, queries: db.New(pool)}
-	expected := int64(5400)
-	run := context.WithValue(ctx, expectedCheckoutTotalKey{}, &expected)
+	expected := int64(5425)
+	run := testQuote(t, h, ctx, f, &expected, 425)
 	run = context.WithValue(run, outingPurchaseKey{}, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}})
 	reserve := func() error {
 		_, _, _, _, _, _, err := h.reserveOrder(run, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Bucuresti", Country: "RO"})
@@ -210,8 +210,8 @@ func TestTwoPlanMembersCannotBothBuyForTheSameFriend(t *testing.T) {
 	}
 	attachPermanentPurchaseGroup(t, pool, plan, f.buyerID)
 	h := &CheckoutHandler{db: pool, queries: db.New(pool)}
-	expected := int64(5400)
-	run := context.WithValue(ctx, expectedCheckoutTotalKey{}, &expected)
+	expected := int64(5425)
+	run := testQuote(t, h, ctx, f, &expected, 425)
 	run = context.WithValue(run, outingPurchaseKey{}, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(recipient)}})
 	start := make(chan struct{})
 	results := make(chan error, 2)
@@ -251,9 +251,9 @@ func TestGiftRequiresAcceptedMembershipCurrentDestinationAndTransferableEvent(t 
 	}
 	attachPermanentPurchaseGroup(t, pool, plan, f.buyerID)
 	h := &CheckoutHandler{db: pool, queries: db.New(pool)}
-	expected := int64(5400)
+	expected := int64(5425)
 	selection := &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}}
-	run := context.WithValue(context.WithValue(ctx, expectedCheckoutTotalKey{}, &expected), outingPurchaseKey{}, selection)
+	run := context.WithValue(testQuote(t, h, ctx, f, &expected, 425), outingPurchaseKey{}, selection)
 	rejected := func(code string) {
 		t.Helper()
 		_, _, _, _, _, _, err := h.reserveOrder(run, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Bucuresti", Country: "RO"})

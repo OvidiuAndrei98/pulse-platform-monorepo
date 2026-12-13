@@ -31,8 +31,6 @@ import (
 )
 
 const (
-	platformFeePercent       = int64(5)
-	platformFeePerTicketBani = int64(150)
 	checkoutExpiration       = 30 * time.Minute
 	maxCheckoutJSONBytes     = 32 << 10
 	maxActiveCheckoutOrders  = 3
@@ -73,16 +71,22 @@ type CheckoutItemRequest struct {
 }
 
 type expectedCheckoutTotalKey struct{}
+type verifiedSaleKey struct{}
+type verifiedSale struct {
+	account string
+	fee     int64
+}
 
 type CreateCheckoutRequest struct {
-	Outing            *OutingRecipientsRequest `json:"outing,omitempty"`
-	ExpectedTotalBani *int64                   `json:"expectedTotalBani,omitempty"`
-	Email             string                   `json:"email"`
-	Items             []CheckoutItemRequest    `json:"items"`
-	PromoCode         string                   `json:"promoCode"`
-	BillingDetails    BillingDetailsRequest    `json:"billingDetails"`
-	Client            string                   `json:"client,omitempty"`
-	ReturnOrigin      string                   `json:"returnOrigin,omitempty"`
+	Outing                  *OutingRecipientsRequest `json:"outing,omitempty"`
+	ExpectedPlatformFeeBani *int64                   `json:"expectedPlatformFeeBani,omitempty"`
+	ExpectedTotalBani       *int64                   `json:"expectedTotalBani,omitempty"`
+	Email                   string                   `json:"email"`
+	Items                   []CheckoutItemRequest    `json:"items"`
+	PromoCode               string                   `json:"promoCode"`
+	BillingDetails          BillingDetailsRequest    `json:"billingDetails"`
+	Client                  string                   `json:"client,omitempty"`
+	ReturnOrigin            string                   `json:"returnOrigin,omitempty"`
 }
 
 type BillingDetailsRequest struct {
@@ -259,7 +263,18 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	r = r.WithContext(context.WithValue(r.Context(), expectedCheckoutTotalKey{}, req.ExpectedTotalBani))
+	if req.ExpectedTotalBani == nil || req.ExpectedPlatformFeeBani == nil {
+		router.RespondWithError(w, 409, "CHECKOUT_PRICE_CHANGED")
+		return
+	}
+	// Replays returned above use the original order, even after a reconnect.
+	accountID, ok := h.verifySaleAccount(r.Context(), eventID)
+	if !ok {
+		router.RespondWithError(w, 409, "STRIPE_EXPRESS_REQUIRED")
+		return
+	}
+	ctx := context.WithValue(r.Context(), verifiedSaleKey{}, verifiedSale{accountID, *req.ExpectedPlatformFeeBani})
+	r = r.WithContext(context.WithValue(ctx, expectedCheckoutTotalKey{}, req.ExpectedTotalBani))
 	if req.Outing != nil {
 		r = r.WithContext(context.WithValue(r.Context(), outingPurchaseKey{}, req.Outing))
 	}
@@ -312,7 +327,7 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 			},
 		})
 	}
-	if !organizerAbsorbsServiceFee {
+	if !organizerAbsorbsServiceFee && order.CustomerTicketingFeeBani > 0 {
 		params.LineItems = append(params.LineItems, &stripe.CheckoutSessionCreateLineItemParams{
 			Quantity: stripe.Int64(1),
 			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
@@ -350,17 +365,10 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 		} else if failErr := h.failOrder(r.Context(), order.ID, "", organizerStripeAccount); failErr != nil {
 			log.Printf("definitive Stripe checkout failure reservation cleanup failed: order=%s", common.UUIDToString(order.ID))
 		}
-		if !createOutcomeUnknown && isStripeAccountMissing(err) {
-			if _, clearErr := h.queries.ClearOrganizerStripeAccount(r.Context(), pgtype.Text{String: organizerStripeAccount, Valid: true}); clearErr != nil && !errors.Is(clearErr, pgx.ErrNoRows) {
-				log.Print("Stripe account cleanup failed after checkout destination disappeared")
-			}
-			router.RespondWithError(w, http.StatusConflict, "Organizatorul trebuie sa reconecteze contul Stripe inainte de a putea accepta plati")
-			return
-		}
 		router.RespondWithError(w, http.StatusBadGateway, "Sesiunea de plata Stripe nu a putut fi creata")
 		return
 	}
-	if session == nil || strings.TrimSpace(session.ID) == "" || strings.TrimSpace(session.URL) == "" {
+	if session == nil || !h.acceptsStripeLiveMode(session.Livemode) || session.AmountTotal != customerGross(order) || session.Currency != "ron" || session.ClientReferenceID != order.ID.String() || strings.TrimSpace(session.ID) == "" || strings.TrimSpace(session.URL) == "" {
 		h.markCheckoutReservationForReview(order.ID, "stripe_create_outcome_unknown")
 		router.RespondWithError(w, http.StatusBadGateway, "Sesiunea de plata Stripe nu a putut fi confirmata")
 		return
@@ -765,7 +773,7 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusConflict, message: "Organizatorul trebuie sa configureze TVA-ul evenimentului inainte de vanzarea biletelor"}
 	}
 
-	profile, err := qtx.GetOrganizerProfile(ctx, event.OrganizerID)
+	profile, err := qtx.GetCheckoutOrganizerProfile(ctx, event.OrganizerID)
 	if err != nil || !organizer.CanSellTickets(profile) || !profile.StripeAccountID.Valid {
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusConflict, message: "Organizatorul nu poate accepta plati pentru acest eveniment"}
 	}
@@ -810,7 +818,7 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 			return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Biletele gratuite se rezerva direct, fara checkout de plata"}
 		}
 		quantity := requested[id]
-		if ticketType.TicketsSold+quantity > ticketType.Capacity {
+		if int64(ticketType.TicketsSold)+int64(quantity) > int64(ticketType.Capacity) {
 			return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusConflict, message: "Nu mai exista suficiente bilete disponibile"}
 		}
 		if now.Before(ticketType.StartSales.Time) || now.After(ticketType.EndSales.Time) {
@@ -842,12 +850,12 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	var totalAmount int64
 	for index := range items {
 		if discountPercent > 0 {
-			items[index].unitPrice = max(1, (items[index].ticketType.PriceRon*(100-discountPercent)+50)/100)
+			items[index].unitPrice = int32(max(1, (int64(items[index].ticketType.PriceRon)*int64(100-discountPercent)+50)/100))
 		}
 		totalAmount += int64(items[index].unitPrice) * int64(items[index].quantity)
 	}
 
-	if totalAmount <= 0 || totalAmount > int64(^uint32(0)>>1) {
+	if totalAmount <= 0 || originalAmount > 2147483647 || totalAmount > 2147483647/100 {
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Valoarea totala a comenzii este invalida"}
 	}
 
@@ -855,7 +863,18 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	if err != nil {
 		return db.Orders{}, nil, "", "", "", false, err
 	}
-	platformFeeBani := calculateCommissionBani(totalAmount*100, totalTicketCount, commission.RateBps, commission.PerTicketBani)
+	basis, fixed, units := "per_ticket", commission.PerTicketBani, totalTicketCount
+	if commission.PerOrderBani != nil {
+		v, ok := commission.PerOrderBani.(int32)
+		if !ok {
+			return db.Orders{}, nil, "", "", "", false, errors.New("invalid commission basis")
+		}
+		basis, fixed, units = "per_order", v, 1
+	}
+	platformFeeBani := calculateCommissionBani(totalAmount*100, units, commission.RateBps, fixed)
+	if platformFeeBani < 0 {
+		return db.Orders{}, nil, "", "", "", false, errors.New("commission overflow")
+	}
 	if event.OrganizerAbsorbsServiceFee && platformFeeBani >= totalAmount*100 {
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Valoarea biletelor trebuie sa depaseasca comisionul platformei"}
 	}
@@ -865,10 +884,12 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	}
 
 	expected, _ := ctx.Value(expectedCheckoutTotalKey{}).(*int64)
-	// Buyer-paid fees require an explicit quote. Older clients without one must
-	// refresh/update instead of silently accepting a new standard or negotiated fee.
-	if (expected != nil && *expected != totalAmount*100+customerTicketingFeeBani) || (expected == nil && !event.OrganizerAbsorbsServiceFee) {
+	sale, verified := ctx.Value(verifiedSaleKey{}).(verifiedSale)
+	if expected == nil || *expected != totalAmount*100+customerTicketingFeeBani || !verified || sale.fee != platformFeeBani {
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusConflict, message: "CHECKOUT_PRICE_CHANGED"}
+	}
+	if sale.account != profile.StripeAccountID.String || profile.OrganizerAgreementVersion.String != organizer.AgreementVersion || !profile.OrganizerAgreementAcceptedAt.Valid {
+		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{409, "STRIPE_EXPRESS_REQUIRED"}
 	}
 	if platformFeeBani > int64(^uint32(0)>>1) || totalAmount*100+customerTicketingFeeBani > int64(^uint32(0)>>1) {
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Valoarea totala a comenzii este invalida"}
@@ -906,6 +927,14 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		StripeChargeType:          pgtype.Text{String: directChargeType, Valid: true},
 		ReservationIpHash:         reservationIPHash,
 	})
+	if err != nil {
+		return db.Orders{}, nil, "", "", "", false, err
+	}
+	// Bind the reviewed agreement, fee terms and original account in the reservation transaction.
+	if _, err = tx.Exec(ctx, `UPDATE orders SET processing_model='express_v1',commission_basis=$2,commission_rate_bps=$3,commission_fixed_bani=$4,fee_absorbed=$5,refund_policy_version=$6,policy_accepted_at=$7,policy_organizer_id=$8 WHERE id=$1`, order.ID, basis, commission.RateBps, fixed, event.OrganizerAbsorbsServiceFee, profile.OrganizerAgreementVersion, profile.OrganizerAgreementAcceptedAt, event.OrganizerID); err != nil {
+		return db.Orders{}, nil, "", "", "", false, err
+	}
+	order, err = qtx.GetOrderForUpdate(ctx, order.ID)
 	if err != nil {
 		return db.Orders{}, nil, "", "", "", false, err
 	}
@@ -1019,6 +1048,14 @@ WHERE o.event_id = $1
 	return nil
 }
 
+func verifiedHostedPayment(o db.Orders, s *stripe.CheckoutSession, intentID string, live bool) bool {
+	if s == nil || s.ID != o.StripeCheckoutSessionID.String || s.PaymentStatus != "paid" || s.Status != "complete" || s.Mode != "payment" || s.Currency != "ron" || s.Livemode != live || s.AmountTotal != customerGross(o) || s.ClientReferenceID != o.ID.String() || s.Metadata["spottr_order_id"] != o.ID.String() || s.Metadata["spottr_event_id"] != o.EventID.String() {
+		return false
+	}
+	pi := s.PaymentIntent
+	return pi != nil && pi.ID == intentID && pi.Livemode == live && pi.Status == "succeeded" && pi.Currency == s.Currency && pi.Amount == s.AmountTotal && pi.AmountReceived == pi.Amount && pi.ApplicationFeeAmount == int64(o.PlatformFeeBani) && pi.Metadata["spottr_order_id"] == o.ID.String() && pi.Metadata["spottr_event_id"] == o.EventID.String()
+}
+
 func (h *CheckoutHandler) FulfillCheckout(ctx context.Context, sessionID, paymentIntentID, orderID, connectedAccountID string, liveMode bool) error {
 	return h.fulfillPaidOrder(ctx, sessionID, paymentIntentID, orderID, connectedAccountID, liveMode, nil)
 }
@@ -1032,6 +1069,24 @@ func (h *CheckoutHandler) fulfillPaidOrder(ctx context.Context, sessionID, payme
 		return nil
 	}
 
+	if nativeIntent == nil {
+		o, err := h.queries.GetOrderForUpdate(ctx, parsedOrderID)
+		if err != nil {
+			return err
+		}
+		if o.ProcessingModel == expressModel && o.StripeCheckoutSessionID.Valid {
+			if !stripeOrderContextMatches(o, connectedAccountID) || connectedAccountID == "" || o.StripeCheckoutSessionID.String != sessionID || !h.acceptsStripeLiveMode(liveMode) {
+				return errors.New("invalid Checkout binding")
+			}
+			session, err := h.retrieveCheckoutSession(ctx, sessionID, connectedAccountID)
+			if err != nil {
+				return err
+			}
+			if !verifiedHostedPayment(o, session, paymentIntentID, liveMode) {
+				return errors.New("unverified Checkout payment")
+			}
+		}
+	}
 	tx, err := h.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -1380,6 +1435,26 @@ func markPaidCheckoutForRefundReviewLocked(ctx context.Context, qtx *db.Queries,
 	return nil
 }
 
+func releaseRefundInventory(ctx context.Context, qtx *db.Queries, order db.Orders) error {
+	items, itemsErr := qtx.GetOrderItems(ctx, order.ID)
+	if itemsErr != nil {
+		return itemsErr
+	}
+	for _, item := range items {
+		if err := qtx.DecrementTicketsSold(ctx, db.DecrementTicketsSoldParams{
+			ID:          item.TicketTypeID,
+			TicketsSold: item.Quantity,
+		}); err != nil {
+			return err
+		}
+	}
+	if order.PromoCodeID.Valid {
+		if err := qtx.DecrementPromoCodeRedemption(ctx, order.PromoCodeID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 func (h *CheckoutHandler) ReconcileChargeRefund(ctx context.Context, charge stripe.Charge, connectedAccountID string, liveMode bool) error {
 	order, err := h.findStripeOrder(ctx, charge.Metadata, stripePaymentIntentID(charge.PaymentIntent), charge.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1431,7 +1506,9 @@ func (h *CheckoutHandler) ReconcileChargeRefund(ctx context.Context, charge stri
 	if err := validateRefundedCharge(order, charge, connectedAccountID, liveMode); err != nil {
 		return h.flagRefundBindingForReview(ctx, order, charge.ID, err)
 	}
-
+	if order.ProcessingModel == expressModel {
+		return h.syncExpressRefund(ctx, order.ID, false)
+	}
 	tx, err := h.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -1466,22 +1543,8 @@ func (h *CheckoutHandler) ReconcileChargeRefund(ctx context.Context, charge stri
 	}
 
 	if fullRefund && (order.Status == db.OrderStatusCompleted || order.Status == db.OrderStatusPending) {
-		items, itemsErr := qtx.GetOrderItems(ctx, order.ID)
-		if itemsErr != nil {
-			return itemsErr
-		}
-		for _, item := range items {
-			if err := qtx.DecrementTicketsSold(ctx, db.DecrementTicketsSoldParams{
-				ID:          item.TicketTypeID,
-				TicketsSold: item.Quantity,
-			}); err != nil {
-				return err
-			}
-		}
-		if order.PromoCodeID.Valid {
-			if err := qtx.DecrementPromoCodeRedemption(ctx, order.PromoCodeID); err != nil {
-				return err
-			}
+		if err := releaseRefundInventory(ctx, qtx, order); err != nil {
+			return err
 		}
 	}
 
@@ -1571,11 +1634,7 @@ func (h *CheckoutHandler) ReconcileChargeRefund(ctx context.Context, charge stri
 }
 
 func (h *CheckoutHandler) RecordRefundEvent(ctx context.Context, refund stripe.Refund, connectedAccountID string, liveMode bool) error {
-	if refund.Status == stripe.RefundStatusSucceeded {
-		// charge.refunded is the authoritative cumulative event and handles both
-		// a single full refund and multiple partial refunds idempotently.
-		return nil
-	}
+
 	order, err := h.findStripeOrder(ctx, refund.Metadata, stripePaymentIntentID(refund.PaymentIntent), stripeChargeID(refund.Charge))
 	if errors.Is(err, pgx.ErrNoRows) {
 		log.Printf("SECURITY Stripe refund status could not be associated with an order: refund=%s charge=%s payment_intent=%s account=%s", refund.ID, stripeChargeID(refund.Charge), stripePaymentIntentID(refund.PaymentIntent), connectedAccountID)
@@ -1597,6 +1656,12 @@ func (h *CheckoutHandler) RecordRefundEvent(ctx context.Context, refund stripe.R
 	if !order.StripeLivemode.Valid || order.StripeLivemode.Bool != liveMode {
 		return h.flagRefundBindingForReview(ctx, order, stripeChargeID(refund.Charge), fmt.Errorf("%w: refund mode differs from the order", errStripeRefundBindingMismatch))
 	}
+	if order.ProcessingModel == expressModel {
+		return h.syncExpressRefund(ctx, order.ID, false)
+	}
+	if refund.Status == stripe.RefundStatusSucceeded {
+		return nil
+	}
 	if order.Status == db.OrderStatusRefunded || order.StripeAmountRefundedBani > 0 {
 		// A delayed status from an individual refund attempt must not regress the
 		// authoritative cumulative state written from charge.refunded.
@@ -1608,7 +1673,7 @@ func (h *CheckoutHandler) RecordRefundEvent(ctx context.Context, refund stripe.R
 	case stripe.RefundStatusPending, stripe.RefundStatusRequiresAction:
 	case stripe.RefundStatusFailed, stripe.RefundStatusCanceled:
 		status = "failed"
-		needsAttention = false
+		needsAttention = order.Status != db.OrderStatusPending
 	default:
 		return nil
 	}
@@ -1961,11 +2026,41 @@ func parseCheckoutItems(w http.ResponseWriter, requested []CheckoutItemRequest) 
 }
 
 // Ceiling to a ban is shared by the checkout preview and the persisted order.
-func calculateCommissionBani(totalBani int64, ticketCount, rateBps, perTicketBani int32) int64 {
-	return (totalBani*int64(rateBps)+9999)/10000 + int64(ticketCount)*int64(perTicketBani)
+func customerGross(o db.Orders) int64 {
+	return int64(o.TotalAmount)*100 + int64(o.CustomerTicketingFeeBani)
 }
-func calculatePlatformFeeBani(totalBani int64, ticketCount int32) int64 {
-	return calculateCommissionBani(totalBani, ticketCount, int32(platformFeePercent*100), int32(platformFeePerTicketBani))
+
+// Negative is invalid. With int32 storage bounds these products fit in int64.
+func calculateCommissionBani(totalBani int64, units, rateBps, fixedBani int32) int64 {
+	if totalBani == 0 {
+		return 0
+	}
+	if totalBani < 0 || totalBani > 2147483647 || units < 1 || units > maxActiveReservedTickets || rateBps < 0 || rateBps > 10000 || fixedBani < 0 || fixedBani > 100000 {
+		return -1
+	}
+	return (totalBani*int64(rateBps)+9999)/10000 + int64(units)*int64(fixedBani)
+}
+func (h *CheckoutHandler) verifySaleAccount(ctx context.Context, id pgtype.UUID) (string, bool) {
+	if !h.expectedLiveModeKnown {
+		return "", false
+	}
+	e, err := h.queries.GetEventForCheckout(ctx, id)
+	if err != nil {
+		return "", false
+	}
+	p, err := h.queries.GetOrganizerProfile(ctx, e.OrganizerID)
+	if err != nil || !organizer.CanSellTickets(p) || p.StripeAccountID.String == "" || p.OrganizerAgreementVersion.String != organizer.AgreementVersion || !p.OrganizerAgreementAcceptedAt.Valid {
+		return "", false
+	}
+	a, err := retrieveConnectAccount(ctx, h.client, p.StripeAccountID.String, h.expectedLiveMode)
+	if err != nil {
+		return "", false
+	}
+	status := accountStatus(a, p.StripeChargeType.String)
+	if !status.charges || !status.payouts || !status.submitted {
+		return "", false
+	}
+	return a.ID, true
 }
 
 func normalizeBillingDetails(details BillingDetailsRequest) (BillingDetailsRequest, error) {

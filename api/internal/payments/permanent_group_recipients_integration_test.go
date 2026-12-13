@@ -19,8 +19,8 @@ func TestStandaloneGiftRequiresFriendshipAndKeepsNullPlanSnapshot(t *testing.T) 
 	ctx := context.Background()
 	h := &CheckoutHandler{db: pool, queries: db.New(pool)}
 	selection := &OutingRecipientsRequest{RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}}
-	expected := int64(5400)
-	run := context.WithValue(context.WithValue(ctx, expectedCheckoutTotalKey{}, &expected), outingPurchaseKey{}, selection)
+	expected := int64(5425)
+	run := context.WithValue(testQuote(t, h, ctx, f, &expected, 425), outingPurchaseKey{}, selection)
 	reserve := func() (pgtype.UUID, error) {
 		o, _, _, _, _, _, e := h.reserveOrder(run, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Country: "RO"})
 		return o.ID, e
@@ -59,8 +59,8 @@ func TestExtraTicketRequiresExplicitConfirmationWithoutBlockingLegitimateExtra(t
 		t.Fatal(err)
 	}
 	selection := &OutingRecipientsRequest{RecipientIDs: []string{common.UUIDToString(f.buyerID)}}
-	expected := int64(5400)
-	run := context.WithValue(context.WithValue(ctx, expectedCheckoutTotalKey{}, &expected), outingPurchaseKey{}, selection)
+	expected := int64(5425)
+	run := context.WithValue(testQuote(t, h, ctx, f, &expected, 425), outingPurchaseKey{}, selection)
 	reserve := func() error {
 		_, _, _, _, _, _, err := h.reserveOrder(run, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Country: "RO"})
 		return err

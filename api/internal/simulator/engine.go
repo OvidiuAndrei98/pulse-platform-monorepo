@@ -346,10 +346,11 @@ func (e *Engine) buy(ctx context.Context, r *Run, a *Actor, plan planDTO, recipi
 }
 func (e *Engine) buyEvent(ctx context.Context, r *Run, a *Actor, plan planDTO, recipients []string, abandon bool, eventID, tierID string) (checkoutDTO, error) {
 	var event struct {
-		Rate    int64 `json:"commissionRateBps"`
-		Fixed   int64 `json:"commissionPerTicketBani"`
-		Absorbs bool  `json:"organizerAbsorbsServiceFee"`
-		Types   []struct {
+		Rate     int64 `json:"commissionRateBps"`
+		PerOrder int64 `json:"commissionPerOrderBani"`
+		Fixed    int64 `json:"commissionPerTicketBani"`
+		Absorbs  bool  `json:"organizerAbsorbsServiceFee"`
+		Types    []struct {
 			ID    string `json:"id"`
 			Price int64  `json:"priceRon"`
 		} `json:"ticketTypes"`
@@ -368,10 +369,12 @@ func (e *Engine) buyEvent(ctx context.Context, r *Run, a *Actor, plan planDTO, r
 	}
 	quantity := int64(max(1, len(recipients)))
 	total := price * quantity
+	fee := (total*event.Rate+9999)/10000 + quantity*event.Fixed + event.PerOrder
 	if !event.Absorbs {
-		total += (total*event.Rate+5000)/10000 + quantity*event.Fixed
+		total += fee
 	}
 	body := map[string]any{"email": a.Email, "items": []map[string]any{{"ticketTypeId": tierID, "quantity": max(1, len(recipients))}}, "billingDetails": map[string]string{"type": "individual", "name": a.Name, "address": "Local fixture", "city": "Bucuresti", "county": "Bucuresti", "sector": "Sector 1", "country": "RO"}}
+	body["expectedPlatformFeeBani"] = fee
 	body["expectedTotalBani"] = total
 	if plan.ID != "" {
 		body["outing"] = map[string]any{"planId": plan.ID, "decisionRound": plan.Round, "recipientIds": recipients, "extraConfirmed": r.Config.Preset == "regression"}

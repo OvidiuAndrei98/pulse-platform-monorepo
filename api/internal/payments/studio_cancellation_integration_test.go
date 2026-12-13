@@ -91,11 +91,39 @@ func TestStudioCancellationRequiresExplicitReviewBeforeRefund(t *testing.T) {
 	state("published", 0)
 	again := submit(f.ownerID, reason, "", 201)
 	state("cancel_pending", 0)
+	// A paid legacy order, a new paid order and a free reservation share
+	// the approval transaction. Only legacy follows the admin fee policy.
+	var newer, free pgtype.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO orders(event_id,email,status,total_amount,customer_ticketing_fee_bani,platform_fee_bani,stripe_livemode,processing_model) VALUES($1,'example@example.invalid','completed',100,700,700,TRUE,'express_v1') RETURNING id`, f.eventID).Scan(&newer); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM order_refund_operations WHERE order_id=$1`, newer)
+		_, _ = pool.Exec(ctx, `DELETE FROM orders WHERE id IN ($1,$2)`, newer, free)
+	})
+	if err := pool.QueryRow(ctx, `INSERT INTO orders(event_id,email,status,total_amount) VALUES($1,'free@example.invalid','completed',0) RETURNING id`, f.eventID).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
 	// Exercise the approval transaction without launching a provider worker.
-	if _, err := q.ApproveEventCancellation(ctx, db.ApproveEventCancellationParams{
+	if _, err := q.ApproveEventCancellation(ctx, db.ApproveEventCancellationParams{IsLive: true,
 		ID: again, ReviewedBy: reviewer, FeePolicy: pgtype.Text{String: "refund", Valid: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	state("refunding", 1)
+	legacy, err := q.GetOrderRefundOperation(ctx, f.orderID)
+	if err != nil || legacy.FeePolicy != "refund" {
+		t.Fatal("legacy policy", err)
+	}
+	current, err := q.GetOrderRefundOperation(ctx, newer)
+	if err != nil || current.FeePolicy != "actual" || current.Responsibility != "organizer" || current.RefundAmountBani != 10700 {
+		t.Fatal("express policy", err)
+	}
+	booking, err := q.GetOrderForUpdate(ctx, free)
+	if err != nil || booking.Status != "refunded" {
+		t.Fatal("free reservation", err)
+	}
+	if _, err = q.GetOrderRefundOperation(ctx, free); err == nil {
+		t.Error("free booking sent to Stripe")
+	}
 }

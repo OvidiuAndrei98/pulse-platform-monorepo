@@ -38,16 +38,16 @@ func TestCalculatePlatformFeeBani(t *testing.T) {
 		ticketCount int32
 		want        int64
 	}{
-		{name: "single ten ron ticket", totalBani: 1000, ticketCount: 1, want: 200},
-		{name: "round percentage up", totalBani: 999, ticketCount: 1, want: 200},
-		{name: "multiple tickets", totalBani: 2000, ticketCount: 2, want: 400},
-		{name: "single fifty ron ticket", totalBani: 5000, ticketCount: 1, want: 400},
-		{name: "two fifty ron tickets", totalBani: 10000, ticketCount: 2, want: 800},
+		{name: "single ten ron ticket", totalBani: 1000, ticketCount: 1, want: 205},
+		{name: "round percentage up", totalBani: 999, ticketCount: 1, want: 205},
+		{name: "multiple tickets", totalBani: 2000, ticketCount: 2, want: 260},
+		{name: "single fifty ron ticket", totalBani: 5000, ticketCount: 1, want: 425},
+		{name: "two fifty ron tickets", totalBani: 10000, ticketCount: 2, want: 700},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := calculatePlatformFeeBani(test.totalBani, test.ticketCount); got != test.want {
+			if got := calculateCommissionBani(test.totalBani, 1, 550, 150); got != test.want {
 				t.Fatalf("calculatePlatformFeeBani() = %d, want %d", got, test.want)
 			}
 		})

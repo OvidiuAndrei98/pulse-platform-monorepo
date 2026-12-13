@@ -157,7 +157,7 @@ func TestPaidPromotionKeepsPurchasedWindowAndStopsAfterCancellation(t *testing.T
 		_, _ = pool.Exec(ctx, `UPDATE event_cancellation_requests SET reviewed_by=NULL WHERE id=$1`, requestID)
 		_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, admin)
 	}()
-	if _, err := q.ApproveEventCancellation(ctx, db.ApproveEventCancellationParams{
+	if _, err := q.ApproveEventCancellation(ctx, db.ApproveEventCancellationParams{IsLive: true,
 		ID: requestID, ReviewedBy: admin, FeePolicy: pgtype.Text{String: "refund", Valid: true},
 	}); err != nil {
 		t.Fatal(err)

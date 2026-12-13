@@ -65,6 +65,9 @@ func TestNativePaymentCreationAndIdempotentReplay(t *testing.T) {
 	var creates atomic.Int32
 	var intent stripe.PaymentIntent
 	useNativeStripeMock(t, h, func(w http.ResponseWriter, r *http.Request) {
+		if mockExpressAccount(w, r) {
+			return
+		}
 		if !strings.HasPrefix(r.Header.Get("Stripe-Account"), "acct_test_free_") {
 			t.Error("wrong direct-charge account")
 		}
@@ -74,7 +77,7 @@ func TestNativePaymentCreationAndIdempotentReplay(t *testing.T) {
 			if r.URL.Path != "/v1/payment_intents" || !strings.HasPrefix(r.Header.Get("Idempotency-Key"), "spottr-native-sheet-") {
 				t.Error("wrong native create/idempotency context")
 			}
-			if r.Form.Get("amount") != "5400" || r.Form.Get("application_fee_amount") != "400" || r.Form.Get("currency") != "ron" || r.Form.Get("capture_method") != "automatic" || r.Form.Get("payment_method_types[0]") != "card" {
+			if r.Form.Get("amount") != "5425" || r.Form.Get("application_fee_amount") != "425" || r.Form.Get("currency") != "ron" || r.Form.Get("capture_method") != "automatic" || r.Form.Get("payment_method_types[0]") != "card" {
 				t.Error("native charge amount/fee/method not preserved")
 			}
 			amount, _ := strconv.ParseInt(r.Form.Get("amount"), 10, 64)
@@ -84,8 +87,8 @@ func TestNativePaymentCreationAndIdempotentReplay(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(intent)
 	})
-	expectedTotal := int64(5400)
-	body, _ := json.Marshal(CreateCheckoutRequest{ExpectedTotalBani: &expectedTotal, Email: f.buyerEmail, Client: checkoutClientNativeSheet, Items: []CheckoutItemRequest{{TicketTypeID: common.UUIDToString(f.paidTicketID), Quantity: 1}}, BillingDetails: BillingDetailsRequest{Type: "individual", Name: "Buyer", Address: "Address", City: "City", County: "County", Country: "RO"}})
+	expectedTotal := int64(5425)
+	body, _ := json.Marshal(CreateCheckoutRequest{ExpectedPlatformFeeBani: stripe.Int64(425), ExpectedTotalBani: &expectedTotal, Email: f.buyerEmail, Client: checkoutClientNativeSheet, Items: []CheckoutItemRequest{{TicketTypeID: common.UUIDToString(f.paidTicketID), Quantity: 1}}, BillingDetails: BillingDetailsRequest{Type: "individual", Name: "Buyer", Address: "Address", City: "City", County: "County", Country: "RO"}})
 	var original NativePaymentSheetResponse
 	for attempt := range 2 {
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body)))

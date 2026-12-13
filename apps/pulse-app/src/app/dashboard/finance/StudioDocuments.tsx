@@ -1,5 +1,6 @@
 "use client";
 
+import { OrderRefund } from "./OrderRefund";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight, Clock3, CircleAlert, ExternalLink, ReceiptText, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -145,6 +146,7 @@ function DocumentDetails({ item, close, refresh, onRetryQueued }: Props & { item
   return <ModalFrame open onClose={close} label={title} placement="side" className={s.drawer} testId="finance-document-detail">
     <ModalHeader title={title} onClose={close} onBack={close} description={description} />
     <div className={s.list} data-drawer-keyboard-scroll>
+      {item.collection==="buyer" && item.orderId && <OrderRefund key={item.orderId} id={item.orderId}/>}
       <div className={s.heading}><h3>{t("studioFlow.docs.documents")}</h3></div>
       {credit && item.originalDocumentUrl && <a className={s.recent} href={item.originalDocumentUrl} target="_blank" rel="noreferrer">
         <ExternalLink size={19} aria-hidden />{t("studioFlow.docs.original")} {item.originalSeries} {item.originalNumber}

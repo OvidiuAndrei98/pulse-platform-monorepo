@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const AgreementVersion = "2026-10-18"
+const AgreementVersion = "2026-12-13"
 
 type Handler struct {
 	Queries *db.Queries
@@ -29,6 +29,8 @@ func NewHandler(queries *db.Queries) *Handler {
 }
 
 type FinanceEventResponse struct {
+	TicketValueBani          int64  `json:"ticketValueBani"`
+	ReturnedFeeBani          int64  `json:"returnedFeeBani"`
 	GrossCollectedBani       int64  `json:"grossCollectedBani"`
 	RefundedBani             *int64 `json:"refundedBani,omitempty"`
 	EventID                  string `json:"eventId"`
@@ -69,7 +71,7 @@ func (h *Handler) HandleGetOrganizerFinance(w http.ResponseWriter, r *http.Reque
 			refunded = &row.RefundedBani
 		}
 		result = append(result, FinanceEventResponse{
-			GrossCollectedBani:       row.GrossCollectedBani,
+			TicketValueBani: row.TicketValueBani, ReturnedFeeBani: row.ReturnedFeeBani, GrossCollectedBani: row.GrossCollectedBani,
 			RefundedBani:             refunded,
 			EventID:                  common.UUIDToString(row.EventID),
 			EventTitle:               row.EventTitle,

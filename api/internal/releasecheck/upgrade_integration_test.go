@@ -101,10 +101,24 @@ func TestUpgradePreservesPurchasesAndPreviousClientContracts(t *testing.T) {
 		return response.Token
 	}
 	previousToken := loginToken()
-	before := fixture.persistedState(t, ctx, pool)
+	// An existing order stays on its original pricing model after Express is
+	// installed. Extend only the expected snapshot so changes to old values,
+	// missing new fields or an unexpected policy assignment still fail.
+	const legacyOrderDefaults = `{
+		"processing_model": "legacy",
+		"commission_basis": null,
+		"commission_rate_bps": null,
+		"commission_fixed_bani": null,
+		"fee_absorbed": null,
+		"refund_policy_version": null,
+		"policy_accepted_at": null,
+		"policy_organizer_id": null,
+		"refund_checked_at": null
+	}`
+	before := fixture.persistedState(t, ctx, pool, legacyOrderDefaults)
 	applyMigrations("up")
 	applyMigrations("up") // Deployment jobs can retry a completed upgrade.
-	if after := fixture.persistedState(t, ctx, pool); !bytes.Equal(before, after) {
+	if after := fixture.persistedState(t, ctx, pool, "{}"); !bytes.Equal(before, after) {
 		t.Fatal("upgrade changed an existing order, ticket, invoice, campaign or offline pack")
 	}
 
@@ -224,18 +238,18 @@ func seedPreviousSchema(t *testing.T, ctx context.Context, pool *pgxpool.Pool) p
 	return f
 }
 
-func (f previousSchemaFixture) persistedState(t *testing.T, ctx context.Context, pool *pgxpool.Pool) []byte {
+func (f previousSchemaFixture) persistedState(t *testing.T, ctx context.Context, pool *pgxpool.Pool, orderDefaults string) []byte {
 	t.Helper()
 	var snapshot []byte
 	err := pool.QueryRow(ctx, `SELECT jsonb_build_object(
-		'order',(SELECT to_jsonb(o) FROM orders o WHERE id=$1),
+		'order',(SELECT $5::jsonb || to_jsonb(o) FROM orders o WHERE id=$1),
 		'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM order_items i WHERE order_id=$1),
 		'ticket',(SELECT to_jsonb(t) FROM tickets t WHERE id=$2),
 		'invoice',(SELECT to_jsonb(i) FROM billing_invoices i WHERE order_id=$1),
 		'campaign',(SELECT to_jsonb(c)-ARRAY['checkout_request_key','checkout_request_hash','stripe_checkout_request','stripe_checkout_expires_at','stripe_checkout_retry_at'] FROM promotion_campaigns c WHERE id=$3),
 		'promotion_invoice',(SELECT to_jsonb(i) FROM promotion_invoices i WHERE campaign_id=$3),
 		'pack',(SELECT to_jsonb(s) FROM offline_validation_snapshots s WHERE id=$4)
-	)`, f.orderID, f.ticketID, f.campaignID, f.snapshotID).Scan(&snapshot)
+	)`, f.orderID, f.ticketID, f.campaignID, f.snapshotID, orderDefaults).Scan(&snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}

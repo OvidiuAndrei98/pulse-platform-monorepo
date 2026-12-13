@@ -14,6 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
+
+	"pulse-api/internal/organizer"
 )
 
 func OpenDatabase(ctx context.Context, dsn, migrations string) (*pgxpool.Pool, error) {
@@ -192,7 +194,7 @@ func seedRun(ctx context.Context, pool *pgxpool.Pool, c Config) (Manifest, strin
 		}
 	}
 	for _, owner := range m.organizers() {
-		if _, err = tx.Exec(ctx, `INSERT INTO organizer_profiles(user_id,cui,company_name,fiscal_address,is_verified,verification_status,stripe_account_id,stripe_charges_enabled,stripe_payouts_enabled,stripe_charge_type,organizer_agreement_version,organizer_agreement_accepted_at) VALUES($1,$2,'Simulator only','Local fixture',TRUE,'approved',$3,TRUE,TRUE,'direct','2026-10-18',now())`, owner.ID, "SIM"+strings.ReplaceAll(owner.ID, "-", "")[:12], "acct_sim_"+strings.ReplaceAll(owner.ID, "-", "")); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO organizer_profiles(user_id,cui,company_name,fiscal_address,is_verified,verification_status,stripe_account_id,stripe_charges_enabled,stripe_payouts_enabled,stripe_charge_type,organizer_agreement_version,organizer_agreement_accepted_at) VALUES($1,$2,'Simulator only','Local fixture',TRUE,'approved',$3,TRUE,TRUE,'direct',$4,now())`, owner.ID, "SIM"+strings.ReplaceAll(owner.ID, "-", "")[:12], "acct_sim_"+strings.ReplaceAll(owner.ID, "-", ""), organizer.AgreementVersion); err != nil {
 			return m, "", err
 		}
 	}

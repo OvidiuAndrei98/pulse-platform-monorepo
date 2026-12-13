@@ -105,7 +105,7 @@ export function parseCancellations(value: unknown): Cancellation[] {
         "customerTotalBani",
         "platformFeeBani",
         "alreadyRefundedBani",
-        "succeededRefunds",
+        "expressOrders", "settledFees", "succeededRefunds",
         "pendingRefunds",
         "failedRefunds",
       ],

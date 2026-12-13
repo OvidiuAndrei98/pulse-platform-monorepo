@@ -100,6 +100,7 @@ type HandlersConfig struct {
 	RemoveSavedEvent               http.HandlerFunc
 	StripeWebhook                  http.HandlerFunc
 	StripeConnectWebhook           http.HandlerFunc
+	StripeAccountsWebhook          http.HandlerFunc
 	ReconcileCheckout              http.HandlerFunc
 	ReconcilePaymentSheet          http.HandlerFunc
 	CancelPaymentSheet             http.HandlerFunc
@@ -132,6 +133,7 @@ type HandlersConfig struct {
 	ReconcileOrganizerRefund       http.HandlerFunc
 	ListAdminRefundAttention       http.HandlerFunc
 	ReconcileAdminRefund           http.HandlerFunc
+	StudioRefund, AdminCost        http.HandlerFunc
 	ListPromotionInvoiceAttention  http.HandlerFunc
 
 	// Interactions / Checkins
@@ -276,6 +278,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 		}
 		r.Post("/stripe/webhook", cfg.StripeWebhook)
 		r.Post("/stripe/connect/webhook", cfg.StripeConnectWebhook)
+		if cfg.StripeAccountsWebhook != nil {
+			r.Post("/stripe/connect/v2/webhook", cfg.StripeAccountsWebhook)
+		}
 		r.With(rateLimit("checkout_reconcile_ip", 30, 10*time.Minute)).Post("/checkout/reconcile", cfg.ReconcileCheckout)
 		if cfg.ReportClientError != nil && cfg.DiagnosticRateLimit != nil {
 			r.With(concurrentRequests(2), rateLimit("diagnostics_ip", 60, time.Hour), cfg.DiagnosticRateLimit).Post("/diagnostics/errors", cfg.ReportClientError)
@@ -478,6 +483,10 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				})
 
 				// --- ORGANIZER PROFILE ---
+				if cfg.StudioRefund != nil {
+					r.With(identityLimit("refund_preview", 30, time.Minute)).Get("/dashboard/finance/orders/{id}/refund", cfg.StudioRefund)
+					r.With(identityLimit("refund_submit", 10, time.Minute)).Post("/dashboard/finance/orders/{id}/refund", cfg.StudioRefund)
+				}
 				r.Get("/dashboard/finance", cfg.GetOrganizerFinance)
 				if cfg.SearchStudioDocuments != nil {
 					r.With(identityLimit("studio_documents", 120, time.Minute)).Post("/dashboard/finance/documents/search", cfg.SearchStudioDocuments)
@@ -531,6 +540,10 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.Post("/admin/event-cancellations/{id}/approve", cfg.ApproveEventCancellation)
 				r.Post("/admin/event-cancellations/{id}/reject", cfg.RejectEventCancellation)
 				r.Post("/admin/event-cancellations/{id}/retry", cfg.RetryEventCancellation)
+				if cfg.AdminCost != nil {
+					r.Get("/admin/refunds/{id}/cost", cfg.AdminCost)
+					r.Post("/admin/refunds/{id}/cost", cfg.AdminCost)
+				}
 				r.Get("/admin/refunds-attention", cfg.ListAdminRefundAttention)
 				r.Post("/admin/refunds-attention/{id}/reconcile", cfg.ReconcileAdminRefund)
 				r.Get("/admin/promotion-invoices-attention", cfg.ListPromotionInvoiceAttention)

@@ -990,6 +990,7 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusServiceUnavailable, "COMMISSION_UNAVAILABLE")
 		return
 	}
+	dbRow.CommissionPerOrderBani = commission.PerOrderBani
 	dbRow.CommissionRateBps = commission.RateBps
 	dbRow.CommissionPerTicketBani = commission.PerTicketBani
 

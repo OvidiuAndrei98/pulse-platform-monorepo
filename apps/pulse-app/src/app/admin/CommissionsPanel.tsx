@@ -49,24 +49,24 @@ export function OrganizerCommissionSettings({ organizer, saved }: { organizer: D
 function Editor({ target, data, close, saved }: { target: 'standard' | OrganizerCommission; data: CommissionSettings; close: () => void; saved: () => void }) {
   const { i18n } = useTranslation(), ro = i18n.language.startsWith('ro'), t = commissionText(ro);
   const standard = target === 'standard', original = standard ? data.standard : target.override ?? data.standard;
-  const [inherit, setInherit] = useState(!standard && !target.override), [rate, setRate] = useState(String(original.rateBps / 100)), [fixed, setFixed] = useState(String(original.perTicketBani / 100)), [error, setError] = useState(''), [busy, setBusy] = useState(false), lock = useRef(false), alive = useRef(true);
+  const [inherit, setInherit] = useState(!standard && !target.override), [rate, setRate] = useState(String(original.rateBps / 100)), [perOrder, setPerOrder] = useState(original.perOrderBani != null), [fixed, setFixed] = useState(String((original.perOrderBani ?? original.perTicketBani) / 100)), [error, setError] = useState(''), [busy, setBusy] = useState(false), lock = useRef(false), alive = useRef(true);
   const revision = useRef(standard ? data.standard.revision : target.revision).current;
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const save = async () => {
     if (lock.current) return;
-    const terms = parseCommissionInputs(rate, fixed);
+    const terms = parseCommissionInputs(rate, fixed, perOrder);
     if (!inherit && !terms) { setError(t.invalid); return; }
     lock.current = true; setBusy(true); setError('');
     try {
-      if (standard) await ApiClient.instance.put('/admin/commissions/standard', { body: { ...terms!, revision } });
-      else await ApiClient.instance.put('/admin/organizers/{id}/commission', { params: { path: { id: target.organizerId } }, body: { override: inherit ? null : terms!, revision } });
+      if (standard) await ApiClient.instance.put('/admin/commissions/standard', { body: { ...terms!, basis: perOrder ? "per_order" : "per_ticket", revision } });
+      else await ApiClient.instance.put('/admin/organizers/{id}/commission', { params: { path: { id: target.organizerId } }, body: { override: inherit ? null : terms!, basis: inherit ? "inherit" : perOrder ? "per_order" : "per_ticket", revision } });
       if (alive.current) saved();
     } catch { if (alive.current) setError(t.failed); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
   return <form className="space-y-4 rounded-xl border border-primary/40 p-4" onSubmit={e => { e.preventDefault(); void save(); }}>
     {!standard && <div className="flex flex-wrap gap-2">{[true, false].map(value => <button key={String(value)} type="button" disabled={busy} aria-pressed={inherit === value} className={button + (inherit === value ? ' border-primary bg-primary/15 text-primary' : '')} onClick={() => setInherit(value)}>{value ? t.reset : t.custom}</button>)}</div>}
-    {inherit ? <p>{commissionFormula(data.standard, ro)}</p> : <div className="grid gap-4 sm:grid-cols-2"><label className="space-y-2 text-sm"><span>{t.percent}</span><UIInput className={input} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} disabled={busy} /></label><label className="space-y-2 text-sm"><span>{t.fixed}</span><UIInput className={input} inputMode="decimal" value={fixed} onChange={e => setFixed(e.target.value)} disabled={busy} /></label></div>}
+    {inherit ? <p>{commissionFormula(data.standard, ro)}</p> : <div className="grid gap-4 sm:grid-cols-2"><label className="col-span-full"><input type="checkbox" checked={perOrder} onChange={e=>setPerOrder(e.target.checked)} disabled={busy}/> {perOrder ? (ro ? "Pe comandă" : "Per order") : (ro ? "Pe bilet" : "Per ticket")}</label><label className="space-y-2 text-sm"><span>{t.percent}</span><UIInput className={input} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} disabled={busy} /></label><label className="space-y-2 text-sm"><span>{t.fixed}</span><UIInput className={input} inputMode="decimal" value={fixed} onChange={e => setFixed(e.target.value)} disabled={busy} /></label></div>}
     <p className="text-sm text-muted-foreground">{t.future}</p>{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     <div className="flex flex-wrap gap-2"><UIActionButton disabled={busy} type="submit" className={button + ' border-primary bg-[var(--ui-action)]'}>{t.save}</UIActionButton><button disabled={busy} type="button" className={button} onClick={close}>{t.cancel}</button></div>
   </form>;

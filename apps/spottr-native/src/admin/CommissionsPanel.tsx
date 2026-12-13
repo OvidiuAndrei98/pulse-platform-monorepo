@@ -222,7 +222,7 @@ function Editor({
     original = standard ? data.standard : (target.override ?? data.standard);
   const [inherit, setInherit] = useState(!standard && !target.override),
     [rate, setRate] = useState(String(original.rateBps / 100)),
-    [fixed, setFixed] = useState(String(original.perTicketBani / 100)),
+    [perOrder, setPerOrder] = useState(original.perOrderBani != null), [fixed, setFixed] = useState(String((original.perOrderBani ?? original.perTicketBani) / 100)),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     lock = useRef(false);
@@ -231,7 +231,7 @@ function Editor({
   ).current;
   const save = async () => {
     if (lock.current || controller.getSnapshot().user?.role !== "admin") return;
-    const terms = parseCommissionInputs(rate, fixed);
+    const terms = parseCommissionInputs(rate, fixed, perOrder);
     if (!inherit && !terms) {
       setError(t.invalid);
       return;
@@ -249,8 +249,8 @@ function Editor({
           method: "PUT",
           token,
           body: standard
-            ? { ...terms, revision }
-            : { override: inherit ? null : terms, revision },
+            ? { ...terms, basis: perOrder ? "per_order" : "per_ticket", revision }
+            : { override: inherit ? null : terms, basis: inherit ? "inherit" : perOrder ? "per_order" : "per_ticket", revision },
         },
       );
       if (token === controller.getToken()) saved();
@@ -297,6 +297,9 @@ function Editor({
             editable={!busy}
             style={s.input}
           />
+          <Pressable disabled={busy} accessibilityRole="switch" accessibilityState={{checked:perOrder}} onPress={()=>setPerOrder(!perOrder)}>
+            <Text style={s.hint}>{perOrder ? (ro ? "✓ Pe comandă" : "✓ Per order") : (ro ? "✓ Pe bilet" : "✓ Per ticket")} ⇄</Text>
+          </Pressable>
           <Text style={s.hint}>{t.fixed}</Text>
           <FormInput
             testID="commission-fixed"

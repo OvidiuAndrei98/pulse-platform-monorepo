@@ -45,7 +45,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CommissionStandard"
+                "$ref": "#/components/schemas/SetStandardCommissionPayload"
               }
             }
           }
@@ -402,6 +402,68 @@
                 "schema": {
                   "$ref": "#/components/schemas/RefundReconciliationResponse"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/refunds/{id}/cost": {
+      "get": {
+        "operationId": "AdminOperations_reviewCost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundQuote"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "AdminOperations_confirmCost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundQuote"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostDecision"
               }
             }
           }
@@ -1433,6 +1495,68 @@
                     "$ref": "#/components/schemas/PlatformCommissionInvoiceResponse"
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboard/finance/orders/{id}/refund": {
+      "get": {
+        "operationId": "DashboardOperations_previewRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundQuote"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "DashboardOperations_refundOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundQuote"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundDecision"
               }
             }
           }
@@ -7744,8 +7868,42 @@
             "format": "int32",
             "minimum": 0,
             "maximum": 100000
+          },
+          "perOrderBani": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "maximum": 100000
           }
         }
+      },
+      "CostDecision": {
+        "type": "object",
+        "required": [
+          "responsibility",
+          "evidence"
+        ],
+        "properties": {
+          "responsibility": {
+            "type": "string",
+            "enum": [
+              "organizer",
+              "spottr"
+            ]
+          },
+          "costBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RefundDecision"
+          }
+        ]
       },
       "CreateCheckoutSessionPayload": {
         "type": "object",
@@ -7757,6 +7915,10 @@
         "properties": {
           "outing": {
             "$ref": "#/components/schemas/OutingPurchase"
+          },
+          "expectedPlatformFeeBani": {
+            "type": "integer",
+            "format": "int64"
           },
           "expectedTotalBani": {
             "type": "integer",
@@ -8385,6 +8547,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "expressOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "settledFees": {
+            "type": "integer",
+            "format": "int64"
+          },
           "succeededRefunds": {
             "type": "integer",
             "format": "int64"
@@ -8538,6 +8708,10 @@
             "format": "int32"
           },
           "commissionPerTicketBani": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "commissionPerOrderBani": {
             "type": "integer",
             "format": "int32"
           },
@@ -10170,10 +10344,18 @@
             "type": "string",
             "format": "date-time"
           },
-          "grossCollectedBani": {
+          "ticketValueBani": {
             "type": "integer",
             "format": "int64",
             "description": "Gross customer charges in bani including the ticket fee and subsequently refunded orders."
+          },
+          "returnedFeeBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "grossCollectedBani": {
+            "type": "integer",
+            "format": "int64"
           },
           "refundedBani": {
             "type": "integer",
@@ -10222,6 +10404,9 @@
           "createdAt"
         ],
         "properties": {
+          "stripeReconnectRequired": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -11802,7 +11987,8 @@
             "type": "string",
             "enum": [
               "event_cancellation",
-              "stripe_dashboard"
+              "stripe_dashboard",
+              "studio"
             ]
           },
           "operationStatus": {
@@ -11833,6 +12019,118 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "RefundDecision": {
+        "type": "object",
+        "required": [
+          "revision",
+          "reason",
+          "confirmed"
+        ],
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RefundQuote": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "eventTitle",
+          "tickets",
+          "eligible",
+          "grossBani",
+          "feeBani",
+          "customerReturnedBani",
+          "shortfallBani",
+          "responsibility",
+          "source",
+          "reason",
+          "customerStatus",
+          "feeStatus",
+          "revision",
+          "history"
+        ],
+        "properties": {
+          "paymentReference": {
+            "type": "string"
+          },
+          "resume": {
+            "type": "boolean"
+          },
+          "orderId": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "grossBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "feeBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "customerReturnedBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "costBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "targetBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "returnedBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shortfallBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "responsibility": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "customerStatus": {
+            "type": "string"
+          },
+          "feeStatus": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -12113,10 +12411,19 @@
       "SetOrganizerCommissionPayload": {
         "type": "object",
         "required": [
+          "basis",
           "override",
           "revision"
         ],
         "properties": {
+          "basis": {
+            "type": "string",
+            "enum": [
+              "per_order",
+              "per_ticket",
+              "inherit"
+            ]
+          },
           "override": {
             "type": "object",
             "allOf": [
@@ -12131,6 +12438,26 @@
             "format": "int64"
           }
         }
+      },
+      "SetStandardCommissionPayload": {
+        "type": "object",
+        "required": [
+          "basis"
+        ],
+        "properties": {
+          "basis": {
+            "type": "string",
+            "enum": [
+              "per_order",
+              "per_ticket"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CommissionStandard"
+          }
+        ]
       },
       "SharedGroupEvent": {
         "type": "object",

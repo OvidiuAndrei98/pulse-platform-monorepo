@@ -46,6 +46,7 @@ type EventResponse struct {
 	GiftPurchasesAvailable     *bool                `json:"giftPurchasesAvailable,omitempty"`
 	CommissionRateBps          int32                `json:"commissionRateBps"`
 	CommissionPerTicketBani    int32                `json:"commissionPerTicketBani"`
+	CommissionPerOrderBani     any                  `json:"commissionPerOrderBani,omitempty"`
 	VATPercentage              *float64             `json:"vatPercentage,omitempty"`
 	ID                         string               `json:"id"`
 	OrganizerID                string               `json:"organizerId"`
@@ -193,6 +194,7 @@ func MapFromDBListEvents(row db.ListEventsRow) EventResponse {
 		OrganizerAbsorbsServiceFee: row.OrganizerAbsorbsServiceFee,
 		CommissionRateBps:          row.CommissionRateBps,
 		CommissionPerTicketBani:    row.CommissionPerTicketBani,
+		CommissionPerOrderBani:     row.CommissionPerOrderBani,
 		ExternalTicketURL:          row.ExternalTicketUrl.String,
 		VATPercentage:              vatResponse(row.VatPercentage),
 		Latitude:                   row.Latitude,
@@ -247,6 +249,7 @@ func MapFromDBListEventsWithStats(row db.ListEventsWithStatsRow) EventResponse {
 		OrganizerAbsorbsServiceFee: row.OrganizerAbsorbsServiceFee,
 		CommissionRateBps:          row.CommissionRateBps,
 		CommissionPerTicketBani:    row.CommissionPerTicketBani,
+		CommissionPerOrderBani:     row.CommissionPerOrderBani,
 		ExternalTicketURL:          row.ExternalTicketUrl.String,
 		VATPercentage:              vatResponse(row.VatPercentage),
 		Latitude:                   row.Latitude,
@@ -296,6 +299,7 @@ func MapFromDBGetEvent(row db.GetEventByIDRow) EventResponse {
 		OrganizerAbsorbsServiceFee: row.OrganizerAbsorbsServiceFee,
 		CommissionRateBps:          row.CommissionRateBps,
 		CommissionPerTicketBani:    row.CommissionPerTicketBani,
+		CommissionPerOrderBani:     row.CommissionPerOrderBani,
 		ExternalTicketURL:          row.ExternalTicketUrl.String,
 		VATPercentage:              vatResponse(row.VatPercentage),
 		Latitude:                   row.Latitude,
@@ -350,6 +354,7 @@ func MapFromDBGetEventWithStats(row db.GetEventWithStatsRow) EventResponse {
 		OrganizerAbsorbsServiceFee: row.OrganizerAbsorbsServiceFee,
 		CommissionRateBps:          row.CommissionRateBps,
 		CommissionPerTicketBani:    row.CommissionPerTicketBani,
+		CommissionPerOrderBani:     row.CommissionPerOrderBani,
 		ExternalTicketURL:          row.ExternalTicketUrl.String,
 		VATPercentage:              vatResponse(row.VatPercentage),
 		Latitude:                   row.Latitude,

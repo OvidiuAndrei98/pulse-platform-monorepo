@@ -101,7 +101,7 @@ func loadPlanDetails(ctx context.Context, q queryer, id, actor pgtype.UUID, p *p
     EXISTS(SELECT 1 FROM outing_plan_decisions d JOIN orders o ON o.event_id=d.event_id JOIN tickets t ON t.order_id=o.id
       WHERE d.plan_id=m.plan_id AND d.reopened_at IS NOT NULL AND t.user_id=m.user_id AND o.status='completed'
       AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
-      AND NOT EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id))
+      AND NOT EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed'))
     FROM outing_plan_members m JOIN users u ON u.id=m.user_id WHERE m.plan_id=$1 AND m.user_id=$2`, id, m.UserID).
 			Scan(&m.AvatarURL, &m.ArrivalStatus, &m.ArrivalUpdatedAt, &m.HasPreviousTicket); err != nil {
 			return err
@@ -117,7 +117,7 @@ func loadPlanDetails(ctx context.Context, q queryer, id, actor pgtype.UUID, p *p
 		var base, total *float64
 		if err := q.QueryRow(ctx, `SELECT COALESCE(e.banner_url,''),tt.price_ron::float8,
     (tt.bani+CASE WHEN tt.bani=0 OR e.organizer_absorbs_service_fee THEN 0 ELSE
-      (tt.bani*COALESCE(c.rate_bps,s.rate_bps)+9999)/10000+COALESCE(c.per_ticket_bani,s.per_ticket_bani) END)::float8/100
+      (tt.bani*COALESCE(c.rate_bps,s.rate_bps)+9999)/10000+COALESCE(c.per_order_bani,c.per_ticket_bani,s.per_order_bani,s.per_ticket_bani) END)::float8/100
     FROM events e CROSS JOIN platform_commission_settings s LEFT JOIN effective_organizer_commissions c ON c.organizer_id=e.organizer_id
     LEFT JOIN LATERAL (SELECT price_ron,round(price_ron*100)::bigint bani FROM ticket_types WHERE event_id=e.id AND capacity>tickets_sold AND end_sales>CURRENT_TIMESTAMP ORDER BY (start_sales<=CURRENT_TIMESTAMP) DESC,price_ron LIMIT 1) tt ON TRUE
     WHERE e.id=$1`, option.EventID).Scan(&option.ImageURL, &base, &total); err != nil {

@@ -166,16 +166,16 @@ func TestCheckoutRequiresVATAndSnapshotsEventRateIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, `INSERT INTO events(organizer_id,title,category,location_name,city,vibe,latitude,longitude,start_time,end_time,google_place_id,status) VALUES($1,'VAT checkout','house','Venue','Bucuresti','indoor',44,26,now()+interval '1 day',now()+interval '2 days','place','published') RETURNING id`, owner).Scan(&event); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO organizer_profiles(user_id,cui,company_name,fiscal_address,is_verified,verification_status,stripe_account_id,stripe_charge_type,stripe_charges_enabled,stripe_payouts_enabled) VALUES($1,$2,'Fixture','Address',true,'approved','acct_vat_checkout','direct',true,true)`, owner, fmt.Sprintf("%d", time.Now().UnixNano())); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO organizer_profiles(user_id,cui,company_name,fiscal_address,is_verified,verification_status,stripe_account_id,stripe_charge_type,stripe_charges_enabled,stripe_payouts_enabled,organizer_agreement_version,organizer_agreement_accepted_at) VALUES($1,$2,'Fixture','Address',true,'approved','acct_vat_checkout','direct',true,true,'2026-12-13',now())`, owner, fmt.Sprintf("%d", time.Now().UnixNano())); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO ticket_types(event_id,name,price_ron,capacity,start_sales,end_sales) VALUES($1,'General',50,100,now()-interval '1 day',now()+interval '1 day') RETURNING id`, event).Scan(&ticketType); err != nil {
 		t.Fatal(err)
 	}
 	h := &CheckoutHandler{db: pool, queries: db.New(pool)}
-	expectedTotal := int64(5400)
+	expectedTotal := int64(5425)
 	reserve := func() (db.Orders, error) {
-		o, _, _, _, _, _, err := h.reserveOrder(context.WithValue(ctx, expectedCheckoutTotalKey{}, &expectedTotal), event, pgtype.UUID{}, suffix+"@example.invalid", nil, map[string]int32{common.UUIDToString(ticketType): 1}, 1, "", BillingDetailsRequest{Type: "individual", Country: "Romania"})
+		o, _, _, _, _, _, err := h.reserveOrder(context.WithValue(context.WithValue(ctx, verifiedSaleKey{}, verifiedSale{"acct_vat_checkout", 425}), expectedCheckoutTotalKey{}, &expectedTotal), event, pgtype.UUID{}, suffix+"@example.invalid", nil, map[string]int32{common.UUIDToString(ticketType): 1}, 1, "", BillingDetailsRequest{Type: "individual", Country: "Romania"})
 		return o, err
 	}
 	_, err = reserve()
@@ -208,7 +208,7 @@ func TestCheckoutRequiresVATAndSnapshotsEventRateIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		actual, _ := order.TicketVatPercentage.Float64Value()
-		if !actual.Valid || actual.Float64 != float64(rate) || order.TotalAmount != 50 || order.CustomerTicketingFeeBani != 400 {
+		if !actual.Valid || actual.Float64 != float64(rate) || order.TotalAmount != 50 || order.CustomerTicketingFeeBani != 425 {
 			t.Fatalf("incorrect inclusive snapshot: %+v", order)
 		}
 		if err := h.failOrder(ctx, order.ID, "", "acct_vat_checkout"); err != nil {

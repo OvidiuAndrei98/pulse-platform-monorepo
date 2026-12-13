@@ -32,6 +32,7 @@ export type Event = Pick<
   | "organizerAbsorbsServiceFee"
   | "commissionRateBps"
   | "commissionPerTicketBani"
+  | "commissionPerOrderBani"
   | "externalTicketUrl"
 > & {
   googlePlaceId?: string;
@@ -147,6 +148,7 @@ export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean)
     endTime: string(data.endTime),
     organizerAbsorbsServiceFee: data.organizerAbsorbsServiceFee === true,
     commissionRateBps: finite(data.commissionRateBps) ?? undefined,
+    commissionPerOrderBani: finite(data.commissionPerOrderBani) ?? undefined,
     commissionPerTicketBani: finite(data.commissionPerTicketBani) ?? undefined,
     latitude: lat !== null && Math.abs(lat) <= 90 ? lat : null,
     longitude: lon !== null && Math.abs(lon) <= 180 ? lon : null,

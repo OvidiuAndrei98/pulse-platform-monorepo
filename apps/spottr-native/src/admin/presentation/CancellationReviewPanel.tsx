@@ -85,6 +85,7 @@ export function CancellationReviewPanel({
                 ],
               ]}
             />
+            {!!request.expressOrders && <Text style={styles.body}>{copy("adminCancellations.feeProgress")} · {request.settledFees ?? 0}/{request.expressOrders}</Text>}
             {request.failedRefunds ? (
               <>
                 <Text style={styles.error}>
@@ -103,7 +104,7 @@ export function CancellationReviewPanel({
             ) : null}
             {request.status === "pending" ? (
               <View style={{ gap: 8 }}>
-                {(["reject", "refund", "retain"] as const).map((action) => (
+                {(["reject", "refund", "retain"] as const).filter(action=>action!=="refund"|| !request.expressOrders || request.expressOrders!==request.orderCount).map((action) => (
                   <Action
                     key={action}
                     title={copy(
@@ -111,7 +112,7 @@ export function CancellationReviewPanel({
                         ? "adminCancellations.reject"
                         : action === "refund"
                           ? "adminCancellations.approveRefundFee"
-                          : "adminCancellations.approveRetainFee",
+                          : request.expressOrders && request.expressOrders===request.orderCount ? "adminCancellations.approveExpress" : "adminCancellations.approveRetainFee",
                     )}
                     primary={action === "retain"}
                     warning={action === "refund"}

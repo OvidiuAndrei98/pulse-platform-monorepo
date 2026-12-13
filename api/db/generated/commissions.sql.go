@@ -12,23 +12,24 @@ import (
 )
 
 const getEffectiveCommission = `-- name: GetEffectiveCommission :one
-SELECT rate_bps, per_ticket_bani FROM effective_organizer_commissions WHERE organizer_id = $1
+SELECT rate_bps, per_ticket_bani, per_order_bani FROM effective_organizer_commissions WHERE organizer_id = $1
 `
 
 type GetEffectiveCommissionRow struct {
-	RateBps       int32 `json:"rate_bps"`
-	PerTicketBani int32 `json:"per_ticket_bani"`
+	RateBps       int32       `json:"rate_bps"`
+	PerTicketBani int32       `json:"per_ticket_bani"`
+	PerOrderBani  interface{} `json:"per_order_bani"`
 }
 
 func (q *Queries) GetEffectiveCommission(ctx context.Context, organizerID pgtype.UUID) (GetEffectiveCommissionRow, error) {
 	row := q.db.QueryRow(ctx, getEffectiveCommission, organizerID)
 	var i GetEffectiveCommissionRow
-	err := row.Scan(&i.RateBps, &i.PerTicketBani)
+	err := row.Scan(&i.RateBps, &i.PerTicketBani, &i.PerOrderBani)
 	return i, err
 }
 
 const getStandardCommission = `-- name: GetStandardCommission :one
-SELECT singleton, rate_bps, per_ticket_bani, revision, updated_by, updated_at FROM platform_commission_settings WHERE singleton = true
+SELECT singleton, rate_bps, per_ticket_bani, revision, updated_by, updated_at, per_order_bani FROM platform_commission_settings WHERE singleton = true
 `
 
 func (q *Queries) GetStandardCommission(ctx context.Context) (PlatformCommissionSettings, error) {
@@ -41,13 +42,14 @@ func (q *Queries) GetStandardCommission(ctx context.Context) (PlatformCommission
 		&i.Revision,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.PerOrderBani,
 	)
 	return i, err
 }
 
 const listOrganizerCommissions = `-- name: ListOrganizerCommissions :many
 SELECT op.user_id AS organizer_id, op.company_name, u.email,
-    o.rate_bps AS custom_rate_bps, o.per_ticket_bani AS custom_per_ticket_bani,
+    o.per_order_bani AS custom_per_order_bani, o.rate_bps AS custom_rate_bps, o.per_ticket_bani AS custom_per_ticket_bani,
     COALESCE(o.revision, 0)::bigint AS revision
 FROM organizer_profiles op JOIN users u ON u.id = op.user_id
 LEFT JOIN organizer_commission_overrides o ON o.organizer_id = op.user_id
@@ -58,6 +60,7 @@ type ListOrganizerCommissionsRow struct {
 	OrganizerID         pgtype.UUID `json:"organizer_id"`
 	CompanyName         string      `json:"company_name"`
 	Email               string      `json:"email"`
+	CustomPerOrderBani  pgtype.Int4 `json:"custom_per_order_bani"`
 	CustomRateBps       pgtype.Int4 `json:"custom_rate_bps"`
 	CustomPerTicketBani pgtype.Int4 `json:"custom_per_ticket_bani"`
 	Revision            int64       `json:"revision"`
@@ -76,6 +79,7 @@ func (q *Queries) ListOrganizerCommissions(ctx context.Context) ([]ListOrganizer
 			&i.OrganizerID,
 			&i.CompanyName,
 			&i.Email,
+			&i.CustomPerOrderBani,
 			&i.CustomRateBps,
 			&i.CustomPerTicketBani,
 			&i.Revision,
@@ -91,24 +95,25 @@ func (q *Queries) ListOrganizerCommissions(ctx context.Context) ([]ListOrganizer
 }
 
 const setOrganizerCommission = `-- name: SetOrganizerCommission :one
-INSERT INTO organizer_commission_overrides (organizer_id, rate_bps, per_ticket_bani, updated_by)
+INSERT INTO organizer_commission_overrides (organizer_id, rate_bps, per_ticket_bani, per_order_bani, updated_by)
 SELECT $1::uuid, $2::integer,
-       $3::integer, $4::uuid
-WHERE $5::bigint = 0 OR EXISTS (
+       $3::integer, $4::integer, $5::uuid
+WHERE $6::bigint = 0 OR EXISTS (
     SELECT 1 FROM organizer_commission_overrides WHERE organizer_id = $1
 )
 ON CONFLICT (organizer_id) DO UPDATE SET
-    rate_bps = EXCLUDED.rate_bps, per_ticket_bani = EXCLUDED.per_ticket_bani,
+    per_order_bani = EXCLUDED.per_order_bani, rate_bps = EXCLUDED.rate_bps, per_ticket_bani = EXCLUDED.per_ticket_bani,
     updated_by = EXCLUDED.updated_by, updated_at = now(),
     revision = organizer_commission_overrides.revision + 1
-WHERE organizer_commission_overrides.revision = $5
-RETURNING organizer_id, rate_bps, per_ticket_bani, revision, updated_by, updated_at
+WHERE organizer_commission_overrides.revision = $6
+RETURNING organizer_id, rate_bps, per_ticket_bani, revision, updated_by, updated_at, per_order_bani
 `
 
 type SetOrganizerCommissionParams struct {
 	OrganizerID      pgtype.UUID `json:"organizer_id"`
 	RateBps          pgtype.Int4 `json:"rate_bps"`
 	PerTicketBani    pgtype.Int4 `json:"per_ticket_bani"`
+	PerOrderBani     pgtype.Int4 `json:"per_order_bani"`
 	UpdatedBy        pgtype.UUID `json:"updated_by"`
 	ExpectedRevision int64       `json:"expected_revision"`
 }
@@ -118,6 +123,7 @@ func (q *Queries) SetOrganizerCommission(ctx context.Context, arg SetOrganizerCo
 		arg.OrganizerID,
 		arg.RateBps,
 		arg.PerTicketBani,
+		arg.PerOrderBani,
 		arg.UpdatedBy,
 		arg.ExpectedRevision,
 	)
@@ -129,14 +135,15 @@ func (q *Queries) SetOrganizerCommission(ctx context.Context, arg SetOrganizerCo
 		&i.Revision,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.PerOrderBani,
 	)
 	return i, err
 }
 
 const updateStandardCommission = `-- name: UpdateStandardCommission :one
-UPDATE platform_commission_settings SET rate_bps = $1, per_ticket_bani = $2,
+UPDATE platform_commission_settings SET rate_bps = $1, per_ticket_bani = $2, per_order_bani = $5,
     updated_by = $3, updated_at = now(), revision = revision + 1
-WHERE singleton = true AND revision = $4 RETURNING singleton, rate_bps, per_ticket_bani, revision, updated_by, updated_at
+WHERE singleton = true AND revision = $4 RETURNING singleton, rate_bps, per_ticket_bani, revision, updated_by, updated_at, per_order_bani
 `
 
 type UpdateStandardCommissionParams struct {
@@ -144,6 +151,7 @@ type UpdateStandardCommissionParams struct {
 	PerTicketBani int32       `json:"per_ticket_bani"`
 	UpdatedBy     pgtype.UUID `json:"updated_by"`
 	Revision      int64       `json:"revision"`
+	PerOrderBani  pgtype.Int4 `json:"per_order_bani"`
 }
 
 func (q *Queries) UpdateStandardCommission(ctx context.Context, arg UpdateStandardCommissionParams) (PlatformCommissionSettings, error) {
@@ -152,6 +160,7 @@ func (q *Queries) UpdateStandardCommission(ctx context.Context, arg UpdateStanda
 		arg.PerTicketBani,
 		arg.UpdatedBy,
 		arg.Revision,
+		arg.PerOrderBani,
 	)
 	var i PlatformCommissionSettings
 	err := row.Scan(
@@ -161,6 +170,7 @@ func (q *Queries) UpdateStandardCommission(ctx context.Context, arg UpdateStanda
 		&i.Revision,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.PerOrderBani,
 	)
 	return i, err
 }

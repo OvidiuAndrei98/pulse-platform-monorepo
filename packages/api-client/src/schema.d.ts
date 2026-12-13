@@ -228,6 +228,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/refunds/{id}/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["AdminOperations_reviewCost"];
+        put?: never;
+        post: operations["AdminOperations_confirmCost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -608,6 +624,22 @@ export interface paths {
         get: operations["DashboardOperations_getPlatformCommissionInvoices"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboard/finance/orders/{id}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DashboardOperations_previewRefund"];
+        put?: never;
+        post: operations["DashboardOperations_refundOrder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2610,9 +2642,20 @@ export interface components {
             rateBps: number;
             /** Format: int32 */
             perTicketBani: number;
+            /** Format: int32 */
+            perOrderBani?: number;
         };
+        CostDecision: {
+            /** @enum {string} */
+            responsibility: "organizer" | "spottr";
+            /** Format: int64 */
+            costBani?: number;
+            evidence: string;
+        } & components["schemas"]["RefundDecision"];
         CreateCheckoutSessionPayload: {
             outing?: components["schemas"]["OutingPurchase"];
+            /** Format: int64 */
+            expectedPlatformFeeBani?: number;
             /** Format: int64 */
             expectedTotalBani?: number;
             email: string;
@@ -2800,6 +2843,10 @@ export interface components {
             /** Format: int64 */
             alreadyRefundedBani?: number;
             /** Format: int64 */
+            expressOrders?: number;
+            /** Format: int64 */
+            settledFees?: number;
+            /** Format: int64 */
             succeededRefunds?: number;
             /** Format: int64 */
             pendingRefunds?: number;
@@ -2846,6 +2893,8 @@ export interface components {
             commissionRateBps?: number;
             /** Format: int32 */
             commissionPerTicketBani?: number;
+            /** Format: int32 */
+            commissionPerOrderBani?: number;
             id: string;
             organizerId: string;
             title: string;
@@ -3322,6 +3371,10 @@ export interface components {
              * Format: int64
              * @description Gross customer charges in bani including the ticket fee and subsequently refunded orders.
              */
+            ticketValueBani?: number;
+            /** Format: int64 */
+            returnedFeeBani?: number;
+            /** Format: int64 */
             grossCollectedBani?: number;
             /**
              * Format: int64
@@ -3342,6 +3395,7 @@ export interface components {
             refundsNeedingAttention: number;
         };
         OrganizerProfile: {
+            stripeReconnectRequired?: boolean;
             id: string;
             userId: string;
             companyName: string;
@@ -3812,7 +3866,7 @@ export interface components {
             /** @enum {string} */
             stripeRefundStatus: "none" | "pending" | "partial" | "succeeded" | "failed" | "requires_action";
             /** @enum {string} */
-            refundOrigin: "event_cancellation" | "stripe_dashboard";
+            refundOrigin: "event_cancellation" | "stripe_dashboard" | "studio";
             /** @enum {string} */
             operationStatus: "pending" | "processing" | "stripe_pending" | "succeeded" | "failed" | "needs_review";
             errorMessage?: string;
@@ -3823,6 +3877,41 @@ export interface components {
             purchasedAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        RefundDecision: {
+            revision: string;
+            reason: string;
+            confirmed: boolean;
+        };
+        RefundQuote: {
+            paymentReference?: string;
+            resume?: boolean;
+            orderId: string;
+            eventTitle: string;
+            /** Format: int64 */
+            tickets: number;
+            eligible: boolean;
+            /** Format: int64 */
+            grossBani: number;
+            /** Format: int64 */
+            feeBani: number;
+            /** Format: int64 */
+            customerReturnedBani: number;
+            /** Format: int64 */
+            costBani?: number;
+            /** Format: int64 */
+            targetBani?: number;
+            /** Format: int64 */
+            returnedBani?: number;
+            /** Format: int64 */
+            shortfallBani: number;
+            responsibility: string;
+            source: string;
+            reason: string;
+            customerStatus: string;
+            feeStatus: string;
+            revision: string;
+            history: string[];
         };
         RefundReconciliationResponse: {
             requiresAttention: boolean;
@@ -3904,10 +3993,16 @@ export interface components {
             eventId?: string;
         };
         SetOrganizerCommissionPayload: {
+            /** @enum {string} */
+            basis: "per_order" | "per_ticket" | "inherit";
             override: components["schemas"]["CommissionTerms"] | null;
             /** Format: int64 */
             revision: number;
         };
+        SetStandardCommissionPayload: {
+            /** @enum {string} */
+            basis: "per_order" | "per_ticket";
+        } & components["schemas"]["CommissionStandard"];
         SharedGroupEvent: {
             id: string;
             title: string;
@@ -4657,7 +4752,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CommissionStandard"];
+                "application/json": components["schemas"]["SetStandardCommissionPayload"];
             };
         };
         responses: {
@@ -4946,6 +5041,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundReconciliationResponse"];
+                };
+            };
+        };
+    };
+    AdminOperations_reviewCost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundQuote"];
+                };
+            };
+        };
+    };
+    AdminOperations_confirmCost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostDecision"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundQuote"];
                 };
             };
         };
@@ -5729,6 +5872,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformCommissionInvoiceResponse"][];
+                };
+            };
+        };
+    };
+    DashboardOperations_previewRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundQuote"];
+                };
+            };
+        };
+    };
+    DashboardOperations_refundOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundDecision"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundQuote"];
                 };
             };
         };

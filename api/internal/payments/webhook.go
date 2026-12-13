@@ -55,6 +55,38 @@ func (h *WebhookHandler) HandleStripeWebhook(w http.ResponseWriter, r *http.Requ
 	}
 
 	switch string(event.Type) {
+	case "application_fee.refunded", "application_fee.refund.updated":
+		if event.Account != "" || event.Data == nil || h.checkout == nil {
+			http.Error(w, "Invalid platform fee", 400)
+			return
+		}
+		var fee stripe.ApplicationFee
+		if event.Type == "application_fee.refunded" {
+			if json.Unmarshal(event.Data.Raw, &fee) != nil {
+				http.Error(w, "Invalid fee", 400)
+				return
+			}
+		} else {
+			var refund stripe.FeeRefund
+			if json.Unmarshal(event.Data.Raw, &refund) != nil || refund.Fee == nil {
+				http.Error(w, "Invalid fee refund", 400)
+				return
+			}
+			current, e := h.checkout.client.V1ApplicationFees.Retrieve(r.Context(), refund.Fee.ID, nil)
+			if e != nil {
+				http.Error(w, "Fee unavailable", 502)
+				return
+			}
+			fee = *current
+		}
+		if fee.Account == nil || fee.Charge == nil || fee.Livemode != event.Livemode {
+			http.Error(w, "Invalid fee context", 400)
+			return
+		}
+		if err := h.checkout.refreshFeeEvent(r.Context(), fee); err != nil {
+			http.Error(w, "Reconciliation pending", 500)
+			return
+		}
 	case "payment_intent.succeeded", "payment_intent.canceled", "payment_intent.processing", "payment_intent.requires_action", "payment_intent.payment_failed":
 		var intent stripe.PaymentIntent
 		if event.Data == nil || json.Unmarshal(event.Data.Raw, &intent) != nil {

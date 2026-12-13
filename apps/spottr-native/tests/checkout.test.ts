@@ -34,10 +34,10 @@ test('direct checkout links cannot turn free or externally sold tickets into pai
 });
 test('same prices as web: per-ticket discount rounding, service fees and organizer-covered fees', () => {
   const value = event();
-  assert.equal(checkoutTotals(value, { [id(3)]: 2 }).total, 108);
+  assert.equal(checkoutTotals(value, { [id(3)]: 2 }).total, 107);
   const discounted = checkoutTotals(value, { [id(3)]: 2 }, 15);
   assert.equal(discounted.subtotal, 100); assert.equal(discounted.discount, 14);
-  assert.equal(discounted.fee, 7.3); assert.equal(discounted.total, 93.3);
+  assert.equal(discounted.fee, 6.23); assert.equal(discounted.total, 92.23);
   value.organizerAbsorbsServiceFee = true;
   assert.equal(checkoutTotals(value, { [id(3)]: 2 }, 15).total, 86);
   assert.equal(checkoutTotals(value, { [id(3)]: 1 }, 100).total, 1);

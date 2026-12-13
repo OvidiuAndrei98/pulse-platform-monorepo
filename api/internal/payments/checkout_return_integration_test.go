@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/common"
@@ -47,6 +46,9 @@ func TestCreateCheckoutPreservesReturnClientAndReservationOnRetry(t *testing.T) 
 			h := &CheckoutHandler{queries: db.New(pool), db: pool, appURL: "https://app.example.test", configured: true, expectedLiveModeKnown: true}
 			var creates, retrievals atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if mockExpressAccount(w, r) {
+					return
+				}
 				if r.Method == http.MethodGet && r.URL.Path == "/v1/checkout/sessions/"+sessionID {
 					retrievals.Add(1)
 					if r.Header.Get("Stripe-Account") == "" {
@@ -69,23 +71,23 @@ func TestCreateCheckoutPreservesReturnClientAndReservationOnRetry(t *testing.T) 
 				if got, want := r.Form.Get("cancel_url"), h.checkoutCancelURL(clientName, eventID, origin); got != want {
 					t.Errorf("cancel URL: got %q want %q", got, want)
 				}
-				if got := r.Form.Get("payment_intent_data[application_fee_amount]"); got != "400" {
-					t.Errorf("Stripe commission: got %q want 400", got)
+				if got := r.Form.Get("payment_intent_data[application_fee_amount]"); got != "425" {
+					t.Errorf("Stripe commission: got %q want 425", got)
 				}
-				if got := r.Form.Get("line_items[1][price_data][unit_amount]"); got != "400" {
-					t.Errorf("buyer ticketing fee: got %q want 400", got)
+				if got := r.Form.Get("line_items[1][price_data][unit_amount]"); got != "425" {
+					t.Errorf("buyer ticketing fee: got %q want 425", got)
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(map[string]any{"id": sessionID, "url": "https://checkout.stripe.com/test", "livemode": false})
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": sessionID, "url": "https://checkout.stripe.com/test", "livemode": false, "currency": "ron", "amount_total": 5425, "client_reference_id": r.Form.Get("client_reference_id")})
 			}))
 			defer server.Close()
 			h.client = stripe.NewClient("sk_test_fixture", stripe.WithBackends(stripe.NewBackendsWithConfig(&stripe.BackendConfig{URL: stripe.String(server.URL), HTTPClient: server.Client(), MaxNetworkRetries: stripe.Int64(0)})))
-			expectedTotal := int64(5400)
+			expectedTotal := int64(5425)
 			body, err := json.Marshal(CreateCheckoutRequest{
 				Email: f.buyerEmail, Client: clientName, ReturnOrigin: origin,
-				ExpectedTotalBani: &expectedTotal,
-				Items:             []CheckoutItemRequest{{TicketTypeID: common.UUIDToString(f.paidTicketID), Quantity: 1}},
-				BillingDetails:    BillingDetailsRequest{Type: "individual", Name: "Buyer", Address: "Address", City: "City", County: "County", Country: "RO"},
+				ExpectedPlatformFeeBani: stripe.Int64(425), ExpectedTotalBani: &expectedTotal,
+				Items:          []CheckoutItemRequest{{TicketTypeID: common.UUIDToString(f.paidTicketID), Quantity: 1}},
+				BillingDetails: BillingDetailsRequest{Type: "individual", Name: "Buyer", Address: "Address", City: "City", County: "County", Country: "RO"},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -129,7 +131,7 @@ func TestCreateCheckoutPreservesReturnClientAndReservationOnRetry(t *testing.T) 
 	}
 }
 
-func TestPreviousCheckoutWithoutQuoteOnlyProceedsWhenOrganizerAbsorbsFee(t *testing.T) {
+func TestPreviousCheckoutWithoutQuoteRequiresReconfirmation(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		nativeSheet   bool
@@ -138,9 +140,9 @@ func TestPreviousCheckoutWithoutQuoteOnlyProceedsWhenOrganizerAbsorbsFee(t *test
 		wantPurchases int
 	}{
 		{"web/buyer pays fee", false, false, http.StatusConflict, 0},
-		{"web/organizer absorbs fee", false, true, http.StatusCreated, 1},
+		{"web/organizer absorbs fee", false, true, http.StatusConflict, 0},
 		{"native/buyer pays fee", true, false, http.StatusConflict, 0},
-		{"native/organizer absorbs fee", true, true, http.StatusCreated, 1},
+		{"native/organizer absorbs fee", true, true, http.StatusConflict, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			pool := paymentSecurityTestPool(t)
@@ -160,34 +162,10 @@ func TestPreviousCheckoutWithoutQuoteOnlyProceedsWhenOrganizerAbsorbsFee(t *test
 			}
 			t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM checkout_requests WHERE request_key=$1`, key) })
 			var creates atomic.Int32
-			sessionID := "cs_test_" + suffix
-			intentID := "pi_" + suffix
-			clientSecret := intentID + "_secret_previous"
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				creates.Add(1)
-				if err := r.ParseForm(); err != nil || r.Method != http.MethodPost || r.Header.Get("Stripe-Account") != accountID {
-					t.Errorf("unexpected Stripe request: %s %s %v", r.Method, r.URL.Path, err)
-				}
-				w.Header().Set("Content-Type", "application/json")
-				if test.nativeSheet {
-					if r.URL.Path != "/v1/payment_intents" || r.Form.Get("amount") != "5000" || r.Form.Get("application_fee_amount") != "400" {
-						t.Error("native Stripe amount or fee changed")
-					}
-					_ = json.NewEncoder(w).Encode(stripe.PaymentIntent{
-						ID: intentID, Amount: 5000, ApplicationFeeAmount: 400, Currency: stripe.CurrencyRON,
-						CaptureMethod: stripe.PaymentIntentCaptureMethodAutomatic, Status: stripe.PaymentIntentStatusRequiresPaymentMethod,
-						ClientSecret: clientSecret, Metadata: map[string]string{
-							"spottr_order_id": r.Form.Get("metadata[spottr_order_id]"),
-							"spottr_event_id": r.Form.Get("metadata[spottr_event_id]"),
-							"spottr_client":   r.Form.Get("metadata[spottr_client]"),
-						},
-					})
-					return
-				}
-				if r.URL.Path != "/v1/checkout/sessions" || r.Form.Get("line_items[0][price_data][unit_amount]") != "5000" || r.Form.Get("line_items[1][price_data][unit_amount]") != "" {
-					t.Error("charged a price the previous client never confirmed")
-				}
-				_ = json.NewEncoder(w).Encode(map[string]any{"id": sessionID, "url": "https://checkout.stripe.com/test"})
+				t.Error("unquoted checkout contacted Stripe")
+				w.WriteHeader(400)
 			}))
 			defer server.Close()
 			h := &CheckoutHandler{queries: db.New(pool), db: pool, configured: true, appURL: "https://app.example.test", expectedLiveModeKnown: true, publishableKey: "pk_test_previous"}
@@ -209,36 +187,8 @@ func TestPreviousCheckoutWithoutQuoteOnlyProceedsWhenOrganizerAbsorbsFee(t *test
 			if w.Code != test.wantStatus {
 				t.Fatalf("previous checkout returned %d, want %d: %s", w.Code, test.wantStatus, w.Body.String())
 			}
-			switch {
-			case !test.absorbsFee:
-				if !strings.Contains(w.Body.String(), "CHECKOUT_PRICE_CHANGED") {
-					t.Fatalf("price rejection missing from response: %s", w.Body.String())
-				}
-			case test.nativeSheet:
-				var response struct {
-					Mode            string `json:"mode"`
-					OrderID         string `json:"orderId"`
-					PaymentIntentID string `json:"paymentIntentId"`
-					ClientSecret    string `json:"paymentIntentClientSecret"`
-					AccountID       string `json:"stripeAccountId"`
-					PublishableKey  string `json:"publishableKey"`
-					ExpiresAt       string `json:"expiresAt"`
-				}
-				if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Mode != "payment_sheet" || response.OrderID == "" || response.PaymentIntentID != intentID || response.ClientSecret != clientSecret || response.AccountID != accountID || response.PublishableKey != "pk_test_previous" {
-					t.Fatal("previous native client could not read PaymentSheet response")
-				}
-				if _, err := time.Parse(time.RFC3339, response.ExpiresAt); err != nil {
-					t.Fatal("previous native client could not read reservation expiry")
-				}
-			default:
-				var response struct {
-					CheckoutURL string `json:"checkoutUrl"`
-					OrderID     string `json:"orderId"`
-					SessionID   string `json:"sessionId"`
-				}
-				if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.CheckoutURL == "" || response.OrderID == "" || response.SessionID != sessionID {
-					t.Fatalf("previous client could not read checkout response: %+v %v", response, err)
-				}
+			if !strings.Contains(w.Body.String(), "CHECKOUT_PRICE_CHANGED") {
+				t.Fatal("missing price rejection")
 			}
 			var orders, reserved int
 			if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM orders WHERE event_id=$1), tickets_sold FROM ticket_types WHERE id=$2`, f.eventID, f.paidTicketID).Scan(&orders, &reserved); err != nil {
@@ -266,8 +216,8 @@ func TestCheckoutReplayChecksStripeEvenWithFreshLegacyResponse(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DELETE FROM checkout_requests WHERE id=$1", requestID) })
 	requestCtx := context.WithValue(ctx, checkoutRequestContextKey{}, requestID)
-	expectedTotal := int64(5400)
-	requestCtx = context.WithValue(requestCtx, expectedCheckoutTotalKey{}, &expectedTotal)
+	expectedTotal := int64(5425)
+	requestCtx = testQuote(t, h, requestCtx, f, &expectedTotal, 425)
 	order, _, _, _, account, _, err := h.reserveOrder(requestCtx, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Buyer", Address: "Address", City: "City", County: "County", Country: "RO"})
 	if err != nil {
 		t.Fatal(err)

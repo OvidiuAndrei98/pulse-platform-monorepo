@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, View, useWindowDimensions } from "react-native";
-import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { stripeAccess, studioCopy } from "@packages/app-core/dashboard/financialStudio";
 import { fin } from "./FinancialUi";
 import {
   BookOpenText,
@@ -54,10 +54,7 @@ export function Finance({onDocuments}: {onDocuments?: (collection?: "buyer" | "c
       (row) => row.ticketsSold > 0 || row.platformFeeBani > 0,
     ),
     pages = Math.max(1, Math.ceil(rows.length / 10));
-  const stripeReady =
-    stripe.data?.verificationStatus === "approved" &&
-    stripe.data.stripeChargesEnabled &&
-    stripe.data.stripePayoutsEnabled;
+  const canOpenStripe = stripeAccess(stripe.data) !== "setup";
   useEffect(() => setPage((value) => Math.min(value, pages)), [pages]);
   const invoiceFee =
     (sales.data ?? []).reduce(
@@ -76,7 +73,7 @@ export function Finance({onDocuments}: {onDocuments?: (collection?: "buyer" | "c
   return (
     <View style={{ gap: 20 }} testID="dashboard-finance">
       {onDocuments && <SmallButton title={copy("studioFlow.docs.title")} icon={Search} onPress={() => onDocuments()} />}
-      {(width >= 1024 || stripeReady) && (
+      {(width >= 1024 || canOpenStripe) && (
         <View
           style={{
             flexDirection: width >= 640 ? "row" : "column",
@@ -91,7 +88,7 @@ export function Finance({onDocuments}: {onDocuments?: (collection?: "buyer" | "c
               <Text style={fin.muted}>{labels.finance}</Text>
             </View>
           )}
-          {stripeReady && (
+          {canOpenStripe && (
             <SmallButton
               title={labels.stripe}
               icon={ExternalLink}

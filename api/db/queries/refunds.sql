@@ -102,12 +102,14 @@ SELECT request.*,
        event.start_time,
        users.email AS organizer_email,
        profile.company_name,
-       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS order_count,
-       (SELECT COALESCE(SUM(items.quantity), 0)::BIGINT FROM order_items items JOIN orders ON orders.id = items.order_id WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS ticket_count,
-       (SELECT COALESCE(SUM((orders.total_amount::BIGINT * 100) + orders.customer_ticketing_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS customer_total_bani,
-       (SELECT COALESCE(SUM(orders.platform_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND orders.stripe_livemode IS TRUE) AS platform_fee_bani,
-       (SELECT COALESCE(SUM(orders.stripe_amount_refunded_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.stripe_livemode IS TRUE) AS already_refunded_bani,
-       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status = 'refunded' AND orders.stripe_livemode IS TRUE) AS succeeded_refunds,
+       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS order_count,
+       (SELECT COALESCE(SUM(items.quantity), 0)::BIGINT FROM order_items items JOIN orders ON orders.id = items.order_id WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS ticket_count,
+       (SELECT COALESCE(SUM((orders.total_amount::BIGINT * 100) + orders.customer_ticketing_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS customer_total_bani,
+       (SELECT COALESCE(SUM(orders.platform_fee_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status IN ('completed', 'refunded') AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS platform_fee_bani,
+       (SELECT COALESCE(SUM(orders.stripe_amount_refunded_bani), 0)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS already_refunded_bani,
+       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id=request.event_id AND orders.status IN ('completed','refunded') AND orders.stripe_livemode=sqlc.arg(is_live)::boolean AND orders.processing_model='express_v1') AS express_orders,
+       (SELECT COUNT(*)::BIGINT FROM order_refund_operations operation JOIN orders o ON o.id=operation.order_id WHERE o.event_id=request.event_id AND o.stripe_livemode=sqlc.arg(is_live)::boolean AND operation.fee_policy='actual' AND operation.status='succeeded') AS settled_fees,
+       (SELECT COUNT(*)::BIGINT FROM orders WHERE orders.event_id = request.event_id AND orders.status = 'refunded' AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))) AS succeeded_refunds,
        (SELECT COUNT(*)::BIGINT FROM order_refund_operations operation WHERE operation.cancellation_request_id = request.id AND operation.status IN ('pending', 'processing', 'stripe_pending')) AS pending_refunds,
        (SELECT COUNT(*)::BIGINT FROM order_refund_operations operation WHERE operation.cancellation_request_id = request.id AND operation.status IN ('failed', 'needs_review')) AS failed_refunds
 FROM event_cancellation_requests request
@@ -124,6 +126,9 @@ WITH reviewed AS (
         reviewed_by = sqlc.arg(reviewed_by), reviewed_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
     WHERE event_cancellation_requests.id = sqlc.arg(id) AND event_cancellation_requests.status = 'pending'
+      AND NOT EXISTS (SELECT 1 FROM orders other WHERE other.event_id=event_cancellation_requests.event_id
+        AND other.status='completed' AND other.total_amount>0 AND other.stripe_livemode IS DISTINCT FROM sqlc.arg(is_live)::boolean
+        )
     RETURNING *
 ), fees_held AS (
     UPDATE orders
@@ -131,8 +136,8 @@ WITH reviewed AS (
     FROM reviewed
     WHERE orders.event_id = reviewed.event_id
       AND orders.status = 'completed'
-      AND orders.stripe_livemode IS TRUE
-      AND reviewed.fee_policy = 'refund'
+      AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))
+      AND (reviewed.fee_policy = 'refund' OR orders.processing_model='express_v1')
     RETURNING orders.id
 ), free_bookings_cancelled AS (
     UPDATE orders
@@ -150,18 +155,24 @@ WITH reviewed AS (
       AND orders.stripe_checkout_session_id IS NULL
     RETURNING orders.id
 ), jobs AS (
-    INSERT INTO order_refund_operations (order_id, cancellation_request_id, source, fee_policy, refund_amount_bani)
-    SELECT orders.id, reviewed.id, 'event_cancellation', reviewed.fee_policy,
+    INSERT INTO order_refund_operations (order_id, cancellation_request_id, source, fee_policy, actor_id, reason, responsibility, refund_amount_bani)
+    SELECT orders.id, reviewed.id, 'event_cancellation', CASE WHEN orders.processing_model='express_v1' THEN 'actual' ELSE reviewed.fee_policy END,
+           reviewed.reviewed_by, reviewed.reason, 'organizer',
            (orders.total_amount::BIGINT * 100) + orders.customer_ticketing_fee_bani
     FROM reviewed
     JOIN orders ON orders.event_id = reviewed.event_id
-    WHERE orders.status = 'completed'
-      AND orders.stripe_livemode IS TRUE
+    WHERE (orders.status = 'completed' OR (orders.status='refunded' AND orders.processing_model='express_v1'))
+      AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))
     ON CONFLICT (order_id) DO UPDATE SET
         cancellation_request_id = EXCLUDED.cancellation_request_id,
-        source = EXCLUDED.source,
+        source = CASE WHEN EXCLUDED.fee_policy='actual' THEN order_refund_operations.source ELSE EXCLUDED.source END,
         fee_policy = EXCLUDED.fee_policy,
-        status = CASE WHEN order_refund_operations.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
+        attempt_count=CASE WHEN order_refund_operations.status='needs_review' THEN 0 ELSE order_refund_operations.attempt_count END,
+        decision_revision=order_refund_operations.decision_revision+CASE WHEN order_refund_operations.fee_state='customer_failed' THEN 1 ELSE 0 END,
+        requested_bani=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN NULL ELSE order_refund_operations.requested_bani END,
+        stripe_refund_id=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN NULL ELSE order_refund_operations.stripe_refund_id END,
+        fee_state=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN 'waiting_customer' ELSE order_refund_operations.fee_state END,
+        status = CASE WHEN EXCLUDED.fee_policy='actual' AND order_refund_operations.status IN ('processing','stripe_pending') THEN order_refund_operations.status WHEN order_refund_operations.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
         next_attempt_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
     RETURNING order_id
@@ -190,7 +201,7 @@ RETURNING (SELECT id FROM reviewed) AS request_id;
 WITH claimable AS (
     SELECT id
     FROM order_refund_operations
-    WHERE attempt_count < 10
+    WHERE EXISTS (SELECT 1 FROM orders ord WHERE ord.id=order_refund_operations.order_id AND ord.stripe_livemode=sqlc.arg(is_live)::boolean) AND (attempt_count < 10 OR (fee_policy='actual' AND status='processing'))
       AND ((status IN ('pending', 'failed') AND next_attempt_at <= CURRENT_TIMESTAMP)
         OR (status = 'processing' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes')
         OR (status = 'stripe_pending' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes'))
@@ -215,7 +226,7 @@ SELECT operation.*,
        orders.platform_fee_bani,
        orders.platform_fee_status,
        orders.stripe_amount_refunded_bani,
-       orders.status AS order_status
+       orders.processing_model, orders.status AS order_status
 FROM order_refund_operations operation
 JOIN orders ON orders.id = operation.order_id
 WHERE operation.id = $1;
@@ -247,9 +258,12 @@ WHERE sqlc.arg(needs_review)::BOOLEAN
 WITH retried AS (
     UPDATE order_refund_operations
     SET status = 'pending', attempt_count = 0, next_attempt_at = CURRENT_TIMESTAMP,
+        decision_revision=decision_revision+CASE WHEN fee_state='customer_failed' THEN 1 ELSE 0 END,
+        requested_bani=CASE WHEN fee_state='customer_failed' THEN NULL ELSE requested_bani END, stripe_refund_id=CASE WHEN fee_state='customer_failed' THEN NULL ELSE stripe_refund_id END,
+        fee_state=CASE WHEN fee_state='customer_failed' THEN 'waiting_customer' ELSE fee_state END,
         error_message = NULL, updated_at = CURRENT_TIMESTAMP
     WHERE cancellation_request_id = sqlc.arg(id)
-      AND status IN ('failed', 'needs_review')
+      AND status IN ('failed', 'needs_review') AND (fee_policy <> 'actual' OR status='failed' OR fee_state IN ('customer_failed','waiting_customer'))
     RETURNING cancellation_request_id
 )
 UPDATE event_cancellation_requests

@@ -1,3 +1,5 @@
+import { stripeAccess } from "@packages/app-core/dashboard/financialStudio";
+import { OrderRefund } from "./OrderRefund";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -6,7 +8,7 @@ import {
 } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
-import { studioRevenue } from "@packages/app-core/studio/finance";
+import { validOrderId, studioRevenue } from "@packages/app-core/studio/finance";
 import { documentAmount, filterFinance, financeFilters, reviewState, type Collection } from "@packages/app-core/studio/documents";
 import { studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { accountApi, useAuth } from "../auth/AuthProvider";
@@ -54,6 +56,7 @@ function Breakdown({ rows, compact }: { rows: Sales[]; compact?: boolean }) {
     Math.max(0, Math.min(1, totals.beforeProcessorBani / totals.grossCollectedBani)) : undefined;
   const lines = [
     { key: "gross", value: totals.grossCollectedBani },
+    { key:"ticketValue",value:totals.ticketValueBani }, {key:"feeReturned",value:totals.returnedFeeBani},
     { key: "fee", value: totals.platformFeeBani == null ? null : totals.platformFeeBani - historic },
     ...(historic > 0 ? [{ key: "historic", value: historic }] : []),
     { key: "returned", value: totals.refundedBani },
@@ -73,9 +76,9 @@ function Breakdown({ rows, compact }: { rows: Sales[]; compact?: boolean }) {
     </View>}
     {lines.map(({ key, value }) => <View key={key} style={[s.line, { gap: 8, justifyContent: "space-between" }]}>
       <Text style={s.label}>{key === "historic" ? copy("finance.invoiceServiceFee") : t("ledger." + key)}</Text>
-      <Text style={s.name}>{value && key !== "gross" ? "−" : ""}{money(value)}</Text>
+      <Text style={s.name}>{value && ["fee","returned","historic"].includes(key) ? "−" : ""}{money(value)}</Text>
     </View>)}
-    <Text style={s.label}>{t("ledger.processor")}  {money(totals.processorFeeBani)}   ·   {t("ledger.estimated")}  {money(totals.estimatedPayoutBani)}</Text>
+    <Text style={s.label}>{t("ledger.estimated")}</Text>
   </LinearGradient>;
 }
 
@@ -95,7 +98,7 @@ function FinanceWorkspace({ account, events, eventId, initialPage, active = true
   const sales = useDashboardQuery<Sales[] | null>("/dashboard/finance", active);
   const refunds = useDashboardQuery<Refund[] | null>("/dashboard/finance/refunds-attention", active);
   const stripe = useDashboardQuery<OrganizerProfile>("/dashboard/stripe/status", active && !page);
-  const ready = stripe.data?.isVerified && stripe.data.verificationStatus === "approved" && stripe.data.stripeChargesEnabled && stripe.data.stripePayoutsEnabled;
+  const access = stripeAccess(stripe.data);
   const date = (value: string) => new Date(value).toLocaleDateString(language === "ro" ? "ro-RO" : "en-GB",
     { year: "numeric", day: "numeric", month: "short", timeZone: DISCOVERY_TIME_ZONE });
   const salesRows = (sales.isError ? [] : sales.data ?? []).filter(row => (!eventId || row.eventId === eventId) &&
@@ -131,7 +134,7 @@ function FinanceWorkspace({ account, events, eventId, initialPage, active = true
     else navigate();
   });
   const goStripe = () => {
-    if (!ready) return onStripe();
+    if (access === "setup") return onStripe();
     void action.run(() => accountApi<{ url: string }>("/dashboard/stripe/login-link", { method: "POST" }),
       undefined, result => void link.open(result.url));
   };
@@ -176,7 +179,7 @@ function FinanceWorkspace({ account, events, eventId, initialPage, active = true
       {row("refunds", RotateCcw, t("ledger.refunds"), refunds.isError || refunds.isPending ? "—" :
         t("ledger.check", { count: refundRows.length }), () => navigate("refunds"), "#FFC384")}
       {row("commission", ReceiptText, t("docs.commission"), t("ledger.monthly"), () => onDocuments("commission"))}
-      {row("stripe", Wallet, t("ledger.stripe"), ready ? t("ledger.connected") : "", onStripe, c.green)}
+      {row("stripe", Wallet, t("ledger.stripe"), access === "ready" ? t("ledger.connected") : "", onStripe, c.green)}
     </View>
     {refunds.isError && <Text style={s.muted}>{copy("refundAttention.loadFailed")}</Text>}
     {link.error && <Text style={s.muted}>{copy("dashboard.stripeDashboardFailed")}</Text>}
@@ -185,7 +188,7 @@ function FinanceWorkspace({ account, events, eventId, initialPage, active = true
     <Text style={[s.section, { marginTop: currentRefund ? 58 : desktop ? 51 : wide ? 40 : 48, marginBottom: currentRefund ? 24 : desktop ? 40 : 30 }]}>
       {t(currentRefund ? "ledger.issues" : "ledger.sales")}
     </Text>
-    {filtered && !count(values) && <Text style={s.muted}>{t("ledger.noMatches")}</Text>}
+    {currentRefund && validOrderId(query.trim()) ? <OrderRefund key={query.trim()} id={query.trim().toLowerCase()}/> : filtered && !count(values) && <Text style={s.muted}>{t("ledger.noMatches")}</Text>}
     {!filtered && !count(values) && <Text style={s.muted}>{copy(currentRefund ? "refundAttention.empty" : "finance.noSales")}</Text>}
     {currentRefund ? <>
       {activeRefunds.map(item => {
@@ -206,6 +209,7 @@ function FinanceWorkspace({ account, events, eventId, initialPage, active = true
             </View>
           </Pressable>
           {selected && <View style={[s.box, { padding: 16, gap: 12 }]}>
+            <OrderRefund id={item.orderId}/>
             <Text style={s.name}>{item.orderId}</Text>
             <Text style={s.muted}>{copy("refundAttention.status." + item.stripeRefundStatus)} · {copy("refundAttention.updatedAt", { date: date(item.updatedAt) })}</Text>
             <Text style={s.label}>{copy("refundAttention.refunded")} · {money(item.refundedAmountBani)}</Text>
@@ -280,7 +284,7 @@ function FinanceWorkspace({ account, events, eventId, initialPage, active = true
           {action.feedback}
           {!!message && <Text accessibilityLiveRegion="polite" style={s.label}>{message}</Text>}
           {page ? button("flow-finance-back", t("docs.finance"), ChevronLeft, () => navigate()) :
-            button("flow-open-stripe", t(ready ? "ledger.external" : "ledger.settings"), ExternalLink, goStripe, true)}
+            button("flow-open-stripe", t(access !== "setup" ? "ledger.external" : "ledger.settings"), ExternalLink, goStripe, true)}
         </View>
       </View>
       {wide && dock}

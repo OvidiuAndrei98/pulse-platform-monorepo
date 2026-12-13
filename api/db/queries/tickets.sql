@@ -124,6 +124,8 @@ SELECT
     e.id AS event_id,
     e.title AS event_title,
     e.start_time,
+    coalesce(sum(o.total_amount::bigint * 100) FILTER (WHERE o.status IN ('completed','refunded')),0)::bigint AS ticket_value_bani,
+    coalesce(sum(o.platform_fee_refunded_bani) FILTER (WHERE o.status IN ('completed','refunded')),0)::bigint AS returned_fee_bani,
     coalesce(sum(o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani)
         FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS gross_collected_bani,
     coalesce(sum(o.stripe_amount_refunded_bani) FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS refunded_bani,
@@ -142,7 +144,7 @@ SELECT
         JOIN orders o ON o.id = t.order_id
         WHERE o.event_id = e.id AND o.status = 'completed'
     ), 0)::bigint AS tickets_sold,
-    count(*) FILTER (WHERE o.stripe_refund_needs_attention)::bigint AS refunds_needing_attention
+    count(*) FILTER (WHERE o.stripe_refund_needs_attention OR o.platform_fee_status IN ('needs_review','refund_pending'))::bigint AS refunds_needing_attention
 FROM events e
 LEFT JOIN orders o ON o.event_id=e.id
 WHERE e.organizer_id = $1
@@ -413,7 +415,7 @@ JOIN events e ON tt.event_id = e.id
 JOIN orders o ON o.id = t.order_id
 WHERE t.validation_hash = $1 AND o.status = 'completed'
   AND e.status IN ('published','scheduled','completed') AND o.stripe_refund_status='none'
-  AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention;
+  AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention FOR SHARE OF o;
 
 -- name: ValidateTicketOnce :one
 WITH validation_context AS MATERIALIZED (
@@ -443,7 +445,7 @@ FROM tickets t
 JOIN ticket_types tt ON tt.id = t.ticket_type_id
 JOIN orders o ON o.id = t.order_id
 WHERE tt.event_id = $1
-  AND o.status = 'completed'
+  AND o.status = 'completed' AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
   AND t.is_validated = FALSE
 ORDER BY t.created_at ASC;
 

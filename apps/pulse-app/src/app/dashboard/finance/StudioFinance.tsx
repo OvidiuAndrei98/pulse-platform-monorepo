@@ -1,12 +1,14 @@
 "use client";
 
+import type { StripeAccess } from "@packages/app-core/dashboard/financialStudio";
+import { OrderRefund } from "./OrderRefund";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   CalendarDays, ChevronLeft, ChevronRight, Clock3, ExternalLink, LineChart, ReceiptText, RotateCcw, Search, Wallet, type LucideIcon,
 } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
-import { studioRevenue } from "@packages/app-core/studio/finance";
+import { validOrderId, studioRevenue } from "@packages/app-core/studio/finance";
 import { documentAmount, filterFinance, financeFilters, reviewState } from "@packages/app-core/studio/documents";
 import { studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
@@ -27,7 +29,7 @@ type Props = {
   refreshSales(): void;
   refreshRefunds(): void;
   stripe: React.ReactNode;
-  stripeReady: boolean;
+  stripeAccess: StripeAccess;
   stripeBusy: boolean;
   stripeError: string;
   openStripe(): void;
@@ -51,10 +53,12 @@ function Money({ rows, compact }: { rows: Sale[]; compact?: boolean }) {
     <h2>{amount(totals.beforeProcessorBani).replace(" RON", "")} {totals.beforeProcessorBani !== null && <small>RON</small>}</h2>
     {!compact && bar !== undefined && <div className={s.bar}><span style={{ width: bar * 100 + "%" }} /></div>}
     {line(t("studioFlow.ledger.gross"), totals.grossCollectedBani, false)}
+    {line(t("studioFlow.ledger.ticketValue"),totals.ticketValueBani,false)}
+    {line(t("studioFlow.ledger.feeReturned"),totals.returnedFeeBani,false)}
     {line(t("studioFlow.ledger.fee"), totals.platformFeeBani == null ? null : totals.platformFeeBani - historic)}
     {historic > 0 && line(t("finance.invoiceServiceFee"), historic)}
     {line(t("studioFlow.ledger.returned"), totals.refundedBani)}
-    <p>{t("studioFlow.ledger.processor")} {amount(totals.processorFeeBani)} · {t("studioFlow.ledger.estimated")} {amount(totals.estimatedPayoutBani)}</p>
+    <p>{t("studioFlow.ledger.estimated")}</p>
   </section>;
 }
 
@@ -155,19 +159,19 @@ export function StudioFinance(props: Props) {
             t("studioFlow.ledger.check", { count: props.refunds.length }), () => go("refunds"))}
           <StudioDocuments collection="commission" trigger={show => action("commission", ReceiptText, t("studioFlow.docs.commission"),
             t("studioFlow.ledger.monthly"), show)} />
-          {action("stripe", Wallet, t("studioFlow.ledger.stripe"), props.stripeReady ? t("studioFlow.ledger.connected") : "", () => go("stripe"))}
+          {action("stripe", Wallet, t("studioFlow.ledger.stripe"), props.stripeAccess === "ready" ? t("studioFlow.ledger.connected") : "", () => go("stripe"))}
         </div>
         {props.stripeError && <p role="alert">{props.stripeError}</p>}
         <button type="button" className={s.primary} disabled={props.stripeBusy}
-          onClick={() => props.stripeReady ? props.openStripe() : go("stripe")}>
-          <ExternalLink size={19} aria-hidden />{t(props.stripeReady ? "studioFlow.ledger.external" : "studioFlow.ledger.settings")}
+          onClick={() => props.stripeAccess !== "setup" ? props.openStripe() : go("stripe")}>
+          <ExternalLink size={19} aria-hidden />{t(props.stripeAccess !== "setup" ? "studioFlow.ledger.external" : "studioFlow.ledger.settings")}
         </button>
       </> : feedback ?? <>
         <FinanceFilters query={query} values={values} groups={groups} count={total}
           placeholder={t(currentRefund ? "studioFlow.ledger.search" : "studioFlow.filter.search")}
           onSearch={next => change(old => ({ ...old, [page]: { values, query: next } }))}
           onApply={next => change(old => ({ ...old, [page]: { query, values: next } }))} />
-        {!total(values) && term ? <p role="status">{t("studioFlow.ledger.noMatches")}</p> :
+        {currentRefund && validOrderId(query.trim()) ? <OrderRefund key={query.trim()} id={query.trim().toLowerCase()}/> : !total(values) && term ? <p role="status">{t("studioFlow.ledger.noMatches")}</p> :
           currentRefund ? <div className={s.refunds}>
             <h2>{t("studioFlow.ledger.issues")}</h2>
             {props.refundList(refunds(values), refundRow)}

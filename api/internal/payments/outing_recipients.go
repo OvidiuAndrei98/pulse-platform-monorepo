@@ -203,7 +203,7 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
       ((f.user_id=$4::uuid AND f.friend_id=u.id) OR (f.friend_id=$4::uuid AND f.user_id=u.id))) END)),
    EXISTS(SELECT 1 FROM tickets t JOIN orders o ON o.id=t.order_id WHERE t.user_id=$2::uuid AND o.event_id=$3 AND o.status='completed'
      AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0
-     AND NOT o.stripe_refund_needs_attention AND NOT EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id)
+     AND NOT o.stripe_refund_needs_attention AND NOT EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed')
      AND NOT EXISTS(SELECT 1 FROM outing_ticket_recipients other JOIN ticket_transfers transfer ON transfer.ticket_id=other.ticket_id
        WHERE other.ticket_id=t.id AND other.recipient_id<>t.user_id AND NOT t.offline_credential_exposed AND transfer.status='pending' AND transfer.expires_at>CURRENT_TIMESTAMP)),
    EXISTS(SELECT 1 FROM orders o WHERE o.user_id=$2::uuid AND o.event_id=$3 AND

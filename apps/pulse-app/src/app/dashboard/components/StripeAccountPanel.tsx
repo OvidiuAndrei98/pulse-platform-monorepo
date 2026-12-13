@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { stripeAccess, studioCopy, type StripeAccess } from "@packages/app-core/dashboard/financialStudio";
 import {
   AlertTriangle,
   Building2,
@@ -18,9 +18,9 @@ import { ActionButton as UIActionButton } from "@/components/ui/ActionButton";
 import { ActionLink as UIActionLink } from "@/components/ui/ActionButton";
 
 export function StripeAccountPanel({
-  onReadyChange,
+  onAccessChange,
 }: {
-  onReadyChange(ready: boolean): void;
+  onAccessChange(access: StripeAccess): void;
 }) {
   const { user } = useDataProvider();
   const { t, i18n } = useTranslation();
@@ -117,14 +117,13 @@ export function StripeAccountPanel({
   }, [user]);
 
   const companyReady = profile?.verificationStatus === "approved";
-  const stripeReady = Boolean(
-    profile?.stripeChargesEnabled && profile?.stripePayoutsEnabled,
-  );
-  const agreementCurrent = profile?.organizerAgreementVersion === "2026-10-18";
+  const access = stripeAccess(profile);
+  const stripeReady = access === "ready";
+  const agreementCurrent = profile?.organizerAgreementVersion === "2026-12-13";
 
   useEffect(() => {
-    onReadyChange(companyReady && stripeReady);
-  }, [companyReady, stripeReady, onReadyChange]);
+    onAccessChange(access);
+  }, [access, onAccessChange]);
   return (
     <section data-testid="stripe-account-panel">
       {loading ? (
@@ -199,6 +198,7 @@ export function StripeAccountPanel({
                         ? t("dashboard.paymentsActive")
                         : t("dashboard.connectStripeToSell")}
                 </p>
+                {profile?.stripeReconnectRequired && <p role="status">{t("dashboard.reconnectExpress")}</p>}
                 {!!profile?.stripeAccountId && (
                   <div className="mt-2 text-sm text-muted-foreground">
                     <p>
@@ -249,7 +249,7 @@ export function StripeAccountPanel({
                       />
                     </button>
                   )}
-                  {agreementCurrent && !stripeReady && (
+                  {agreementCurrent && !stripeReady && !profile?.stripeReconnectRequired && (
                     <UIActionButton
                       type="button"
                       onClick={startStripeOnboarding}

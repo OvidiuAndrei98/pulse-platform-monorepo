@@ -110,7 +110,7 @@ const memberAdmissionSQL = `SELECT EXISTS(
     SELECT 1 FROM tickets t JOIN orders o ON o.id=t.order_id JOIN events e ON e.id=o.event_id
     WHERE t.user_id=$1 AND o.event_id=$2 AND o.status='completed'
       AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
-      AND NOT EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id)
+      AND NOT EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed')
       AND NOT EXISTS(SELECT 1 FROM outing_ticket_recipients a JOIN ticket_transfers x ON x.ticket_id=a.ticket_id WHERE a.ticket_id=t.id AND a.recipient_id<>t.user_id AND x.status='pending' AND x.expires_at>CURRENT_TIMESTAMP)
       AND e.status='published' AND e.end_time>CURRENT_TIMESTAMP)`
 

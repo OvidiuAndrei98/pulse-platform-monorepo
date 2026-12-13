@@ -85,21 +85,25 @@ SET stripe_account_id = $2,
     stripe_details_submitted = $5,
     stripe_charge_type = $6,
     updated_at = NOW()
-WHERE user_id = $1
+WHERE user_id = $1 AND stripe_account_id IS NULL AND connect_generation=$7
 RETURNING *;
+
+-- name: GetOrganizerByStripeAccount :one
+SELECT * FROM organizer_profiles WHERE stripe_account_id = $1;
 
 -- name: UpdateOrganizerStripeAccountStatus :one
 UPDATE organizer_profiles
 SET stripe_charges_enabled = $2,
     stripe_payouts_enabled = $3,
     stripe_details_submitted = $4,
-    updated_at = NOW()
-WHERE stripe_account_id = $1
+    updated_at = clock_timestamp()
+WHERE stripe_account_id = $1 AND connect_generation = $5
+  AND updated_at IS NOT DISTINCT FROM $6
 RETURNING *;
 
 -- name: ClearOrganizerStripeAccount :one
 UPDATE organizer_profiles
-SET stripe_account_id = NULL,
+SET stripe_account_id = NULL, connect_generation=gen_random_uuid(),
     stripe_charges_enabled = FALSE,
     stripe_payouts_enabled = FALSE,
     stripe_details_submitted = FALSE,
@@ -107,3 +111,15 @@ SET stripe_account_id = NULL,
     updated_at = NOW()
 WHERE stripe_account_id = $1
 RETURNING *;
+
+-- name: BeginConnectCreation :one
+INSERT INTO connect_creation_attempts(generation, accounts_api_version)
+SELECT connect_generation, 2 FROM organizer_profiles
+WHERE user_id=sqlc.arg(user_id) AND stripe_account_id IS NULL AND connect_generation=sqlc.arg(generation)
+ON CONFLICT(generation) DO UPDATE SET started_at=connect_creation_attempts.started_at
+WHERE connect_creation_attempts.accounts_api_version = 2
+  AND connect_creation_attempts.started_at > now()-interval '23 hours'
+RETURNING generation;
+
+-- name: GetCheckoutOrganizerProfile :one
+SELECT * FROM organizer_profiles WHERE user_id=$1 FOR SHARE;

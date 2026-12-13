@@ -65,7 +65,7 @@ func loadPermanentPlanDetails(ctx context.Context, q queryer, id, actor pgtype.U
 	}
 	rows, err = q.Query(ctx, `SELECT e.id::text,COALESCE(e.banner_url,''),tt.price_ron::float8,
   (tt.bani+CASE WHEN tt.bani=0 OR e.organizer_absorbs_service_fee THEN 0 ELSE
-    (tt.bani*COALESCE(c.rate_bps,s.rate_bps)+9999)/10000+COALESCE(c.per_ticket_bani,s.per_ticket_bani) END)::float8/100
+    (tt.bani*COALESCE(c.rate_bps,s.rate_bps)+9999)/10000+COALESCE(c.per_order_bani,c.per_ticket_bani,s.per_order_bani,s.per_ticket_bani) END)::float8/100
   FROM outing_plan_options option JOIN events e ON e.id=option.event_id CROSS JOIN platform_commission_settings s
   LEFT JOIN effective_organizer_commissions c ON c.organizer_id=e.organizer_id
   LEFT JOIN LATERAL(SELECT price_ron,round(price_ron*100)::bigint bani FROM ticket_types WHERE event_id=e.id AND capacity>tickets_sold AND end_sales>CURRENT_TIMESTAMP ORDER BY (start_sales<=CURRENT_TIMESTAMP) DESC,price_ron LIMIT 1) tt ON TRUE

@@ -6,6 +6,7 @@ import (
 )
 
 type OrganizerProfileResponse struct {
+	StripeReconnectRequired      bool   `json:"stripeReconnectRequired,omitempty"`
 	ID                           string `json:"id"`
 	UserID                       string `json:"userId"`
 	Cui                          string `json:"cui"`
