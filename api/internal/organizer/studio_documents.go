@@ -140,17 +140,25 @@ func documentLink(value string) string {
 	return value
 }
 
-func (h *Handler) HandleSearchStudioDocuments(w http.ResponseWriter, r *http.Request) {
+func studioFinanceActor(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	var actor pgtype.UUID
 	id, err := auth.GetUserIDFromContext(r.Context())
 	if err != nil || actor.Scan(id) != nil || !actor.Valid {
 		router.RespondWithError(w, 401, "UNAUTHORIZED")
-		return
+		return actor, false
 	}
 	role, _ := auth.GetRoleFromContext(r.Context())
 	if role != "organizer" && role != "admin" {
 		router.RespondWithError(w, 403, "ACCESS_DENIED")
+		return actor, false
+	}
+	return actor, true
+}
+
+func (h *Handler) HandleSearchStudioDocuments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := studioFinanceActor(w, r)
+	if !ok {
 		return
 	}
 	input := documentQuery{Limit: 30}

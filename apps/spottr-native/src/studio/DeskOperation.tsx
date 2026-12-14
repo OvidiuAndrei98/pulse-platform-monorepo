@@ -28,7 +28,7 @@ import {
   type Items,
   type Deposit,
 } from "@packages/app-core/wardrobe/model";
-import { availableZones, changeItemCount, deskStatus } from "@packages/app-core/wardrobe/flow";
+import { availableZones, changeItemCount, deskStatus, zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { useStudioBackStep } from "../dashboard/StudioBack";
 import type { WardrobeDeskProps } from "../wardrobe/WardrobeScreen";
 import { ScannerFrame } from "../scanner/ScannerGateDialogs";
@@ -636,9 +636,9 @@ export function DeskOperation({ mode, state, store, exit, side, active, initialZ
               <Text style={s.note}>{ro?"Alege obiectele și zona pentru rezervare.":"Choose the items and zone to reserve a place."}</Text>
               <Quantities items={items} update={setItems}/>
               {!zones.length ? <Text style={s.note}>{t("fullZone")}</Text> : zones.length===1 && selected ?
-                <Text style={[s.note,{textAlign:"center"}]}>{selected.name} · {selected.capacity-selected.occupied} {t("available")}</Text> :
+                <Text style={[s.note,{textAlign:"center"}]}>{selected.name} · {zoneAvailability(selected, ro).label}</Text> :
                 <StudioPicker hideLabel label={ro?"Zonă":"Zone"} placeholder={t("pickZone")} value={selected?.id ?? ""}
-                  options={zones.map(z=>({value:z.id,label:z.name+" · "+(z.capacity-z.occupied)+" "+t("available")}))} onChange={zone}/>}
+                  options={zones.map(z=>({value:z.id,label:z.name+" · "+zoneAvailability(z, ro).label}))} onChange={zone}/>}
 
               <Pressable accessibilityRole="button" disabled={blocked||!canReceive} testID="flow-op-reserve"
                 onPress={()=>void act(lastProfile.current)} style={[s.button,{backgroundColor:c.pink,opacity:blocked||!canReceive ? .5 : 1}]}>

@@ -2,12 +2,11 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import type { StripeAccess } from "@packages/app-core/dashboard/financialStudio";
-import type { OrganizerFinanceEvent, RefundAttentionItem } from "@/core/DataProvider";
+import type { OrganizerFinanceEvent } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { StripeAccountPanel } from "../components/StripeAccountPanel";
-import { RefundAttentionList } from "../components/RefundAttentionList";
 import { StudioFinance } from "./StudioFinance";
 
 export default function FinancePage() {
@@ -24,9 +23,6 @@ function FinanceAccount() {
   const [stripeAccess, setStripeAccess] = useState<StripeAccess>("setup");
   const [stripeDashboardLoading, setStripeDashboardLoading] = useState(false);
   const [stripeDashboardError, setStripeDashboardError] = useState("");
-  const [refunds, setRefunds] = useState<RefundAttentionItem[]>([]);
-  const [refundsLoading, setRefundsLoading] = useState(true);
-  const [refundsError, setRefundsError] = useState("");
   const [reconcilingOrderId, setReconcilingOrderId] = useState<string>();
 
   const loadFinance = useCallback(
@@ -45,32 +41,15 @@ function FinanceAccount() {
     [t, user],
   );
 
-  const loadRefunds = useCallback(
-    async (showLoading = true) => {
-      if (!user) return;
-      if (showLoading) setRefundsLoading(true);
-      setRefundsError("");
-      try {
-        setRefunds(await user.listOrganizerRefundsRequiringAttention());
-      } catch {
-        setRefundsError(t("refundAttention.loadFailed"));
-      } finally {
-        if (showLoading) setRefundsLoading(false);
-      }
-    },
-    [t, user],
-  );
-
   useEffect(() => {
-    // Defer both initial reads until the mount survives a Strict Mode replay.
+    // Defer this read until the mount survives a Strict Mode replay.
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       void loadFinance();
-      void loadRefunds();
     });
     return () => { active = false; };
-  }, [loadFinance, loadRefunds]);
+  }, [loadFinance]);
 
 
   useEffect(() => {
@@ -105,7 +84,7 @@ function FinanceAccount() {
             : "refundAttention.fullyRefunded",
         ),
       );
-      await Promise.all([loadRefunds(false), loadFinance(false)]);
+      return true;
     } catch {
       toast.error(t("refundAttention.checkFailed"));
     } finally {
@@ -116,12 +95,11 @@ function FinanceAccount() {
   const hasSales = (item: OrganizerFinanceEvent) => !!(item.ticketsSold || item.platformFeeBani ||
     item.grossCollectedBani || item.refundedBani || item.refundsNeedingAttention);
   const revenueRows = items.filter(hasSales);
-  return <StudioFinance sales={error ? [] : revenueRows} refunds={refundsError ? [] : refunds}
-    salesLoading={loading} salesError={error} refundsLoading={refundsLoading} refundsError={refundsError}
-    refreshSales={() => void loadFinance()} refreshRefunds={() => void loadRefunds()}
+  return <StudioFinance sales={error ? [] : revenueRows}
+    salesLoading={loading} salesError={error}
+    refreshSales={() => void loadFinance()}
     stripeAccess={stripeAccess} stripeBusy={stripeDashboardLoading} stripeError={stripeDashboardError}
     openStripe={() => void openStripeDashboard()} stripe={<StripeAccountPanel onAccessChange={setStripeAccess}
       openDashboard={() => void openStripeDashboard()} dashboardBusy={stripeDashboardLoading} dashboardError={stripeDashboardError} />}
-    refundList={(rows, summary) => <RefundAttentionList summary={summary} items={rows} loading={false} reconcilingOrderId={reconcilingOrderId}
-      onReconcile={id => void reconcileRefund(id)} />} />;
+    checking={reconcilingOrderId} check={reconcileRefund} />;
 }

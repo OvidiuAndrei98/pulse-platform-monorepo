@@ -17,6 +17,7 @@ export function Company({
   inSheet = false,
   profile,
   onAgreement,
+  onBusyChange,
   loading = false,
   error = false,
   onRetry,
@@ -25,6 +26,7 @@ export function Company({
   profile?: OrganizerProfile;
   draft?: CompanyDraft;
   onAgreement(draft: CompanyDraft): void;
+  onBusyChange?(busy: boolean): void;
   loading?: boolean;
   error?: boolean;
   onRetry?: () => void;
@@ -40,6 +42,7 @@ export function Company({
     [notice, setNotice] = useState("");
   const dirty = useRef(!!draft),
     current = submitted ?? profile;
+  useEffect(() => { onBusyChange?.(action.busy); }, [action.busy, onBusyChange]);
   useEffect(() => {
     if (profile && !dirty.current) {
       setCui(profile.cui ?? "");

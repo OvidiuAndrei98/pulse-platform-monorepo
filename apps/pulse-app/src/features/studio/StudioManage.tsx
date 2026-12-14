@@ -92,7 +92,7 @@ function Manage({event}: {event: Event}) {
       </div>
       {!!stats.capacity && stats.sold != null && <progress aria-label={local("sold")} value={stats.sold} max={stats.capacity} />}
     </>}
-    {link("edition.overview", Home, details)}
+    {(child || isEditionSection(section)) && link("edition.overview", Home, details)}
     {child && link("manageEvent", Settings2, exit)}
     {!readOnly && link("mEdit", Pencil, editLink(id, "manage") + "&origin=" + origin)}
     {canPromote && link("mNewPromo", Megaphone, promotion)}
@@ -101,7 +101,7 @@ function Manage({event}: {event: Event}) {
     <section>
       <h2>{t("mEvent")}<button type="button" data-testid="studio-edition-details" onClick={() => router.push(summaryLink("overview"))}>{t("mDetails")}</button></h2>
       <StudioOptions>
-        {readOnly ? link("edition.overview", Home, exit) : link("mEdit", Pencil, editLink(id, "manage") + "&origin=" + origin)}
+        {!readOnly && link("mEdit", Pencil, editLink(id, "manage") + "&origin=" + origin)}
         {link("mLineup", MicVocal, summaryLink("lineup"), String(event.lineup?.length ?? 0))}
         {link("mTypes", Ticket, summaryLink("tickets"), external ? undefined : String(event.ticketTypes?.length ?? 0))}
       </StudioOptions>

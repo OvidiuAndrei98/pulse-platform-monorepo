@@ -88,10 +88,12 @@ export function StudioSearch({ placeholder, query, onQueryChange, autoFocus = fa
   const { copy } = usePreferences("copy");
   const fallback = useRef<TextInputInstance>(null);
   const field = searchRef ?? fallback;
+  const [focused, setFocused] = useState(false);
   const { width, fontScale } = useWindowDimensions();
   const height = Math.max(width < 700 ? 49 : 46, 22 * fontScale + 20);
-  return <GlassInputSurface style={[s.search, { minHeight: height }]}>
-    <FormInput ref={field} testID={testID} variant="bare" inSheet={inSheet} value={query}
+  return <GlassInputSurface style={[s.search, { minHeight: height }, focused && s.focus]}>
+    <FormInput ref={field} testID={testID} variant="bare" focusOwner="container" inSheet={inSheet} value={query}
+      onFocus={() => setFocused(Platform.OS === "web")} onBlur={() => setFocused(false)}
       accessibilityLabel={placeholder} placeholder={placeholder} autoFocus={autoFocus}
       autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior="blurAndSubmit"
       onSubmitEditing={Keyboard.dismiss} onChangeText={onQueryChange}
@@ -163,6 +165,7 @@ const s = StyleSheet.create({
   tabLabel: { textAlign: "center", fontSize: 13, lineHeight: 17, fontWeight: "600", color: "#A8A8B3", letterSpacing: -.39 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   search: { flex: 1, minWidth: 0, backgroundColor: "#1B1B20", borderRadius: 99, justifyContent: "center" },
+  focus: { outlineWidth: 2, outlineOffset: -2, outlineColor: c.pink, outlineStyle: "solid" },
   input: { paddingLeft: 44, paddingVertical: 0, borderRadius: 99, color: c.ink,
     fontFamily: "Inter_400Regular", fontSize: 16, letterSpacing: -.35 },
   magnifier: { position: "absolute", left: 15 },

@@ -71,6 +71,13 @@ export function StudioEvents() {
   const live = filtered.filter(isLive);
   const upcoming = filtered.filter(row => !isLive(row));
   useStudioScroll(user.properties.id, "studio-events-" + tab, true, desktop && !params.has("filter") && !params.has("q"));
+  useEffect(() => {
+    // The catalogue restores drilldowns itself. Popping the filters layer must
+    // not undo the scroll to the first result when new filters are applied.
+    const previous = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    return () => { history.scrollRestoration = previous; };
+  }, []);
   useEffect(() => { saved.set(user, catalog); }, [user, catalog]);
   const change = (patch: Partial<ListState>) => {
     setCatalog({ tab, states: { ...states, [tab]: { query, values, searching, ...patch } } });
@@ -151,7 +158,7 @@ export function StudioEvents() {
       {filtered.map(row)}
       {tab === "drafts" && <Link className={s.add} href={createHref}><Plus size={19} />{t("create")}</Link>}
     </section>}
-    {draft && <ModalFrame open onClose={close} label={t("filters")} sheet className={s.sheet}
+    {draft && <ModalFrame open onClose={close} label={t("filters")} sheet preservePageScroll className={s.sheet}
       onPresented={placePanel}>
       <div className={s.handle} onPointerDown={e => { drag.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); }}
         onPointerUp={e => { if (drag.current !== null && e.clientY - drag.current > 50) close(); drag.current = null; }} />

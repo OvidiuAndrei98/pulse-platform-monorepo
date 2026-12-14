@@ -1,0 +1,135 @@
+package organizer
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	db "pulse-api/db/generated"
+	"pulse-api/internal/auth"
+)
+
+func paymentRequest(h *Handler, actor, role, payload string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/dashboard/finance/payments/search", strings.NewReader(payload))
+	ctx := context.WithValue(r.Context(), auth.UserIDKey, actor)
+	w := httptest.NewRecorder()
+	h.HandleSearchStudioPayments(w, r.WithContext(context.WithValue(ctx, auth.RoleKey, role)))
+	return w
+}
+
+func TestStudioPaymentGuard(t *testing.T) {
+	const actor = "ec26c65c-f9b2-45fb-82b9-56d1fdcc7cea"
+	if paymentRequest(&Handler{}, "", "", "{}").Code != 401 || paymentRequest(&Handler{}, actor, "user", "{}").Code != 403 {
+		t.Fatal("missing guard")
+	}
+	for _, body := range []string{`{"limit":0}`, `{"limit":51}`, `{"eventId":"bad"}`, `{"query":"` + strings.Repeat("x", 161) + `"}`, `{"state":"other"}`, `{"cursor":"bad"}`, `{"from":"2026-02-31"}`, `{"from":"2026-12-01","until":"2026-12-01"}`} {
+		if w := paymentRequest(&Handler{}, actor, "organizer", body); w.Code != 400 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("guard: %d", w.Code)
+		}
+	}
+}
+
+func TestStudioPaymentPages(t *testing.T) {
+	ctx := context.Background()
+	tx, err := organizerIsolationPool(t).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	h := NewHandler(db.New(tx))
+	insert := func(sql string, args ...any) string {
+		t.Helper()
+		var id string
+		if e := tx.QueryRow(ctx, sql+" RETURNING id::text", args...).Scan(&id); e != nil {
+			t.Fatal(e)
+		}
+		return id
+	}
+	setup := func() (string, string) {
+		user := insert(`INSERT INTO users(username,email,password_hash,role,is_active)
+   VALUES(gen_random_uuid()::text,gen_random_uuid()::text||'@example.invalid','PRIVATE','organizer',true)`)
+		event := insert(`INSERT INTO events(organizer_id,title,category,location_name,city,vibe,latitude,longitude,start_time,end_time,google_place_id,status)
+   VALUES($1,'Seară în oraș','house','Venue','Bucuresti','social',44,26,now(),now()+interval '2 hours','studio','published')`, user)
+		return user, event
+	}
+	actor, event := setup()
+	_, foreign := setup()
+	add := func(id string, price int, flag bool) string {
+		return insert(`INSERT INTO orders(event_id,email,status,total_amount,stripe_refund_needs_attention,created_at,stripe_refund_updated_at)
+  VALUES($1,'fixture@example.invalid','completed',$2,$3,'2026-11-30 22:00:00+00','2026-12-03 14:50:00+00')`, id, price, flag)
+	}
+	add(foreign, 100, true)
+	add(event, 0, false)
+	attention := add(event, 12, true)
+	normal := add(event, 44, false)
+	read := func(body string) paymentPage {
+		t.Helper()
+		start := time.Now()
+		w := paymentRequest(h, actor, "organizer", body)
+		var page paymentPage
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("payments %d %s", w.Code, w.Body.String())
+		}
+		t.Logf("page size %d, %d bytes, %s", len(page.Items), w.Body.Len(), time.Since(start))
+		return page
+	}
+	first := read(`{"query":"seara in oras","from":"2026-12-01","until":"2026-12-02","limit":1}`)
+	if len(first.Items) != 1 || *first.Total != 2 || first.NextCursor == "" {
+		t.Fatal("unscoped or missing page")
+	}
+	second := read(fmt.Sprintf(`{"limit":1,"cursor":%q}`, first.NextCursor))
+	if len(second.Items) != 1 || second.NextCursor != "" || second.Total != nil || string(first.Items[0]) == string(second.Items[0]) {
+		t.Fatal("timestamp tie pagination")
+	}
+	for _, q := range []string{normal, strings.ToUpper(normal[:8]), "#" + normal[:8]} {
+		p := read(fmt.Sprintf(`{"query":%q}`, q))
+		if len(p.Items) != 1 || strings.Contains(string(p.Items[0]), "buyerEmail") {
+			t.Fatal("order lookup or privacy")
+		}
+	}
+	p := read(`{"state":"attention","from":"2026-12-03"}`)
+	if len(p.Items) != 1 || !strings.Contains(string(p.Items[0]), attention) || !strings.Contains(string(p.Items[0]), "buyerEmail") {
+		t.Fatal("review filter")
+	}
+	if *read(fmt.Sprintf(`{"eventId":%q,"countOnly":true}`, foreign)).Total != 0 {
+		t.Fatal("foreign event visible")
+	}
+	if os.Getenv("SPOTTR_LARGE_LEDGER_TEST") == "1" {
+		_, err = tx.Exec(ctx, `INSERT INTO orders(event_id,email,status,total_amount,created_at)
+  SELECT $1,'fixture@example.invalid','completed',50,timestamptz '2026-11-20 22:00:00+00' - i * interval '1 second'
+  FROM generate_series(1,99998) i`, event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = tx.Exec(ctx, "ANALYZE orders"); err != nil {
+			t.Fatal(err)
+		}
+		top := read("{}")
+		if *top.Total != 100000 || len(top.Items) != 25 || top.NextCursor == "" {
+			t.Fatal("unbounded payments")
+		}
+		more := read(fmt.Sprintf(`{"cursor":%q}`, top.NextCursor))
+		if len(more.Items) != 25 || more.NextCursor == "" {
+			t.Fatal("missing next page")
+		}
+		at := time.Date(2026, 11, 20, 22, 0, 0, 0, time.UTC).Add(-99973 * time.Second)
+		raw, err := json.Marshal(paymentCursor{At: at, ID: "00000000-0000-0000-0000-000000000000"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := read(fmt.Sprintf(`{"cursor":%q}`, base64.RawURLEncoding.EncodeToString(raw)))
+		if len(last.Items) != 25 || last.NextCursor != "" || last.Total != nil {
+			t.Fatal("unexpected final page")
+		}
+		if *read(`{"state":"attention","countOnly":true}`).Total != 1 {
+			t.Fatal("incorrect preview")
+		}
+	}
+}

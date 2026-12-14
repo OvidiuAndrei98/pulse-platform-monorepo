@@ -18,6 +18,7 @@ import { useStudioBackStep } from "../dashboard/StudioBack";
 import { usePreferences } from "../usePreferences";
 import { EventImage } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
+import { DesktopTableRow } from "./DesktopTableRow";
 import { Text } from "../ui/Text";
 import { studioDateParts, studioOverview } from "@packages/app-core/studio/flow";
 import { useFlowText } from "./FlowControls";
@@ -123,7 +124,7 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   };
 
   const header = (
-    <View testID="flow-events-header" style={{ position: "absolute", top: 0, left: 0, right: 0, paddingTop: catalog ? Math.max(top - 10, 24) : wide ? top : top + 3, paddingHorizontal: edge, backgroundColor: wide ? "#09090B" : undefined, paddingBottom: wide && !catalog ? 16 : 0 }}
+    <View testID="flow-events-header" style={{ position: "absolute", top: 0, left: 0, right: 0, paddingTop: catalog ? Math.max(top - 10, 24) : top, paddingHorizontal: edge, backgroundColor: wide ? "#09090B" : undefined, paddingBottom: wide && !catalog ? 16 : 0 }}
       onLayout={({nativeEvent: {layout}}) => {
         if (active && layout.height > 0) setHeaderHeight(layout.height);
       }}>
@@ -210,8 +211,8 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
         })}
       </View>
       {catalog && showSchedule && <Text style={[s.upcoming, {marginTop:posters.length ? 26 : 0, marginBottom:18}]}>{t("upNextTitle")}</Text>}
-      {showSchedule && <View style={[s.schedule, { marginTop: !catalog && posters.length ? 18 : 0 }]}>
-        {catalog ? <View style={[s.line, { gap:tight ? 10 : 18, minHeight:36 }]}>
+      {showSchedule && <View style={[s.schedule, { marginTop: !catalog && posters.length ? 18 : 0 }, catalog && s.table]}>
+        {catalog ? <View style={[s.line, { gap:tight ? 10 : 18, minHeight:44, paddingHorizontal:18 }]}>
           <Text style={[s.caption,{flex:1.6}]}>{language==="ro" ? "Eveniment" : "Event"}</Text>
           <Text style={[s.caption,{flex:1}]}>{language==="ro" ? "Data și ora" : "Date & time"}</Text>
           <Text style={[s.caption,{flex:.82}]}>{t("sold")}</Text>
@@ -271,8 +272,8 @@ function ScheduleRow({ event, open, separator }: { event: DashboardEvent; open()
   const { sold, capacity, revenue } = studioOverview(event);
   const { width, desktop } = useFlowLayout();
   const compact = width < 960;
-  if (useStudioDesktop()) return <MotionPressable onPress={open} testID={"flow-event-row-" + event.id} accessibilityRole="button"
-    style={[s.line, {gap:compact ? 10 : 18, paddingVertical:10, minHeight:78, borderTopWidth:1,borderTopColor:c.line}]}>
+  if (useStudioDesktop()) return <DesktopTableRow inset={18} onPress={open} testID={"flow-event-row-" + event.id}
+    style={{gap:compact ? 10 : 18, paddingVertical:10, minHeight:78}}>
     <View style={[s.line, {flex:1.6,gap:compact ? 8 : 14}]}>
       <EventImage uri={event.bannerUrl} style={{width:compact ? 42 : 62, height:compact ? 38 : 46,borderRadius:10}} fallback="neutral" fadeIn={false}/>
       <View style={{flex:1,gap:3}}>
@@ -289,7 +290,7 @@ function ScheduleRow({ event, open, separator }: { event: DashboardEvent; open()
       <Text style={[s.sales,{flex:.72,textAlign:"right"}]}>{revenue == null ? "—" : formatAmount(revenue,language)+" RON"}</Text>
     </>}
     <ChevronRight color={c.muted} size={16}/>
-  </MotionPressable>;
+  </DesktopTableRow>;
   return <MotionPressable accessibilityRole="button" onPress={open} testID={"flow-event-row-" + event.id}
     style={[s.line, { gap: compact ? 10 : 18, minHeight: desktop ? 82 : 74, paddingVertical: 11 },
       separator && { borderTopWidth: 1, borderTopColor: c.line }]}>
@@ -418,6 +419,7 @@ const s = StyleSheet.create({
   column: { width: "50%", paddingHorizontal: 12 },
   groupTitle: { color: c.ink, width: "100%", fontSize: 20, fontWeight: "700", lineHeight: 26, letterSpacing: -.8, marginBottom: 9 },
   schedule: { backgroundColor: "#18181D", paddingHorizontal: 18, paddingVertical: 10, borderRadius: 21, borderCurve: "continuous" },
+  table: { paddingHorizontal: 0, paddingVertical: 0, overflow: "hidden" },
   upcoming: { color: c.ink, fontSize: 19, letterSpacing: -.55, fontWeight: "600", marginVertical: 8 },
   empty: { alignItems: "center", paddingVertical: 28 },
   secondary: { flexDirection: "row", gap: 9, alignItems: "center", justifyContent: "center", borderWidth: 1,

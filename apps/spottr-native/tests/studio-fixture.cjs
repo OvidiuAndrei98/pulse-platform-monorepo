@@ -1,4 +1,4 @@
-function install({ count, language = "en", scans = 0, poster }) {
+function install({ count, language = "en", scans = 0, poster, capacity, cloakroom, finance = false, consumerHome = false, upcomingOnly = false, ticketSales = false }) {
   const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
   const user = { id: id(1), role: "organizer", username: "Studio QA", email: "studio@example.test",
     preferredLanguage: language, hasPassword: true, createdAt: "2026-01-01T00:00:00Z" };
@@ -6,11 +6,13 @@ function install({ count, language = "en", scans = 0, poster }) {
   const event = { id: id(10), organizerId: user.id, title: "After Dark", status: "published", category: "House",
     description: "An isolated event for Studio navigation", locationName: "QA Club", city: "Bucuresti",
     googlePlaceId: "ChIJ-qa", latitude: 44, longitude: 26, startTime: time(-1), endTime: time(12),
-    vibe: "Energetic", vatPercentage: 21, organizerAbsorbsServiceFee: false, ticketTypes: [], lineup: [],
+    vibe: "Energetic", vatPercentage: 21, organizerAbsorbsServiceFee: false, lineup: [],
+    ticketTypes: capacity ? [{ id:id(70), name:"General Admission", capacity, priceRon:50, ticketsSold:1,
+      ...(ticketSales && {startSales:time(-3),endSales:time(1)}) }] : [],
     stats: { totalTicketsSold: 1, totalTicketsScanned: 0, totalRevenueRon: 50, totalCheckIns: 0 } };
   const catalog = count == null ? [event, { ...event, id:id(11), title:"Sunrise", startTime:time(5) }] :
     Array.from({length: count}, (_, i) => ({...event, id:id(10+i), title:i ? "Sunrise "+i : event.title,
-      startTime:time(i<2 ? -1 : i), endTime:time(i+12), bannerUrl:poster}));
+      startTime:time(upcomingOnly ? i+1 : i<2 ? -1 : i), endTime:time(i+12), bannerUrl:poster}));
   if (count > 12) catalog.push(
     {...event,id:id(50),title:"Editing",status:"draft"},
     {...event,id:id(51),title:"Last night",startTime:time(-3),endTime:time(-2),status:"completed"},
@@ -20,7 +22,10 @@ function install({ count, language = "en", scans = 0, poster }) {
     status: n === 1 ? "pending_payment" : n ? "completed" : "active", placement: "home_banner", plan: "one_day", amountRon: 100,
     impressionsCount: 21, clicksCount: 4, startsAt: time(-n-0.5), endsAt: time(0.5-n),
   }));
-  localStorage.setItem("spottr-native.session.v1", JSON.stringify({ token: "local-studio-test", user }));
+  const account = consumerHome && location.pathname === "/"
+    ? { ...user, id: id(2), role: "user", username: "Profile QA" }
+    : user;
+  localStorage.setItem("spottr-native.session.v1", JSON.stringify({ token: "local-studio-test", user: account }));
   const original = window.fetch.bind(window);
   window.writes = [];
   window.searches = [];
@@ -44,7 +49,13 @@ function install({ count, language = "en", scans = 0, poster }) {
         ticketTypes:["General Admission", "VIP", "Early entry"].map((name,index) => ({id:id(70+index),name}))});
     }
     if (options.method && options.method !== "GET") window.writes.push(route);
-    if (route === "/users/me") return Response.json(user);
+    if (route === "/users/me") return Response.json(account);
+    if (consumerHome && route === "/wardrobe/mine") return Response.json({ deposits: [], staffAccess: false });
+    if (consumerHome && route === "/event-feed") return Response.json({ items: [] });
+    if (consumerHome && route.endsWith("/social")) return Response.json({ friends: [], goingCount: 0, interestedCount: 0 });
+    if (consumerHome && route === "/events" && url.searchParams.has("homeCity")) {
+      return Response.json(catalog, { headers: { "X-Spottr-Home-City": url.searchParams.get("homeCity") } });
+    }
     if (route === "/notifications") return Response.json({items:[], unreadCount:0});
     if (route.startsWith("/dashboard/organizer/profile/")) return Response.json({userId:user.id,
       verificationStatus:"approved", isVerified:true, stripeChargesEnabled:true, stripePayoutsEnabled:true});
@@ -73,8 +84,12 @@ function install({ count, language = "en", scans = 0, poster }) {
     }
     if (route.endsWith("/operations")) return Response.json({eventId:route.split("/").at(-2), asOf:time(0), totalTicketsSold:1,
       totalRevenueBani:5000, scans:{totalTickets:1,totalScanned:scans,minutes:[...Array(14).fill(0),scans],duplicates:0,refusals:0,staff:1},
-      cloakroom:{capacity:100,occupied:16,reserved:0,storedItems:2,zones:1,staff:0},
+      cloakroom:{capacity:100,occupied:16,reserved:0,storedItems:2,zones:1,staff:0,...cloakroom},
       social:{attributedTickets:1,shares:3,groups:2,confirmations:2,attributedRevenueBani:5000}});
+    if (finance && route === "/dashboard/finance") return Response.json(catalog.map(e => ({
+      eventId: e.id, eventTitle: e.title, startTime: e.startTime, ticketsSold: 1,
+      grossCollectedBani: 5000, platformFeeBani: 300, refundedBani: 0,
+    })));
     if (route === "/dashboard/promotions") return Response.json(campaigns);
     if (route === "/dashboard/promotions/plans") return Response.json([
       { id:"one_day", placement:"home_banner", amountRon:100, days:1, reservationSeconds:900 }
@@ -119,4 +134,4 @@ async function launchStudio({call, evaluate, until, delay}, options = {}) {
   return {el, wait, act, back, field, scroll};
 }
 
-module.exports = { launchStudio };
+module.exports = { launchStudio, install };

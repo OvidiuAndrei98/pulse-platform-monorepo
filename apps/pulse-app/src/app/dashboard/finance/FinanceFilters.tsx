@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ModalFrame } from "@/components/ui/ModalFrame";
 import { studioPeriod, type DocumentCount } from "@packages/app-core/studio/documents";
@@ -30,18 +30,21 @@ export function FinanceFilters({ query, placeholder, onSearch, groups, values, o
   const { t } = useTranslation();
   const [draft, setDraft] = useState<StudioFilterValues>();
   const [optionQuery, findOption] = useState("");
+  const [listKey, openList] = useState<string>();
+  const list = groups.find(group => group.key === listKey);
   const selected = studioFilterSelection(groups, values);
   const field = useRef<HTMLInputElement>(null);
   const input = searchRef ?? field;
   const opener = useRef<HTMLButtonElement>(null);
   const drag = useRef<number | null>(null);
-  const close = () => { setDraft(undefined); findOption(""); };
+  const back = () => { openList(undefined); findOption(""); };
+  const close = () => { setDraft(undefined); back(); };
   const placePanel = () => {
     const panel = document.querySelector<HTMLElement>('[data-testid="' + CSS.escape(testPrefix) + '-filters-panel"]');
     const anchor = opener.current?.getBoundingClientRect();
     if (!panel || !anchor) return;
-    panel.style.setProperty("--anchor", Math.max(8, Math.min(innerHeight - 320, anchor.bottom + 10)) + "px");
-    panel.style.setProperty("--end", Math.max(12, Math.min(innerWidth - 428, innerWidth - anchor.right)) + "px");
+    panel.style.setProperty("--anchor", Math.max(12, Math.min(innerHeight - 470, anchor.bottom + 10)) + "px");
+    panel.style.setProperty("--end", Math.max(12, Math.min(innerWidth - panel.offsetWidth - 12, innerWidth - anchor.right)) + "px");
   };
   useEffect(() => {
     if (!draft) return;
@@ -79,25 +82,39 @@ export function FinanceFilters({ query, placeholder, onSearch, groups, values, o
         onPointerCancel={() => { drag.current = null; }}
         onPointerUp={e => { if (drag.current !== null && e.clientY - drag.current > 50) close(); drag.current = null; }} />
       <header>
-        <button type="button" aria-label={t("common.close")} onClick={close}><X size={20} aria-hidden /></button>
-        <h2>{t("common.filters")}{subtitle && <small>{subtitle}</small>}</h2>
-        <button type="button" onClick={() => { setDraft({}); findOption(""); }}>{t("common.reset")}</button>
+        <button type="button" aria-label={t(list ? "common.back" : "common.close")} onClick={list ? back : close}>
+          {list ? <ChevronLeft size={20} aria-hidden /> : <X size={20} aria-hidden />}
+        </button>
+        <h2>{list?.label ?? t("common.filters")}{!list && subtitle && <small>{subtitle}</small>}</h2>
+        <button type="button" onClick={() => { setDraft({}); back(); }}>{t("common.reset")}</button>
       </header>
-      <div className={sheet.groups}>
-        {groups.map(group => {
+      {list && <label className={s.optionSearch}>
+        <Search size={18} aria-hidden />
+        <input type="search" autoFocus autoComplete="off" value={optionQuery}
+          aria-label={list.label} placeholder={list.label} onChange={event => findOption(event.target.value)} />
+      </label>}
+      <div className={sheet.groups} key={listKey ?? "filters"}>
+        {(list ? [list] : groups).map(group => {
           const searchable = (group.key === "eventId" || group.key === "zoneId") && group.options.length > 6;
           const term = normalizeStudioSearch(optionQuery);
           const options = searchable && term ? group.options.filter(option =>
             !option.value || normalizeStudioSearch(option.label).includes(term)) : group.options;
-          return <fieldset key={group.key}>
-          <legend>{group.label}</legend>
-          {searchable && <input className={s.optionSearch} type="search" autoComplete="off" value={optionQuery}
-            aria-label={t("studioFlow.filter.search")} placeholder={t("studioFlow.filter.search")}
-            onChange={event => findOption(event.target.value)} />}
+          if (searchable && !list) return <fieldset key={group.key}>
+            <legend>{group.label}</legend>
+            <button type="button" className={s.selectList} data-testid={testPrefix+"-select-"+group.key}
+              onClick={() => openList(group.key)}>
+              {options.find(option => option.value === (draft[group.key] || ""))?.label ?? group.label}
+              <ChevronRight size={17} aria-hidden />
+            </button>
+          </fieldset>;
+          return <fieldset key={group.key} aria-label={group.label}>
+          {!list && <legend>{group.label}</legend>}
           {searchable && options.length === 1 && <p role="status">{t("studioFlow.filter.noResults")}</p>}
           <div className={searchable ? s.optionList : undefined}>{options.map(option => <button key={option.value} type="button"
             data-testid={testPrefix+"-choice-" + group.key + "-" + option.value} aria-pressed={(draft[group.key] || "") === option.value}
-            onClick={() => { setDraft(changeStudioFilter(draft, group.key, option.value)); if (searchable) findOption(""); }}>{option.label}</button>)}</div>
+            onClick={() => { setDraft(changeStudioFilter(draft, group.key, option.value)); if (list) back(); }}>
+            {option.label}{list && (draft[group.key] || "") === option.value && <Check size={17} aria-hidden />}
+          </button>)}</div>
           {group.key === "period" && draft.period === "custom" && <div className={s.dates}>
             {(["from", "to"] as const).map(key => <label key={key}>{t("studioFlow.docs." + key)}
               <input type="date" value={draft[key] || ""} aria-invalid={incomplete}
@@ -106,13 +123,13 @@ export function FinanceFilters({ query, placeholder, onSearch, groups, values, o
           </div>}
         </fieldset>})}
       </div>
-      <footer>
+      {!list && <footer>
         <button type="button" disabled={incomplete || total === 0 || total === "loading"} aria-live="polite" data-testid={testPrefix+"-apply"}
           onClick={() => { if (total === "error") return onPreview?.(draft); onApply(draft); close(); }}>
           {incomplete ? t("studioFlow.docs.check") : total === "loading" ? t("common.loading") : total === "error" ? t("common.retry")
             : total === 0 ? t("studioFlow.filter.noResults") : t("studioFlow.filter.show", { count: total })}
         </button>
-      </footer>
+      </footer>}
     </ModalFrame>}
   </>;
 }

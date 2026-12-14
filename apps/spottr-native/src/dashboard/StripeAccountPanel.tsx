@@ -11,6 +11,9 @@ import { useOrganizerFlow } from "./useOrganizerFlow";
 import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
 import { studioStripeAccount } from "@packages/app-core/studio/finance";
 import { AppModal } from "../ui/AppModal";
+import { Company, type CompanyDraft } from "./DashboardCompany";
+import { OrganizerAgreement } from "./OrganizerDocuments";
+import { useStudioDesktop } from "../studio/useStudioDesktop";
 import { FlowButton } from "../studio/FlowControls";
 import { flowColors as c } from "../studio/flowTheme";
 
@@ -39,6 +42,17 @@ export function StripeAccountPanel({
   const flow = useOrganizerFlow();
   const link = useOpenLink();
   const [disconnect, setDisconnect] = useState(false);
+  const desktop = useStudioDesktop();
+  const [dialog, show] = useState<"company" | "agreement" | "companyAgreement">();
+  const [draft, setDraft] = useState<CompanyDraft>();
+  const [saving, setSaving] = useState(false);
+  const showCompany = desktop ? () => show("company") : onCompany;
+  const showAgreement = desktop ? () => show("agreement") : onAgreement;
+  const closeDialog = () => {
+    if (dialog === "companyAgreement") return show("company");
+    setDraft(undefined);
+    show(undefined);
+  };
   const [wide, setWide] = useState(false);
   const { fontScale } = useWindowDimensions();
   const busy = flow.busy || action.busy;
@@ -71,7 +85,7 @@ export function StripeAccountPanel({
     undefined, result => void link.open(result.url),
   );
   const actions = {
-    company: [Building2, onCompany], agreement: [FileText, onAgreement],
+    company: [Building2, showCompany], agreement: [FileText, showAgreement],
     connect: [ArrowUpRight, connect], resume: [ArrowUpRight, connect], open: [ArrowUpRight, open],
   } as const satisfies Record<typeof state.action, readonly [LucideIcon, () => void]>;
   const [Icon, onPress] = actions[state.action];
@@ -143,13 +157,25 @@ export function StripeAccountPanel({
             {item("disconnect", Unplug, copy("studioFlow.stripeAccount.disconnect"), () => setDisconnect(true), true)}
           </> : state.verified && <>
             <View style={s.divider} />
-            {item("details", Building2, copy("studioFlow.profileSettings.company"), onCompany)}
+            {item("details", Building2, copy("studioFlow.profileSettings.company"), showCompany)}
           </>}
         </View>
       </View>
       {!disconnect && action.feedback}
       {flow.error && flow.feedback}
       {link.error && <Text accessibilityRole="alert" style={s.description}>{copy("dashboard.stripeDashboardFailed")}</Text>}
+      {dialog && <AppModal open onClose={closeDialog} dismissible={!saving}
+        title={copy(dialog === "company" ? "studioFlow.profileSettings.company" : "studioFlow.profileSettings.agreement")}>
+        <View testID="stripe-company-dialog" style={{ gap: 14 }}>
+          {dialog === "company" ? <>
+            <Company profile={company} loading={profileLoading} error={profileError} onRetry={retryProfile}
+              draft={draft} onBusyChange={setSaving}
+              onAgreement={values => { setDraft(values); show("companyAgreement"); }} />
+            {!!company?.fiscalAddress && <Text selectable style={s.description}>{company.fiscalAddress}</Text>}
+          </> : <OrganizerAgreement profile={company} loading={profileLoading} error={profileError} onRetry={retryProfile}
+            titledPanel onCompany={showCompany} onAccepted={closeDialog} />}
+        </View>
+      </AppModal>}
       {disconnect && (
         <AppModal open presentation="sheet" title={copy("dashboard.disconnectStripeTitle")} dismissible={!action.busy}
           onClose={() => setDisconnect(false)}

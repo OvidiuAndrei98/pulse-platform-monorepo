@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, View, type ScrollViewInstance, type ViewInstance } from "react-native";
+import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, FileText,
-  Pencil, Send, Tickets,
+  MicVocal, Pencil, Send, Tickets,
 } from "lucide-react-native";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
@@ -22,11 +22,12 @@ import { FlowBack } from "./FlowControls";
 import { StudioEditorWorkspace } from "./StudioEditorWorkspace";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { studioDraftPrefix } from "./editorDraftKey";
-import { editionPayload, editorDraft, editorKeyboard, orderedIssues, restoreDraft, stepForError, templateSources, validateEdition } from "./editorDraft";
+import { artistCount, editionPayload, editorDraft, editorKeyboard, orderedIssues, restoreDraft, stepForError, templateSources, validateEdition } from "./editorDraft";
 import { displayDate, e, EditorAction, EditorFocus, EditorPoster, summary, useEditorText, type FocusRequest } from "./StudioEditorControls";
 import { DetailsStep, ReviewStep, VenueStep } from "./StudioEditorSteps";
 import { StudioCreate } from "./StudioCreate";
 import { FeeStep, TicketStep, TierStep } from "./StudioEditorTickets";
+import { DesktopEditorSections } from "./DesktopEditorSections";
 import { StudioEditorReview } from "./StudioEditorReview";
 import { StudioPages, type PageActions } from "./StudioPages";
 
@@ -140,6 +141,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
   const { original, initial, source, draft, setDraft, external, setExternal, locked, dirty,
     dialog, show, loading, uploading, setUploading, picking, saved, pendingTier, setPendingTier, action, profile, completed } = session;
   const editing = !!original && original.status !== "draft";
+  const compact = editing && wide && width < 1024;
   const [creation, setCreation] = useState<EditPage>(() => ({
     step: initialStep === "tickets" ? 2 : 0,
     panel: initialStep === "lineup" ? "lineup" : undefined,
@@ -182,7 +184,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     } else if (pages) {
       if (pages.parent && pages.parent.step === next && pages.parent.panel === nextPanel) return pages.back();
       if (nextPanel === "menu") return pages.replace(destination, "root");
-      if (panel === "menu" || (panel === undefined && nextPanel !== undefined && nextPanel !== "review"))
+      if (panel === "menu" || (panel === undefined && nextPanel !== undefined && nextPanel !== "review" && !(wide && nextPanel === "lineup")))
         return pages.push(destination);
       pages.replace(destination);
     } else if (step !== next || panel !== nextPanel) {
@@ -228,7 +230,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
       key === "vatPercentage" ? "fees" : undefined, true);
     if (key === "bannerUrl") {
       Keyboard.dismiss();
-      sidebarScroll.current?.scrollTo({ y: 0, animated: false });
+      (compact ? scroll : sidebarScroll).current?.scrollTo({ y: 0, animated: false });
     }
     requestFocus({
       field: ticket ? key.split(".")[2]! : key === "latitude" || key === "longitude" ? "locationName" : key,
@@ -315,7 +317,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
   const next = locked ? t("request") :
     panel === "menu" ? t("check") : panel === "review" ? t("save") :
     missingDates ? t("dates") : panel !== undefined ? copy("common.confirm") :
-    editing ? t("check") : step === 3 ? t(scheduled ? "schedule" : "publish") : step === 2 ? t("reviewEvent") : stepTitles[step + 1]!;
+    editing ? dirty ? t("check") : copy("datePicker.done") : step === 3 ? t(scheduled ? "schedule" : "publish") : step === 2 ? t("reviewEvent") : stepTitles[step + 1]!;
   const date = displayDate(draft.startTime, language);
   const caption = summary(date, draft.startTime.slice(11), draft.locationName);
   const shared = { draft, update, error };
@@ -328,8 +330,13 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
   const photo = (preview = false) => !locked && <EditorBanner picking={picking} preview={preview}
     value={draft.bannerUrl} onChange={bannerUrl => update({ bannerUrl })}
     disabled={busy || !active} onBusy={setUploading} error={preview ? undefined : error("bannerUrl")} />;
+  const ticketSummary = external ? t("external") : summary(t("types", { count: draft.ticketTypes?.length ?? 0 }),
+    t("count", { count: draft.ticketTypes?.reduce((sum, item) => sum + (item.capacity || 0), 0) ?? 0 }));
+  const info = [summary(draft.title, draft.category, draft.vibe), summary(date, editing ? draft.startTime.slice(11, 16) : undefined, draft.locationName) || t("fresh"),
+    ticketSummary,
+    scheduled && draft.publishAt ? summary(displayDate(draft.publishAt, language), draft.publishAt.slice(11)) : t("chooseWhen")];
   const body = menu && event ? <StudioEditorReview event={event} initial={initial} draft={draft} locked={locked} review={panel === "review"} go={go}
-    cover={photo(wide)} /> :
+    busy={busy} ticketSummary={ticketSummary} cover={!wide && photo()} /> :
     panel === "lineup" ? <StudioLineup starts={draft.startTime} value={draft.lineup ?? []} onChange={lineup => update({ lineup })}
       target={focus?.field.startsWith("lineup.") ? { index: Number(focus.field.split(".")[1]), ref: artist } : undefined}
       disabled={busy} onBusy={setUploading} errors={errors} /> :
@@ -340,17 +347,28 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     step === 2 ? <TicketStep {...shared} external={external} edit={i => go(2, i)} add={add} fees={() => go(2, "fees")}
       setExternal={value => { setExternal(value); clear(); }} /> :
     <ReviewStep {...shared} external={external} navigate={go} cover={photo()} />;
-  const info = [summary(draft.title, draft.category, draft.vibe), summary(date, draft.locationName) || t("fresh"),
-    external ? t("external") : summary(t("types", { count: draft.ticketTypes?.length ?? 0 }),
-      t("count", { count: draft.ticketTypes?.reduce((sum, item) => sum + (item.capacity || 0), 0) ?? 0 })),
-    scheduled && draft.publishAt ? summary(displayDate(draft.publishAt, language), draft.publishAt.slice(11)) : t("chooseWhen")];
-  const sidebar = wide && <ScrollView ref={sidebarScroll} showsVerticalScrollIndicator={false} style={{ width: (width - 2 * pad) * (editing ? .456 : .433), flexGrow: 0 }}
+  const sections = [
+    { key: "details", icon: Pencil, step: 0 }, { key: "date", icon: CalendarDays, step: 1 },
+    { key: "lineup", icon: MicVocal, step: 0 }, { key: "ticketsAccess", icon: Tickets, step: 2 },
+  ] as const;
+  const workspace = wide && editing ? <StudioEditorWorkspace compact={compact} event={{ ...original, title: draft.title || original.title, bannerUrl: draft.bannerUrl }}
+      caption={summary(draft.locationName, date, draft.startTime.slice(11))} back={boundary.back} disabled={busy}
+      promote={open && !dirty && !locked && original.status === "published" && !dashboardEventCapabilities(original, Date.now()).live
+        ? () => open("promotions") : undefined} cover={photo()}>
+      {!menu ? <DesktopEditorSections layout="navigation" compact={compact} disabled={busy}
+        rows={sections.map(({ key, icon, step: target }) => {
+          const lineup = key === "lineup";
+          return {
+            id: key, icon, title: t(key), testID: "flow-edit-link-" + key,
+            hint: lineup ? artistCount(language, draft.lineup?.length ?? 0) : info[target],
+            current: lineup ? panel === "lineup" : step === target && panel !== "lineup",
+            onPress: () => go(target, lineup ? "lineup" : undefined),
+          };
+        })} /> : undefined}
+    </StudioEditorWorkspace> : null;
+  const sidebar = wide && !compact && <ScrollView ref={sidebarScroll} showsVerticalScrollIndicator={false} style={editing ? { flex: .92, minWidth: 0 } : { width: (width - 2 * pad) * .433, flexGrow: 0 }}
     contentContainerStyle={{ gap: 20, flexGrow: 1 }}>
-    {editing && original ? <StudioEditorWorkspace event={{ ...original, bannerUrl: draft.bannerUrl }} back={boundary.back} overview={close}
-      disabled={busy} selected="mEdit" edit={!menu && !locked ? () => go(0, "menu") : undefined}
-      manage={open && !dirty ? () => open("event") : undefined}
-      promote={open && !dirty && !locked ? () => open("promotions") : undefined}
-      cover={photo()} /> : <>
+    {workspace ?? <>
     <EditorPoster title={draft.title || t("newEvent")} uri={draft.bannerUrl} size={desktop ? 69 : 60} cover={photo()}
       caption={step === 0 ? summary(draft.category, draft.vibe) : caption} height={desktop ? 396 : 318}>
       <FlowBack onPress={boundary.back} />
@@ -378,9 +396,19 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     typeof panel === "number" ? summary(stepText, t("tickets")) :
     source && step === 0 ? summary(t("newEdition"), stepText) : stepText;
   const bottomPad = wide ? pad : inset + (height > 700 ? editing ? 5 : 10 : 0);
-  const panelPad = wide ? editing ? 25 : pad : 0;
-  const keyboard = editorKeyboard(bottomPad + panelPad + (wide ? 1 : 0), footer);
-  const contentPadding = editing ? wide ? 18 : 22 : wide ? 16 : 23;
+  const framed = wide && !compact && !menu;
+  const panelPad = framed ? editing ? 25 : pad : 0;
+  const keyboard = editorKeyboard(bottomPad + panelPad + (framed ? 1 : 0), footer);
+  const contentPadding = compact ? 0 : editing ? wide ? 18 : 22 : wide ? 16 : 23;
+  const inlineAction = wide && menu;
+  const actionBar = hasFooter && <View onLayout={inlineAction ? undefined : event => setFooter(event.nativeEvent.layout.height)}
+    style={[{ gap: 8, backgroundColor: framed ? editing ? "#101014" : "#111115" : c.bg },
+      inlineAction && { marginTop: 20, paddingTop: 16, borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
+    {failed ? <Text style={e.error} accessibilityLiveRegion="polite">{failed}</Text> : action.feedback}
+    <EditorAction id="flow-advance" label={next} icon={locked ? FileText :
+      missingDates ? CalendarDays : panel !== undefined ? Check : step === 3 ? scheduled ? CalendarClock : Send : ArrowRight}
+      onPress={advance} secondary={locked} disabled={busy} />
+  </View>;
   // Place search, lineup and date pickers manage their own keyboard in a sheet.
   const keyboardForm = active && !dialog && !locked && (typeof panel === "number" ||
     (panel === undefined && (step === 0 || step === 2 && external)));
@@ -388,21 +416,21 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     <View testID="flow-editor" style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg, gap: editing ? desktop ? 26 : 22 : pad, paddingHorizontal: pad,
       paddingTop: wide ? pad : top + 4, paddingBottom: bottomPad }}>
       {sidebar}
-      <View style={[{ flex: 1, minWidth: 0 }, wide && [e.box, { paddingHorizontal: editing ? 25 : pad - 1, paddingTop: 23, paddingBottom: panelPad,
+      <View style={[{ flex: 1, minWidth: 0 }, framed && [e.box, { paddingHorizontal: editing ? 25 : pad - 1, paddingTop: 23, paddingBottom: panelPad,
         borderRadius: editing ? 25 : 29, backgroundColor: editing ? "#101014" : "#111115" }]]}>
-        <View style={[e.line, { gap: 12, minHeight: wide ? editing ? 67 : desktop ? 85 : 68 : editing ? 48 : 47 },
+        {!compact && <View style={[e.line, { gap: 12, minHeight: wide ? editing ? 38 : desktop ? 85 : 68 : editing ? 48 : 47 },
           wide && !editing && { borderBottomWidth: 1, borderColor: c.line, alignItems: "flex-start" }]}>
           {!wide && <FlowBack onPress={boundary.back} />}
           <View style={{ flex: 1, gap: editing ? wide ? 9 : 2 : 5 }}>
             <Text accessibilityRole="header" style={[e.title, editing && { fontSize: 23, lineHeight: 29 },
-              wide && { fontSize: desktop || editing ? 30 : 27, lineHeight: desktop || editing ? 38 : 34 }]}>{heading}</Text>
-            <Text style={[e.label, wide && { fontSize: editing ? 15.5 : 14, lineHeight: editing ? 20 : 18 }]}>{sub}</Text>
+              wide && { fontSize: editing ? 28 : desktop ? 30 : 27, lineHeight: editing ? 34 : desktop ? 38 : 34 }]}>{heading}</Text>
+            {!(wide && editing) && <Text style={[e.label, wide && { fontSize: 14, lineHeight: 18 }]}>{sub}</Text>}
           </View>
           {!editing && !locked && <Pressable testID="flow-save-draft" accessibilityRole="button" disabled={busy}
             style={{ minHeight: 44, maxWidth: "35%", justifyContent: "center" }} onPress={() => save(true)}>
             <Text style={[e.link, wide && { fontSize: 16 }]}>{t("saveDraft")}</Text>
           </Pressable>}
-        </View>
+        </View>}
         {!wide && !editing && <View style={[e.line, { gap: 6, marginTop: 3, marginBottom: -13 }]}>
           {steps.map((key, index) => <Pressable key={key} disabled={busy || index >= step} accessibilityRole="button"
             accessibilityLabel={stepTitles[index]} testID={"flow-step-" + index}
@@ -422,18 +450,18 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
           scrollEventThrottle={32}
           contentContainerStyle={{ paddingTop: contentPadding, paddingBottom: 14 }}>
           {loading ? <ActivityIndicator color={c.pink} /> : <View ref={content} collapsable={false} pointerEvents={action.busy || locked && !menu ? "none" : "auto"}>
-            <EditorFocus.Provider value={focus}>{body}</EditorFocus.Provider>
+            {compact && workspace}
+            <View style={compact && [{ marginTop: 24 }, !menu && [e.box, { padding: 22, borderRadius: 22, backgroundColor: "#101014" }]]}>
+              {compact && <Text accessibilityRole="header" style={[e.title, { fontSize: 28, lineHeight: 34, marginBottom: 18 }]}>{heading}</Text>}
+              <EditorFocus.Provider value={focus}>{body}</EditorFocus.Provider>
+              {inlineAction && actionBar}
+            </View>
             {step === 3 && !editing && !!profile.data && profile.data.organizerAgreementVersion !== AGREEMENT_VERSION &&
               <Text style={[e.label, { marginTop: 12 }]}>{t("agreement")}</Text>}
           </View>}
         </FormScrollView>
-        {hasFooter && <KeyboardFooter enabled={keyboardForm} offset={{ opened: keyboard.opened }}>
-          <View onLayout={event => setFooter(event.nativeEvent.layout.height)} style={{ gap: 8, backgroundColor: wide ? editing ? "#101014" : "#111115" : c.bg }}>
-            {failed ? <Text style={e.error} accessibilityLiveRegion="polite">{failed}</Text> : action.feedback}
-            <EditorAction id="flow-advance" label={next} icon={locked ? FileText :
-              missingDates ? CalendarDays : panel !== undefined ? Check : step === 3 ? scheduled ? CalendarClock : Send : ArrowRight}
-              onPress={advance} secondary={locked} disabled={busy} />
-          </View>
+        {!inlineAction && hasFooter && <KeyboardFooter enabled={keyboardForm} offset={{ opened: keyboard.opened }}>
+          {actionBar}
         </KeyboardFooter>}
       </View>
       {active && dialog && <AppModal open presentation="sheet" dismissible={!busy} onClose={() => show(undefined)}

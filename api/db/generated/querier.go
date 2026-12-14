@@ -296,6 +296,9 @@ type Querier interface {
 	// Exact counts, provider options and cursor page share one snapshot.
 	// Limit access at each source, before searching, counting or paginating.
 	SearchStudioDocuments(ctx context.Context, arg SearchStudioDocumentsParams) (SearchStudioDocumentsRow, error)
+	// A page has a deterministic boundary even when multiple orders have the same timestamp.
+	// Expand line items only for returned rows. The exact count is needed only on the first read.
+	SearchStudioPayments(ctx context.Context, arg SearchStudioPaymentsParams) (SearchStudioPaymentsRow, error)
 	// Legacy queries retained until the old handlers can be removed in a dedicated cleanup.
 	SendFriendRequest(ctx context.Context, arg SendFriendRequestParams) error
 	SetEventStatus(ctx context.Context, arg SetEventStatusParams) error

@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { CalendarDays, House, Megaphone, ScanLine, Settings, Shirt, UsersRound, Wallet, type LucideIcon } from "lucide-react-native";
+import { CalendarDays, House, Megaphone, ReceiptText, ScanLine, Settings, Shirt, UsersRound, Wallet, type LucideIcon } from "lucide-react-native";
 import type { StudioFlowTab } from "@packages/app-core/studio/flow";
 import { Text } from "../ui/Text";
 import { useStudioDesktop } from "./useStudioDesktop";
@@ -17,14 +17,15 @@ export function useRailLock(locked: boolean) {
   }, [locked, update]);
 }
 
-export type RailTarget = StudioFlowTab | "scans" | "wardrobe" | "team" | "promotions" | "finance";
+type RailSection = "scans" | "wardrobe" | "team" | "promotions" | "finance" | "invoicing";
+export type RailTarget = StudioFlowTab | RailSection;
 
 type Props = {
   locked: boolean;
   tab: RailTarget;
   select(tab: StudioFlowTab): void;
   account: string;
-  open(page: "promotions" | "finance" | "wardrobe" | "team" | "scans"): void;
+  open(page: RailSection): void;
   hasEvent: boolean;
   internal: boolean;
 };
@@ -35,7 +36,7 @@ export function StudioRail({ tab, select, account, open, hasEvent, internal, loc
   const { t } = useFlowText();
   const row = (Icon: LucideIcon, label: string, press: () => void, target: RailTarget) => {
     const active = target === tab;
-    return <Pressable onPress={press} disabled={locked} accessibilityRole="tab" accessibilityState={{ selected: active, disabled: locked }}
+    return <Pressable onPress={press} disabled={locked} accessibilityRole="tab" aria-selected={active} accessibilityState={{ selected: active, disabled: locked }}
       testID={"flow-tab-" + target}
       style={({ pressed }) => [s.row, s.item, wide && { minHeight: 43, borderRadius: 13 }, (active || pressed) && { backgroundColor: "#37121F" }]}>
       <Icon color={active ? "#FF3766" : "#ACACBA"} size={20} strokeWidth={1.8} />
@@ -58,6 +59,7 @@ export function StudioRail({ tab, select, account, open, hasEvent, internal, loc
     <View style={s.rule} />
     {row(Megaphone, "hub.promotions", () => open("promotions"), "promotions")}
     {row(Wallet, "hub.finance", () => open("finance"), "finance")}
+    {row(ReceiptText, "hub.invoicing", () => open("invoicing"), "invoicing")}
     {row(Settings, "railSettings", () => select("studio"), "studio")}
     <View style={{ flex: 1 }} />
     <Pressable accessibilityRole="button" disabled={locked} testID="flow-account" onPress={() => select("studio")}

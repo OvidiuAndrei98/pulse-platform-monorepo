@@ -21,6 +21,7 @@ module.exports = function mock(language = "en") {
     }
     const route = url.pathname.split("/api/v1")[1];
     if (route === "/users/me") return Response.json(user);
+    if (route === "/dashboard/finance/payments/search") return Response.json({ items: [], total: 0 });
     if (route === "/dashboard/finance/documents/search") {
       const body = JSON.parse(init?.body ?? await input.clone().text());
       window.lastDocumentQuery = body;
@@ -45,7 +46,7 @@ module.exports = function mock(language = "en") {
         const verified = !["pending", "rejected"].includes(mode);
         const linked = ["active", "incomplete", "reconnect"].includes(mode);
         return Response.json({
-          userId: user.id, companyName: "Studio QA", isVerified: verified,
+          userId: user.id, companyName: "Studio QA", cui: "RO1234", fiscalAddress: "Studio Test 12", isVerified: verified,
           verificationStatus: verified ? "approved" : mode,
           organizerAgreementVersion: mode === "agreement" ? "2026-10-18" : "2026-12-13",
           stripeAccountId: linked ? "acct_qa" : undefined, stripeChargesEnabled: linked,

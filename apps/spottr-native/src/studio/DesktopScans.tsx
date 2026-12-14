@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { StudioSearch } from "./StudioFilters";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useIsFocused } from "@react-navigation/native";
-import { CloudDownload, RefreshCw, ScanLine, Search, Ticket, UsersRound, X } from "lucide-react-native";
+import { CloudDownload, RefreshCw, ScanLine, Ticket, UsersRound, X } from "lucide-react-native";
 import { studioHistoryCriteria, studioCheckInGroups } from "@packages/app-core/studio/filters";
 import { matchEntries, scanTime, studioScanChart, type EntryRow, type StudioOperations } from "@packages/app-core/studio/operations";
 import { scannerApi } from "../scanner/runtime";
@@ -91,17 +92,17 @@ function Activity({event,data,open,canScan,history}:Report & {event:EventInfo;hi
     <View style={{flexDirection:stack?"column":"row",gap:20}}>
       <View style={[s.card,{gap:5},!stack && {flex:1.67}]}>
         <View style={[s.row,{justifyContent:"space-between"}]}>
-          <Text style={s.heading}>{t("scans")}</Text>
+          <Text style={s.heading}>{t("rate")}</Text>
           {canScan && <Pressable testID="flow-scan-team" accessibilityRole="button" style={s.row} onPress={()=>open("team")}>
-            <UsersRound size={16} color={c.muted}/><Text style={s.note}>{scans.staff} {t("staff")}</Text>
+            <UsersRound size={16} color={c.muted}/><Text style={s.note}>{scans.staff} {t(scans.staff === 1 ? "staffSingle" : "staff")}</Text>
           </Pressable>}
         </View>
         <Text style={s.note}><Text style={s.count}>{chart.total} </Text>{t("period")}</Text>
-        {chart.total || scans.totalScanned ? <FlowChart data={data} overview large/> : <Text style={s.note}>{t("noScans")}</Text>}
+        <FlowChart data={data} overview large/>
       </View>
       <View style={[s.card,!stack && {flex:1}]}>
         <Text style={s.heading}>{t("gateTotals")}</Text>
-        <Text style={s.note}><Text style={s.count}>{scans.totalScanned} </Text>/ {scans.totalTickets} {t("admitted").toLocaleLowerCase()}</Text>
+        <Text style={s.note}><Text style={s.count}>{scans.totalScanned} </Text>/ {scans.totalTickets}</Text>
         <View style={{height:6,borderRadius:4,overflow:"hidden",backgroundColor:"#393940"}}>
           <View style={{height:6,borderRadius:4,backgroundColor:c.ink,width:scans.totalTickets?`${Math.min(100,100*scans.totalScanned/scans.totalTickets)}%`:0}}/>
         </View>
@@ -120,8 +121,14 @@ function Activity({event,data,open,canScan,history}:Report & {event:EventInfo;hi
         <Pressable accessibilityRole="button" onPress={history}><Text style={s.link}>{language==="ro"?"Vezi istoricul":"View history"}</Text></Pressable>
       </View>
       {recent.isError ? <Feedback title={t("opsError")} retry={()=>void recent.refetch()}/> :
-        !scans.totalScanned ? <Text style={s.note}>{t("noScans")}</Text> : recent.isPending ? <Loading/> :
-          <Entries rows={recent.data.scans.slice(0,4)} limited/>}
+        scans.totalScanned > 0 && recent.isPending ? <Loading/> :
+        !scans.totalScanned || !recent.data?.scans.length ? (
+          <View style={s.emptyEntries} testID="studio-empty-entries">
+            <View style={s.emptyIcon} aria-hidden><ScanLine size={26} color="#FF4777" strokeWidth={1.8}/></View>
+            <Text style={s.emptyTitle}>{t(scans.totalScanned ? "filter.noResults" : "noScans")}</Text>
+            {!scans.totalScanned && <Text style={[s.note, s.emptyHint]}>{t("firstCheckInHint")}</Text>}
+          </View>
+        ) : <Entries rows={recent.data.scans.slice(0,4)} limited/>}
     </View>
   </>;
 }
@@ -152,8 +159,7 @@ function EntryLog({id}:{id:string}) {
       {studioCheckInGroups(language, history.data?.pages[0]).map(g=><StudioPicker key={g.key} hideLabel label={g.label} placeholder={g.label}
         triggerStyle={{width:154,minHeight:42,height:42,borderRadius:32}} options={g.options} value={values[g.key]??""}
         onChange={value=>apply(studioHistoryCriteria({...values,[g.key]:value}))}/>)}
-      <View style={s.pill}><Search size={16} color={c.muted}/><TextInput style={[s.note,{width:180,color:c.ink,minHeight:38}]} value={query} onChangeText={search}
-        placeholder={hint} placeholderTextColor={c.muted} accessibilityLabel={hint}/></View>
+      <View style={{width:252,flexDirection:"row"}}><StudioSearch placeholder={hint} query={query} onQueryChange={search}/></View>
       <Pressable accessibilityRole="button" accessibilityLabel={copy("validation.historyRefresh")} style={[s.pill,{paddingHorizontal:0,width:42}]}
         disabled={history.isFetching} onPress={()=>values.minutes?apply(studioHistoryCriteria(values)):void history.refetch()}><RefreshCw size={17} color={c.ink}/></Pressable>
     </View>
@@ -177,7 +183,7 @@ function Entries({rows,limited}:{rows:readonly EntryRow[];limited?:boolean}) {
   const via=ro?"Sursă":"Source";
   const actor=(item:EntryRow)=>item.scannedBy?.name?.trim()||copy("validation.historyUnknownScanner");
   const source=(item:EntryRow)=>item.source?copy(item.source==="online"?"validation.online":"validation.offline"):"—";
-  if(!rows.length) return <Text style={s.note}>{copy(limited?"studioFlow.noScans":"studioFlow.filter.noResults")}</Text>;
+  if(!rows.length) return <Text style={s.note}>{copy("studioFlow.filter.noResults")}</Text>;
   return <View testID="studio-entry-table">
     <View style={[s.row,{minHeight:34}]}>
       {[ro?"Tip bilet":"Ticket type",by,via,ro?"Ora intrării":"Entry time"].map((item,i)=><Text key={item} style={[s.note,{fontSize:13,flex:[1.3,1,.8,.6][i],textAlign:i===3?"right":"left"}]}>{item}</Text>)}
@@ -209,5 +215,9 @@ const s=StyleSheet.create({
   tab:{minHeight:44,justifyContent:"center",borderBottomWidth:3,borderColor:"transparent"},
   pill:{borderRadius:999,flexDirection:"row",gap:9,alignItems:"center",justifyContent:"center",paddingHorizontal:18,minHeight:42,backgroundColor:c.panel},
   card:{paddingHorizontal:21,paddingVertical:17,borderRadius:18,gap:12,backgroundColor:c.panel},
+  emptyEntries:{flexGrow:1,alignItems:"center",justifyContent:"center",gap:6,paddingTop:18,paddingBottom:34},
+  emptyIcon:{width:52,height:52,borderRadius:26,alignItems:"center",justifyContent:"center",marginBottom:8,backgroundColor:"#FF005014"},
+  emptyTitle:{fontSize:16,lineHeight:20,fontWeight:"600",letterSpacing:-.32,color:c.ink,textAlign:"center"},
+  emptyHint:{maxWidth:384,lineHeight:20,textAlign:"center"},
   icon:{width:30,height:30,borderRadius:16,backgroundColor:"#2A2A31",alignItems:"center",justifyContent:"center"},
 });

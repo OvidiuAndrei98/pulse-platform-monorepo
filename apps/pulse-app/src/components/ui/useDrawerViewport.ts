@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
 let lockCount = 0;
 let unlockBody: (() => void) | undefined;
 const mobileViewport = "(max-width: 767px), (hover: none) and (pointer: coarse)";
+type ScrollPreservation = boolean | "root-only";
 
 // Shared ownership prevents one nested drawer from unlocking another's page.
-export function lockPage(preservePageScroll = false) {
+export function lockPage(preservePageScroll: ScrollPreservation = false) {
   if (lockCount++ === 0) {
     const body = document.body;
     const keys = ["position", "top", "left", "right", "overflow"] as const;
@@ -18,7 +19,8 @@ export function lockPage(preservePageScroll = false) {
     const root = document.documentElement;
     const rootKeys = ["overflow", "overscroll-behavior"] as const;
     const rootSaved = rootKeys.map(key => [key, root.style.getPropertyValue(key), root.style.getPropertyPriority(key)]);
-    body.style.overflow = "hidden";
+    // Clip without making the body a new scroll container for sticky headers.
+    body.style.overflow = preservePageScroll === "root-only" ? "clip" : "hidden";
     if (preservePageScroll) {
       // Keep history snapshots in the same document coordinate space as the
       // event sheet. Fixing body here resets scrollY before Safari's Back swipe.
@@ -56,7 +58,7 @@ export function revealDrawerField(panel: HTMLElement) {
 
 /** One keyboard policy for Vaul sheets and custom side panels. The panel's
  * resting top stays stable; only its scrollable interior gets smaller. */
-export function useDrawerViewport(enabled = true, mode: "sheet" | "panel" | "dialog" = "sheet", lockDocument = true, preservePageScroll = false) {
+export function useDrawerViewport(enabled = true, mode: "sheet" | "panel" | "dialog" = "sheet", lockDocument = true, preservePageScroll: ScrollPreservation = false) {
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!enabled || !panel) return;

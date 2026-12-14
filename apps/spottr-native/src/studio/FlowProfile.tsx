@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
-import { Languages, Laptop, LogOut, Pencil, KeyRound, Building2, ChevronRight, FileText, Megaphone, MonitorSmartphone, ReceiptText, Settings, Settings2, ShieldCheck, ShoppingBag, UsersRound, Wallet, type LucideIcon } from "lucide-react-native";
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
+import { ArrowLeft, Languages, Laptop, LogOut, Pencil, KeyRound, Building2, ChevronRight, FileText, Megaphone, MonitorSmartphone, ReceiptText, Settings, Settings2, ShieldCheck, ShoppingBag, UsersRound, Wallet, type LucideIcon } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthProvider";
 import { Company, type CompanyDraft } from "../dashboard/DashboardCompany";
@@ -13,6 +13,7 @@ import { AppModal, AppSideMenu } from "../ui/AppModal";
 import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
 import { profilePanel, settingsStyles } from "../profile/settingsStyles";
 import { MotionPressable } from "../ui/MotionPressable";
+import { DesktopTableRow } from "./DesktopTableRow";
 import { Text } from "../ui/Text";
 import { Feedback } from "../ui/common";
 import { usePreferences } from "../usePreferences";
@@ -35,8 +36,12 @@ type Props = {
 type Panel = "logout" | "settings" | "edit" | "company" | "agreement" | "companyAgreement" | "devices" | "actions";
 type Item = { key: string; tint: string; icon: LucideIcon; title: string; value?: string; loading?: boolean; onPress(): void };
 
+const groupStyle = Platform.OS === "web"
+  ? { ...profilePanel, cornerShape: "superellipse(1.5)" } as ViewStyle
+  : profilePanel;
+
 function Rows({ items }: { items: Item[] }) {
-  return <View style={profilePanel}>
+  return <View style={groupStyle}>
     {items.map(({ key, icon, tint, title, value, loading, onPress }, i) =>
       <ProfileSettingsRow key={key} testID={(["purchases", "invoicing", "finance", "promotions"].includes(key) ? "flow-hub-" : "flow-profile-") + key} separator={i > 0}
         icon={icon} tileColor={tint} title={title} value={loading ? undefined : value} onPress={onPress}
@@ -131,12 +136,12 @@ export function FlowProfile({ account, tools, close, admin, open, active = true 
     });
   };
   const entry = (key: string, Icon: LucideIcon, label: string, press: () => void, value?: string, success = false, first = false) =>
-    <MotionPressable accessibilityRole="button" onPress={press} testID={"flow-profile-" + key} disabled={key === "language" && lang.busy}
-      style={[d.line, { gap:16, minHeight:73, paddingVertical:12, borderTopColor:c.line, borderTopWidth:first ? 0 : 1 }]}>
+    <DesktopTableRow inset={21} first={first} onPress={press} testID={"flow-profile-" + key} disabled={key === "language" && lang.busy}
+      style={{ gap:16, minHeight:73, paddingVertical:12 }}>
       <Icon color={c.pink} size={19} /><Text style={[d.strong, d.float]}>{label}</Text>
       {!!value && <Text style={[d.cell, success && { color:"#50edcb" }]}>{value}</Text>}
       <ChevronRight color={c.muted} size={14} />
-    </MotionPressable>;
+    </DesktopTableRow>;
   return <View testID="flow-profile" style={{ flex: 1 }}>
     {expandedLayout ?
       <ScrollView {...studioScrollProps} testID="flow-hub" showsVerticalScrollIndicator={false}
@@ -156,7 +161,7 @@ export function FlowProfile({ account, tools, close, admin, open, active = true 
         <View style={{ flexDirection:width >= 1040 ? "row":"column", gap:20, marginTop:37 }}>
           <View style={[width >= 1040 && d.float, { gap:20 }]}>
             <Text accessibilityRole="header" style={d.heading}>{label("organization")}</Text>
-            <View style={[d.panel,{paddingHorizontal:21}]}>
+            <View style={[d.panel,{overflow:"hidden"}]}>
               {entry("company", Building2, label("company"), () => show("company"), organization[0]?.value, verified, true)}
               {entry("agreement", FileText, label("agreement"), () => show("agreement"), organization[1]?.value, accepted)}
             </View>
@@ -164,10 +169,11 @@ export function FlowProfile({ account, tools, close, admin, open, active = true 
           </View>
           <View style={[width >= 1040 && d.float, { gap:20 }]}>
             <Text accessibilityRole="header" style={d.heading}>{label("account")}</Text>
-            <View style={[d.panel,{paddingHorizontal:21}]}>
+            <View style={[d.panel,{overflow:"hidden"}]}>
               {entry("language", Languages, copy("profile.language"), changeLanguage, copy(language === "ro" ? "profile.romanian" : "profile.english"), false, true)}
               {entry("devices", Laptop, label("device"), () => show("devices"), words.signedIn)}
               {entry("actions", KeyRound, words.password, () => show("actions"))}
+              {entry("close", ArrowLeft, t("hub.spottr"), close)}
               {entry("signout", LogOut, copy("dashboardNav.logout"), () => show("logout"))}
             </View>
             {lang.feedback}
@@ -176,13 +182,14 @@ export function FlowProfile({ account, tools, close, admin, open, active = true 
         {__DEV__ && React.createElement(require("../dev/TouchSetting").TouchSetting)}
       </ScrollView> :
       <ScrollView {...studioScrollProps} {...navbar} testID="flow-hub" showsVerticalScrollIndicator={false}
+        style={Platform.OS === "web" && !wide ? { scrollPaddingBottom: bottom } as ViewStyle : undefined}
         contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
         <View style={[s.line, { justifyContent: "space-between", minHeight: 44, marginBottom: 24 }]}>
           <Text style={[s.title, desktop && { fontSize: 34 }]} accessibilityRole="header">{t(wide ? "railSettings" : "studio")}</Text>
           {!wide && <RoundControl label={t("railSettings")} id="flow-profile-settings" icon={Settings} onPress={() => show("settings")} />}
         </View>
         <MotionPressable accessibilityRole="button" testID="flow-profile-edit" onPress={() => show("edit")}
-          style={[profilePanel, s.line, { padding: wide ? 22 : 18, gap: 14 }]}>
+          style={[groupStyle, s.line, { padding: wide ? 22 : 18, gap: 14 }]}>
           <ProfileAvatar compact account={account} uri={user.avatarUrl} />
           <View style={{ flex: 1, gap: 5 }}>
             <Text style={s.name}>{account}</Text>
@@ -196,8 +203,14 @@ export function FlowProfile({ account, tools, close, admin, open, active = true 
           {section(wide ? t("hub.organize") : t("account"), billing)}
         </View>
         {wide && panel !== "settings" && <View style={{ flexDirection: "row", gap: 16 }}>{settings}</View>}
+        <View style={[groupStyle, { marginTop: 24 }]}>
+          <ProfileSettingsRow testID="flow-profile-close" icon={ArrowLeft} tileColor={c.pink}
+            title={t("hub.spottr")} onPress={close} trailing={false} />
+          <ProfileSettingsRow testID="flow-profile-signout" icon={LogOut} tileColor="#f87171" danger separator
+            title={copy("dashboardNav.logout")} onPress={() => show("logout")} trailing={false} />
+        </View>
       </ScrollView>}
-      {panel === "logout" && <AppModal open title={copy("dashboardNav.logout")} onClose={dismiss}>
+      {panel === "logout" && <AppModal open presentation="sheet" title={copy("dashboardNav.logout")} onClose={dismiss}>
         <SignOut close={close} cancel={dismiss} />
       </AppModal>}
       {panel === "settings" && <AppModal presentation="sheet" open onClose={dismiss} title={t("railSettings")}>

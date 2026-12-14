@@ -7,7 +7,7 @@ import {
   emptyItems, itemKeys, itemsText, pickupActive, readProfileQR, totalItems, wardrobeError, wardrobeText,
   type Deposit, type Items, type WardrobeEvent, type WardrobeStore,
 } from "@packages/app-core/wardrobe/model";
-import { availableZones, changeItemCount, deskStatus } from "@packages/app-core/wardrobe/flow";
+import { availableZones, changeItemCount, deskStatus, zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { formatEventTime } from "@/features/events/dateFormat";
 import { EntryCamera } from "./EntryCamera";
@@ -254,9 +254,9 @@ export function StudioTransaction({ store, state, event, mode, inventory, back, 
         <p>{ro?"Alege obiectele și zona pentru rezervare.":"Choose the items and zone to reserve a place."}</p>
         <Quantities value={items} change={setItems}/>
         {!zones.length ? <p>{t("fullZone")}</p> : zones.length === 1 && selected ?
-          <p>{selected.name} · {local("free",{count:selected.capacity-selected.occupied})}</p> :
+          <p>{selected.name} · {zoneAvailability(selected, ro).label}</p> :
           <StudioChoice value={selected?.id ?? ""} label={ro?"Zonă":"Zone"} placeholder={t("pickZone")}
-            options={zones.map(zone=>({value:zone.id,label:zone.name+" · "+local("free",{count:zone.capacity-zone.occupied})}))}
+            options={zones.map(zone=>({value:zone.id,label:zone.name+" · "+zoneAvailability(zone, ro).label}))}
             onChange={setZone}/>}
 
         <button type="button" className={s.action} data-testid="studio-reserve" disabled={!scanAllowed}
@@ -288,7 +288,7 @@ export function StudioTransaction({ store, state, event, mode, inventory, back, 
         {drop && !desktop && <>
           <button type="button" disabled={busy} className={s.change} data-testid="studio-change-items"
             onClick={() => { showManual(false); edit(!editing); }} aria-expanded={editing}>
-            <Shirt /><div>{itemsText(items, ro)}<p>{selected && selected.name + " · " + local("free", { count: selected.capacity - selected.occupied })}</p></div>
+            <Shirt /><div>{itemsText(items, ro)}<p>{selected && selected.name + " · " + zoneAvailability(selected, ro).label}</p></div>
             <span>{t(editing ? "goBack" : "changeItems")}</span>
           </button>
           {editing && <Quantities value={items} change={setItems} />}

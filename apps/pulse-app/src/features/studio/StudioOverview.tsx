@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChevronRight, MoreHorizontal, ScanLine, Share2, Shirt, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { studioDateParts, studioEdition, studioMonthScale, studioOverview, studioUpNext } from "@packages/app-core/studio/flow";
+import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import type { Event } from "@/core/DataProvider";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
@@ -18,7 +19,7 @@ import { useRouter } from "next/navigation";
 import s from "./overview.module.css";
 
 function EditionDate({ start, day, month }: { start: string; day: string; month: string }) {
-  return <time dateTime={start}>{day}
+  return <time className={s.calendarDate} dateTime={start}>{day}
     <small style={{ fontSize: studioMonthScale(month) + "em" }}>{month}</small>
   </time>;
 }
@@ -72,7 +73,7 @@ export function Upcoming({ event }: { event: Event }) {
       return <Link key={item.id} href={manageLink(item.id)}>
         {item.bannerUrl ? <img src={item.bannerUrl} alt=""/> : <span/>}
         <strong>{item.title}</strong><span>{item.locationName || item.city}</span>
-        <time>{day} {month}　·　{time}</time><ChevronRight size={16}/>
+        <time dateTime={item.startTime}>{day} {month}{time && <> · {time}</>}</time><ChevronRight size={16} aria-hidden />
       </Link>;
     })}
   </section>;
@@ -157,9 +158,10 @@ export function StudioOverview({ event, operations, tickets }: {
   const router = useRouter();
   const { live } = useStudio();
   const ro = i18n.language.startsWith("ro");
-  const { scanned, free } = studioOverview(event, data);
+  const { scanned } = studioOverview(event, data);
   const { id } = event;
   const desk = data?.cloakroom;
+  const wardrobe = studioWardrobeAvailability(desk, ro);
   const number = (n?: number) => numberText(n, i18n.language);
   const report = reportLink(id, "scans");
   const opening = wide && internal && !!data && scanned === 0;
@@ -184,9 +186,8 @@ export function StudioOverview({ event, operations, tickets }: {
         </div>
         {data && scanned !== 0 && <div className={s.liveChart}><ScanChart chart={data.chart} overview /></div>}
       </div>}
-      <StudioOption icon={Shirt} target={deskLink(id)} label={t("cloakroom")}
-        value={desk ? free == null ? t("configure") : t("freeNow", { free, capacity: desk.capacity }) : "—"}
-        valueColor={desk && free != null ? "#55E4BE" : undefined} />
+      <StudioOption data-testid="flow-wardrobe" icon={Shirt} target={deskLink(id)} label={t("cloakroom")}
+        value={wardrobe.label} valueColor={wardrobe.color} />
     </StudioOptions> : <section className={s.access} data-internal={internal}>
       {internal && <article className={s.admissions}>
         <div className={s.scanLine}>

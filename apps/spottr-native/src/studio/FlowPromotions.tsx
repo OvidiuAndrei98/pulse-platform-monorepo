@@ -711,7 +711,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
               </View>
             </View>
             {rows.length ? <>
-              <View style={[d.table,d.panel]}>
+              <View style={[d.panel, { paddingTop:4, overflow:"hidden" }]}>
                 <LedgerRow kind="campaigns" cells={[words.event,words.placement,words.period,words.status]} />
                 {rows.map(item => <LedgerRow key={item.id} kind="campaigns" testID="flow-adv-campaign"
                   onPress={() => see(item)} color={accent(item.status)} cells={[

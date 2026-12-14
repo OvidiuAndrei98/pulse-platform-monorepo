@@ -25,6 +25,13 @@
 .root :is(a, button, summary) { cursor: pointer; transition: background-color .18s, filter .18s, transform .18s; }
 .root :is(a, button, summary):active { filter: brightness(.8); }
 .root :focus-visible { outline: 2px solid white; outline-offset: 3px; }
+/* The magnifier and field share a single keyboard focus target. */
+.root :is(label, div):has(> svg):has(> input[type=search]:focus) {
+  outline: 2px solid var(--studio-pink);
+  outline-offset: -2px;
+}
+.root :is(label, div):has(> svg) > input[type=search]:focus { outline: none; box-shadow: none; }
+.root input[type=search]:focus-visible { outline-offset: -2px; }
 .root svg { flex: none; }
 .workspace { max-width: 1334px; margin-inline: auto; padding-top: calc(12px + var(--top)); }
 .workspace > section { min-width: 0; flex: 1; }
@@ -118,7 +125,7 @@
   .rail strong { min-height: 32px; padding-left: 10px; margin-bottom: 30px; gap: 7px; font-size: 24px; font-weight: 700; letter-spacing: -.05em; }
   .rail a { min-height: 46px; color: var(--studio-muted); font-size: 15px; letter-spacing: -.025em; padding-inline: 14px; border-radius: 15px; }
   .rail a:focus:not(:focus-visible) { outline: none; }
-  .rail a:hover { background: #1b1b20; }
+  .rail a:where(:not(.identity)):hover { background: #1b1b20; }
   .rail a[aria-current] { color: #fafafc; font-weight: 600; background: #37121f; }
   .rail svg { width: 20px; height: 20px; stroke-width: 1.8; }
   .rail a[aria-current] svg { color: #ff3766; }
@@ -132,7 +139,7 @@
   .root[data-root] { --rail: 232px; --edge: 36px; }
 }
 @media (hover: hover) {
-  .root :is(a, button):hover { filter: brightness(1.13); }
+  .root :is(a, button):where(:not(.identity)):hover { filter: brightness(1.13); }
 }
 @media (prefers-reduced-motion: reduce) {
   .root * { animation: none !important; transition: none !important; }

@@ -9,17 +9,20 @@ import { profilePanel } from "../profile/settingsStyles";
 import { Text } from "../ui/Text";
 import { displayDate, e, EditorCard, EditorPoster, summary, useEditorText } from "./StudioEditorControls";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { DesktopEditorSections, type EditorSection } from "./DesktopEditorSections";
 import { artistCount } from "./editorDraft";
 
 type Props = {
   event: DashboardEvent; initial: EventDraft; draft: EventDraft; locked: boolean; review: boolean;
   cover?: React.ReactNode;
+  ticketSummary: string;
+  busy: boolean;
   go(step: number, panel?: "lineup" | number): void;
 };
 
-export function StudioEditorReview({ event, initial, draft, locked, review, go, cover }: Props) {
+export function StudioEditorReview({ event, initial, draft, locked, review, go, cover, ticketSummary, busy }: Props) {
   const { t, copy, language } = useEditorText();
-  const { wide, desktop } = useFlowLayout();
+  const { wide } = useFlowLayout();
   const metrics = studioEventMetrics(event);
   if (locked) return <View style={[e.box, { marginTop: 26, padding: 22, minHeight: 294, alignItems: "center", gap: 25, justifyContent: "center" }]}>
     <View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: "#322C29", alignItems: "center", justifyContent: "center" }}>
@@ -40,15 +43,18 @@ export function StudioEditorReview({ event, initial, draft, locked, review, go, 
     { key: 0, label: t("details"), icon: Pencil, hint: t("basics"), fields: ["title", "category", "description", "vibe", "bannerUrl"] },
     { key: 1, label: t("date"), icon: CalendarDays, hint: summary(range, draft.locationName), fields: ["startTime", "endTime", "locationName", "city", "googlePlaceId", "latitude", "longitude"] },
     { key: 0, label: t("lineup"), icon: Mic2, hint: artistCount(language, draft.lineup?.length ?? 0), fields: ["lineup"] },
-    { key: 2, label: t("ticketsAccess"), icon: Tickets, hint: metrics.capacity ?
+    { key: 2, label: t("ticketsAccess"), icon: Tickets, hint: wide ? ticketSummary : metrics.capacity ?
       (metrics.sold ?? "—") + " / " + metrics.capacity : t("tickets"), fields: ["externalTicketUrl", "vatPercentage", "organizerAbsorbsServiceFee"] },
   ] as const;
-  const rows: (React.ComponentProps<typeof ProfileSettingsRow> & { id: string })[] = [];
+  const rows: EditorSection[] = [];
   sections.forEach(({ key, label, icon, hint, fields }, index) => {
     const changes = fields.filter(field => !sameEditorValues(initial[field], draft[field]));
     if (review && !changes.length) return;
-    const caption = review && index === 0 ? summary(...changes.map(field => field === "bannerUrl" ?
-      copy("eventEditor.poster") : String(draft[field]))) : hint;
+    const caption = review && index === 0 ? summary(...changes.map(field => {
+      if (field === "bannerUrl") return copy("eventEditor.poster");
+      if (wide && field === "title") return diff(initial.title, draft.title);
+      return String(draft[field]);
+    })) : hint;
     rows.push({
       id: fields[0], icon, title: label, testID: "flow-edit-" + index,
       ...(index < 2 ? { hint: caption } : { value: caption }),
@@ -76,9 +82,20 @@ export function StudioEditorReview({ event, initial, draft, locked, review, go, 
     const after = total(draft);
     if (before !== after) rows.push({ id: "capacity", icon: Tickets, title: t("capacity"), value: diff(before, after) });
   }
+  if (wide) return <View style={{ gap: 20 }}>
+    <DesktopEditorSections layout={review ? "review" : "menu"} rows={rows} disabled={busy} />
+    {review && metrics.sold != null && metrics.sold > 0 ?
+      <View style={[e.line, { gap: 12 }]}>
+        <ShieldCheck color={c.green} size={20} />
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={e.strong}>{t("sold", { count: metrics.sold })}</Text>
+          <Text style={e.label}>{t("preserved")}</Text>
+        </View>
+      </View> : <Text style={e.label}>{t("linked")}</Text>}
+  </View>;
   return <View>
-    <EditorPoster title={draft.title} caption={caption} size={desktop ? 58 : wide ? 54 : 49}
-      height={review ? desktop ? 209 : wide ? 174 : 186 : desktop ? 222 : wide ? 184 : 197}
+    <EditorPoster title={draft.title} caption={caption} size={49}
+      height={review ? 186 : 197}
       uri={draft.bannerUrl} cover={cover}>
       {!review && dashboardEventCapabilities(event, Date.now()).live &&
         <View style={[e.line, { gap: 7, minHeight: 29, paddingHorizontal: 13, borderRadius: 18, borderWidth: 1, borderColor: c.line, backgroundColor: "#08080CC9" }]}>
@@ -86,15 +103,14 @@ export function StudioEditorReview({ event, initial, draft, locked, review, go, 
           <Text style={[e.strong, { fontSize: 11.5, lineHeight: 15, letterSpacing: -.17 }]}>{copy("studioFlow.live")}</Text>
         </View>}
     </EditorPoster>
-    <Text style={[e.section, { marginTop: wide ? 20 : review ? 33 : 28, marginBottom: wide ? 15 : review ? 23 : 24,
-      fontSize: wide ? 22 : 19, lineHeight: wide ? 28 : 24 }]}>{t(review ? "changes" : "change")}</Text>
+    <Text style={[e.section, { marginTop: review ? 33 : 28, marginBottom: review ? 23 : 24 }]}>{t(review ? "changes" : "change")}</Text>
     <View style={profilePanel}>
       {rows.map(({ id, ...row }, index) =>
         <ProfileSettingsRow key={id} {...row} tileColor={c.pink} separator={index > 0} trailing={row.onPress ? undefined : false} />)}
     </View>
     {review && metrics.sold != null ? <EditorCard color={c.green} icon={ShieldCheck} label={t("sold", { count: metrics.sold })}
-      hint={t("preserved")} style={{ marginTop: wide ? 28 : 37, paddingTop: 16, alignItems: "flex-start",
-        minHeight: desktop ? 139 : wide ? 116 : 124, backgroundColor: "#12201E" }} /> :
+      hint={t("preserved")} style={{ marginTop: 37, paddingTop: 16, alignItems: "flex-start",
+        minHeight: 124, backgroundColor: "#12201E" }} /> :
       <Text style={[e.label, { marginTop: 15, fontSize: 13.5 }]}>{t("linked")}</Text>}
   </View>;
 }

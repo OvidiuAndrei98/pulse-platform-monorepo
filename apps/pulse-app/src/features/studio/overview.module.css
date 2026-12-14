@@ -32,8 +32,8 @@
 }
 .caption h1 { font-size: 2.125rem; font-weight: 700; line-height: 1.18; letter-spacing: -.05em; }
 .caption p { font-size: .875rem; line-height: 20px; color: #c3c3cd; margin-top: 2px; font-weight: 400; }
-.overview time { display: grid; justify-items: center; font-size: 1.75rem; line-height: 32px; font-weight: 700; letter-spacing: -.04em; }
-.overview time small { color: #ff416b; letter-spacing: normal; font-weight: inherit; text-transform: uppercase; line-height: 1.05; margin-top: -1px; }
+.calendarDate { display: grid; justify-items: center; font-size: 1.75rem; line-height: 32px; font-weight: 700; letter-spacing: -.04em; }
+.calendarDate small { color: #ff416b; letter-spacing: normal; font-weight: inherit; text-transform: uppercase; line-height: 1.05; margin-top: -1px; }
 .sales {
   display: flex;
   align-items: baseline;
@@ -41,13 +41,11 @@
   justify-content: space-between;
   gap: 4px;
   position: relative;
-  margin-top: 13px;
-  padding-bottom: 13px;
 }
 .sales small { font-size: .84375rem; font-weight: 500; color: var(--secondary); }
 .sales strong, .access strong, .upcoming strong { font-weight: 700; letter-spacing: -.035em; }
 .sales progress {
-  position: absolute; bottom: 0; left: 0; width: 100%;
+  display: block; width: 100%;
   appearance: none; height: 4px; background: #34343d;
   border: none; border-radius: 6px; overflow: hidden;
 }
@@ -61,6 +59,10 @@
 .desk { background: #fafafc; color: #101014; }
 .external { margin-top: 14px; color: var(--secondary); }
 .liveOptions { margin-top: 22px; letter-spacing: normal; }
+.liveOptions > a > span:nth-child(2) { min-width: min-content; overflow-wrap: normal; }
+@media (max-width: 359px) {
+  .liveOptions > a, .scanActions > a:first-child { gap: 8px; }
+}
 .scanActions { display: flex; align-items: center; }
 .scanActions > a:first-child { flex: 1; min-width: 0; }
 .scanActions .people { display: flex; align-items: center; padding-right: 14px; color: var(--secondary); }
@@ -166,10 +168,35 @@
   .header > * { min-height: 44px; display: flex; align-items: center; }
   .header > .wide { display: none; }
   .caption h1 { font-size: 2rem; line-height: 1.1875; }
-  .feature { align-items: stretch; grid-template-columns: minmax(0,1fr) max-content; row-gap: 10px; }
+  .hero { display: grid; grid-template-columns: minmax(0,1fr); row-gap: 10px; }
+  /* The photo and sales share the first row. Keep the event link focusable across both rows. */
+  .feature {
+    grid-row: 1 / 3;
+    grid-column: 1;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0,1fr) max-content;
+    align-items: stretch;
+    row-gap: 10px;
+  }
+  .feature:focus-visible .photo { outline: 2px solid currentColor; outline-offset: 3px; }
+  .feature > .caption { min-width: 0; overflow-wrap: anywhere; }
   .feature time { align-self: start; margin-top: 2px; min-width: 2.5rem; font-size: 2rem; line-height: 1.0625; }
-  .sales { margin-top: 12px; }
+  .sales {
+    --sales-inset: 18px;
+    grid-area: 1 / 1;
+    align-self: end;
+    border-radius: 0 0 23px 23px;
+    padding: 64px var(--sales-inset) 16px;
+    background: linear-gradient(transparent, rgb(0 0 0 / 68%) 64%, rgb(0 0 0 / 74%));
+    pointer-events: none;
+  }
+  .sales > :is(a, button):not(:disabled) { pointer-events: auto; }
+  .sales:has(.sold progress) { padding-bottom: 29px; }
+  .sold progress { position: absolute; bottom: 16px; left: var(--sales-inset); width: calc(100% - 2 * var(--sales-inset)); }
+  .sales small { color: #e4e4ea; }
   .sales strong { line-height: 20px; }
+  .hero .actions { grid-column: 1 / -1; margin-top: 10px; }
+  .hero .external { grid-column: 1 / -1; margin-top: 4px; }
   .upcoming[data-single] div > a { padding: 0; min-height: 46px; }
   .upcoming[data-single] :is(img,.blank) { width: 52px; height: 42px; border-radius: 11px; }
   .overview[data-report] { min-height: 100dvh; display: flex; flex-direction: column; padding-bottom: max(40px,calc(var(--floor) + 6px)); }
@@ -231,14 +258,21 @@
 .overview[data-opening] .scanLine p { margin-top:24px; font-size:16px; }
 .offline,.nextEditions header a { color:#ff416b; font-size:14px; font-weight:600; }
 .hint { color:var(--secondary); font-size:14px; margin-top:12px; }
-.nextEditions { margin-top:var(--g); background:var(--panel); padding:var(--pad); border-radius:20px; }
-.nextEditions header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+.nextEditions { margin-top:var(--g); background:var(--panel); border-radius:20px; overflow:clip; }
+.nextEditions header { display:flex; align-items:center; justify-content:space-between; padding:var(--pad) var(--pad) 10px; }
 .nextEditions h2 { font-size:18px; font-weight:600; }
-.nextEditions > a { display:grid; grid-template-columns:54px minmax(0,1fr) minmax(0,1.4fr) auto 16px; gap:14px; align-items:center; min-height:60px; font-size:14px; color:var(--secondary); }
-.nextEditions > a + a { border-top:1px solid #ffffff1a; }
+.nextEditions > a { position:relative; display:grid; grid-template-columns:54px minmax(0,1fr) minmax(0,1.4fr) auto 16px; gap:14px; align-items:center; min-height:60px; padding:10px var(--pad); font-size:14px; color:var(--secondary); }
+.nextEditions > a + a::before { content:""; position:absolute; inset:0 var(--pad) auto; height:1px; background:#ffffff1a; }
+@media (hover:hover) {
+  .nextEditions > a:hover { background:#202027; }
+}
+.nextEditions > a:active { background:#24242b; }
+.nextEditions > a:focus-visible { outline:2px solid #ff3467; outline-offset:-3px; }
+.nextEditions > a:last-child { border-radius:0 0 20px 20px; }
 .nextEditions img { width:54px; height:40px; border-radius:9px; object-fit:cover; }
 .nextEditions strong { color:white; overflow-wrap:anywhere; }
 .nextEditions span { overflow-wrap:anywhere; }
+.nextEditions time { font-variant-numeric:tabular-nums; white-space:nowrap; }
 @media(max-width:940px) { .overview[data-desk] .hero { row-gap:15px; } }
 .liveLabel { display:inline-flex; align-items:center; gap:7px; color:#ff4170; font-size:13px; font-weight:550; letter-spacing:-.02em; margin-left:16px; vertical-align:middle; white-space:nowrap; }
 .liveLabel::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }

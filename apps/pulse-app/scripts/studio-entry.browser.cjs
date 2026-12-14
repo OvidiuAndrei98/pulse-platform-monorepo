@@ -17,11 +17,23 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
       await until("location.href === " + JSON.stringify(url.href) + " || sessionStorage.qaRole === " + JSON.stringify(role));
     };
     const studio = client === "expo" ? test("flow-home-empty") : test("studio-empty");
+    const signOut = client === "expo" ? "flow-profile-signout" : "studio-signout";
+    const cancelSignOut = async () => {
+      await click(signOut);
+      await until(test(signOut + "-confirm") + "?.disabled === false");
+      await delay(450);
+      const dialog = client === "expo" ? test("app-modal-sheet") : "document.querySelector('dialog[open]')";
+      await evaluate(dialog + ".querySelector('[aria-label=Close]').click()");
+      await until("!" + test(signOut + "-confirm"));
+      await until(test(signOut));
+    };
     const checkSettings = async () => {
       const prefix = client === "expo" ? "flow-profile-" : "studio-profile-";
       for (const [width, height] of [[1194, 834], [320, 568], [390, 844]]) {
         await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
         await delay(350);
+        assert.equal(await evaluate(test(prefix + "close") + ".textContent.trim()"), "Back to SPOTTR");
+        assert.equal(await evaluate(test(signOut) + ".textContent.trim()"), "Log out");
         if (width < 760) {
           await until(test(client === "expo" ? "flow-hub-invoicing" : "studio-account-invoicing"));
           await until(test(client === "expo" ? "flow-tab-events" : "studio-events"));
@@ -112,9 +124,12 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
       await click("flow-profile-settings");
       await delay(450);
       await click("flow-profile-actions");
-      await until(test("flow-profile-close"));
+      await until(test("flow-profile-reset"));
       assert.equal(await evaluate("!!" + test("flow-profile-admin")), false);
-      await open("/", "organizer");
+      await evaluate("document.querySelector('[data-testid=app-modal-sheet] [aria-label=Close][role=button]').click()");
+      await until("!" + test("app-modal-sheet"));
+      await cancelSignOut();
+      await click("flow-profile-close");
       await until(test("home-list"));
       await delay(700);
       await click("tab-Profile");
@@ -184,6 +199,12 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
       await click("studio-profile-actions");
       await until(test("studio-profile-panel"));
       assert.equal(await evaluate("!!document.querySelector('a[href=\"/admin\"]')"), false);
+      await evaluate(test("studio-profile-panel") + ".querySelector('[aria-label=Close]').click()");
+      await until("!" + test("studio-profile-panel"));
+      await cancelSignOut();
+      await click("studio-profile-close");
+      await until("location.pathname === '/' && !" + test("studio-account"));
+      assert.equal(await evaluate("localStorage.pulse_token"), "studio-browser-test");
     }
   }
   assert.deepEqual(errors, []);

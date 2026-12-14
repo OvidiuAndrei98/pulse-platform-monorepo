@@ -8,11 +8,11 @@ import {useDrawerViewport} from './useDrawerViewport';
 import {IconButton} from './ActionButton';
 
 // The browser owns the modal top layer, focus containment and background inertness.
-export function ModalFrame({open,onClose,label,children,placement='center',sheet=false,dismissible=true,className='',testId,initialFocusRef,onPresented}:{open:boolean;onClose:()=>void;label:string;children:ReactNode;placement?:'center'|'side';sheet?:boolean;dismissible?:boolean;className?:string;testId?:string;initialFocusRef?:{current:HTMLElement|null};onPresented?:()=>void}){
+export function ModalFrame({open,onClose,label,children,placement='center',sheet=false,dismissible=true,className='',testId,initialFocusRef,onPresented,preservePageScroll=false}:{open:boolean;onClose:()=>void;label:string;children:ReactNode;placement?:'center'|'side';sheet?:boolean;dismissible?:boolean;className?:string;testId?:string;initialFocusRef?:{current:HTMLElement|null};onPresented?:()=>void;preservePageScroll?:boolean}){
   const [mounted,setMounted]=useState(false),dialog=useRef<HTMLDialogElement|null>(null),closeRef=useRef(onClose),canClose=useRef(dismissible);
   closeRef.current=onClose;canClose.current=dismissible;
   const presentedRef=useRef(onPresented);presentedRef.current=onPresented;
-  const viewport=useDrawerViewport(open&&mounted,placement==='side'?'panel':'dialog');
+  const viewport=useDrawerViewport(open&&mounted,placement==='side'?'panel':'dialog',true,preservePageScroll?'root-only':false);
   const bind=useCallback((node:HTMLDialogElement|null)=>{dialog.current=node;viewport(node);},[viewport]);
   useBackLayer(open,()=>{if(canClose.current)closeRef.current();else return false;});
   useEffect(()=>setMounted(true),[]);

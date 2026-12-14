@@ -33,7 +33,7 @@ import { GroupGlassButton } from "../groups/GroupGlassControls";
 import { Action } from "../dashboard/common";
 import { usePreferences } from "../usePreferences";
 import { useAuth } from '../auth/AuthProvider';
-import { operatorAccount, wardrobeEventPhase, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
+import { zoneAvailability, operatorAccount, wardrobeEventPhase, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
 import { WardrobeTabs } from "./WardrobeTabs";
 import { useStudioPresence } from "../studio/useStudioPresence";
 import { useWardrobe } from "./useWardrobe";
@@ -776,7 +776,7 @@ export function WardrobeScreen({
                               {String(z.capacity).padStart(3, "0")}
                             </Text>
                             <Text style={s.small}>
-                              {z.capacity - z.occupied} {c.free}
+                              {zoneAvailability(z, ro).label}
                             </Text>
                             <Text style={s.small}>{c.capacity} · {z.capacity} · {c[z.kind]}</Text>
                             {zoneDraft?.id === z.id ? <>
@@ -980,7 +980,7 @@ export function WardrobeScreen({
                                 setMoveZone,
                                 availableZones(d.remaining,o.zones).filter(z=>z.id!==d.zoneId).map((z) => ({
                                   value: z.id,
-                                  label: `${z.name} · ${z.capacity - z.occupied} ${c.free}`,
+                                  label: `${z.name} · ${zoneAvailability(z, ro).label}`,
                                 })),
                               )}
                               {button(
@@ -1005,7 +1005,7 @@ export function WardrobeScreen({
                                     setZone,
                                     availableZones(items,o.zones).map((z) => ({
                                       value: z.id,
-                                      label: `${z.name} · ${z.capacity - z.occupied} ${c.free}`,
+                                      label: `${z.name} · ${zoneAvailability(z, ro).label}`,
                                     })),
                                   )}
                                   <Counters
@@ -1094,7 +1094,7 @@ export function WardrobeScreen({
                               style={[s.card, s.zone, zone === z.id && s.chosen]} accessibilityState={{selected:zone===z.id}}
                               testID={"wardrobe-zone-"+z.id} onPress={()=>setZone(z.id)}>
                               <View style={s.between}><Text style={s.bold}>{z.name}</Text>{zone === z.id && <Check size={17} color={colors.accent} />}</View>
-                              <Text style={s.small}>{copy("wardrobeSetup.freePlaces", {count: z.capacity-z.occupied})}</Text>
+                              <Text style={s.small}>{zoneAvailability(z, ro).label}</Text>
                               <Text style={s.small}>{c[z.kind]}</Text>
                             </Pressable>)}
                           </View>

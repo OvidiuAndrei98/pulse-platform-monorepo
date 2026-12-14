@@ -13,7 +13,7 @@ import {
   type RefundQuote,
 } from "@packages/app-core/studio/finance";
 
-export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean }) {
+export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; admin?: boolean; onSubmitted?(): void }) {
   const ro = usePreferences().language.startsWith("ro");
   const t = refundCopy(ro);
   const [quote, show] = useState<RefundQuote>();
@@ -34,7 +34,10 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
       const result = await accountApi<RefundQuote>(path, body ? { method: "POST", body } : {});
       if (result.orderId.toLowerCase() !== id.toLowerCase()) throw new Error();
       show(result);
-      if (submit) notify(t.sent);
+      if (submit) {
+        notify(t.sent);
+        onSubmitted?.();
+      }
     } catch {
       show(undefined);
       notify(t.unavailable);
@@ -47,7 +50,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
 
   const field = (key: "reason" | "cost" | "evidence", label: string) => (
     <View>
-      <Text>{label}</Text>
+      <Text style={s.label}>{label}</Text>
       <TextInput
         style={s.input}
         accessibilityLabel={label}
@@ -62,9 +65,9 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
   return (
     <View style={s.box}>
       <Pressable accessibilityRole="button" style={s.button} disabled={busy} onPress={() => void run()}>
-        <Text>{admin ? t.admin : t.open}</Text>
+        <Text style={s.label}>{admin ? t.admin : t.open}</Text>
       </Pressable>
-      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      {!!message && <Text style={s.label} accessibilityLiveRegion="polite">{message}</Text>}
       {quote &&
         refundLines(quote, ro, admin).map((line, i) => (
           <Text key={i} style={s.detail}>
@@ -75,7 +78,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
         <>
           {admin && (
             <>
-              <Text>{t.payer}</Text>
+              <Text style={s.label}>{t.payer}</Text>
               {(["organizer", "spottr"] as const).map((payer) => (
                 <Pressable
                   key={payer}
@@ -85,7 +88,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
                   accessibilityState={{ checked: draft.payer === payer }}
                   onPress={() => update({ payer })}
                 >
-                  <Text>
+                  <Text style={s.label}>
                     {draft.payer === payer ? "● " : "○ "}
                     {t[payer]}
                   </Text>
@@ -103,7 +106,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
             disabled={busy}
             onPress={() => update({ confirmed: !draft.confirmed })}
           >
-            <Text>
+            <Text style={s.label}>
               {draft.confirmed ? "☑ " : "☐ "}
               {admin ? t.checked : t.confirm}
             </Text>
@@ -146,6 +149,7 @@ export function RefundLookup() {
 }
 const s = StyleSheet.create({
   box: { gap: 10, marginVertical: 10 },
+  label: { color: flowColors.ink, fontSize: 14, fontWeight: "600" },
   detail: { color: flowColors.muted, fontSize: 14 },
   button: {
     padding: 12,

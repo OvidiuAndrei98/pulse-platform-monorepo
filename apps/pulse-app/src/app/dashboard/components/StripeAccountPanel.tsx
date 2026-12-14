@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { toast } from "sonner";
 import { ActionButton, ActionLink } from "@/components/ui/ActionButton";
+import { StripeCompanyDialog, type CompanyPanel } from "./StripeCompanyDialog";
 
 export function StripeAccountPanel({
   onAccessChange, openDashboard, dashboardBusy, dashboardError,
@@ -35,6 +36,7 @@ export function StripeAccountPanel({
   const [loading, setLoading] = useState(true);
   const [stripeLoading, setStripeLoading] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [companyPanel, setCompanyPanel] = useState<CompanyPanel>();
   const [disconnectLoading, setDisconnectLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -139,7 +141,10 @@ export function StripeAccountPanel({
   }, [state.access, onAccessChange]);
 
   const details = "/studio/account?panel=company";
-  const agreement = desktop ? "/studio/account?panel=agreement" : "/organizers/agreement?returnTo=" + encodeURIComponent("/studio/finance?view=stripe");
+  const agreement = "/organizers/agreement?returnTo=" + encodeURIComponent("/studio/finance?view=stripe");
+  const setup = state.action === "company" || state.action === "agreement" ? state.action : undefined;
+  const setupIcon = setup === "company" ? <Building2 aria-hidden size={19} /> : <FileText aria-hidden size={19} />;
+  const companyLabel = <><Building2 aria-hidden size={19} /><span>{t("studioFlow.profileSettings.company")}</span><ChevronRight aria-hidden size={16} /></>;
   const actionText = t("studioFlow.stripeAccount.action." + state.action);
   const actionId = "stripe-" + state.action;
   const capability = (Icon: LucideIcon, label: string, enabled?: boolean) => (
@@ -164,9 +169,13 @@ export function StripeAccountPanel({
               {state.reconnect && !state.accepted && <p>{t("dashboard.reconnectExpress")}</p>}
             </div>
           </div>
-          {state.action === "company" || state.action === "agreement" ?
-            <ActionLink className={s.action} data-testid={actionId} href={state.action === "company" ? details : agreement}>
-              {state.action === "company" ? <Building2 aria-hidden size={19} /> : <FileText aria-hidden size={19} />}{actionText}
+          {setup && desktop ?
+            <ActionButton className={s.action} data-testid={actionId} aria-haspopup="dialog" disabled={busy}
+              onClick={() => setCompanyPanel(setup)}>
+              {setupIcon}{actionText}
+            </ActionButton> : setup ?
+            <ActionLink className={s.action} data-testid={actionId} href={setup === "company" ? details : agreement}>
+              {setupIcon}{actionText}
             </ActionLink> :
             <ActionButton className={s.action} data-testid={actionId} disabled={busy}
               onClick={state.action === "open" ? openDashboard : startStripeOnboarding}>
@@ -202,15 +211,19 @@ export function StripeAccountPanel({
                 aria-haspopup="dialog" onClick={() => setDisconnectOpen(true)}>
                 <Unplug aria-hidden size={19} /><span>{t("studioFlow.stripeAccount.disconnect")}</span>
               </button>
-            ) : state.verified && (
-              <Link href={details} data-testid="stripe-details" className={s.row}>
-                <Building2 aria-hidden size={19} /><span>{t("studioFlow.profileSettings.company")}</span><ChevronRight aria-hidden size={16} />
-              </Link>
+            ) : state.verified && (desktop ?
+              <button type="button" className={s.row + " " + s.details} data-testid="stripe-details" aria-haspopup="dialog"
+                onClick={() => setCompanyPanel("company")}>{companyLabel}</button> :
+              <Link href={details} data-testid="stripe-details" className={s.row}>{companyLabel}</Link>
             )}
           </section>
         </div>
         {(error || dashboardError) && <p role="alert">{error || dashboardError}</p>}
       </>}
+      {companyPanel && <StripeCompanyDialog initial={companyPanel} previous={profile} onClose={refresh => {
+        setCompanyPanel(undefined);
+        if (refresh) void loadProfile();
+      }} />}
       {disconnectOpen && (
         <ModalFrame open sheet onClose={() => setDisconnectOpen(false)}
           dismissible={!disconnectLoading} label={t("dashboard.disconnectStripeTitle")}>

@@ -1,15 +1,16 @@
 import { stripeAccess } from "@packages/app-core/dashboard/financialStudio";
-import { OrderRefund } from "./OrderRefund";
+import { FlowPayments } from "./FlowPayments";
+import { paymentCopy } from "@packages/app-core/studio/payments";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
-  Files, Megaphone, ShoppingBag, Tickets, CalendarDays, ChartSpline, ChevronLeft, ChevronRight, Clock3, ExternalLink, ReceiptText, RefreshCw, RotateCcw, Search, Wallet, type LucideIcon,
+  Files, Megaphone, ShoppingBag, Tickets, CalendarDays, ChartSpline, ChevronLeft, ChevronRight, ExternalLink, ReceiptText, RotateCcw, Search, Wallet, type LucideIcon,
 } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
-import { desktopLedger, ledgerSection, ledgerSections, studioRevenue, validOrderId, type LedgerSection } from "@packages/app-core/studio/finance";
-import { invoiceCollections, documentAmount, filterFinance, financeFilters, reviewState, type Collection } from "@packages/app-core/studio/documents";
+import { desktopLedger, ledgerSection, ledgerSections, studioRevenue, type LedgerSection } from "@packages/app-core/studio/finance";
+import { invoiceCollections, documentAmount, filterFinance, financeFilters, type Collection } from "@packages/app-core/studio/documents";
 import { studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { useAction, useDashboardQuery } from "../dashboard/common";
@@ -31,7 +32,6 @@ import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Sales = components["schemas"]["OrganizerFinanceEventResponse"];
-type Refund = components["schemas"]["RefundAttentionResponse"];
 type Page = "revenue" | "refunds";
 type Props = {
   events: readonly DashboardEvent[];
@@ -106,30 +106,21 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
   const [criteria, setCriteria] = useState<Partial<Record<Page, { query: string; values: StudioFilterValues }>>>({});
   const [expanded, expand] = useState<string>();
   const [allSales, showAllSales] = useState(false);
-  const [message, setMessage] = useState("");
   const list = useRef<ScrollViewInstance>(null);
   const action = useAction();
   const link = useOpenLink();
   const sales = useDashboardQuery<Sales[] | null>("/dashboard/finance", active);
-  const refunds = useDashboardQuery<Refund[] | null>("/dashboard/finance/refunds-attention", active);
   const stripe = useDashboardQuery<OrganizerProfile>("/dashboard/stripe/status", active && !page);
   const access = stripeAccess(stripe.data);
   const date = (value: string) => new Date(value).toLocaleDateString(language === "ro" ? "ro-RO" : "en-GB",
     { year: "numeric", day: "numeric", month: "short", timeZone: DISCOVERY_TIME_ZONE });
   const salesRows = (sales.isError ? [] : sales.data ?? []).filter(row => (!eventId || row.eventId === eventId) &&
     (row.ticketsSold || row.platformFeeBani || row.grossCollectedBani || row.refundedBani || row.refundsNeedingAttention));
-  const refundRows = (refunds.isError ? [] : refunds.data ?? []).filter(row => (!eventId || row.eventId === eventId));
   const { query, values } = page && criteria[page] || { query: "", values: {} };
   const currentRefund = page === "refunds";
-  const current = currentRefund ? refunds : sales;
-  const groups = financeFilters(language, currentRefund ? refundRows : salesRows, currentRefund, values, !!eventId);
+  const groups = financeFilters(language, salesRows, false, values, !!eventId);
   const activeSales = filterFinance(salesRows, query, values, eventId);
-  const activeRefunds = filterFinance(refundRows, query, values, eventId);
-  // The lookup covers the entire organizer account. A matched row already owns its actions.
-  const refundId = currentRefund && !eventId && !Object.keys(values).length && !activeRefunds.length && validOrderId(query.trim())
-    ? query.trim().toLowerCase() : undefined;
-  const count = (draft: StudioFilterValues) => currentRefund ? filterFinance(refundRows, query, draft, eventId).length :
-    filterFinance(salesRows, query, draft, eventId).length;
+  const count = (draft: StudioFilterValues) => filterFinance(salesRows, query, draft, eventId).length;
   const filtered = !!query.trim() || !!Object.keys(values).length;
   const scope = eventId && events.find(event => event.id === eventId)?.title;
   const tickets = activeSales.reduce((n, item) => n + item.ticketsSold, 0);
@@ -137,7 +128,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
   const rest = activeSales.slice(2);
   const navigate = (next?: Page) => {
     list.current?.scrollTo({ y: 0, animated: false });
-    changePage(next); expand(undefined); setMessage(""); action.clear();
+    changePage(next); expand(undefined); action.clear();
   };
   const change = (query: string, values: StudioFilterValues) => {
     if (!page) return;
@@ -156,21 +147,11 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
     void action.run(() => accountApi<{ url: string }>("/dashboard/stripe/login-link", { method: "POST" }),
       undefined, result => void link.open(result.url));
   };
-  const check = (item: Refund) => {
-    setMessage("");
-    void action.run(() => accountApi<{ requiresAttention: boolean }>(
-      "/dashboard/finance/refunds-attention/" + encodeURIComponent(item.orderId) + "/reconcile", { method: "POST" }),
-    undefined, result => {
-      setMessage(copy(result.requiresAttention ? "refundAttention.stillPartial" : "refundAttention.fullyRefunded"));
-      void refunds.refetch(); void sales.refetch();
-    });
-  };
   const offset = wide ? desktop ? top : top - 6 : top + 6;
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
-  const title = t("ledger." + (page ?? "title"));
+  const title = t("ledger." + (currentRefund ? "payments" : page ?? "title"));
   const period = studioFilterSelection(groups, values).find(item => item.key === "period")?.label ?? t("ledger.anytime");
-  const subtitle = scope || (current.isPending || current.isError ? "" : currentRefund ?
-    t("ledger.attention", { count: activeRefunds.length }) : period + "   ·   " + t("editor.count", { count: tickets }));
+  const subtitle = scope || (currentRefund || sales.isPending || sales.isError ? "" : period + "   ·   " + t("editor.count", { count: tickets }));
   const button = (id: string, text: string, Icon: LucideIcon, press: () => void, light = false) =>
     <Pressable testID={id} accessibilityRole="button" onPress={press} disabled={action.busy}
       style={[s.line, s.button, light && { backgroundColor: "#F7F7FA" }]}>
@@ -183,8 +164,8 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
       tileColor={c.pink} separator onPress={() => onAccount("purchases")} />
   </>;
   const invoiceIcons = { buyer: Files, commission: ReceiptText, promotion: Megaphone };
-  const feedback = current.isPending ? <ActivityIndicator color={c.pink} /> : current.isError ?
-    <Feedback title={copy(currentRefund ? "refundAttention.loadFailed" : "finance.loadFailed")} retry={() => void current.refetch()} /> : null;
+  const feedback = sales.isPending ? <ActivityIndicator color={c.pink} /> : sales.isError ?
+    <Feedback title={copy("finance.loadFailed")} retry={() => void sales.refetch()} /> : null;
   const main = <>
     {feedback ?? <Breakdown rows={salesRows} />}
     <View style={[profilePanel, { marginTop: 16 }]}>
@@ -208,53 +189,22 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
       <View style={wide && { flex: 1 }}>
         <View style={s.groupTitle}><Text accessibilityRole="header" style={s.groupLabel}>{t("ledger.payments")}</Text></View>
         <View style={profilePanel}>
-          <ProfileSettingsRow icon={RotateCcw} tileColor={c.pink} title={t("ledger.refunds")} testID="flow-finance-refunds"
-            value={refunds.isError || refunds.isPending ? "—" : refundRows.length ? t("ledger.check", { count: refundRows.length }) : undefined}
+          <ProfileSettingsRow icon={RotateCcw} tileColor={c.pink} title={paymentCopy(language).all} testID="flow-finance-refunds"
             onPress={() => navigate("refunds")} />
           {accountRows(true)}
         </View>
       </View>
     </View>
-    {refunds.isError && <Text style={s.muted}>{copy("refundAttention.loadFailed")}</Text>}
     {access !== "setup" && <View style={{ marginTop: 16 }}>{button("flow-open-stripe", t("ledger.external"), ExternalLink, goStripe, true)}</View>}
     {link.error && <Text style={s.muted}>{copy("dashboard.stripeDashboardFailed")}</Text>}
   </>;
+  const payments = currentRefund && <FlowPayments active={active} events={salesRows} eventId={eventId}
+    onRefresh={() => void sales.refetch()} top={() => list.current?.scrollTo({ y: 0, animated: false })} />;
   const search = <>
-    {!expandedLayout && <Text style={[s.section, { marginTop: currentRefund ? 58 : desktop ? 51 : wide ? 40 : 48, marginBottom: currentRefund ? 24 : desktop ? 40 : 30 }]}>
-      {t(currentRefund ? "ledger.issues" : "ledger.sales")}
-    </Text>}
-    {refundId ? <OrderRefund key={refundId} id={refundId} /> : filtered && !count(values) && <Text style={s.muted}>{t("ledger.noMatches")}</Text>}
-    {!filtered && !count(values) && <Text style={s.muted}>{copy(currentRefund ? "refundAttention.empty" : "finance.noSales")}</Text>}
-    {currentRefund ? <>
-      {activeRefunds.map(item => {
-        const processing = reviewState(item) === "processing";
-        const Icon = processing ? Clock3 : RotateCcw;
-        const selected = expanded === item.orderId;
-        return <View key={item.orderId}>
-          <Pressable testID={"flow-refund-" + item.orderId} style={s.line} accessibilityRole="button" accessibilityState={{ expanded: selected }}
-            onPress={() => expand(selected ? undefined : item.orderId)}>
-            <View style={s.icon}><Icon size={20} color={c.pink} /></View>
-            <View style={[s.line, s.row, { minHeight: desktop ? 104 : wide ? 88 : 102 }]}>
-              <View style={{ flex: 1, gap: 7 }}>
-                <Text style={s.name}>{t("docs.order")} {item.orderId.slice(0, 8).toUpperCase()}</Text>
-                <Text style={s.muted}>{item.eventTitle}   ·   {money(item.customerTotalBani)}</Text>
-              </View>
-              <Text style={[s.label, { color: "#FFC384", maxWidth: "35%" }]}>{t(processing ? "ledger.processing" : "ledger.checkStatus")}</Text>
-              <ChevronRight size={16} color={c.muted} />
-            </View>
-          </Pressable>
-          {selected && <View style={[s.box, { padding: 16, gap: 12 }]}>
-            <OrderRefund id={item.orderId} />
-            <Text style={s.name}>{item.orderId}</Text>
-            <Text style={s.muted}>{copy("refundAttention.status." + item.stripeRefundStatus)} · {copy("refundAttention.updatedAt", { date: date(item.updatedAt) })}</Text>
-            <Text style={s.label}>{copy("refundAttention.refunded")} · {money(item.refundedAmountBani)}</Text>
-            <Text style={s.label}>{copy("refundAttention.remaining")} · {money(item.remainingAmountBani)}</Text>
-            {button("flow-check-refund", copy("refundAttention.checkStripe"), RefreshCw, () => check(item))}
-          </View>}
-        </View>;
-      })}
-      <Text style={[s.muted, { marginTop: 50 }]}>{t("ledger.hint")}</Text>
-    </> : <>
+    <Text style={[s.section, { marginTop: desktop ? 51 : wide ? 40 : 48, marginBottom: desktop ? 40 : 30 }]}>
+      {t("ledger.sales")}
+    </Text>
+    {!count(values) && <Text style={s.muted}>{filtered ? t("ledger.noMatches") : copy("finance.noSales")}</Text>}
       {(allSales ? activeSales : activeSales.slice(0, 2)).map(item => {
         const selected = expanded === item.eventId;
         return <View key={item.eventId}>
@@ -289,7 +239,6 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
           <Text style={[s.section, { fontSize: wide ? 33 : 25 }]}>{amount}</Text>
         </View>)}
       </View>}
-    </>}
   </>;
   if (expandedLayout) {
     const labels = desktopLedger(language);
@@ -298,7 +247,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
       selectTab(section);
       onSection?.(section);
       expand(undefined);
-      setMessage("");
+
       action.clear();
     };
     const banners = new Map(events.map(item => [item.id, item.bannerUrl]));
@@ -315,6 +264,15 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
       <View testID="flow-finance" style={{ flex:1, backgroundColor:c.bg, paddingTop:Math.max(23, top - 11), paddingHorizontal:ledgerInset(width,pad) }}>
         <View style={[d.head, { marginBottom: 20 }]}>
           <Text style={d.title} accessibilityRole="header">{t("ledger.title")}</Text>
+          {currentRefund && <View style={[d.line, { flexWrap: "wrap" }]}>
+            {(["invoicing", "purchases"] as const).map(key => {
+              const Icon = key === "invoicing" ? Tickets : ShoppingBag;
+              return <Pressable key={key} testID={"flow-finance-" + key} accessibilityRole="button"
+                onPress={() => onAccount(key)} style={[d.panel, d.line, { paddingHorizontal: 14, minHeight: 40, gap: 7 }]}>
+                <Icon size={16} color={c.pink} /><Text style={d.strong}>{t("hub." + key)}</Text>
+              </Pressable>;
+            })}
+          </View>}
           {scope ? <Text style={d.caption}>{scope}</Text> : tab === "revenue" && !feedback &&
             <Text style={d.caption}>{values.period ? period : labels.events}   ·   {t("editor.count", { count:tickets })}</Text>}
         </View>
@@ -334,22 +292,21 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
               profile={company.isError ? undefined : company.data ?? undefined} onRetry={() => void company.refetch()}
               onAgreement={() => onService?.("agreement")} onCompany={() => onService?.("company")} onStripeInfo={() => onService?.("stripe-info")} /> :
               <>
-                {currentRefund && <View style={profilePanel}>{accountRows(false)}</View>}
-                {feedback ?? <>
-                  {!currentRefund && <View style={{ flexDirection:"row", gap:compact ? 10 : 20 }}>
+                {payments || feedback || <>
+                  <View style={{ flexDirection:"row", gap:compact ? 10 : 20 }}>
                     {metric(labels.grossRevenue, totals.grossCollectedBani, labels.before)}
                     {metric(labels.fee, totals.platformFeeBani, values.period ? period : labels.events)}
                     {metric(labels.balance, totals.beforeProcessorBani, t("ledger.returned") + "   " + money(totals.refundedBani))}
-                  </View>}
+                  </View>
                   <View style={d.toolbar}>
-                    <Text style={d.heading} accessibilityRole="header">{t(currentRefund ? "ledger.refunds" : "events")}</Text>
+                    <Text style={d.heading} accessibilityRole="header">{t("events")}</Text>
                     <View style={{ width:340, maxWidth:"100%" }}>
                       <StudioFilters {...selection} title={title} count={count} query={query} onQueryChange={value => change(value, values)}
-                        placeholder={t(currentRefund ? "ledger.search" : "filter.search")} />
+                        placeholder={t("filter.search")} />
                     </View>
                   </View>
                   {!!Object.keys(values).length && <StudioFilterChips {...selection} wrap />}
-                  {currentRefund ? search : activeSales.length ? <View style={[d.panel, d.table, compact && { paddingHorizontal:10 }]}>
+                  {activeSales.length ? <View style={[d.panel, d.table]}>
                     <LedgerRow kind="sales" cells={[labels.event, labels.sold, labels.gross, labels.fee, labels.balance]} />
                     {activeSales.map(item => {
                       const sale = studioRevenue([item]);
@@ -369,7 +326,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
                     })}
                   </View> : <Text style={d.cell}>{filtered ? t("ledger.noMatches") : copy("finance.noSales")}</Text>}
                   {action.feedback}
-                  {!!message && <Text accessibilityLiveRegion="polite" style={s.label}>{message}</Text>}
+
                 </>}
               </>}
           </ScrollView>}
@@ -388,21 +345,21 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
             {(!wide || page || eventId) && <FlowBack onPress={boundary.back} />}
             <View style={{ flex: 1, gap: 3, paddingBottom: 8 }}>
               <Text accessibilityRole="header" style={[s.section, { fontSize: desktop ? 37 : wide ? 33 : 23 }]}>{title}</Text>
-              <Text style={s.muted}>{subtitle}</Text>
+              {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
             </View>
           </View>
-          {!!page && <>
+          {!!page && !currentRefund && <>
             <StudioFilters {...selection} title={title} count={count} query={query} onQueryChange={value => change(value, values)}
-              placeholder={t(currentRefund ? "ledger.search" : "filter.search")} />
+              placeholder={t("filter.search")} />
             {!!Object.keys(values).length && <StudioFilterChips {...selection} />}
           </>}
           <ScrollView ref={list} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
             contentContainerStyle={{ paddingBottom: 16 }}>
-            {page ? feedback ?? search : main}
+            {payments || (page ? feedback ?? search : main)}
           </ScrollView>
           {action.feedback}
-          {!!message && <Text accessibilityLiveRegion="polite" style={s.label}>{message}</Text>}
-          {page && button("flow-finance-back", t("docs.finance"), ChevronLeft, () => navigate())}
+
+          {page && !currentRefund && button("flow-finance-back", t("docs.finance"), ChevronLeft, () => navigate())}
         </View>
       </View>
       {wide && dock}

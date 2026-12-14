@@ -8,7 +8,6 @@ import {
   ChartLine,
   ChevronLeft,
   CloudDownload,
-  House,
   ImagePlus,
   Link2,
   Megaphone,
@@ -139,11 +138,11 @@ function ManageContent({ event, active, open, pages, owner, cancel }: ManageProp
     reporting.push(["social", Share2, () => open("social")]);
   }
   const details: Row[] = [
-    readOnly ? ["edition.overview", House, () => open("event")] : ["mEdit", Pencil, () => open("edit", "details")],
     ["mLineup", MicVocal, () => go("lineup"), event.lineup && artistCount(language, event.lineup.length)],
     ["mTypes", Tickets, () => go("tickets"),
       !external && event.ticketTypes ? t("editor.types", { count: event.ticketTypes.length }) : undefined],
   ];
+  if (!readOnly) details.unshift(["mEdit", Pencil, () => open("edit", "details")]);
   const guests: Row[] = [];
   if (!external)
     guests.push(["mTickets", Ticket, () => go("mTickets")], ["mPromo", BadgePercent, () => go("mPromo")]);
@@ -270,7 +269,8 @@ function ManageContent({ event, active, open, pages, owner, cancel }: ManageProp
             {wide && (
               <View style={{ width: "45.6%" }}>
                 <StudioEditorWorkspace event={event} disabled={busy} selected={child ? undefined : "manageEvent"}
-                  back={!child ? back.back : undefined} overview={() => open("event")} manage={child ? () => pages.replace({}, "root") : undefined}
+                  back={!child ? back.back : undefined} overview={child ? () => open("event") : undefined}
+                  manage={child ? () => pages.replace({}, "root") : undefined}
                   edit={readOnly ? undefined : () => open("edit")} promote={readOnly ? undefined : () => open("promotions")} />
               </View>
             )}

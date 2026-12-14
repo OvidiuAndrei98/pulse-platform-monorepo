@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { useDataProvider } from '@/core/DataProviderContext';
-import { operatorAccount, filterWardrobeEvents, wardrobeEventPhase, wardrobeEventPhaseLabel, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
+import { zoneAvailability, operatorAccount, filterWardrobeEvents, wardrobeEventPhase, wardrobeEventPhaseLabel, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
 import { Shirt, ArrowLeft, CalendarDays, ChevronRight, RefreshCw, ScanBarcode, QrCode, UserRound, Check, Search, PackageOpen, Clock, CirclePlus } from "lucide-react";
 import { QrCameraScanner } from "@/components/tickets/QrCameraScanner";
 import { TicketQrCode } from "@/components/tickets/TicketQrCode";
@@ -674,7 +674,7 @@ export function WardrobePage({
                             {String(z.capacity).padStart(3, "0")}
                           </b>
                           <span>
-                            {z.capacity - z.occupied} {c.free}
+                            {zoneAvailability(z, ro).label}
                           </span>
                         </div>
                         <p>{c.capacity} · {z.capacity} · {c[z.kind]}</p>
@@ -849,7 +849,7 @@ export function WardrobePage({
                         {availableZones(items, o.zones).map(z => <button key={z.id} disabled={busy} type="button"
                           className={s.card} aria-pressed={zone === z.id} data-testid={"wardrobe-zone-"+z.id} onClick={()=>setZone(z.id)}>
                           <b className={s.between}>{z.name}{zone === z.id && <Check size={17} />}</b>
-                          <span>{t("wardrobeSetup.freePlaces", {count: z.capacity-z.occupied})}</span>
+                          <span>{zoneAvailability(z, ro).label}</span>
                           <span>{c[z.kind]}</span>
                         </button>)}
                       </div>
@@ -938,7 +938,7 @@ export function WardrobePage({
                           <p>{c.moveHint}</p>
                           <div className={s.field}>
                             <span>{c.zone}</span>
-                            <Select label={c.zone} name="wardrobe-move-zone" value={moveZone} disabled={busy} onChange={setMoveZone} placeholder={c.select} options={availableZones(d.remaining,o.zones).filter(z=>z.id!==d.zoneId).map(z=>({value:z.id,label:`${z.name} · ${z.capacity-z.occupied} ${c.free}`}))}/>
+                            <Select label={c.zone} name="wardrobe-move-zone" value={moveZone} disabled={busy} onChange={setMoveZone} placeholder={c.select} options={availableZones(d.remaining,o.zones).filter(z=>z.id!==d.zoneId).map(z=>({value:z.id,label:`${z.name} · ${zoneAvailability(z, ro).label}`}))}/>
                           </div>
                           {button(
                             c.move,
@@ -958,7 +958,7 @@ export function WardrobePage({
                               <p>{c.addHint}</p>
                               <div className={s.field}>
                                 <span>{c.zone}</span>
-                                <Select label={c.zone} name="wardrobe-add-zone" value={zone} disabled={busy} onChange={setZone} placeholder={c.select} options={availableZones(items,o.zones).map(z=>({value:z.id,label:`${z.name} · ${z.capacity-z.occupied} ${c.free}`}))}/>
+                                <Select label={c.zone} name="wardrobe-add-zone" value={zone} disabled={busy} onChange={setZone} placeholder={c.select} options={availableZones(items,o.zones).map(z=>({value:z.id,label:`${z.name} · ${zoneAvailability(z, ro).label}`}))}/>
                               </div>
                               <Counters
                                 value={items}

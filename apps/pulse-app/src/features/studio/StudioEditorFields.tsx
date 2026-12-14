@@ -101,7 +101,7 @@ export function EditorFields({form, original, editing, source, templates, choose
     else leave();
   }
   const action = panel === "templates" ? choice ? t("use",{name:choice.title}) : t("noPast") : sub ? copy("datePicker.done") :
-    editing ? dirty ? t("check") : t("back") : panel === "lineup" ? t("details") :
+    editing ? dirty ? t("check") : copy("datePicker.done") : panel === "lineup" ? t("details") :
     panel === "review" ? t(values.status === "scheduled" ? "schedule" : "publish") :
     t(panel === "tickets" ? "reviewEvent" : steps[step+1]);
   const previous = <button type="button" className={s.back} disabled={busy} onClick={back} aria-label={copy("common.back")}><ChevronLeft size={22}/></button>;
@@ -121,22 +121,29 @@ export function EditorFields({form, original, editing, source, templates, choose
       options={(values[key] && !options.includes(values[key]) ? [values[key],...options] : options).map(text=>({value:text,label:text}))}
       invalid={!!errors[key]} onChange={value=>{form.setValue(key,value,{shouldDirty:true});form.clearErrors(key);}}/>
       <small role="alert">{errors[key]?.message}</small></div>;
-  return <main className={s.page} data-testid={"studio-editor-"+panel}>
+  return <main className={s.page} data-testid={"studio-editor-"+panel} data-editing={editing || undefined}>
     <aside inert={busy}>
       {poster}{previous}
-      <nav>{steps.map((key,i) => {
+      {editing ? <nav className={s.editLinks}>
+        {([["details",Pencil,info],["date",CalendarDays,place],["lineup",MicVocal,copy("eventEditor.artistCount",{count:values.lineup.length})],
+          ["tickets",Ticket,tickets]] as const).map(([key,Icon,hint]) => (
+          <button key={key} type="button" aria-current={panel === key ? "page" : undefined}
+            data-testid={"studio-edit-" + key} onClick={() => { switchTier(); go(key); }}>
+            <Icon/><span>{t(key === "tickets" ? "ticketsAccess" : key)}<small>{hint}</small></span>
+          </button>
+        ))}
+      </nav> : <nav className={s.createSteps}>{steps.map((key,i) => {
         const Icon = icons[i];
         return <button type="button" key={key} aria-current={step === i ? "step" : undefined}
-          disabled={!editing && i > step + 1 || editing && key === "review" && !dirty}
+          disabled={i > step + 1}
           onClick={()=>{
             switchTier();
-            if (editing && key === "review") validate("check");
-            else if (!editing && i > step) advance();
+            if (i > step) advance();
             else go(key);
           }}>
-          {!editing && i < step ? <Check className={s.complete}/> : <Icon/>}<span>{t(editing && key === "review" ? "check" : key)}<small>{summary[i]}</small></span><ChevronRight size={16}/>
+          {i < step ? <Check className={s.complete}/> : <Icon/>}<span>{t(key)}<small>{summary[i]}</small></span><ChevronRight size={16}/>
         </button>;
-      })}</nav>
+      })}</nav>}
     </aside>
     <section>
       <header>{previous}<div><h1>{t(heading)}</h1><p>{editing ? original?.title : copy("checkout.stepOf",{step:step+1,total:4})}</p></div>
@@ -152,7 +159,7 @@ export function EditorFields({form, original, editing, source, templates, choose
           <label>{t("name")}<input {...form.register("title")} placeholder={copy("eventForm.titlePlaceholder")}/><small role="alert">{errors.title?.message}</small></label>
           <div className={s.columns}>{field("category",eventCategories,copy("eventForm.category"))}{field("vibe",eventVibes,copy("filters.vibe"))}</div>
           <label>{copy("eventForm.description")}<textarea rows={4} {...form.register("description")}/><small role="alert">{errors.description?.message}</small></label>
-          <button type="button" className={s.card} data-testid="studio-open-lineup" onClick={()=>go("lineup")}><MicVocal size={20}/><span>{t("lineup")}
+          <button type="button" className={s.card + (editing ? " " + s.mobile : "")} data-testid="studio-open-lineup" onClick={()=>go("lineup")}><MicVocal size={20}/><span>{t("lineup")}
             <small>{copy("eventEditor.artistCount",{count:values.lineup.length})} · {t("artists")}</small></span><ChevronRight size={16}/></button>
           {source && <p className={s.mobile}>{t("from",{name:source})} · {t("freshHint")}</p>}
         </>}

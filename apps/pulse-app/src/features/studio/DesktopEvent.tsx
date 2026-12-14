@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
   ChevronRight,
@@ -22,11 +22,12 @@ import {
 } from "lucide-react";
 import { desktopCopy, availableSections, type EventSection } from "@packages/app-core/studio/desktopEvent";
 import { studioEdition, studioOverview } from "@packages/app-core/studio/flow";
+import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { eventLabel, useStudio } from "./StudioWorkspace";
 import { useOperations, type Operations } from "./useOperations";
-import { deskLink, editLink, entryLink, numberText, reportLink } from "./edition";
+import { deskLink, editLink, editionOrigin, entryLink, numberText, reportLink } from "./edition";
 import { DesktopTickets } from "./DesktopTickets";
 import { StudioUpdates } from "./StudioPublishing";
 import { StudioGuests } from "./StudioGuests";
@@ -122,12 +123,16 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   const { now } = useStudio();
   const state = studioEdition(event, now);
   const { data, failed, retry, prepared, pending } = useOperations(event);
-  const { sold, scanned, capacity, eligible, revenue, free } = studioOverview(event, data);
+  const { sold, scanned, capacity, eligible, revenue } = studioOverview(event, data);
+  const availability = studioWardrobeAvailability(data?.cloakroom, i18n.language.startsWith("ro"));
   const n = (value?: number | null) => numberText(value, i18n.language);
   const params = useSearchParams();
   const router = useRouter();
   const tabs = availableSections(state);
   const active = tabs.find((key) => key === params.get("section")) ?? "summary";
+  const source = usePathname() === "/studio/manage" ? "manage" : "event";
+  const edit = editLink(id, source) + "&origin=" + editionOrigin(params.get("from")) +
+    (params.has("section") ? "&returnTab=" + active : "");
   const status = state.live
     ? ui.live
     : state.prepare && event.status === "published"
@@ -190,7 +195,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
             </Link>
           )}
           {!readOnly && (
-            <Link className={s.button} href={editLink(id)} data-testid="studio-mEdit">
+            <Link className={s.button} href={edit} data-testid="studio-mEdit">
               <Pencil size={16} />
               {copy("mEdit")}
             </Link>
@@ -310,11 +315,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
                 desk,
                 state.archive ? (
                   n(data?.cloakroom.storedItems)
-                ) : free != null ? (
-                  <span className={s.green}>
-                    {free} {i18n.language.startsWith("ro") ? "libere" : "free"}
-                  </span>
-                ) : undefined,
+                ) : <span style={{ color: availability.color }}>{availability.label}</span>,
               )}
             {state.canPrepare &&
               row(
@@ -340,7 +341,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
         <DesktopTickets
           key={id}
           event={event}
-          editTypes={readOnly ? undefined : () => router.push(editLink(id) + "&section=tickets")}
+          editTypes={readOnly ? undefined : () => router.push(edit + "&section=tickets")}
         />
       )}
       {active === "guests" && (
@@ -354,7 +355,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
           <header className={s.head}>
             <h2>{ui.runningOrder}</h2>
             {!readOnly && (
-              <Link href={editLink(id) + "&section=lineup"} className={s.accent}>
+              <Link href={edit + "&section=lineup"} className={s.accent}>
                 <MicVocal size={17} />
                 {ui.editLineup}
               </Link>

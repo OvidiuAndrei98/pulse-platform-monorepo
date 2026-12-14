@@ -1,4 +1,5 @@
 import { resources } from '../i18n/resources';
+import { studioFreePlaces, type StudioOperations } from "../studio/operations";
 import { fitsZone,totalItems,type Deposit,type Overview,type Items,type WardrobeEvent,type Zone } from './model';
 export type WardrobeTask = 'receive' | 'pickup' | 'stored' | 'setup' | 'history' | 'unclaimed';
 export const operatorAccount = (role: unknown) => role === 'organizer' || role === 'admin';
@@ -10,6 +11,39 @@ export function wardrobeTaskGroups(archive: boolean, manage: boolean) {
 }
 export function wardrobeFreePlaces(zones: Zone[]) {
   return zones.reduce((free, zone) => free + (zone.enabled ? Math.max(0, zone.capacity - zone.occupied) : 0), 0);
+}
+
+function availability(free: number | "closed" | "configure" | undefined, ro: boolean) {
+  const copy = resources[ro ? "ro" : "en"].translation.wardrobeSetup;
+  if (typeof free !== "number" || !Number.isFinite(free)) {
+    return { label: typeof free === "string" ? copy[free] : "—", color: "#A8A8B3" };
+  }
+  if (free <= 0) return { label: copy.full, color: "#FF8C99" };
+  const template = free === 1 ? copy.freePlaces_one
+    : ro && free % 100 >= 1 && free % 100 <= 19 ? resources.ro.translation.wardrobeSetup.freePlaces_few
+    : copy.freePlaces_other;
+  return { label: template.replace("{{count}}", String(free)), color: "#55E4BE" };
+}
+
+export function studioWardrobeAvailability(desk: StudioOperations["cloakroom"] | undefined, ro: boolean) {
+  if (desk?.capacity === 0) return availability(desk.zones ? "closed" : "configure", ro);
+  return availability(studioFreePlaces(desk), ro);
+}
+
+export function heldPlacesLabel(count: number, ro: boolean) {
+  const copy = resources[ro ? "ro" : "en"].translation.wardrobeSetup;
+  return (count === 1 ? copy.heldPlaces_one : copy.heldPlaces_other).replace("{{count}}", String(count));
+}
+
+// The zone API already includes active reservations in occupied.
+export function zoneAvailability(zone: Zone, ro: boolean) {
+  return availability(zone.enabled ? zone.capacity - zone.occupied : "closed", ro);
+}
+
+export function wardrobeAvailability(zones: Zone[], ro: boolean) {
+  const free = wardrobeFreePlaces(zones);
+  const status = !zones.length ? "configure" : zones.some(zone => zone.enabled) ? free : "closed";
+  return { free, ...availability(status, ro) };
 }
 export function wardrobeTabLabel(task:WardrobeTask,ro:boolean):string {
   if (task === 'stored') return ro ? 'Depozitate' : 'Stored';

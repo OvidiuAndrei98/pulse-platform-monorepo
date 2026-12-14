@@ -19,7 +19,7 @@ import {
   UsersRound,
 } from "lucide-react-native";
 import { newWardrobeZone, wardrobeZoneIssues, wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
-import { occupiedPlaces, wardrobeFreePlaces } from "@packages/app-core/wardrobe/flow";
+import { occupiedPlaces, wardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { itemsText, wardrobeError } from "@packages/app-core/wardrobe/model";
 import { WardrobeScreen, type WardrobeDeskProps } from "../wardrobe/WardrobeScreen";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
@@ -233,7 +233,7 @@ function DeskHome(
   const view = data && wardrobeInitialView(data);
   const zones = data?.zones ?? [],
     totals = occupiedPlaces(zones);
-  const free = wardrobeFreePlaces(zones);
+  const availability = wardrobeAvailability(zones, language === "ro");
   const deposits = data?.deposits.filter((item) => item.status === "stored").slice(0, desktop ? 4 : 3) ?? [];
   const available = !!data && !state.busy && !state.syncError;
   const segments = Math.min(25, totals.capacity);
@@ -257,11 +257,9 @@ function DeskHome(
     single.occupied === occupied.size;
   const summary = (
     <View style={{ gap: 20 }}>
-      <View style={[s.row, { justifyContent: "space-between" }]}>
+      <View style={[s.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
         <Text style={s.heading}>{geo}</Text>
-        <Text style={[s.text, { color: c.green }]}>
-          {free} {t("available")}
-        </Text>
+        <Text style={[s.text, { color: availability.color }]}>{availability.label}</Text>
       </View>
       <View style={s.row}>
         <Text style={[s.heading, { fontSize: 32 }]}>{totals.occupied}</Text>
@@ -322,7 +320,7 @@ function DeskHome(
       {(["receive", "pickup"] as const).map((task) => {
         const drop = task === "receive",
           Icon = drop ? ScanLine : Tag,
-          locked = !available || (drop && (!data?.accepting || !free));
+          locked = !available || (drop && (!data?.accepting || !availability.free));
         const colors = drop ? (["#ff315d", "#dc003f"] as const) : (["#303036", "#19191E"] as const);
         return (
           <Pressable

@@ -171,6 +171,7 @@ type HandlersConfig struct {
 	AcceptOrganizerAgreement    http.HandlerFunc
 	GetOrganizerFinance         http.HandlerFunc
 	SearchStudioDocuments       http.HandlerFunc
+	SearchStudioPayments        http.HandlerFunc
 	ListPlatformInvoices        http.HandlerFunc
 	GetInvoicingSettings        http.HandlerFunc
 	GetInvoicingProviderOptions http.HandlerFunc
@@ -492,6 +493,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 					r.With(identityLimit("refund_submit", 10, time.Minute)).Post("/dashboard/finance/orders/{id}/refund", cfg.StudioRefund)
 				}
 				r.Get("/dashboard/finance", cfg.GetOrganizerFinance)
+				if cfg.SearchStudioPayments != nil {
+					r.With(identityLimit("studio_payments", 120, time.Minute)).Post("/dashboard/finance/payments/search", cfg.SearchStudioPayments)
+				}
 				if cfg.SearchStudioDocuments != nil {
 					r.With(identityLimit("studio_documents", 120, time.Minute)).Post("/dashboard/finance/documents/search", cfg.SearchStudioDocuments)
 				}

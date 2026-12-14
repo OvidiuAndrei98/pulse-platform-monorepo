@@ -11,7 +11,7 @@ import {
   type RefundQuote,
 } from "@packages/app-core/studio/finance";
 
-export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean }) {
+export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; admin?: boolean; onSubmitted?(): void }) {
   const ro = useTranslation().i18n.language.startsWith("ro");
   const t = refundCopy(ro);
   const [quote, show] = useState<RefundQuote>();
@@ -38,7 +38,10 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
           : await ApiClient.instance.get("/dashboard/finance/orders/{id}/refund", { params });
       if (result.orderId.toLowerCase() !== id.toLowerCase()) throw new Error();
       show(result);
-      if (submit) notify(t.sent);
+      if (submit) {
+        notify(t.sent);
+        onSubmitted?.();
+      }
     } catch {
       show(undefined);
       notify(t.unavailable);

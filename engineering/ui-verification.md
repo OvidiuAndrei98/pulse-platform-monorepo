@@ -1,5 +1,7 @@
 # UI verification
 
+For Organizer Studio, check the phone, tablet and desktop layouts in both Next.js and React Native. Share the behavior across sizes. Reuse a phone component on tablet or desktop only when its visual design is identical at those sizes.
+
 Use the actual local URL, startup command, fixtures, and browser tooling from [project profile](project-profile.md). Verify the server belongs to this checkout and the test identity has the intended role. Use disposable data and register cleanup.
 
 Run an existing relevant smoke baseline before the changed flow when available. A sign-in screen alone does not prove authenticated behavior or restricted-role access.

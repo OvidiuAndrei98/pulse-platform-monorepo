@@ -87,6 +87,43 @@ alias StudioDocumentCollection = "buyer" | "commission" | "promotion";
 alias StudioDocumentProvider = "oblio" | "smartbill";
 alias StudioDocumentKind = "invoice" | "credit_note";
 
+model StudioPaymentQuery {
+  @maxLength(160) query?: string;
+  state?: "attention" | "review" | "processing" | "paid" | "refunded" | "partial";
+  eventId?: string;
+  @doc("Bucharest days, inclusive start and exclusive end. Review filters use the last refund update, otherwise the payment date.")
+  from?: plainDate;
+  until?: plainDate;
+  @maxLength(256) cursor?: string;
+  @minValue(1) @maxValue(50) limit?: int32;
+  countOnly?: boolean;
+}
+
+model StudioPayment {
+  orderId: string;
+  eventId: string;
+  eventTitle: string;
+  purchasedAt: utcDateTime;
+  updatedAt: utcDateTime;
+  ticketCount: int64;
+  customerTotalBani: int64;
+  platformFeeBani: int64;
+  refundedAmountBani: int64;
+  status: "paid" | "refunded" | "partial" | "processing" | "review";
+  stripeRefundStatus: string;
+  stripeLivemode?: boolean;
+  @doc("Available for orders requiring refund review only.")
+  buyerEmail?: string;
+  errorMessage?: string;
+}
+
+model StudioPaymentPage {
+  items: StudioPayment[];
+  @doc("Exact match count on the first page and for count-only queries.")
+  total?: int64;
+  nextCursor?: string;
+}
+
 model StudioDocumentQuery {
   collection?: StudioDocumentCollection;
   @maxLength(160) query?: string;

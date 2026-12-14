@@ -82,12 +82,19 @@
   background: #ffffff1c;
 }
 .page svg { flex: none; }
-.row svg:first-child, button.row { color: var(--studio-pink); }
+.row svg:first-child, button.row:not(.details) { color: var(--studio-pink); }
 .row svg:last-child { color: var(--studio-muted); }
 .page :is(button:disabled, button:active, a:active) { opacity: .6; }
 .page [role=alert] { color: #ff829c; margin-top: 14px; }
 .confirm { padding: 14px 20px max(20px, var(--native-safe-bottom, 0px)); }
 .confirm button { margin-top: 20px; width: 100%; }
+.company { overflow-wrap: anywhere; }
+.company > section { background: transparent; }
+.verified { display: flex; gap: 14px; padding: 22px; }
+.verified svg { flex: none; color: #63e6b4; }
+.verified strong { font-size: 18px; font-weight: 600; }
+.verified p { margin-top: 5px; font-size: 14px; line-height: 1.45; color: var(--ui-muted); }
+.verified button { min-height: 44px; text-decoration: underline; }
 @media (hover: hover) {
   .page :is(button, a):hover { filter: brightness(1.12); }
   .page :is(button, a).row:hover span { text-decoration: underline; text-underline-offset: 3px; }

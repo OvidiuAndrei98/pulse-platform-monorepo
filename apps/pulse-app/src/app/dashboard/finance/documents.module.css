@@ -27,23 +27,34 @@ dialog.drawer[open] {
   flex: none;
 }
 .searchBar > div { flex: 1; min-width: 0; }
-.optionSearch {
-  display: block;
-  padding: 10px 16px;
+.panel .optionSearch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
   width: 100%;
   min-height: 44px;
-  margin-bottom: 10px;
-  border: 1px solid #ffffff3d;
+  margin: 16px 0 0;
+  border: 1px solid #ffffff24;
   border-radius: 22px;
   color: #fbfbfc;
-  background: #1d1d21;
+  background: #141418;
 }
-.panel .optionList {
-  max-height: 210px;
-  overflow: auto;
-  overscroll-behavior: contain;
+.optionSearch input { min-width:0; flex:1; height:42px; }
+.optionSearch input:focus { outline:none; }
+.optionSearch:focus-within { border-color:#ff3467; }
+.panel fieldset .selectList, .panel fieldset .optionList button {
+  display:flex; align-items:center;
+  width: 100%; flex: 0 0 100%; overflow-wrap: anywhere;
+  justify-content: space-between; gap:12px; text-align:left; padding-inline:14px;
 }
-.panel .optionList button { width: 100%; flex: 0 0 100%; overflow-wrap: anywhere; }
+.panel fieldset .optionList button {
+  background:transparent; color:inherit; border:0; border-radius:12px; font-weight:500;
+}
+.panel .optionList button[aria-pressed=true], .panel .optionList button:hover { background:#ffffff0e; }
+.panel .optionList svg { flex:none; color:#ff4278; }
+.panel :is(button,input):focus-visible { outline-offset:-2px; }
+dialog.panel:focus { outline:none; }
 .searchBar button { width: 44px; justify-content: center; }
 .searchBar > button {
   width: 49px;
@@ -106,7 +117,11 @@ dialog.panel fieldset { min-width: 0; }
   font-size: 1rem;
 }
 @media (min-width: 760px) and (min-height: 520px) {
-  dialog.panel[open] { width: 418px; right: var(--end, 20px); }
+  dialog.panel[open] { width: min(480px, 100vw - 24px); right: var(--end, 20px); padding: 20px 24px; }
+  dialog.panel header { margin-bottom:6px; }
+  dialog.panel header + div, dialog.panel label + div { overscroll-behavior:contain; padding-inline:0 6px; }
+  dialog.panel fieldset > div { gap:8px; }
+  dialog.panel fieldset div button { min-height:40px; }
 }
 @media (hover: hover) {
   .launch:hover, .recent:hover, .row:hover { background: #ffffff10; }

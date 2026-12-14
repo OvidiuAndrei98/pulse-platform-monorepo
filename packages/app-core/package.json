@@ -5,6 +5,7 @@
   "sideEffects": false,
   "exports": {
     "./studio/flow": "./src/studio/flow.ts",
+    "./studio/guestForms": "./src/studio/guestForms.ts",
     "./studio/editionSummary": "./src/studio/editionSummary.ts",
     "./studio/desktopEvent": "./src/studio/desktopEvent.ts",
     "./studio/operations": "./src/studio/operations.ts",
@@ -14,6 +15,7 @@
     "./studio/operators": "./src/studio/operators.ts",
     "./studio/documents": "./src/studio/documents.ts",
     "./studio/finance": "./src/studio/finance.ts",
+    "./studio/payments": "./src/studio/payments.ts",
     "./studio/filters": "./src/studio/filters.ts",
     "./events/live": "./src/events/live.ts",
     "./events/places": "./src/events/places.ts",

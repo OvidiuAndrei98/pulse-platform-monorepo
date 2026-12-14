@@ -133,14 +133,11 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   const exitStudio = async () => {
     await click('flow-tab-studio');
     await until("window.__navbarQA.visible('flow-hub')");
-    await click('flow-profile-settings');
-    await delay(450);
-    await click('flow-profile-actions');
-    await delay(450);
     await until("window.__navbarQA.visible('flow-profile-close')");
-    check(!await evaluate("!!document.querySelector('[data-testid=flow-profile-admin]')"), 'Organizer has no Admin shortcut');
+    check(await evaluate("document.querySelector('[data-testid=flow-profile-close]').textContent.includes('Back to SPOTTR')"), 'Studio profile offers a direct return to SPOTTR');
     await click('flow-profile-close');
     await until("window.__navbarQA.visible('home-list') && window.__navbarQA.bar()");
+    check(await evaluate("JSON.parse(localStorage.getItem('spottr-native.session.v1')).user.id === window.__navbarQA.user.id"), 'Returning keeps the same signed-in account');
   };
   await press('Profile');
   await enterStudio();

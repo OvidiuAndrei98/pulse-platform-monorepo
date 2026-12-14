@@ -1693,6 +1693,14 @@ interface DashboardOperations {
   getFinance(): OrganizerFinanceEventResponse[];
 
   @post
+  @route("/finance/payments/search")
+  @doc("Organizer ticket payments and the refund review queue. Scoped by the signed-in organizer before pagination.")
+  searchPayments(@body payload: StudioPaymentQuery): StudioPaymentPage | {
+    @statusCode statusCode: 400 | 401 | 403 | 413 | 429 | 500 | 503;
+    @body response: {error: string};
+  };
+
+  @post
   @route("/finance/documents/search")
   @doc("Search the authenticated organizer's documents, including separate credit notes. Matching counts cover all pages.")
   searchDocuments(@body payload: StudioDocumentQuery): StudioDocumentPage | {

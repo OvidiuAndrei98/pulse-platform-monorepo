@@ -31,13 +31,13 @@
   border: 1px solid #ffffff3d;
 }
 .page > header h1 { font-size: 23px; font-weight: 700; letter-spacing: -.045em; }
-.page > header p, .sales small, .metrics p, .refunds > p, .page > p {
+.page > header p, .sales small, .metrics p, .page > p {
   font-size: 13.5px;
   line-height: 1.35;
   color: var(--studio-muted);
 }
 .page > header p { margin-top: 3px; }
-.page > h2, .sales h2, .refunds h2 { font-size: 20px; letter-spacing: -.045em; font-weight: 700; margin-block: 24px 23px; }
+.page > h2, .sales h2 { font-size: 20px; letter-spacing: -.045em; font-weight: 700; margin-block: 24px 23px; }
 .page > p { margin-block: 24px; }
 .page :where(button) { cursor: pointer; min-height: 44px; }
 .money, .more, .metrics {
@@ -116,27 +116,8 @@
   background: #24242a;
 }
 .page .primary { color: #08080b; background: #f7f7fa; }
-.refunds, .sales { margin-block: 48px 26px; }
-.refunds { margin-top: 58px; }
-.refunds > p { margin-top: 57px; }
-.sales h2, .refunds h2 { margin-block: 0 28px; }
-.page .refundRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-  font-weight: 600;
-  font-size: 15px;
-  width: 100%;
-  min-height: 102px;
-  padding-block: 8px;
-  border-bottom: 1px solid #ffffff17;
-}
-.refundRow > svg { flex: none; color: var(--studio-muted); }
-.refundRow > svg:first-child { width: 42px; height: 46px; padding: 11px; color: var(--studio-pink); background: #1c1c21; border-radius: 13px; }
-.refundRow span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.refundRow small { display: block; margin-top: 7px; color: var(--studio-muted); font-weight: 500; font-size: 13.5px; }
-.refundRow strong { max-width: 35%; font-size: 13.5px; font-weight: 500; color: #ffc384; }
+.sales { margin-block: 48px 26px; }
+.sales h2 { margin-block: 0 28px; }
 .sales img { width: 72px; height: 96px; border-radius: 15px; object-fit: cover; }
 .sales small { display: block; margin-top: 8px; font-weight: 500; }
 .sales .more { padding-inline: 16px; margin-top: 8px; }
@@ -153,7 +134,6 @@
   .page { padding-top: 24px; }
   .page > h2 { margin-block: 18px 12px; }
   .money { min-height: 228px; gap: 3px; }
-  .page .refundRow { min-height: 88px; }
   .sales img { height: 84px; }
   .metrics { min-height: 104px; }
 }

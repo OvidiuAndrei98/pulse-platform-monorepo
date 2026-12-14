@@ -20,6 +20,7 @@ import {
 } from "lucide-react-native";
 import { desktopCopy, availableSections, type EventSection } from "@packages/app-core/studio/desktopEvent";
 import { studioOverview } from "@packages/app-core/studio/flow";
+import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { studioScanChart } from "@packages/app-core/studio/operations";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
 import { accountApi, useAuth } from "../auth/AuthProvider";
@@ -72,7 +73,8 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
     onSection?.(key);
   };
   const n = (value?: number | null) => formatAmount(value, language);
-  const { sold, scanned, capacity, eligible, revenue, free } = studioOverview(event, data);
+  const { sold, scanned, capacity, eligible, revenue } = studioOverview(event, data);
+  const availability = studioWardrobeAvailability(data?.cloakroom, language === "ro");
   const status = state.live
     ? ui.live
     : state.prepare && event.status === "published"
@@ -93,11 +95,11 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
         .join("　·　")
     : event.locationName;
   const showScans = state.live && state.internal && data && data.scans.totalScanned > 0;
-  const line = (Icon: LucideIcon, title: string, action: () => void, meta?: string) => (
+  const line = (Icon: LucideIcon, title: string, action: () => void, meta?: string, color?: string) => (
     <Pressable accessibilityRole="button" disabled={busy} onPress={action} style={[s.line, !showScans && width >= 1180 && s.action]}>
       <Icon color={c.pink} size={18} />
       <Text style={[s.strong, { flex: 1 }]}>{title}</Text>
-      {meta != null && <Text style={s.note}>{meta}</Text>}
+      {meta != null && <Text style={[s.note, color ? { color } : undefined]}>{meta}</Text>}
       <ChevronRight color={c.muted} size={14} />
     </Pressable>
   );
@@ -134,7 +136,7 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
           {state.canScan && action(ScanLine, t("scan"), () => open("scanner"))}
           {state.live && action(Shirt, t("wardrobe"), () => open("wardrobe"), "white")}
           {promotable && action(Megaphone, t("edition.promote"), () => open("promotions"))}
-          {!readOnly && action(Pencil, t("mEdit"), () => open("edit", "details"), "muted")}
+          {!readOnly && action(Pencil, t("mEdit"), () => open("edit"), "muted")}
           {(cancel || state.canUseTemplate || (state.live && state.internal)) && (
             <Pressable
               accessibilityRole="button"
@@ -236,7 +238,8 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
                 Shirt,
                 t(state.archive ? "deskEnded" : "wardrobe"),
                 () => open("wardrobe"),
-                state.archive ? n(data?.cloakroom.storedItems) : free != null ? n(free) + " " + t("free") : undefined,
+                state.archive ? n(data?.cloakroom.storedItems) : availability.label,
+                state.archive ? undefined : availability.color,
               )}
             {state.canPrepare && line(CloudDownload, t("offline"), () => open("offline"))}
           </View>

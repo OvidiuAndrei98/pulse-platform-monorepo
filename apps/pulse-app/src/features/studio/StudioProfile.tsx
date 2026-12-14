@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Building2, Pencil, Laptop, KeyRound, Languages, ArrowUpRight, ChevronRight, Megaphone, Settings, ShoppingBag, UsersRound, Wallet, FileText, MonitorSmartphone, ReceiptText,
+  Building2, Pencil, Laptop, KeyRound, Languages, ArrowLeft, ChevronRight, Megaphone, Settings, ShoppingBag, UsersRound, Wallet, FileText, MonitorSmartphone, ReceiptText,
   Settings2, Shield, ShieldCheck, type LucideIcon,
 } from "lucide-react";
 import { useStudioScroll } from "@/app/dashboard/components/useStudioScroll";
@@ -133,7 +133,10 @@ export function StudioProfile() {
             <LanguagePreferenceRow render={(value, busy, change) => accountRow("language", Languages, copy("profile.language"), change, value, false, busy)} />
             {accountRow("devices", Laptop, label("device"), () => show("devices"), words.signedIn)}
             {accountRow("actions", KeyRound, words.password, () => show("actions"))}
-            <StudioSignOut row />
+            <Link href="/" replace data-testid="studio-profile-close">
+              <ArrowLeft aria-hidden size={19} /><span>{t("hub.spottr")}</span><ChevronRight aria-hidden size={14} />
+            </Link>
+            <StudioSignOut variant="desktop" />
           </div>
         </section>
       </div>
@@ -166,6 +169,12 @@ export function StudioProfile() {
         </section>
         {panel !== "settings" && <div className={s.inlineSettings}>{options}</div>}
       </div>
+      <div className={`${settings.group} ${s.sessionActions}`}>
+        <Link href="/" replace className={settings.row} data-testid="studio-profile-close">
+          <ProfileSettingsContent icon={ArrowLeft} tint="#ff3266" label={t("hub.spottr")} trailing={false} />
+        </Link>
+        <StudioSignOut variant="profile" />
+      </div>
     </div>}
     {panel && <ModalFrame open label={title} onClose={dismiss} dismissible={!submittingProfile && !accepting} sheet={!desktop} placement={desktop ? "side" : undefined} testId="studio-profile-panel">
       <ModalHeader title={title} onClose={dismiss} disabled={submittingProfile || accepting} />
@@ -191,14 +200,12 @@ export function StudioProfile() {
         {panel === "devices" && <>
           <strong>{email}</strong>
           <p>{label("local")}</p>
-          <StudioSignOut />
+          <StudioSignOut variant="device" />
         </>}
         {panel === "actions" && <>
           {!desktop && <LanguagePreferenceRow />}
           <PasswordResetRequest email={email} />
           {isAdmin && <Link href="/admin"><Shield aria-hidden size={19} />{t("hub.admin")}</Link>}
-          <Link href="/"><ArrowUpRight aria-hidden size={19} />{t("hub.spottr")}</Link>
-          {!desktop && <StudioSignOut />}
           <OrganizerAccountClosure email={email} />
         </>}
       </div>

@@ -1,8 +1,10 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import { ChevronRight, History, ScanFace, Search, Settings2, Tag } from "lucide-react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ChevronRight, History, ScanFace, Settings2, Tag } from "lucide-react-native";
+import { StudioSearch } from "./StudioFilters";
 import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app-core/wardrobe/model";
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
+import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { Text } from "../ui/Text";
 import { FlowButton, useFlowText } from "./FlowControls";
 import { StudioPicker } from "./StudioPicker";
@@ -15,6 +17,7 @@ export function DesktopRack({overview, zone, choose, open, current}:{
   const { t,language } = useFlowText();
   const ro = language==="ro";
   const {capacity, occupied, enabled}=zone;
+  const availability = zoneAvailability(zone, ro);
   const {height,width}=useFlowLayout();
   const places=cloakroomMap(overview,zone);
   const items=overview.zones.length===1 ? overview.storedItems : undefined;
@@ -24,7 +27,7 @@ export function DesktopRack({overview, zone, choose, open, current}:{
       {choose && overview.zones.length>1 ? <View style={{flex:1}}><StudioPicker hideLabel label={label} value={zone.id} placeholder={label}
         options={overview.zones.map(row=>({value:row.id,label:row.name}))} onChange={choose}/></View> :
         <Text style={s.head}>{zone.name}</Text>}
-      <Text style={[s.text,{color:c.green}]}>{enabled ? Math.max(0,capacity-occupied)+" "+t("available") : ro?"Închisă":"Closed"}</Text>
+      <Text style={[s.text, { color: availability.color }]}>{availability.label}</Text>
     </View>
     <View style={s.row}><Text style={s.note}><Text style={s.count}>{occupied} </Text> / {capacity} {t("used")}</Text>
       {items!=null && <Text style={s.note}>{items} {ro?"obiecte":"items"}</Text>}
@@ -88,8 +91,7 @@ export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start
           <Pressable accessibilityRole="button" accessibilityLabel={t("deskLog")} testID="flow-desk-log" onPress={()=>list("history")} hitSlop={6}><History size={17} color={c.muted}/></Pressable>
           <Pressable accessibilityRole="button" testID="flow-desk-list" onPress={()=>list("stored")} hitSlop={6}><Text style={s.link}>{t("all")}</Text></Pressable>
         </View>
-        <View style={s.search}><Search size={16} color={c.muted}/><TextInput style={s.input} accessibilityLabel={hint} placeholder={hint}
-          placeholderTextColor={c.muted} value={query} onChangeText={search}/></View>
+        <View style={{flexDirection:"row"}}><StudioSearch placeholder={hint} query={query} onQueryChange={search}/></View>
         <View style={{marginTop:-10}}>
           {stored.slice(0,6).map((item,i)=><Pressable key={item.id} accessibilityRole="button" style={[s.row,s.item,i>0&&{borderTopWidth:1}]} disabled={!available} onPress={()=>openItem(item)}>
             <Text style={[s.text,s.label]}>{item.number}</Text>
@@ -115,8 +117,6 @@ const s=StyleSheet.create({
   grid:{flexDirection:"row",flexWrap:"wrap",rowGap:8,columnGap:"1.25%"},
   slot:{width:"19%",borderRadius:12,backgroundColor:"#1D1D23",borderColor:"#FFFFFF0F",borderWidth:1,justifyContent:"center",alignItems:"center"},
   tick:{width:18,height:3,borderRadius:4,backgroundColor:"#FF4777",position:"absolute",bottom:7},
-  search:{flexDirection:"row",alignItems:"center",gap:10,minHeight:42,paddingHorizontal:14,borderRadius:50,borderWidth:1,borderColor:c.line},
-  input:{flex:1,color:c.ink,minHeight:39,fontSize:14},
   item:{minHeight:68,borderColor:c.line},
   label:{paddingVertical:9,paddingHorizontal:14,borderRadius:8,backgroundColor:"#26262e"},
 });

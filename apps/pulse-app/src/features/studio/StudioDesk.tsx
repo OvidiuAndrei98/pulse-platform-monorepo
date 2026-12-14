@@ -5,7 +5,7 @@ import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { useTranslation } from "react-i18next";
 import { itemsText, type Overview, type WardrobeEvent, type Deposit } from "@packages/app-core/wardrobe/model";
-import { occupiedPlaces, type WardrobeTask } from "@packages/app-core/wardrobe/flow";
+import { occupiedPlaces, wardrobeAvailability, type WardrobeTask } from "@packages/app-core/wardrobe/flow";
 import { formatEventTime } from "@/features/events/dateFormat";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { RequestError } from "@/components/ui/RequestFeedback";
@@ -27,13 +27,13 @@ export type DeskProps = {
 };
 
 export function StudioDesk({ overview, edition, back, open, failed, refresh, zoneId, chooseZone }: DeskProps & { back: string }) {
-  const { t } = useTranslation("studio");
+  const { t, i18n } = useTranslation("studio");
   const { user } = useDataProvider();
   const desktop = useStudioDesktop();
   if (desktop) return <DesktopCloakroom {...{overview,edition,back,open,failed,refresh,zoneId,chooseZone}}/>;
   const { zones, canManage } = overview;
   const { capacity, occupied } = occupiedPlaces(zones);
-  const free = zones.reduce((count, row) => count + (row.enabled ? Math.max(0, row.capacity - row.occupied) : 0), 0);
+  const availability = wardrobeAvailability(zones, i18n.language.startsWith("ro"));
   const name = zones.length === 1 ? zones[0].name : t("zones", { count: zones.length });
   const slots = Math.min(24, capacity);
   const meter = <SegmentRow className={s.meter} count={slots}>
@@ -48,7 +48,7 @@ export function StudioDesk({ overview, edition, back, open, failed, refresh, zon
     </>}
   </header>;
   const actions = <section className={s.actions}>
-    <button type="button" disabled={failed || !overview.accepting || free === 0} onClick={() => open("receive")} data-testid="studio-drop">
+    <button type="button" disabled={failed || !overview.accepting || availability.free === 0} onClick={() => open("receive")} data-testid="studio-drop">
       <span>{canManage ? <ScanFace /> : <Shirt />}</span>
       <div>{t("drop")}<small>{t(canManage ? "profile" : "guestProfile")}</small></div>
       {canManage ? <ArrowUpRight /> : <ChevronRight />}
@@ -70,7 +70,7 @@ export function StudioDesk({ overview, edition, back, open, failed, refresh, zon
     <div className={s.column}>
       {heading}{error}
       <section className={s.capacity}>
-        <h2>{name}<span>{t("free", { count: free })}</span></h2>
+        <h2>{name}<span style={{ color: availability.color }}>{availability.label}</span></h2>
         <p><strong>{occupied}</strong> / {capacity} {t("occupied")}</p>{meter}
       </section>
       {actions}
@@ -92,7 +92,7 @@ export function DeskInventory({ overview, failed, refresh, open, current, blocke
   const { t, i18n } = useTranslation("studio");
   const { zones } = overview;
   const { capacity, occupied } = occupiedPlaces(zones);
-  const free = zones.reduce((count, row) => count + (row.enabled ? Math.max(0, row.capacity - row.occupied) : 0), 0);
+  const availability = wardrobeAvailability(zones, i18n.language.startsWith("ro"));
   const name = zones.length === 1 ? zones[0].name : t("zones", { count: zones.length });
   const slots = Math.min(24, capacity);
   const stored = overview.deposits.filter(row => row.status === "stored");
@@ -107,12 +107,12 @@ export function DeskInventory({ overview, failed, refresh, open, current, blocke
     <article data-highlight={current}>
       {failed && <RequestError onRetry={refresh} />}
       <h2>{name}
-        {!compact ? <button type="button" onClick={() => open("setup")}>{t("assignedStaff", { count: overview.staff.length })}</button> : <small>{t("freePlaces", { count: free })}</small>}
+        {!compact ? <button type="button" onClick={() => open("setup")}>{t("assignedStaff", { count: overview.staff.length })}</button> : <small style={{ color: availability.color }}>{availability.label}</small>}
       </h2>
       <div className={s.stats}>
         {meter}
         <div><p><strong>{occupied}</strong> / {capacity} {t("occupied")}</p>
-          {!compact && <span>{t("freePlaces", { count: free })}</span>}
+          {!compact && <span style={{ color: availability.color }}>{availability.label}</span>}
           {overview.storedItems != null && <p>{t("items", { count: overview.storedItems })}</p>}
         </div>
         {showGrid && <div className={s.rack}>

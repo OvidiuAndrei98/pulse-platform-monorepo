@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { ChevronRight, ScanLine, Shirt, UsersRound } from "lucide-react-native";
 import { studioDateParts, studioMonthScale, studioOverview, studioUpNext } from "@packages/app-core/studio/flow";
+import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { studioScanChart, type StudioOperations } from "@packages/app-core/studio/operations";
 import type { DashboardEvent } from "../dashboard/data";
 import { useNavbarScroll } from "../navigation/useNavbarScroll";
@@ -10,9 +11,11 @@ import { EventImage } from "../ui/common";
 import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
 import { profilePanel, settingsStyles } from "../profile/settingsStyles";
 import { Text } from "../ui/Text";
+import { DesktopTableRow } from "./DesktopTableRow";
 import { FlowBrand, FlowButton, useFlowText } from "./FlowControls";
 import { FlowChart, formatAmount } from "./FlowMetrics";
 import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
+import { useStudioDesktop } from "./useStudioDesktop";
 import type { FlowTarget } from "./FlowHome";
 
 export type LiveProps = {
@@ -55,18 +58,28 @@ function Caption({ event, main = false }: { event: DashboardEvent; main?: boolea
 
 export function NextEditions({ event, upcoming, onEvent, onEvents }: LiveProps) {
   const { t } = useFlowText();
+  const wide = useStudioDesktop();
   const rows = studioUpNext(upcoming, event.id);
   if (!rows.length) return null;
   const only = rows.length === 1 ? rows[0] : undefined;
-  if (only) return <Pressable testID={"flow-upcoming-" + only.id} accessibilityRole="button" onPress={() => onEvent(only.id)}
-    style={[s.line, { marginTop: 15, minHeight: 46, gap: 12 }]}>
+  const row = (id: string, index: number, content: React.ReactNode) => {
+    const target = { testID: "flow-upcoming-" + id, onPress: () => onEvent(id) };
+    if (wide) return <DesktopTableRow key={id} {...target} first={index === 0} inset={14} style={only ? s.singleWide : s.item}>
+      {content}
+    </DesktopTableRow>;
+    return <Pressable key={id} {...target} accessibilityRole="button" style={[s.line, only ? s.single : s.item]}>
+      {content}
+      {index > 0 && <View style={s.separator} />}
+    </Pressable>;
+  };
+  if (only) return row(only.id, 0, <>
     <EventImage uri={only.bannerUrl} style={[s.thumb, { width: 52, height: 42, borderRadius: 11 }]} fallback="neutral" fadeIn={false} />
     <View style={{ flex: 1 }}>
       <Text style={s.label} numberOfLines={2}>{only.title}</Text>
       <Text style={s.secondary} numberOfLines={1}>{[t("upNextTitle"), only.locationName || only.city].filter(Boolean).join(" · ")}</Text>
     </View>
     <DateColumn event={only} />
-  </Pressable>;
+  </>);
   return <View style={{ marginTop: 16 }}>
     <View style={[s.line, { minHeight: 44, marginBottom: 5 }]}>
       <Text accessibilityRole="header" style={[s.label, { flex: 1, fontSize: 22, lineHeight: 28 }]}>{t("upNextTitle")}</Text>
@@ -75,23 +88,21 @@ export function NextEditions({ event, upcoming, onEvent, onEvents }: LiveProps) 
       </Pressable>
     </View>
     <View style={profilePanel}>
-      {rows.map((item, index) => <Pressable key={item.id} accessibilityRole="button"
-        testID={"flow-upcoming-" + item.id} style={[s.line, s.item]} onPress={() => onEvent(item.id)}>
+      {rows.map((item, index) => row(item.id, index, <>
         <EventImage uri={item.bannerUrl} style={s.thumb} fallback="neutral" fadeIn={false} />
         <View style={{ flex: 1, gap: 5 }}>
           <Text numberOfLines={2} style={s.label}>{item.title}</Text>
           <Caption event={item} />
         </View>
         <DateColumn event={item} />
-        {index > 0 && <View style={s.separator} />}
-      </Pressable>)}
+      </>))}
     </View>
   </View>;
 }
 
 export function OverviewProgress({ value, max, white }: { value?: number; max?: number; white?: boolean }) {
   if (!max || value == null) return null;
-  return <View style={[s.track, white !== undefined && { height: 6 }]}>
+  return <View pointerEvents="none" style={[s.track, white !== undefined && { height: 6 }]}>
     <LinearGradient colors={white ? [c.ink, c.ink] : ["#FF0044", "#FF426E"]}
       start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
       style={{ height: "100%", borderRadius: 4, width: Math.min(100, 100 * value / max) + "%" as `${number}%` }} />
@@ -106,38 +117,50 @@ export function EventSummary({ event, data, header, open, onTickets }: {
   onTickets?: () => void;
 }) {
   const { t, language } = useFlowText();
+  const { wide } = useFlowLayout();
   const { sold, capacity, revenue } = studioOverview(event, data);
   const external = !!event.externalTicketUrl?.trim();
   const fmt = (n?: number) => formatAmount(n, language);
-  const feature = <>
-    <EventImage uri={event.bannerUrl} fadeIn={false} fallback="neutral" style={s.photo} />
-    <View style={[s.line, { marginTop: 10, gap: 10, alignItems: "stretch" }]}>
+  const openEvent = open ? () => open(event.status === "draft" ? "edit" : "event") : undefined;
+  const info = (
+    <View style={[s.line, s.eventInfo]}>
       <View style={{ flex: 1, gap: 2 }}>
         <Text accessibilityRole="header" style={s.title}>{event.title}</Text>
         <Caption event={event} main />
       </View>
       <DateColumn event={event} main />
     </View>
-  </>;
+  );
   return <>
     <View testID="flow-overview-header" style={[s.line, { minHeight: 44, marginBottom: 13, gap: 8 }]}>{header}</View>
-    {open ? <Pressable accessibilityRole="button" testID="flow-featured" onPress={() => open(event.status === "draft" ? "edit" : "event")}>{feature}</Pressable>
-      : <View testID="flow-edition-cover">{feature}</View>}
-    {event.status === "draft" ? null : !external ? <View testID={open ? "flow-home-sales" : "flow-edition-sales"} style={{ marginTop: 12, gap: 9 }}>
-      <View style={[s.line, { gap: 8, flexWrap: "wrap" }]}>
-        <Pressable disabled={!onTickets && !open} accessibilityRole="button" hitSlop={7}
-          onPress={onTickets ?? (() => open?.("event"))}>
-          <Text style={s.label}>{fmt(sold)}<Text style={s.info}>{capacity ? "  / " + fmt(capacity) : ""} {t("soldLabel")}</Text></Text>
-        </Pressable>
-        <Pressable testID={open ? "flow-social" : undefined} disabled={!open} accessibilityRole="button"
-          accessibilityLabel={t("social") + " · " + fmt(revenue)} hitSlop={7} onPress={() => open?.("social")}>
-          <Text style={s.label}>{fmt(revenue)}{revenue != null && <Text style={s.info}>  RON</Text>}</Text>
-        </Pressable>
+    <View testID={open ? undefined : "flow-edition-cover"}>
+      <View style={s.photo}>
+        <EventImage uri={event.bannerUrl} fadeIn={false} fallback="neutral" style={StyleSheet.absoluteFill} />
+        {openEvent && <Pressable testID="flow-featured" accessibilityRole="button" accessibilityLabel={event.title}
+          style={StyleSheet.absoluteFill} onPress={openEvent} />}
+        {event.status !== "draft" && !external && (
+          <View testID={open ? "flow-home-sales" : "flow-edition-sales"} pointerEvents="box-none" style={s.photoSales}>
+            <LinearGradient pointerEvents="none" colors={["#00000000", "#000000AD", wide ? "#000000E6" : "rgba(0,0,0,0.74)"]}
+              locations={[0, .64, 1]} style={StyleSheet.absoluteFill} />
+            <View pointerEvents="box-none" style={[s.line, { gap: 8, flexWrap: "wrap" }]}>
+              <Pressable testID={open ? "flow-home-sold" : "flow-edition-sold"} disabled={!onTickets && !open} accessibilityRole="button" hitSlop={8}
+                onPress={onTickets ?? openEvent}>
+                <Text style={s.label}>{fmt(sold)}<Text style={s.saleUnit}>{capacity ? "  / " + fmt(capacity) : ""} {t("soldLabel")}</Text></Text>
+              </Pressable>
+              <Pressable testID={open ? "flow-social" : undefined} disabled={!open} accessibilityRole="button"
+                accessibilityLabel={t("social") + " · " + fmt(revenue)} hitSlop={8} onPress={() => open?.("social")}>
+                <Text style={s.label}>{fmt(revenue)}{revenue != null && <Text style={s.saleUnit}>  RON</Text>}</Text>
+              </Pressable>
+            </View>
+            <OverviewProgress value={sold} max={capacity} />
+          </View>
+        )}
       </View>
-      <OverviewProgress value={sold} max={capacity} />
-    </View> : open ? <Pressable accessibilityRole="button" testID="flow-social" style={{ paddingTop: 14 }} onPress={() => open("social")}>
+      {openEvent ? <Pressable accessible={false} onPress={openEvent}>{info}</Pressable> : info}
+    </View>
+    {event.status !== "draft" && external && (open ? <Pressable accessibilityRole="button" testID="flow-social" style={{ paddingTop: 14 }} onPress={() => open("social")}>
       <Text style={s.info}>{t("social")} ›</Text>
-    </Pressable> : <Text style={s.info}>{t("edition.external")}</Text>}
+    </Pressable> : <Text style={s.info}>{t("edition.external")}</Text>)}
   </>;
 }
 
@@ -146,10 +169,10 @@ export function LiveOverview(props: LiveProps) {
   const { pad, top, bottom, narrow } = useFlowLayout();
   const { event, data, open, error, retry, switcher } = props;
   const internal = !event.externalTicketUrl?.trim();
-  const { scanned, free } = studioOverview(event, data);
+  const { scanned } = studioOverview(event, data);
   const navbar = useNavbarScroll(props.active);
   const fmt = (n?: number) => formatAmount(n, language);
-  const desk = data?.cloakroom;
+  const wardrobe = studioWardrobeAvailability(data?.cloakroom, language === "ro");
   return <View style={{ flex: 1, backgroundColor: "#09090B" }}>
     <ScrollView {...studioScrollProps} {...navbar} testID="flow-home-live" showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
@@ -177,8 +200,10 @@ export function LiveOverview(props: LiveProps) {
         </>}
         <ProfileSettingsRow testID="flow-wardrobe" icon={Shirt} tileColor={c.pink} title={t("wardrobe")}
           separator={internal} onPress={() => open("wardrobe")}
-          value={free != null && desk ? t("freeNow", { free, capacity: desk.capacity }) : desk ? t("edition.configure") : "—"}
-          valueColor={free != null && desk ? "#55E4BE" : undefined} />
+          trailing={<View style={[s.line, { gap: 8, maxWidth: narrow ? "46%" : "50%" }]}>
+            <Text style={{ color: wardrobe.color, fontSize: 15, textAlign: "right", flexShrink: 1 }}>{wardrobe.label}</Text>
+            <ChevronRight size={16} color={c.muted} />
+          </View>} />
       </View>
       <NextEditions {...props} />
     </ScrollView>
@@ -188,6 +213,9 @@ export function LiveOverview(props: LiveProps) {
 const s = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   photo: { width: "100%", aspectRatio: 3 / 2, borderRadius: 22, borderCurve: "continuous", overflow: "hidden" },
+  eventInfo: { marginTop: 10, gap: 10, alignItems: "stretch" },
+  photoSales: { position: "absolute", bottom: 0, left: 0, right: 0, paddingTop: 64, paddingHorizontal: 18, paddingBottom: 16, gap: 9 },
+  saleUnit: { color: "#E4E4EA", fontSize: 13.5, lineHeight: 18, fontWeight: "500", letterSpacing: -.35 },
   thumb: { width: 60, height: 60, borderRadius: 14, borderCurve: "continuous" },
   title: { color: c.ink, fontSize: 32, lineHeight: 38, letterSpacing: -1.65, fontWeight: "700" },
   label: { color: c.ink, fontSize: 16, lineHeight: 20, fontWeight: "700", letterSpacing: -.55 },
@@ -200,6 +228,8 @@ const s = StyleSheet.create({
   day: { fontSize: 22, lineHeight: 23 },
   mainDay: { fontSize: 32, lineHeight: 34 },
   month: { color: "#FF416B", fontWeight: "700", includeFontPadding: false, marginTop: -1 },
+  single: { marginTop: 15, minHeight: 46, gap: 12 },
+  singleWide: { marginTop: 15, paddingVertical: 10, gap: 12, borderRadius: 20 },
   item: { minHeight: 84, paddingHorizontal: 14, paddingVertical: 10, gap: 12 },
   separator: { ...settingsStyles.separator, position: "absolute", top: 0, left: 0, right: 0, marginLeft: 86 },
   track: { height: 4, borderRadius: 4, backgroundColor: "#34343D", overflow: "hidden" },

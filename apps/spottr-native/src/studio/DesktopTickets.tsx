@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { DesktopTableRow } from "./DesktopTableRow";
 import { useIsFocused } from "@react-navigation/native";
 import { compactTicketId, desktopCopy } from "@packages/app-core/studio/desktopEvent";
 import {
@@ -109,13 +110,13 @@ export function DesktopTickets({
       <View
         style={{
           flex: 1,
-          paddingHorizontal: 20,
+          overflow: "hidden",
           borderRadius: 17,
           backgroundColor: "#17171C",
           maxHeight: total && total.totalTickets < 5 ? Math.max(180, total.totalTickets * 65 + 72) : undefined,
         }}
       >
-        <View style={[s.row, { minHeight: 48 }]}>
+        <View style={[s.row, { minHeight: 48, paddingHorizontal:20 }]}>
           <Text style={[s.note, { flex: 1.35 }]}>{labels.guest}</Text>
           <Text style={s.note}>{labels.type}</Text>
           <Text style={s.note}>{labels.ticket}</Text>
@@ -132,7 +133,7 @@ export function DesktopTickets({
           filters={filters}
           onTotals={show}
           renderRow={(row) => (
-            <Pressable accessibilityRole="button" style={[s.row, s.record]} onPress={() => inspect(row)}>
+            <DesktopTableRow inset={20} style={{ gap:10, minHeight:48, paddingVertical:8 }} onPress={() => inspect(row)}>
               <View style={[s.row, { flex: 1.35 }]}>
                 <View style={s.avatar}>
                   <Text style={[s.strong, { fontSize: 11 }]}>{(row.holder || "—").slice(0, 2).toUpperCase()}</Text>
@@ -144,7 +145,7 @@ export function DesktopTickets({
               <Text style={[s.end, { color: row.validatedAt ? c.green : c.ink }]}>
                 {row.validatedAt ? labels.checked : labels.unused}
               </Text>
-            </Pressable>
+            </DesktopTableRow>
           )}
         />
       </View>
@@ -179,7 +180,6 @@ export function DesktopTickets({
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  record: { borderTopColor: c.line, borderTopWidth: 1, minHeight: 48, paddingVertical: 8 },
   tab: { paddingHorizontal: 15, minHeight: 36, justifyContent: "center", borderRadius: 22, alignItems: "center" },
   strong: { fontSize: 14, color: c.ink, fontWeight: "600" },
   avatar: {

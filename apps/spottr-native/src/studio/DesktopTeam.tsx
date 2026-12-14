@@ -1,6 +1,8 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
-import { ChevronRight, Link2, ScanLine, Search, Shirt, UserPlus } from "lucide-react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ChevronRight, Link2, ScanLine, Shirt, UserPlus } from "lucide-react-native";
+import { StudioSearch } from "./StudioFilters";
+import { DesktopTableRow } from "./DesktopTableRow";
 import { desktopCopy, teamPeople, type Assignment, type TeamFilter } from "@packages/app-core/studio/desktopEvent";
 import { Text } from "../ui/Text";
 import { AppSideMenu } from "../ui/AppModal";
@@ -151,18 +153,8 @@ export function DesktopTeam({
             <Text style={filter === key ? s.strong : s.note}>{labels[key]}</Text>
           </Pressable>
         ))}
-        <View style={[s.button, { marginLeft: "auto", marginBottom: 10, borderWidth: 1, borderColor: c.line }]}>
-          <Search size={16} color={c.muted} />
-          <TextInput
-            value={query}
-            onChangeText={search}
-            style={{ width: 210, color: c.ink, fontSize: 14 }}
-            autoCorrect={false}
-            autoComplete="off"
-            accessibilityLabel={ui.teamSearch}
-            placeholder={ui.teamSearch}
-            placeholderTextColor={c.muted}
-          />
+        <View style={{ flexDirection:"row", width:270, marginLeft:"auto", marginBottom:10 }}>
+          <StudioSearch query={query} placeholder={ui.teamSearch} onQueryChange={search} />
         </View>
       </View>
       {feedback}
@@ -194,21 +186,21 @@ export function DesktopTeam({
           );
         })}
       </View>
-      <View style={s.panel}>
-        <View style={[s.row, { paddingBottom: 12 }]}>
+      <View style={[s.panel, { paddingHorizontal:0, overflow:"hidden" }]}>
+        <View style={[s.row, { paddingBottom: 12, paddingHorizontal:20 }]}>
           <Text style={[s.note, { flex: 1.4 }]}>{ui.teammate}</Text>
           <Text style={[s.note, { flex: 1 }]}>{ui.role}</Text>
           <Text style={[s.note, { flex: 1 }]}>{ui.station}</Text>
           <Text style={s.end}>{ui.status}</Text>
         </View>
         {people.map((row) => (
-          <Pressable
-            accessibilityRole="button"
+          <DesktopTableRow
+            inset={20}
             key={row.id}
             testID="team-member"
             disabled={busy}
             onPress={() => inspect(row.id)}
-            style={[s.row, s.record]}
+            style={{ gap:12, minHeight:63, paddingVertical:9 }}
           >
             <View style={[s.row, { flex: 1.4 }]}>
               {avatar(row)}
@@ -224,9 +216,9 @@ export function DesktopTeam({
               </Text>
               <ChevronRight size={14} color={c.muted} />
             </View>
-          </Pressable>
+          </DesktopTableRow>
         ))}
-        {!people.length && !feedback && <Text style={s.note}>{ui.noResults}</Text>}
+        {!people.length && !feedback && <Text style={[s.note,{paddingHorizontal:20}]}>{ui.noResults}</Text>}
       </View>
       {current && (
         <AppSideMenu open title={current.name} onClose={close}>

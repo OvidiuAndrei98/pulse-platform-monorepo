@@ -3,6 +3,12 @@
 export const tabBarInset = 4;
 export const tabBarHeight = 62;
 export const tabBarBottom = 20;
+export function tabPageInsets(safe: { top: number; bottom: number }) {
+  return {
+    paddingTop: Math.max(safe.top, 24),
+    paddingBottom: tabBarHeight + Math.max(tabBarBottom, safe.bottom) + 24,
+  };
+}
 export const iosTabBarBottom = (safeBottom: number) => Math.max(12, safeBottom - 12);
 export const tabCapsuleEdgeMargin = tabBarInset + 1;
 export const tabCapsuleSpacingRatio = 1.15;

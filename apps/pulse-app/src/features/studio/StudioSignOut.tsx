@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { LogOut, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDataProvider } from "@/core/DataProviderContext";
+import { ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { pendingAdmissionsForUser } from "@/features/tickets/offlineValidationStore";
 
-export function StudioSignOut({ row }: { row?: boolean } = {}) {
+export function StudioSignOut({ variant }: { variant: "desktop" | "profile" | "device" }) {
   const { t } = useTranslation();
   const { user, logout } = useDataProvider();
   const [confirm, setConfirm] = useState(false);
@@ -24,12 +25,18 @@ export function StudioSignOut({ row }: { row?: boolean } = {}) {
     return () => { active = false; };
   }, [confirm, id]);
   const cancel = () => setConfirm(false);
+  const request = () => { setPending(undefined); setConfirm(true); };
   const label = t("dashboardNav.logout");
   return <>
-    <button type="button" aria-haspopup="dialog" data-testid="studio-signout"
-      onClick={() => { setPending(undefined); setConfirm(true); }}>
-      <LogOut aria-hidden size={19} />{row ? <><span>{label}</span><ChevronRight size={14} /></> : label}
-    </button>
+    {variant === "profile" ? (
+      <ProfileSettingsRow icon={LogOut} label={label} tint="#f87171" danger trailing={false}
+        data-testid="studio-signout" aria-haspopup="dialog" onClick={request} />
+    ) : (
+      <button type="button" aria-haspopup="dialog" onClick={request}
+        data-testid={variant === "device" ? "studio-device-signout" : "studio-signout"}>
+        <LogOut aria-hidden size={19} />{variant === "desktop" ? <><span>{label}</span><ChevronRight aria-hidden size={14} /></> : label}
+      </button>
+    )}
     {confirm && <ModalFrame open onClose={cancel} label={label} sheet>
       <ModalHeader title={label} onClose={cancel} />
       <div className="space-y-4 p-5 text-sm">

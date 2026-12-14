@@ -9,12 +9,16 @@ function install(eventId) {
   const account = { id: "00000000-0000-4000-8000-000000000009", username: "Studio QA",
     email: "studio@example.test", role: "organizer", preferredLanguage: "en", hasPassword: true, createdAt: "2026-01-01T00:00:00Z" };
   const event = { id: eventId, organizerId: account.id, title: "Test Circle", description: "Local event preview",
-    category: "TECHNO", city: "Cluj-Napoca", locationName: "Room 02", startTime:"2026-01-02T18:00:00Z", endTime:"2099-01-02T18:00:00Z",
+    category: "TECHNO", city: "Cluj-Napoca", locationName: "Room 02", bannerUrl:"/party-event.webp", startTime:"2026-01-02T18:00:00Z", endTime:"2099-01-02T18:00:00Z",
     status:"published", canManage:true, lineup:[{ id:"artist", name:"Local artist", stage:"Main", performanceTime:"23:00", source:"MANUAL" }],
     ticketTypes:[{id:"general", name:"General Access", capacity:40, ticketsSold:7, priceRon:80,
       startSales:"2025-12-01T08:00:00Z", endSales:"2099-01-02T18:00:00Z"}],
     stats:{goingCount:5, interestedCount:12, ticketHolderCount:4, totalTicketsScanned:3, totalTicketsSold:7} };
   if (short) event.endTime = new Date(Date.now() + 86400000).toISOString();
+  if (new URLSearchParams(location.search).has("past")) {
+    event.status = "completed";
+    event.endTime = "2026-01-03T02:00:00Z";
+  }
   localStorage.setItem("pulse_token", "studio-browser-test");
   localStorage.setItem("i18nextLng","en");
   window.qa = { calls:[], deletes:0 };
@@ -71,7 +75,37 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
       await call("Emulation.setDeviceMetricsOverride",{width,height:844,mobile:width<600,deviceScaleFactor:1});
       await delay(110);
       assert.ok(await evaluate("document.body.scrollWidth<="+width),path+" at "+width);
-      if (process.env.SPOTTR_STUDIO_CAPTURE && ["studio-invoicing","studio-purchases","studio-finance","stripe-account-panel"].includes(element)) {
+      if (element === "studio-live" || (element === "studio-edition" && width < 760)) {
+        assert.ok(await evaluate(`{
+          const hero = ${test(element)}.querySelector('h1').closest('section');
+          const photo = hero.querySelector('img').getBoundingClientRect();
+          const progress = [...hero.querySelectorAll('progress')].filter(n => n.offsetWidth);
+          const sold = progress.find(n => n.max === 40);
+          const bar = sold?.getBoundingClientRect();
+          const title = hero.querySelector('h1').getBoundingClientRect();
+          const date = hero.querySelector('time')?.getBoundingClientRect();
+          const eventLink = hero.querySelector('h1').closest('a');
+          eventLink?.focus({ preventScroll: true });
+          const canOpen = !eventLink || (document.activeElement === eventLink &&
+            eventLink.contains(document.elementFromPoint(photo.x + photo.width / 2, photo.y + photo.height / 2)));
+          eventLink?.blur();
+          const figures = [...sold.closest('button').parentElement.querySelectorAll('strong')].filter(n => n.offsetWidth);
+          const reachable = n => {
+            const box = n.getBoundingClientRect();
+            return box.top > photo.top && box.bottom < bar.top &&
+              document.elementFromPoint(box.x + box.width/2, box.y + box.height/2)?.closest('button,a') === n.closest('button,a');
+          };
+          ${width} < 760
+            ? canOpen && progress.length === 1 && bar?.bottom <= photo.bottom && bar.top > photo.top &&
+              figures.length === 2 && figures.every(reachable) &&
+              title.top > photo.bottom && date.top > photo.bottom &&
+              Math.abs(title.left - photo.left) < 1 && Math.abs(date.right - photo.right) < 1 &&
+              [bar.left, figures[0].getBoundingClientRect().left].every(x => Math.abs(x - photo.left - 18) < 1) &&
+              [bar.right, figures[1].getBoundingClientRect().right].every(x => Math.abs(photo.right - x - 18) < 1)
+            : title.left > photo.right && bar?.top > photo.bottom;
+        }`), "Sales progress on mobile artwork and below the desktop header at " + width);
+      }
+      if (process.env.SPOTTR_STUDIO_CAPTURE && ["studio-live","studio-edition","studio-invoicing","studio-purchases","studio-finance","stripe-account-panel"].includes(element)) {
         await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
         const screen = await call("Page.captureScreenshot", {format:"png"});
         const target = require("node:path").resolve(__dirname, "../../../.dev/flow-next-pg-" + element + "-" + width + ".png");
@@ -89,6 +123,21 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
     await evaluate(test(name)+".click()");
     await delay(120);
   };
+  await call("Page.navigate", { url: base + "/studio/event?past=1&eventId=" + id });
+  await until(test("studio-edition-manage"), 45000);
+  await click("studio-edition-manage");
+  await until(test("studio-edition-details"));
+  assert.equal(await evaluate("document.body.innerText.includes('Event overview')"), false,
+    "Manage event should not offer the previous screen as an action");
+  assert.equal(await evaluate("!!" + test("studio-mEdit")), false);
+  await click("studio-edition-details");
+  await until(test("studio-summary-overview"));
+  assert.equal(await evaluate("!!" + test("studio-summary-edit")), false);
+  await click("studio-tool-back");
+  await until(test("studio-edition-details"));
+  await click("studio-tool-back");
+  await until(test("studio-edition-manage"));
+  console.log("PASS read-only event details and consecutive Back actions");
   // Two consecutive UI backs must restore the actual entries, not new copies of the same pages.
   await call("Page.navigate", { url: base + "/studio/event?eventId=" + id + "&from=studio-events" });
   await until(test("studio-edition-manage") + " && history.state?.__spottrNavigation?.id");
@@ -96,6 +145,7 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
   const eventEntry = await entry();
   await click("studio-edition-manage");
   await until(test("studio-edition-details"));
+  await until(test("studio-mEdit"));
   const menuEntry = await entry();
   await click("studio-edition-details");
   await until(test("studio-summary-overview"));

@@ -56,6 +56,28 @@
 .card small { border-top:1px solid #ffffff1a; padding-top:12px; font-size:.8125rem; }
 .page > .card { flex:1; }
 .stats > section:last-child { grid-column:1/-1; }
+.emptyEntries {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 18px 0 34px;
+}
+.emptyEntries > span {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  color: #ff4777;
+  background: #ff005014;
+}
+.emptyEntries strong { font-size: 1rem; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; }
+.emptyEntries p { color: var(--studio-muted); line-height: 1.45; max-width: 24rem; }
 .card > button.pill { background:#27272c; align-self:center; }
 .table > :is(button,div) {
   width:100%; min-height:58px; display:grid;

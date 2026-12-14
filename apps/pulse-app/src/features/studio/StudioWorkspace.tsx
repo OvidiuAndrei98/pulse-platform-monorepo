@@ -7,7 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, Check, ChevronDown, ChevronLeft, CircleUserRound, Home, Megaphone, Settings, ScanLine, Shirt, UsersRound, Wallet } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, CircleUserRound, Home, Megaphone, ReceiptText, Settings, ScanLine, Shirt, UsersRound, Wallet } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
 import { studioFlowTabs, studioHome } from "@packages/app-core/studio/flow";
 import { overviewInterval } from "@packages/app-core/dashboard/polling";
@@ -114,7 +114,7 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
   }
   const home = studioHome(events, selected, now);
   const root = studioFlowTabs.find(key => destinations[key].href === path);
-  const rail = path === "/studio/scan" ? "scans" : fromFinance ? "finance" : root ?? financial ?? (path === "/studio/profile" ? "profile" :
+  const rail = path === "/studio/scan" ? "scans" : fromFinance && !wide ? "finance" : root ?? financial ?? (path === "/studio/profile" ? "profile" :
     path === "/studio/promotions" ? "promotions" : path === "/studio/team" ? "team" :
     path === "/studio/report" ? (params.get("view") === "scans" ? "scans" : "events") :
     path === "/studio/desk" ? "wardrobe" : "events");
@@ -130,7 +130,7 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
       <WorkspaceRail tab={rail} />
       {legacy ? <RequestProgress /> : financial ? <div className={s.workspace}>
         <section>
-          {!(wide && financial === "finance") && financial !== "promotions" && !stripe && <Link className={s.return} href={fromFinance ? studioAccountLink("finance") : "/studio/account"} aria-label={returnLabel} data-testid="studio-account-return">
+          {!(wide && (financial === "finance" || financial === "invoicing")) && financial !== "promotions" && !stripe && <Link className={s.return} href={fromFinance ? studioAccountLink("finance") : "/studio/account"} aria-label={returnLabel} data-testid="studio-account-return">
             <ChevronLeft size={20} /><span>{returnLabel}</span>
           </Link>}
           {children}
@@ -169,7 +169,7 @@ function WorkspaceRail({ tab }: { tab: RailPage }) {
   const selected = events.find(item => item.id === requested && Date.parse(item.endTime) > now && item.status !== "draft");
   const wide = useStudioDesktop();
   const id = wide && selected ? selected.id : mode === "live" || mode === "upcoming" ? featured?.id : undefined;
-  const active = wide && (tab === "purchases" || tab === "invoicing") ? "finance" : tab === "invoicing" || tab === "profile" || tab === "purchases" ? "studio" : tab;
+  const active = tab === "purchases" ? (wide ? "finance" : "studio") : tab === "profile" ? "studio" : tab;
   const item = (page: RailPage) => ({
     "aria-current": active === page ? "page" as const : undefined,
     "data-testid": "studio-nav-" + page,
@@ -193,6 +193,7 @@ function WorkspaceRail({ tab }: { tab: RailPage }) {
     <hr />
     <Link {...item("promotions")} href={studioAccountLink("promotions")}><Megaphone />{t("hub.promotions")}</Link>
     <Link {...item("finance")} href={studioAccountLink("finance")}><Wallet />{t("hub.finance")}</Link>
+    <Link {...item("invoicing")} href={studioAccountLink("invoicing")}><ReceiptText />{t("hub.invoicing")}</Link>
     <Link href="/studio/account" {...item("studio")}><Settings />{t("railSettings")}</Link>
     <Link className={s.identity} href="/studio/account"><span>{name.slice(0,2)}</span>
       <div>{name}<small>{t("railRole")}</small></div>

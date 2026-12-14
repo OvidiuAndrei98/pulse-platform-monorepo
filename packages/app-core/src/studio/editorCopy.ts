@@ -54,7 +54,7 @@ export const editorCopy = {
     venueEmpty: "Nu am găsit locații. Încearcă un alt nume.", venueError: "Nu am putut încărca locațiile. Încearcă din nou.",
     venueDetailsError: "Nu am putut confirma locația. Încearcă din nou.",
     access: "De unde se iau biletele?", internal: "Pe Spottr", external: "Link extern", externalHint: "Participanții vor părăsi Spottr pentru bilete. Adresa trebuie să înceapă cu https://.",
-    get: "Ia bilete", types_one: "1 tip", types_other: "{{count}} tipuri", count_one: "1 bilet", count_other: "{{count}} bilete",
+    get: "Ia bilete", types_one: "1 tip", types_few: "{{count}} tipuri", types_other: "{{count}} de tipuri", count_one: "1 bilet", count_few: "{{count}} bilete", count_other: "{{count}} de bilete",
     fees: "Taxe și comisioane", vat: "TVA inclus", confirmTax: "Confirmă cota de TVA înainte de publicare.",
     tier: "Tip nou de bilet", editTier: "Editează tipul", tierName: "Nume", paid: "Cu plată", free: "Gratuit", price: "Preț în RON",
     qty: "Cantitate", sales: "Perioada vânzării", optional: "Descriere scurtă   ·   Opțional", dates: "Alege perioada",

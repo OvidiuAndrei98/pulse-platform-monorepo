@@ -646,6 +646,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/finance/payments/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Organizer ticket payments and the refund review queue. Scoped by the signed-in organizer before pagination. */
+        post: operations["DashboardOperations_searchPayments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard/finance/refunds-attention": {
         parameters: {
             query?: never;
@@ -4234,6 +4251,56 @@ export interface components {
             cloakroom: components["schemas"]["StudioCloakroom"];
             social: components["schemas"]["StudioSocialImpact"];
         };
+        StudioPayment: {
+            orderId: string;
+            eventId: string;
+            eventTitle: string;
+            /** Format: date-time */
+            purchasedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int64 */
+            ticketCount: number;
+            /** Format: int64 */
+            customerTotalBani: number;
+            /** Format: int64 */
+            platformFeeBani: number;
+            /** Format: int64 */
+            refundedAmountBani: number;
+            /** @enum {string} */
+            status: "paid" | "refunded" | "partial" | "processing" | "review";
+            stripeRefundStatus: string;
+            stripeLivemode?: boolean;
+            /** @description Available for orders requiring refund review only. */
+            buyerEmail?: string;
+            errorMessage?: string;
+        };
+        StudioPaymentPage: {
+            items: components["schemas"]["StudioPayment"][];
+            /**
+             * Format: int64
+             * @description Exact match count on the first page and for count-only queries.
+             */
+            total?: number;
+            nextCursor?: string;
+        };
+        StudioPaymentQuery: {
+            query?: string;
+            /** @enum {string} */
+            state?: "attention" | "review" | "processing" | "paid" | "refunded" | "partial";
+            eventId?: string;
+            /**
+             * Format: date
+             * @description Bucharest days, inclusive start and exclusive end. Review filters use the last refund update, otherwise the payment date.
+             */
+            from?: string;
+            /** Format: date */
+            until?: string;
+            cursor?: string;
+            /** Format: int32 */
+            limit?: number;
+            countOnly?: boolean;
+        };
         StudioScans: {
             /**
              * Format: int64
@@ -6038,6 +6105,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundQuote"];
+                };
+            };
+        };
+    };
+    DashboardOperations_searchPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudioPaymentQuery"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioPaymentPage"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
                 };
             };
         };

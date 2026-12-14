@@ -4,7 +4,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { drawerDesign } from "@packages/app-core/presentation/drawerDesign";
-import { ChevronLeft, ChevronRight, X } from "lucide-react-native";
+import { Check, ChevronLeft, ChevronRight, X } from "lucide-react-native";
 import {
   changeStudioFilter, normalizeStudioSearch, type StudioFilterGroup, type StudioFilterValues,
 } from "@packages/app-core/studio/filters";
@@ -50,7 +50,7 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
   const wide = width >= 700;
   const desktop = useStudioDesktop();
   const documents = !!onPreview;
-  const panelWidth = documents ? 418 : 382;
+  const panelWidth = desktop ? 480 : documents ? 418 : 382;
   useEffect(() => {
     onPreview?.(draft);
     return onCancelPreview;
@@ -89,10 +89,10 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
   useEffect(() => {
     if (!wide) return;
     anchor.current?.measureInWindow((x, y, w, h) => {
-      const top = Math.max(safe.top + 8, Math.min(y + h + 8, height - bottom - 320));
+      const top = Math.max(safe.top + 8, Math.min(y + h + 8, height - bottom - (desktop ? 470 : 320)));
       setPosition({ top, right: Math.max(safe.right + 8, Math.min(width - x - w, width - panelWidth - safe.left - 8)) });
     });
-  }, [wide, width, height, anchor, safe, bottom, panelWidth]);
+  }, [wide, width, height, anchor, safe, bottom, panelWidth, desktop]);
   const visible = selected ? [selected] : groups;
   const Body = wide ? ScrollView : AppSheetScrollView;
   const content = <>
@@ -110,12 +110,14 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
         <Text style={s.resetText}>{copy("common.reset")}</Text>
       </Pressable>
     </View>
+    {selected && wide && <FormInput value={query} onChangeText={setQuery} autoCorrect={false} testID="studio-options-search"
+      accessibilityLabel={selected.label} placeholder={selected.label} returnKeyType="search" style={{marginBottom:12}} />}
     <Body key={selected?.key ?? ""} testID="studio-filter-options" keyboardShouldPersistTaps="handled"
       style={wide ? { flexShrink: 1 } : { flex: 1, minHeight: 0 }}
       onContentSizeChange={measure ? (_, h) => setOptionsHeight(Math.ceil(h)) : undefined}
       {...(!wide && { enableFooterMarginAdjustment: false })}
-      showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: wide ? 19 : documents ? 22 : 28 }}>
-      {selected && <FormInput inSheet={!wide} value={query} onChangeText={setQuery} autoCorrect={false}
+      showsVerticalScrollIndicator={wide} contentContainerStyle={{ gap: wide ? 24 : documents ? 22 : 28 }}>
+      {selected && !wide && <FormInput inSheet value={query} onChangeText={setQuery} autoCorrect={false}
         accessibilityLabel={selected.label} placeholder={selected.label} returnKeyType="search" />}
       {visible.map(group => {
         const current = draft[group.key] ?? "";
@@ -124,7 +126,7 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
         const single = !selected && options.length > 6;
         return <View style={{ gap: 11 }} key={group.key}>
           {!selected && <Text style={s.label}>{group.label}</Text>}
-          {single ? <Pressable accessibilityRole="button" onPress={() => setSublist(group.key)} style={[s.choice, s.field]}>
+          {single ? <Pressable accessibilityRole="button" testID={"studio-select-" + group.key} onPress={() => setSublist(group.key)} style={[s.choice, s.field]}>
             <Text style={s.choiceText}>{options.find(option => option.value === current)?.label}</Text>
             <ChevronRight size={18} color={c.ink} />
           </Pressable> : <View style={selected ? { gap: 6 } : s.options}>
@@ -133,14 +135,15 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
               return <MotionPressable key={option.value} testID={"studio-choice-" + group.key + "-" + (option.value || "all")}
                 accessibilityRole="button" accessibilityState={{ selected: checked }} aria-pressed={checked}
                 accessibilityLabel={group.label + ", " + option.label}
-                style={[s.choice, !selected && (documents ? { flexGrow: 1, minWidth: 48, paddingHorizontal: 10 } :
+                style={[s.choice, !selected && (documents || desktop ? { flexGrow: 1, minWidth: 48, paddingHorizontal: 10 } :
                   { flexGrow: 1, flexBasis: 0, minWidth: choiceWidth }),
-                  checked && s.checked]}
+                  checked && s.checked, wide && selected && s.listRow, wide && selected && checked && s.currentRow]}
                 onPress={() => {
                   setDraft(old => changeStudioFilter(old, group.key, option.value));
                   if (selected) resetSublist();
                 }}>
-                <Text style={[s.choiceText, checked && s.checkedText]}>{option.label}</Text>
+                <Text style={[s.choiceText, checked && s.checkedText, wide && selected && {textAlign:"left", color:c.ink}]}>{option.label}</Text>
+                {wide && selected && checked && <Check size={17} color={c.pink}/>}
               </MotionPressable>;
             })}
             {!options.length && <Text style={s.subtitle}>{copy("studioFlow.filter.noResults")}</Text>}
@@ -168,7 +171,7 @@ export function StudioFilterPanel({ anchor, groups, values, count, title, result
     </View>;
   if (wide) return <AppModal open title={copy("common.filters")} onClose={onClose} popover={{
     transparent: desktop, focus: cancel, testID: "studio-filter-popover", outsideID: "studio-filters-outside", onRequestClose: dismiss,
-    style: [s.surface, s.popover, desktop && { backgroundColor:"#1D1D23", borderRadius:16, borderColor:"#ffffff1f" }, { width: panelWidth }, position, { maxHeight: Math.max(1, height - position.top - bottom) }],
+    style: [s.surface, s.popover, desktop && { backgroundColor:"#1D1D23", borderRadius:16, borderColor:"#ffffff1f", paddingHorizontal:24, paddingVertical:20 }, { width: panelWidth }, position, { maxHeight: Math.max(1, height - position.top - bottom) }],
   }}>{content}{footer}</AppModal>;
   return <AppSheet open contentSized label={copy("common.close")} closing={closing}
     onClose={onClose} onRequestClose={dismiss} animateOnMount={!reduced}
@@ -199,6 +202,8 @@ const s = StyleSheet.create({
   choice: { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 23, paddingHorizontal: 6,
     paddingVertical: 6, backgroundColor: "#29292F", borderWidth: .75, borderColor: "#FBFBFC14" },
   field: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 14 },
+  listRow: { flexDirection:"row", justifyContent:"space-between", gap:12, borderWidth:0, borderRadius:12, paddingHorizontal:14, backgroundColor:"transparent" },
+  currentRow: { backgroundColor:"#ffffff0e" },
   checked: { backgroundColor: "#F5F5F7" },
   choiceText: { color: "#E0E0E6", fontSize: 13.5, lineHeight: 17, fontWeight: "500", letterSpacing: -.405, textAlign: "center", flexShrink: 1 },
   checkedText: { color: "#0D0E11", fontWeight: "600" },

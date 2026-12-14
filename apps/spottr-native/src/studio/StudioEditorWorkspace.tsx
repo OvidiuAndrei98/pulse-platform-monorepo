@@ -17,18 +17,21 @@ import { flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Props = {
   event: DashboardEvent;
-  selected?: "manageEvent" | "mEdit";
+  selected?: "manageEvent";
   back?(): void;
-  overview(): void;
+  overview?(): void;
   manage?(): void;
   edit?(): void;
   promote?(): void;
   disabled?: boolean;
   cover?: React.ReactNode;
+  caption?: string;
+  compact?: boolean;
+  children?: React.ReactNode;
 };
 
 /** Shared left column on the wide management, edit and review screens. */
-export function StudioEditorWorkspace({ event, selected, back, overview, manage, edit, promote, disabled, cover }: Props) {
+export function StudioEditorWorkspace({ event, selected, back, overview, manage, edit, promote, disabled, cover, caption, compact, children }: Props) {
   const { desktop, width } = useFlowLayout();
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -51,24 +54,27 @@ export function StudioEditorWorkspace({ event, selected, back, overview, manage,
     ["admitted", number(scanned), .25],
   ] as const;
   const size = Math.min(desktop ? 27 : 23, width * .0195);
-  return <View style={{ gap: 19, flexGrow: 1 }}>
-    <View style={[s.box, s.poster, { minHeight: desktop ? 402 : 336 }]}>
+  const posterHeight = compact ? (children ? 174 : 200) : caption != null ? Math.min(360, Math.max(236, width * .222)) : desktop ? 402 : 336;
+  const maxTitleSize = compact ? 44 : caption != null && width < 1200 ? 52 : 72;
+  const titleSize = Math.min(maxTitleSize, Math.max(34, 72 * Math.sqrt(15 / event.title.length)));
+  return <View style={{ gap: compact ? 14 : 19, flexGrow: 1 }}>
+    <View style={[s.box, s.poster, { minHeight: posterHeight }]}>
       <EventImage style={StyleSheet.absoluteFill} uri={event.bannerUrl} fallback="neutral" fadeIn={false} />
       <LinearGradient style={StyleSheet.absoluteFill} colors={["#07070936", "#07070900", "#070709DB", c.bg]} locations={[0, .35, .9, 1]} />
-      <View style={[s.line, { gap: 10 }]}>
+      <View style={[s.line, { gap: 10 }, !!cover && { flexWrap: "wrap", paddingRight: 196 }]}>
         {back && <FlowBack onPress={back} />}
         <View style={[s.line, s.status, !!cover && { marginLeft: 0 }]}>
           {live && <View style={s.dot} />}
           <Text style={s.statusText}>{status}</Text>
         </View>
       </View>
-      <View style={{ paddingHorizontal: 8, gap: 17 }}>
-        <PosterTitle title={event.title} size={Math.min(72, Math.max(34, 72 * Math.sqrt(15 / event.title.length)))} />
-        <Text style={s.meta}>{[event.locationName || event.city, day, time].filter(Boolean).join("    ·    ")}</Text>
+      <View style={{ paddingHorizontal: 8, gap: compact ? 8 : 17 }}>
+        <PosterTitle title={event.title} size={titleSize} />
+        <Text style={s.meta}>{caption ?? [event.locationName || event.city, day, time].filter(Boolean).join("    ·    ")}</Text>
       </View>
       {cover}
     </View>
-    <View style={[s.box, s.workspace]}>
+    {children ?? ((!event.externalTicketUrl || rows.some(([key,,run]) => key === selected || run)) && <View style={[s.box, s.workspace, caption != null && { flexGrow: 0, paddingBottom: 4 }]}>
       {!event.externalTicketUrl && <View style={{ paddingHorizontal: 13, paddingTop: 21, paddingBottom: desktop ? 19 : 15 }}>
         <View style={[s.line, { alignItems: "flex-start", marginBottom: desktop ? 24 : 18 }]}>
           {metrics.map(([key, value, flex]) => <View key={key} style={{ gap: 11, flex }}>
@@ -89,7 +95,7 @@ export function StudioEditorWorkspace({ event, selected, back, overview, manage,
           {current ? <View style={s.dot} /> : <ChevronRight size={17} color="#898994" />}
         </MotionPressable>;
       })}
-    </View>
+    </View>)}
   </View>;
 }
 

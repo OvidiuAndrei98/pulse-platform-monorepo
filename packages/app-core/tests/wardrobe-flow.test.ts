@@ -1,7 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WardrobeStore,emptyItems,type Zone } from '@packages/app-core/wardrobe/model';
-import { availableZones,canReserveBelongings,operatorAccount,wardrobeTasks,wardrobeEventDescription,taskDeposits,changeItemCount } from '@packages/app-core/wardrobe/flow';
+import { availableZones,canReserveBelongings,operatorAccount,wardrobeTasks,wardrobeEventDescription,taskDeposits,changeItemCount,studioWardrobeAvailability,wardrobeAvailability,zoneAvailability } from '@packages/app-core/wardrobe/flow';
+
+test('Studio and the desk count holds once, and use places rather than item counts', () => {
+  const desk = { capacity: 22, occupied: 0, reserved: 0, storedItems: 0, zones: 1, staff: 0 };
+  const zone: Zone = { id: 'a', name: 'Main', prefix: 'A', kind: 'coat', capacity: 22, occupied: 0, enabled: true, revision: 1 };
+  for (const [occupied, reserved, label] of [
+    [0, 0, '22 de locuri libere'],
+    [16, 2, '4 locuri libere'],
+    [20, 1, '1 loc liber'],
+    [21, 1, 'Plină'],
+    [22, 0, 'Plină'],
+  ] as const) {
+    const summary = studioWardrobeAvailability({ ...desk, occupied, reserved, storedItems: 2 * occupied }, true);
+    const main = { ...zone, occupied: occupied + reserved };
+    assert.equal(summary.label, label);
+    assert.deepEqual(zoneAvailability(main, true), summary);
+    assert.deepEqual(wardrobeAvailability([main, { ...zone, id: 'b', enabled: false }], true),
+      { ...summary, free: 22 - occupied - reserved });
+  }
+  assert.notEqual(studioWardrobeAvailability(desk, true).color, studioWardrobeAvailability({ ...desk, occupied: 22 }, true).color);
+  assert.equal(studioWardrobeAvailability({ ...desk, occupied: 22 }, false).label, 'Full');
+  assert.equal(studioWardrobeAvailability({ ...desk, occupied: 21 }, false).label, '1 free place');
+  assert.equal(studioWardrobeAvailability(desk, false).label, '22 free places');
+});
+
+test('unconfigured, closed and unknown cloakrooms never look full or available', () => {
+  const desk = { capacity: 0, occupied: 0, reserved: 0, storedItems: 0, zones: 0, staff: 0 };
+  const closed: Zone = { id: 'a', name: 'Main', prefix: 'A', kind: 'coat', capacity: 22, occupied: 0, enabled: false, revision: 1 };
+  assert.equal(studioWardrobeAvailability(undefined, true).label, '—');
+  assert.equal(studioWardrobeAvailability(desk, true).label, 'Configurează');
+  assert.equal(wardrobeAvailability([], true).label, 'Configurează');
+  assert.equal(studioWardrobeAvailability({ ...desk, zones: 1 }, true).label, 'Închisă');
+  assert.equal(wardrobeAvailability([closed], true).label, 'Închisă');
+  assert.equal(zoneAvailability(closed, false).label, 'Closed');
+});
 test('rapid item updates compose without losing counts and preserve all limits',()=>{
   const first=changeItemCount(emptyItems(),'coat',1),second=changeItemCount(first,'bag',1);assert.deepEqual(second,{coat:1,bag:1,backpack:0});
   assert.equal(changeItemCount({coat:20,bag:0,backpack:0},'bag',1).bag,0);assert.equal(changeItemCount(emptyItems(),'bag',-1).bag,0);

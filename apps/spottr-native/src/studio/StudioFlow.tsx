@@ -195,12 +195,13 @@ function StudioPane({
   const retry = () => void events.refetch();
   const page = detail?.page;
   const railTab: RailTarget = !page ? tab :
-    desktop && (page === "invoicing" || page === "purchases") ? "finance" :
+    page === "invoicing" ? "invoicing" :
+    desktop && page === "purchases" ? "finance" :
     desktop && (page === "scanner" || page === "offline") ? "scans" :
     desktop && (page === "new" || page === "edit") ? "events" :
     page === "stripe" || page === "stripe-info" || detail.parent?.page === "stripe-info" || detail.parent?.page === "stripe" ||
-      (detail.parent?.page === "finance" && (page === "invoicing" || page === "purchases")) ? "finance" :
-    page === "documents" ? (detail.parent?.page === "invoicing" ? "studio" : detail.parent?.page === "promotions" ? "promotions" : "finance") :
+      (detail.parent?.page === "finance" && page === "purchases") ? "finance" :
+    page === "documents" ? (detail.parent?.page === "invoicing" ? "invoicing" : detail.parent?.page === "promotions" ? "promotions" : "finance") :
     page === "promotions" || page === "finance" || page === "team" || page === "wardrobe" || page === "scans" ? page :
     page === "event" || page === "manage" || page === "social" ? "events" : "studio";
   return (

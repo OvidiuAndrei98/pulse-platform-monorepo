@@ -6,6 +6,7 @@ import { ChevronRight, ScanFace, Search, Settings2, Tag } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app-core/wardrobe/model";
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
+import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import { StudioChoice } from "./StudioChoice";
 import type { DeskProps } from "./StudioDesk";
@@ -18,6 +19,7 @@ export function DesktopRack({overview, zone, choose, open, current}:{
   const { t,i18n } = useTranslation("studio");
   const ro = i18n.language.startsWith("ro");
   const {capacity, occupied, enabled}=zone;
+  const availability = zoneAvailability(zone, ro);
   const places=cloakroomMap(overview,zone);
   const items=overview.zones.length===1 ? overview.storedItems : undefined;
   return <section className={s.rack} data-testid="studio-rack">
@@ -25,7 +27,7 @@ export function DesktopRack({overview, zone, choose, open, current}:{
       {choose && overview.zones.length>1 ? <StudioChoice value={zone.id} placeholder={ro?"Zonă":"Zone"}
         options={overview.zones.map(row=>({value:row.id,label:row.name}))} onChange={choose}/> :
         <h2>{zone.name}</h2>}
-      <span className={s.free}>{enabled ? t("freePlaces",{count:Math.max(0,capacity-occupied)}) : ro?"Închisă":"Closed"}</span>
+      <span className={s.free} style={{ color: availability.color }}>{availability.label}</span>
     </div>
     <div className={s.row}><span><strong>{occupied}</strong> / {capacity} {t("occupied")}</span>
       {items!=null && <span>{t("items",{count:items})}</span>}

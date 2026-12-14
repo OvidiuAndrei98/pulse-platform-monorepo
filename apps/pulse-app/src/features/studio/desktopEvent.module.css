@@ -175,6 +175,7 @@
   min-width: 0;
 }
 .panel {
+  --gutter: 22px;
   color: var(--muted, #a9a9b5);
 }
 .grid > .panel {
@@ -413,9 +414,19 @@ div.person {
 }
 button.ticketRow,
 button.person {
+  position: relative;
+  margin-inline: calc(-1 * var(--gutter));
+  width: calc(100% + 2 * var(--gutter));
+  padding-inline: var(--gutter);
   min-height: 47px;
-  border-top: 1px solid #ffffff1a;
   padding-block: 7px;
+}
+button.ticketRow::before, button.person::before {
+  content: "";
+  position:absolute;
+  inset:0 var(--gutter) auto;
+  height:1px;
+  background:#ffffff1a;
 }
 button.person {
   min-height: 63px;
@@ -543,6 +554,7 @@ button.person:hover {
     gap: 0 18px;
   }
   .panel {
+    --gutter: 16px;
     padding: 16px;
   }
   .statGrid {

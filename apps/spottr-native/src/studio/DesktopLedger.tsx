@@ -1,14 +1,16 @@
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import { Text } from "../ui/Text";
 import { flowColors as c } from "./flowTheme";
+import { DesktopTableRow } from "./DesktopTableRow";
 
 const proportions = {
   sales: [1.75, .55, 1, 1.1, 1.22],
   invoices: [1.2, 1, 1.3, 1, 1, 1],
   narrowInvoices: [1,.91,.98,.83,.71,.57],
   campaigns: [1.65, 1.2, 1.15, .9],
+  payments: [1.55, .82, 1.25, 1.18, .86],
 };
 
 type Row = { kind: keyof typeof proportions; cells: readonly React.ReactNode[]; onPress?: () => void; testID?: string; color?: string };
@@ -30,10 +32,11 @@ export function LedgerRow({ kind, cells, onPress, testID, color }: Row) {
     })}
     {onPress ? <ChevronRight color={c.muted} size={14} /> : <View style={{ width: 14 }} />}
   </>;
-  return onPress ?
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress}
-      style={({ pressed }) => [d.line, d.row, narrow && { gap:6 }, { minHeight: kind === "sales" ? 53 : 66 }, pressed && { backgroundColor:"#ffffff08" }]}>{content}</Pressable> :
-    <View style={[d.line, narrow && { gap:6 }, { minHeight: 43 }]}>{content}</View>;
+  const inset = narrow ? 10 : 19;
+  const gap = narrow ? 6 : 10;
+  return onPress ? <DesktopTableRow testID={testID} inset={inset} onPress={onPress}
+    style={{ gap, minHeight: kind === "sales" ? 53 : 66, paddingVertical: 9 }}>{content}</DesktopTableRow> :
+    <View style={[d.line, { gap, paddingHorizontal:inset, minHeight:43 }]}>{content}</View>;
 }
 
 export function ledgerInset(width: number, safePadding: number) {
@@ -49,7 +52,7 @@ export const d = StyleSheet.create({
   caption: { color:"#A8A8B3", fontSize:13, fontWeight:"500", letterSpacing:-.29 },
   cell: { color:"#A8A8B3", fontSize:14, fontWeight:"500", letterSpacing:-.35, fontVariant:["tabular-nums"] },
   panel: { borderRadius:17, borderCurve:"continuous", backgroundColor:"#18181D" },
-  table: { paddingHorizontal:19, paddingTop:4, paddingBottom:12 },
+  table: { paddingTop:4, overflow:"hidden" },
   row: { paddingVertical:9, borderTopColor: c.line, borderTopWidth:1 },
   toolbar: { marginTop:26, marginBottom:18, flexDirection:"row", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:10 },
   photo: { width:48, height:34, borderRadius:7, overflow:"hidden" },

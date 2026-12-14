@@ -7,7 +7,7 @@ import { MapPin } from 'lucide-react-native';
 import { buildLocalHome, defaultHomeGenres, homeEventSoldOut } from '@packages/app-core/events/localHome';
 import type { HomeGenrePreferences } from '@packages/app-core/events/homeGenrePreferences';
 import type { HomeShortcut, RootParamList } from '../navigation/types';
-import { tabBarBottom, tabBarHeight } from '../navigation/tabCapsuleGeometry';
+import { tabPageInsets } from '../navigation/tabCapsuleGeometry';
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
 import { useAuth } from '../auth/AuthProvider';
 import { usePreferences } from '../usePreferences';
@@ -136,7 +136,7 @@ function HomeContent({ header, active, account, ready, place }: {
       kind={rail.kind} now={now} items={rail.items}
       onMore={() => explore(rail.kind === 'tonight' ? 'homeTonight' : rail.kind)} open={open} enabled={!blocked} deadlines={deadlines} />);
   return <View style={s.root}><RefreshScrollView {...navbarScroll} ref={scroll} testID="home-list"
-    contentContainerStyle={{ paddingTop: Math.max(safe.top, 24), paddingBottom: tabBarHeight + Math.max(tabBarBottom, safe.bottom) + 24 }}
+    contentContainerStyle={tabPageInsets(safe)}
     refreshing={refreshing} onRefresh={refresh} showsVerticalScrollIndicator={false}>
     <View testID="home-heading" style={s.gutter}>{header}
       {place.city && snapshot.events && <Text style={s.count}>{copy('home.exploreTonight', { count: local.tonightCount })}</Text>}

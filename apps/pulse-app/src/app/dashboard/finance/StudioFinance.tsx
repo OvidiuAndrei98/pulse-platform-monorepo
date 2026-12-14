@@ -1,7 +1,9 @@
 "use client";
 
 import type { StripeAccess } from "@packages/app-core/dashboard/financialStudio";
-import { OrderRefund } from "./OrderRefund";
+import { StudioPayments } from "./StudioPayments";
+import { paymentCopy } from "@packages/app-core/studio/payments";
+import p from "./payments.module.css";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -9,14 +11,14 @@ import { StudioOption, StudioOptions } from "@/features/studio/StudioOptions";
 import { studioAccountLink } from "@/features/studio/studioAccountLink";
 import { useTranslation } from "react-i18next";
 import {
-  Files, Megaphone, ShoppingBag, Ticket, CalendarDays, ChevronLeft, ChevronRight, Clock3, ExternalLink, LineChart, ReceiptText, RotateCcw, Search, Wallet,
+  Files, Megaphone, ShoppingBag, Ticket, CalendarDays, ChevronLeft, ChevronRight, ExternalLink, LineChart, ReceiptText, RotateCcw, Search, Wallet,
 } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
-import { ledgerSection, ledgerSections, studioRevenue, validOrderId, desktopLedger } from "@packages/app-core/studio/finance";
-import { invoiceCollections, documentAmount, filterFinance, financeFilters, reviewState } from "@packages/app-core/studio/documents";
+import { ledgerSection, ledgerSections, studioRevenue, desktopLedger } from "@packages/app-core/studio/finance";
+import { invoiceCollections, documentAmount, filterFinance, financeFilters } from "@packages/app-core/studio/documents";
 import { studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
-import type { OrganizerFinanceEvent as Sale, RefundAttentionItem } from "@/core/DataProvider";
+import type { OrganizerFinanceEvent as Sale } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useClientQuery } from "@/lib/useClientQuery";
 import { FinanceFilters } from "./FinanceFilters";
@@ -29,19 +31,16 @@ import s from "./studioFinance.module.css";
 
 type Props = {
   sales: Sale[];
-  refunds: RefundAttentionItem[];
   salesLoading: boolean;
   salesError: string;
-  refundsLoading: boolean;
-  refundsError: string;
   refreshSales(): void;
-  refreshRefunds(): void;
   stripe: React.ReactNode;
   stripeAccess: StripeAccess;
   stripeBusy: boolean;
   stripeError: string;
   openStripe(): void;
-  refundList(items: RefundAttentionItem[], summary: (item: RefundAttentionItem, expanded: boolean, toggle: () => void) => React.ReactNode): React.ReactNode;
+  checking?: string;
+  check(id: string): Promise<boolean | undefined>;
 };
 type Page = "title" | "refunds" | "revenue" | "stripe" | "invoices";
 
@@ -123,18 +122,15 @@ export function StudioFinance(props: Props) {
   const [criteria, change] = useState<Partial<Record<Page, { query: string; values: StudioFilterValues }>>>({});
   const { query, values } = criteria[page] ?? { query: "", values: {} };
   const currentRefund = page === "refunds";
-  const groups = financeFilters(i18n.language, currentRefund ? props.refunds : props.sales, currentRefund, values);
+  const groups = financeFilters(i18n.language, props.sales, false, values);
   const sales = (draft: StudioFilterValues) => filterFinance(props.sales, query, draft);
-  const refunds = (draft: StudioFilterValues) => filterFinance(props.refunds, query, draft);
-  const activeRefunds = currentRefund ? refunds(values) : [];
-  const refundId = currentRefund && !Object.keys(values).length && !activeRefunds.length && validOrderId(query.trim())
-    ? query.trim().toLowerCase() : undefined;
+  const payments = currentRefund && <StudioPayments sales={props.sales} refreshSales={props.refreshSales} checking={props.checking} check={props.check} />;
   const tickets = sales(values).reduce((sum, item) => sum + item.ticketsSold, 0);
-  const total = (draft: StudioFilterValues) => currentRefund ? refunds(draft).length : sales(draft).length;
-  const error = currentRefund ? props.refundsError : props.salesError;
-  const loading = currentRefund ? props.refundsLoading : props.salesLoading;
+  const total = (draft: StudioFilterValues) => sales(draft).length;
+  const error = props.salesError;
+  const loading = props.salesLoading;
   const feedback = loading ? <RequestProgress /> : error ?
-    <RequestError message={error} onRetry={currentRefund ? props.refreshRefunds : props.refreshSales} /> : null;
+    <RequestError message={error} onRetry={props.refreshSales} /> : null;
   const term = !!query.trim() || !!Object.keys(values).length;
   const period = studioFilterSelection(groups, values).find(item => item.key === "period")?.label ?? t("studioFlow.ledger.anytime");
   const go = (next: Page) => {
@@ -154,18 +150,6 @@ export function StudioFinance(props: Props) {
     <StudioOption icon={ShoppingBag} label={t("studioFlow.hub.purchases")} data-testid="studio-finance-purchases"
       target={studioAccountLink("purchases") + "?from=finance"} />
   </>;
-  const refundRow = (item: RefundAttentionItem, expanded: boolean, toggle: () => void) => {
-    const processing = reviewState(item) === "processing";
-    const Icon = processing ? Clock3 : RotateCcw;
-    return <button type="button" className={s.refundRow} data-testid={"studio-refund-" + item.orderId} aria-expanded={expanded} onClick={toggle}>
-      <Icon aria-hidden size={20} />
-      <span>{t("studioFlow.docs.order")} {item.orderId.slice(0, 8).toUpperCase()}
-        <small>{item.eventTitle} · {documentAmount(item.customerTotalBani, i18n.language)}</small>
-      </span>
-      <strong>{t(processing ? "studioFlow.ledger.processing" : "studioFlow.ledger.checkStatus")}</strong>
-      <ChevronRight size={16} aria-hidden />
-    </button>;
-  };
   if (desktop) {
     const labels = desktopLedger(i18n.language);
     const switchPage = (next: Page) => {
@@ -179,6 +163,7 @@ export function StudioFinance(props: Props) {
     return <main className={d.finance} data-testid="studio-finance">
       <header className={d.head}>
         <h1>{t("studioFlow.ledger.title")}</h1>
+        {currentRefund && <div className={p.actions}>{accountRows}</div>}
         {page === "revenue" && !feedback && <span>{values.eventId || values.period || query ? period : labels.events}　·　{t("studioFlow.editor.count", { count: tickets })}</span>}
       </header>
       <nav className={d.tabs} aria-label={t("studioFlow.ledger.title")}>
@@ -187,19 +172,13 @@ export function StudioFinance(props: Props) {
           {t("studioFlow." + (key === "invoices" ? "docs.invoices" : key === "refunds" ? "ledger.payments" : "ledger." + key))}
         </button>)}
       </nav>
-      {page === "invoices" ? <StudioDocuments inline /> : page === "stripe" ? props.stripe : <>
-        {currentRefund && <StudioOptions>{accountRows}</StudioOptions>}
-        {feedback ?? <RevenueTable items={sales(values)} period={values.period ? period : labels.events}
-          payments={currentRefund ? <div className={s.refunds}>
-            {refundId ? <OrderRefund key={refundId} id={refundId} /> :
-              term && !activeRefunds.length ? <p role="status">{t("studioFlow.ledger.noMatches")}</p> : props.refundList(activeRefunds, refundRow)}
-            <p>{t("studioFlow.ledger.hint")}</p></div> : undefined}
+      {page === "invoices" ? <StudioDocuments inline /> : page === "stripe" ? props.stripe : payments || feedback ||
+        <RevenueTable items={sales(values)} period={values.period ? period : labels.events}
           filters={<FinanceFilters query={query} values={values} groups={groups} count={total}
-            placeholder={t(currentRefund ? "studioFlow.ledger.search" : "studioFlow.filter.search")}
+            placeholder={t("studioFlow.filter.search")}
             onSearch={next => change(old => ({ ...old, [page]: { values, query: next } }))}
             onApply={next => change(old => ({ ...old, [page]: { query, values: next } }))} />}
           filtered={term} />}
-      </>}
     </main>;
   }
   return <main className={s.page} data-testid="studio-finance">
@@ -213,9 +192,8 @@ export function StudioFinance(props: Props) {
         }}
         aria-label={t("studioFlow.docs.finance")}><ChevronLeft aria-hidden size={21} /></Link>}
       <div>
-        <h1>{t("studioFlow.ledger." + page)}</h1>
-        {page !== "stripe" && !error && !loading && <p>{currentRefund ?
-          t("studioFlow.ledger.attention", { count: total(values) }) : period + " · " + t("studioFlow.editor.count", { count: tickets })}</p>}
+        <h1>{t("studioFlow.ledger." + (currentRefund ? "payments" : page))}</h1>
+        {page !== "stripe" && !currentRefund && !error && !loading && <p>{period + " · " + t("studioFlow.editor.count", { count: tickets })}</p>}
       </div>
     </header>
     <div hidden={page !== "stripe"}>{props.stripe}</div>
@@ -242,8 +220,7 @@ export function StudioFinance(props: Props) {
           <section>
             <h2>{t("studioFlow.ledger.payments")}</h2>
             <StudioOptions>
-              <StudioOption icon={RotateCcw} label={t("studioFlow.ledger.refunds")} data-testid="studio-finance-refunds"
-                value={props.refundsLoading || props.refundsError ? "—" : props.refunds.length ? t("studioFlow.ledger.check", { count: props.refunds.length }) : undefined}
+              <StudioOption icon={RotateCcw} label={paymentCopy(i18n.language).all} data-testid="studio-finance-refunds"
                 target={() => go("refunds")} />
               {accountRows}
             </StudioOptions>
@@ -253,17 +230,12 @@ export function StudioFinance(props: Props) {
         {props.stripeAccess !== "setup" && <button type="button" className={s.primary} disabled={props.stripeBusy} onClick={props.openStripe}>
           <ExternalLink size={19} aria-hidden />{t("studioFlow.ledger.external")}
         </button>}
-      </> : feedback ?? <>
+      </> : payments || feedback || <>
         <FinanceFilters query={query} values={values} groups={groups} count={total}
-          placeholder={t(currentRefund ? "studioFlow.ledger.search" : "studioFlow.filter.search")}
+          placeholder={t("studioFlow.filter.search")}
           onSearch={next => change(old => ({ ...old, [page]: { values, query: next } }))}
           onApply={next => change(old => ({ ...old, [page]: { query, values: next } }))} />
-        {refundId ? <OrderRefund key={refundId} id={refundId} /> : !total(values) && term ? <p role="status">{t("studioFlow.ledger.noMatches")}</p> :
-          currentRefund ? <div className={s.refunds}>
-            <h2>{t("studioFlow.ledger.issues")}</h2>
-            {props.refundList(activeRefunds, refundRow)}
-            <p>{t("studioFlow.ledger.hint")}</p>
-          </div> : total(values) ? <Sales key={JSON.stringify([query, values])} items={sales(values)} /> :
+        {!total(values) && term ? <p role="status">{t("studioFlow.ledger.noMatches")}</p> : total(values) ? <Sales key={JSON.stringify([query, values])} items={sales(values)} /> :
             <p role="status">{t("finance.noSales")}</p>}
       </>)}
     {page !== "title" && page !== "stripe" && <button type="button" className={s.back} data-testid="studio-back-finance" onClick={() => go("title")}>
@@ -272,8 +244,8 @@ export function StudioFinance(props: Props) {
   </main>;
 }
 
-function RevenueTable({ items, period, filters, payments, filtered }: {
-  items: Sale[]; period: string; filters: React.ReactNode; payments?: React.ReactNode; filtered: boolean;
+function RevenueTable({ items, period, filters, filtered }: {
+  items: Sale[]; period: string; filters: React.ReactNode; filtered: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const labels = desktopLedger(i18n.language);
@@ -289,16 +261,16 @@ function RevenueTable({ items, period, filters, payments, filtered }: {
   </div>;
   const close = () => select(undefined);
   return <>
-    {!payments && <section className={d.totals} data-testid="studio-balance">
+    <section className={d.totals} data-testid="studio-balance">
       {metric(labels.grossRevenue, totals.grossCollectedBani, labels.before)}
       {metric(labels.fee, totals.platformFeeBani, period)}
       {metric(labels.balance, totals.beforeProcessorBani, t("studioFlow.ledger.returned") + "　" + amount(totals.refundedBani))}
-    </section>}
+    </section>
     <div className={d.toolbar}>
-      <h2>{t(payments ? "studioFlow.ledger.refunds" : "studioFlow.events")}</h2>
+      <h2>{t("studioFlow.events")}</h2>
       <div className={d.filters}>{filters}</div>
     </div>
-    {payments ?? (!items.length ? <p role="status">{t(filtered ? "studioFlow.ledger.noMatches" : "finance.noSales")}</p> :
+    {!items.length ? <p role="status">{t(filtered ? "studioFlow.ledger.noMatches" : "finance.noSales")}</p> :
       <div className={d.table} data-type="sales">
         <div className={d.columns}>
           {[labels.event, labels.sold, labels.gross, labels.fee, labels.balance].map(key => <span key={key}>{key}</span>)}
@@ -317,8 +289,8 @@ function RevenueTable({ items, period, filters, payments, filtered }: {
             <span>{number(money.platformFeeBani)}</span><strong>{amount(money.beforeProcessorBani)}</strong><ChevronRight size={14} aria-hidden />
           </button>;
         })}
-      </div>)}
-    {row && !payments && <ModalFrame open onClose={close} label={row.eventTitle} placement="side" testId="studio-sales-detail">
+      </div>}
+    {row && <ModalFrame open onClose={close} label={row.eventTitle} placement="side" testId="studio-sales-detail">
       <ModalHeader title={row.eventTitle} onClose={close} description={t("studioFlow.editor.count", { count: row.ticketsSold })} />
       <div className={d.balance}><Money compact rows={[row]} /></div>
     </ModalFrame>}

@@ -239,7 +239,7 @@ function DocumentWorkspace({ exit, inline, active = true, dock, open, events, co
           <MotionPressable accessibilityRole="button" style={s.plain} onPress={feed.clearRecent}><Text style={s.pink}>{t("filter.clear")}</Text></MotionPressable>
         </View>}
         {error && <Pressable onPress={feed.refresh} accessibilityRole="button"><Text style={d.cell}>{t("docs.failed")} · {t("retry")}</Text></Pressable>}
-        {!!page?.items.length && <View style={[d.panel,d.table,width<970 && { paddingHorizontal:10 }]}>
+        {!!page?.items.length && <View style={[d.panel,d.table]}>
           <LedgerRow kind={kind} cells={[t("docs.invoice"),labels.type,labels.event,t("docs.order"),labels.date,labels.status]} />
           {page.items.map(doc => {
             const status = documentStatus(doc.status);

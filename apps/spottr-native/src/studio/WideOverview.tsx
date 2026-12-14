@@ -3,11 +3,13 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Ellipsis, ScanLine, Share2, Shirt, UsersRound } from "lucide-react-native";
 import { studioUpNext, studioDateParts, studioOverview } from "@packages/app-core/studio/flow";
+import { heldPlacesLabel, studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { studioScanChart } from "@packages/app-core/studio/operations";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { parseScanHistory } from "../scanner/data";
 import { EventImage } from "../ui/common";
 import { Text } from "../ui/Text";
+import { DesktopTableRow } from "./DesktopTableRow";
 import { FlowChart, formatAmount, PlaceMeter } from "./FlowMetrics";
 import { FlowButton, useFlowText } from "./FlowControls";
 import { OverviewProgress, type LiveProps } from "./LiveOverview";
@@ -55,9 +57,10 @@ export function WideOverview({ event, upcoming, onEvent, onEvents, data, switche
   const draft = preparation?.mode === "draft";
   const { desktop, top, width, inset } = useFlowLayout();
   const { t, language } = useFlowText();
-  const { sold, capacity, scanned, eligible, revenue, free } = studioOverview(event, data);
+  const { sold, capacity, scanned, eligible, revenue } = studioOverview(event, data);
   const internal = !event.externalTicketUrl?.trim();
   const desk = data?.cloakroom;
+  const wardrobe = studioWardrobeAvailability(desk, language === "ro");
   const { day, month, time } = studioDateParts(event.startTime, language);
   const compact = width <= 940;
   const studio = useStudioDesktop();
@@ -137,32 +140,36 @@ export function WideOverview({ event, upcoming, onEvent, onEvents, data, switche
             <Text style={s.heading}>{t("wardrobe")}</Text><ChevronRight size={17} color={c.muted} />
           </Pressable>
           {desk && steps > 0 ? <>
-            <Text style={s.total}>{amount(desk.occupied)}<Text style={s.note}> / {amount(desk.capacity)} {t("used")}</Text></Text>
+            <Text style={s.total}>
+              {amount(desk.occupied)}<Text style={s.note}> / {amount(desk.capacity)} {t("used")}</Text>
+              {desk.reserved > 0 && <Text style={[s.note, { color: "#ffbf64" }]}> · {heldPlacesLabel(desk.reserved, language === "ro")}</Text>}
+            </Text>
             <PlaceMeter count={steps} large overview filled={Math.round(steps * desk.occupied / desk.capacity)}
               held={Math.round(steps * (desk.occupied + desk.reserved) / desk.capacity)} />
             <View style={[s.line, { justifyContent: "space-between", flexWrap: "wrap" }]}>
-              <Text style={[s.note, { color: "#55E4BE" }]}>{free} {t("available")}</Text>
+              <Text style={[s.note, { color: wardrobe.color }]}>{wardrobe.label}</Text>
               <Text style={s.note}>{desk.storedItems} {t("items")}</Text>
             </View>
-          </> : <Pressable onPress={() => open("wardrobe")} accessibilityRole="button"><Text style={s.link}>{desk ? t("setup") : "—"}</Text></Pressable>}
+          </> : <Pressable onPress={() => open("wardrobe")} accessibilityRole="button"><Text style={[s.link, { color: wardrobe.color }]}>{wardrobe.label}</Text></Pressable>}
           {!!desk && (!studio || desk.staff > 0) && <View style={[s.divider, { paddingTop: studio ? 7 : 13, minHeight: studio ? 30 : 40 }]}>{members(desk.staff, "wardrobe")}</View>}
         </View>
       </View>
       {internal && !opening && <RecentAdmissions id={event.id} count={scanned} active={active} more={() => open("scans")} />}
-      {!!next.length && <View style={[s.card,{padding}]}>
-        <View style={[s.line,{justifyContent:"space-between",marginBottom:10}]}>
+      {!!next.length && <View style={[s.card, { overflow: "hidden" }]}>
+        <View style={[s.line, { justifyContent: "space-between", paddingHorizontal: padding, paddingTop: padding, paddingBottom: 10 }]}>
           <Text style={s.heading}>{t("upNextTitle")}</Text>
           <Pressable onPress={onEvents} accessibilityRole="button"><Text style={s.link}>{language==="ro"?"Toate evenimentele":"All events"}</Text></Pressable>
         </View>
         {next.map((item,i) => {
           const date = studioDateParts(item.startTime,language);
-          return <Pressable key={item.id} onPress={() => onEvent(item.id)} accessibilityRole="button" style={[s.line,{gap:14,minHeight:60},i>0&&s.divider]}>
+          return <DesktopTableRow key={item.id} testID={"flow-upcoming-" + item.id} first={i === 0} inset={padding}
+            onPress={() => onEvent(item.id)} style={{ gap: 14, minHeight: 60, paddingVertical: 10 }}>
             <EventImage uri={item.bannerUrl} fallback="neutral" fadeIn={false} style={{width:54,height:40,borderRadius:9}}/>
             <Text style={[s.cell,{color:c.ink,fontWeight:"600"}]}>{item.title}</Text>
             <Text style={[s.cell,{flex:1.4}]}>{item.locationName||item.city}</Text>
-            <Text style={s.note}>{date.day} {date.month}　·　{date.time}</Text>
+            <Text style={[s.note, {fontVariant:["tabular-nums"]}]}>{date.day} {date.month}{date.time && " · " + date.time}</Text>
             <ChevronRight color={c.muted} size={16}/>
-          </Pressable>;
+          </DesktopTableRow>;
         })}
       </View>}
       </>}

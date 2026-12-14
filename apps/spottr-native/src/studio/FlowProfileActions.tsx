@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
-import { ArrowUpRight, Camera, Check, Globe2, KeyRound, LogOut, MonitorSmartphone, Shield } from "lucide-react-native";
+import { Camera, Check, Globe2, KeyRound, LogOut, MonitorSmartphone, Shield } from "lucide-react-native";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { Action, Field, useAction } from "../dashboard/common";
 import { uploadProfileAvatar } from "../profile/avatar";
@@ -145,10 +145,9 @@ export function AccountActions({ devices, dismiss, close, admin, compact }: {
         {password.feedback}
         {admin && user?.role === "admin" &&
           <Action secondary testID="flow-profile-admin" disabled={busy} icon={Shield} title={t("hub.admin")} onPress={admin} />}
-        <Action secondary testID="flow-profile-close" disabled={busy} icon={ArrowUpRight} title={t("hub.spottr")} onPress={close} />
       </>}
-      {(!compact || devices) && <Action secondary disabled={busy} icon={LogOut} title={copy("dashboardNav.logout")}
-        testID="flow-profile-signout" onPress={() => setLogout(true)} />}
+      {devices && <Action secondary disabled={busy} icon={LogOut} title={copy("dashboardNav.logout")}
+        testID="flow-device-signout" onPress={() => setLogout(true)} />}
       {!devices && <OrganizerAccountClosure />}
     </>}
   </AppModal>;

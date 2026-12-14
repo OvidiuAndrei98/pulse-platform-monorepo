@@ -100,6 +100,7 @@ export function FlowChart({
     });
   const picked = bars.find((b) => b.at === chosen);
   const marker = bars.findIndex((b) => b.count === peak);
+  const quiet = overview && large && peak === 0;
   return (
     <View pointerEvents="box-none" style={{ gap: large ? 6 : 2 }}>
       {large && !expanded && !overview && (
@@ -127,6 +128,9 @@ export function FlowChart({
           alignItems: "flex-end",
         }}
       >
+        {quiet && [33, 66].map(level => (
+          <View key={level} pointerEvents="none" aria-hidden style={[s.tick, { bottom: `${level}%`, opacity: .5 }]}/>
+        ))}
         {expanded && scanReportTicks(peak).map(tick => (
           <View key={tick} pointerEvents="none" aria-hidden
             style={[s.tick, { bottom: barHeight * tick / Math.max(peak, 1) }]}>
@@ -161,7 +165,7 @@ export function FlowChart({
                 alignItems: "center",
               }}
             >
-              {((i === marker && peak > 0) || isLast) && (
+              {!quiet && ((i === marker && peak > 0) || isLast) && (
                 <Text
                   numberOfLines={1}
                   testID="flow-scan-count"
@@ -191,7 +195,7 @@ export function FlowChart({
                     height: fill,
                     width: "100%",
                     borderRadius: expanded ? 6 : large || overview ? 4 : 1.7,
-                    opacity: count ? 1 : 0.35,
+                    opacity: count || (quiet && isLast) ? 1 : 0.35,
                   },
                 ]}
               >

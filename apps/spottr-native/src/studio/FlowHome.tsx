@@ -220,7 +220,9 @@ export function FlowHome(props: Props) {
     <Text style={s.badgeText}>{t(draft ? "draft" : "next")}</Text>
   </View> : null;
   const header = <>{wide ? <Text style={[s.title, desktop && { fontSize: 34 }]}>{t("overviewTitle")}</Text> : <FlowBrand />}{label}</>;
-  const prep = <View style={[s.section, wide && { flex: 1, minWidth: 0 }]}>
+  // Share width only side by side. Stacked panels need their own content height.
+  const column = desktop && { flex: 1, minWidth: 0 };
+  const prep = <View style={[s.section, column]}>
     <Text style={s.heading}>{t(upcoming ? "ready" : draft ? "finish" : history ? "nextOwn" : "firstAction")}</Text>
     {!upcoming && <Text style={s.muted}>{t(draft ? "private" : "basicsHint")}</Text>}
     {event ? <Preparation event={event} data={data} open={open} prepared={prepared} draft={draft} /> :
@@ -234,7 +236,7 @@ export function FlowHome(props: Props) {
     </Pressable>}
   </View>;
   const next = event && upcoming && props.upcoming.some(other => other.id !== event.id) ?
-    <View style={wide && { flex: 1, minWidth: 0 }}><NextEditions {...props} event={event} /></View> : null;
+    <View style={column}><NextEditions {...props} event={event} /></View> : null;
   if (wide && event) return <WideOverview {...props} event={event} switcher={label}
     preparation={{ mode: draft ? "draft" : "upcoming", action: primary, content:
       <View style={{ flexDirection: desktop ? "row" : "column", gap: 16 }}>

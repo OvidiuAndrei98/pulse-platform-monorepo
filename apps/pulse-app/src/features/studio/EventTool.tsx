@@ -25,11 +25,11 @@ export function OwnedEvent({ children }: { children(event: Event): ReactNode }) 
 
 type Props = {
   embedded?: boolean; dialog?: boolean; dirty?: boolean;
-  extra?: ReactNode;
+  extra?: ReactNode; wideEditor?: boolean;
   title: string; event: Event; id: "team" | "manage" | "editor"; busy: boolean;
   exit(): void; children: ReactNode; control?: ReactNode; footer?: ReactNode;
 };
-export function EventTool({title, event, id, busy, exit, control, children, footer, extra, embedded, dialog, dirty}: Props) {
+export function EventTool({title, event, id, busy, exit, control, children, footer, extra, embedded, dialog, dirty, wideEditor}: Props) {
   const { t } = useTranslation("studio");
   const { t: copy } = useTranslation(undefined, {keyPrefix: "studioFlow"});
   const [tickets, open] = useState(false);
@@ -46,7 +46,7 @@ export function EventTool({title, event, id, busy, exit, control, children, foot
     </section></div>;
   }
   const back = <button type="button" className={s.circle} aria-label={t("back")} data-testid="studio-tool-back" disabled={busy} onClick={exit}><ChevronLeft /></button>;
-  return <main className={s.page} data-testid={"studio-" + id} data-studio-busy={busy}>
+  return <main className={s.page} data-testid={"studio-" + id} data-studio-busy={busy} data-wide-editor={wideEditor || undefined}>
     <aside inert={busy}>
       <Poster item={event} />
       {back}
@@ -59,7 +59,7 @@ export function EventTool({title, event, id, busy, exit, control, children, foot
       </nav>}
     </aside>
     <section>
-      <header>{back}<div><h1>{title}</h1><p>{event.title}</p></div>{control}</header>
+      <header>{!wideEditor && back}<div><h1>{title}</h1>{!wideEditor && <p>{event.title}</p>}</div>{control}</header>
       {children}
       {footer && <footer>{footer}</footer>}
     </section>

@@ -1,6 +1,6 @@
 import { isDashboardEventLive } from "../events/dashboardFeatured";
 import { dashboardEventCapabilities, isUpcomingDashboardEvent, studioEventMetrics } from "../events/dashboardEvents";
-import type { StudioOperations } from "./operations";
+import { studioFreePlaces, type StudioOperations } from "./operations";
 
 export const studioFlowTabs = ["home", "events", "studio"] as const;
 export type StudioFlowTab = (typeof studioFlowTabs)[number];
@@ -88,7 +88,7 @@ export function studioOverview(event: Parameters<typeof studioEventMetrics>[0], 
     scanned: data?.scans.totalScanned ?? fallback.scanned,
     eligible: data?.scans.totalTickets ?? sold,
     revenue: data ? data.totalRevenueBani == null ? undefined : data.totalRevenueBani / 100 : fallback.revenue,
-    free: desk?.capacity ? Math.max(0, desk.capacity - desk.occupied - desk.reserved) : undefined,
+    free: studioFreePlaces(desk),
   };
 }
 

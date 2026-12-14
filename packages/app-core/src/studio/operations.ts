@@ -1,6 +1,13 @@
 import type { components, paths } from "@packages/api-client/schema";
 
 export type StudioOperations = components["schemas"]["StudioOperations"];
+
+// Unlike individual zones, the operations summary lists active holds separately.
+export function studioFreePlaces(desk?: StudioOperations["cloakroom"]) {
+  if (!desk?.capacity) return undefined;
+  const free = desk.capacity - desk.occupied - desk.reserved;
+  return Number.isFinite(free) ? Math.max(0, free) : undefined;
+}
 export const STUDIO_OPERATIONS_PATH = "/dashboard/events/{id}/operations" satisfies keyof paths;
 export const STUDIO_PRESENCE_PATH = "/dashboard/ticket-validation/events/{id}/presence" satisfies keyof paths;
 export type StudioStation = "entry" | "desk";

@@ -422,6 +422,7 @@ func (app *Application) BuildRouter() http.Handler {
 		AcceptOrganizerAgreement:    organizerHandler.HandleAcceptOrganizerAgreement,
 		GetOrganizerFinance:         organizerHandler.HandleGetOrganizerFinance,
 		SearchStudioDocuments:       organizerHandler.HandleSearchStudioDocuments,
+		SearchStudioPayments:        organizerHandler.HandleSearchStudioPayments,
 		ListPlatformInvoices:        app.Invoicing.HandleListPlatformCommissionInvoices,
 		GetInvoicingSettings:        app.Invoicing.HandleGetSettings,
 		GetInvoicingProviderOptions: app.Invoicing.HandleGetProviderOptions,

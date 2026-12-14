@@ -1599,6 +1599,161 @@
         }
       }
     },
+    "/dashboard/finance/payments/search": {
+      "post": {
+        "operationId": "DashboardOperations_searchPayments",
+        "description": "Organizer ticket payments and the refund review queue. Scoped by the signed-in organizer before pagination.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioPaymentPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudioPaymentQuery"
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboard/finance/refunds-attention": {
       "get": {
         "operationId": "DashboardOperations_listRefundsRequiringAttention",
@@ -13203,6 +13358,147 @@
           },
           "social": {
             "$ref": "#/components/schemas/StudioSocialImpact"
+          }
+        }
+      },
+      "StudioPayment": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "eventId",
+          "eventTitle",
+          "purchasedAt",
+          "updatedAt",
+          "ticketCount",
+          "customerTotalBani",
+          "platformFeeBani",
+          "refundedAmountBani",
+          "status",
+          "stripeRefundStatus"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "purchasedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticketCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "customerTotalBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "platformFeeBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedAmountBani": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "refunded",
+              "partial",
+              "processing",
+              "review"
+            ]
+          },
+          "stripeRefundStatus": {
+            "type": "string"
+          },
+          "stripeLivemode": {
+            "type": "boolean"
+          },
+          "buyerEmail": {
+            "type": "string",
+            "description": "Available for orders requiring refund review only."
+          },
+          "errorMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "StudioPaymentPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudioPayment"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Exact match count on the first page and for count-only queries."
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "StudioPaymentQuery": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "attention",
+              "review",
+              "processing",
+              "paid",
+              "refunded",
+              "partial"
+            ]
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "Bucharest days, inclusive start and exclusive end. Review filters use the last refund update, otherwise the payment date."
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "countOnly": {
+            "type": "boolean"
           }
         }
       },

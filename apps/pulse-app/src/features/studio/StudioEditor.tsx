@@ -9,6 +9,7 @@ import { ApiError } from "@packages/api-client/client";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
 import { isEditionSection } from "@packages/app-core/studio/editionSummary";
+import { eventSections } from "@packages/app-core/studio/desktopEvent";
 import { inventoryErrorKey } from "@packages/app-core/events/ticketInventory";
 import type { Event } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
@@ -29,8 +30,10 @@ export function StudioEditor() {
   const section = params.get("section");
   const origin = editionOrigin(params.get("origin"));
   const summary = params.get("summary");
-  const back = id && from === "manage" ? adminLink(id, origin) + (isEditionSection(summary) ? "&section=" + summary : "") :
-    id && from === "event" ? manageLink(id, origin) :
+  const tab = eventSections.find(key => key === params.get("returnTab"));
+  const suffix = tab ? "&section=" + tab : "";
+  const back = id && from === "manage" ? adminLink(id, origin) + (isEditionSection(summary) ? "&section=" + summary : suffix) :
+    id && from === "event" ? manageLink(id, origin) + suffix :
     from === "studio-account" ? "/studio/account" : from === "studio-events" ? "/studio/events" : "/studio";
   return <EditorLoad key={params.toString()} id={id} back={back} template={!params.has("eventId") && params.has("template")}
     section={section === "lineup" || section === "tickets" || section === "details" || section === "templates" && !id ? section : undefined}/>;
@@ -160,7 +163,7 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
       discard();
       window.dispatchEvent(new window.Event("spottr:layer-navigation"));
       savedEvent(event);
-      router.replace(manageLink(event.id,"studio-events"));
+      router.replace(editing && back.startsWith("/studio/") && back.includes("?eventId=") ? back : manageLink(event.id,"studio-events"));
     } catch (reason) {
       const code = reason instanceof ApiError ? (reason.data as {code?:string})?.code : undefined;
       fail(code === "EVENT_CONFIGURATION_CHANGED" ? t("changed") : copy(inventoryErrorKey(code) ?? "studioFlow.editor.error"));

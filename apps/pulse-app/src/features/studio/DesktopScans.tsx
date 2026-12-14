@@ -81,7 +81,6 @@ export function DesktopScans({ event, data, canScan, failed, retry }: {
 
 function Activity({data, event, canScan, history}: {data:Data; event:Event; canScan:boolean; history():void}) {
   const { t, i18n } = useTranslation(undefined,{keyPrefix:"studioFlow"});
-  const { t:local } = useTranslation("studio");
   const {user} = useStudio();
   const {scans,chart} = data;
   const recent = useCachedClientQuery<ReadableSchema<"ValidationScanHistoryResponse"> | null>(
@@ -92,15 +91,15 @@ function Activity({data, event, canScan, history}: {data:Data; event:Event; canS
   );
   return <div className={s.stats}>
     <section className={s.card}>
-      <div className={s.row}><h2>{t("scans")}</h2>
-        {canScan && <Link href={entryLink(event.id, "team", "scans")}><UsersRound size={15}/>{local("assignedStaff", {count:scans.staff})}</Link>}
+      <div className={s.row}><h2>{t("rate")}</h2>
+        {canScan && <Link href={entryLink(event.id, "team", "scans")}><UsersRound size={15}/>{scans.staff} {t(scans.staff === 1 ? "staffSingle" : "staff")}</Link>}
       </div>
       <p><strong>{chart.total}</strong> {t("period")}</p>
-      {scans.totalScanned || chart.total ? <ScanChart chart={chart} overview large/> : <p>{t("noScans")}</p>}
+      <ScanChart chart={chart} overview large/>
     </section>
     <section className={s.card}>
       <h2>{t("gateTotals")}</h2>
-      <p><strong>{scans.totalScanned}</strong> / {scans.totalTickets} {t("admitted").toLocaleLowerCase()}</p>
+      <p><strong>{scans.totalScanned}</strong> / {scans.totalTickets}</p>
       <progress max={scans.totalTickets || 1} value={scans.totalScanned} aria-label={t("admitted")}/>
       <div className={s.counts}>
         <p>{t("duplicates")}<b>{scans.duplicates ?? "—"}</b></p>
@@ -112,8 +111,13 @@ function Activity({data, event, canScan, history}: {data:Data; event:Event; canS
       <div className={s.row}><h2>{t("recent")}</h2><button type="button" onClick={history}>
         {i18n.language.startsWith("ro")?"Vezi istoricul":"View history"}</button></div>
       {recent.error || recent.refreshError ? <RequestError onRetry={recent.retry}/> :
-        recent.pending ? <RequestProgress/> : !recent.data?.scans.length ? <p>{t("noScans")}</p> :
-          <DesktopEntries limited rows={recent.data.scans.slice(0,4)}/>}
+        recent.pending ? <RequestProgress/> : !scans.totalScanned || !recent.data?.scans.length ? (
+          <div className={s.emptyEntries} data-testid="studio-empty-entries">
+            <span aria-hidden="true"><ScanLine size={26} strokeWidth={1.8}/></span>
+            <strong>{t(scans.totalScanned ? "filter.noResults" : "noScans")}</strong>
+            {!scans.totalScanned && <p>{t("firstCheckInHint")}</p>}
+          </div>
+        ) : <DesktopEntries limited rows={recent.data.scans.slice(0,4)}/>}
     </section>
   </div>;
 }

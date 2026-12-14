@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View, type ViewInstance } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
-import { BadgePercent, ChevronRight, Gift, Plus, SlidersHorizontal, Ticket } from "lucide-react-native";
+import { Platform, Pressable, StyleSheet, Switch, View, type ViewInstance } from "react-native";
+import { BadgePercent, CalendarDays, ChevronRight, Gift, Minus, Plus, SlidersHorizontal, Ticket } from "lucide-react-native";
+import { studioDateParts } from "@packages/app-core/studio/flow";
+import { promoIssues, stepInvitationCount, validInvitationCount } from "@packages/app-core/studio/guestForms";
 import type { components } from "@packages/api-client/schema";
 import { normalizeStudioSearch, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { useStudioBackStep } from "../dashboard/StudioBack";
@@ -14,7 +15,8 @@ import { useInvitationExport } from "../dashboard/useInvitationExport";
 import { InvitationPreview } from "./InvitationPreview";
 import { DateTimeField } from "../dashboard/DateTimeField";
 import { Text } from "../ui/Text";
-import { Feedback, Loading } from "../ui/common";
+import { EventImage, Feedback, Loading } from "../ui/common";
+import { FormInput } from "../ui/FormInput";
 import { AppModal } from "../ui/AppModal";
 import { DesktopForm } from "./DesktopForm";
 import { FlowBack, useFlowText } from "./FlowControls";
@@ -44,7 +46,7 @@ export function GuestList({
   exit,
   invitations,
 }: ManagementPart & { invitations: boolean }) {
-  const { t } = useFlowText(),
+  const { t, language } = useFlowText(),
     { copy } = usePreferences("copy");
   const path = eventPath(event.id) + (invitations ? "/invitations" : "/promo-codes");
   const guests = useDashboardQuery<Invitation[] | null>(eventPath(event.id) + "/invitations", invitations);
@@ -55,7 +57,8 @@ export function GuestList({
   const [creating, create] = useState(false),
     [label, setLabel] = useState(""),
     [quantity, qty] = useState("1");
-  const [ticket, type] = useState(event.ticketTypes.length === 1 ? (event.ticketTypes[0]?.id ?? "") : "");
+  const [selectedTicket, type] = useState("");
+  const ticket = event.ticketTypes.length === 1 ? event.ticketTypes[0]?.id ?? "" : selectedTicket;
   const [expanded, expand] = useState<string>(),
     [preview, display] = useState<Invitation>();
   const [code, setCode] = useState(""),
@@ -74,12 +77,24 @@ export function GuestList({
     busy(action.busy);
     return () => busy(false);
   }, [busy, action.busy]);
+  const resetForm = () => {
+    create(false);
+    setLabel("");
+    qty("1");
+    type("");
+    setCode("");
+    setLimit("");
+    setPercent("10");
+    schedule(false);
+    from("");
+    to("");
+  };
   const back = () => {
     if (action.busy) return;
     if (panel) return show(false);
     if (preview) return display(undefined);
     if (confirm) return ask(undefined);
-    if (creating) return create(false);
+    if (creating) return embedded ? resetForm() : create(false);
     exit();
   };
   useStudioBackStep(panel || preview || confirm || creating || action.busy ? back : undefined);
@@ -154,7 +169,8 @@ export function GuestList({
       ] as const);
   let body: Schema["CreatePromoCodePayload"] | undefined;
   const duplicate = codes.data?.some((row) => row.code.toUpperCase() === code.trim().toUpperCase());
-  if (!invitations && !duplicate && (!period || Date.parse(start) < Date.parse(end))) {
+  const issues = promoIssues(code, percent, limit, !!duplicate, period ? { start, end } : undefined);
+  if (!invitations && !Object.values(issues).some(Boolean)) {
     try {
       body = {
         ...promoPayload(code, percent, limit),
@@ -167,8 +183,7 @@ export function GuestList({
   const valid = invitations
     ? !!label.trim() &&
       event.ticketTypes.some((r) => r.id === ticket) &&
-      /^[1-9]\d{0,2}$/.test(quantity) &&
-      +quantity <= 100
+      validInvitationCount(quantity)
     : !!body;
   const save = () => {
     if (!valid || readOnly) return;
@@ -180,17 +195,9 @@ export function GuestList({
         }),
       undefined,
       () => {
-        create(false);
+        resetForm();
         search("");
         filter({});
-        setLabel("");
-        qty("1");
-        setCode("");
-        setLimit("");
-        setPercent("10");
-        schedule(false);
-        from("");
-        to("");
       },
     );
   };
@@ -240,69 +247,94 @@ export function GuestList({
       <Text style={[s.text, { color: "#FF7294", fontSize: 14 }]}>{label}</Text>
     </Pressable>
   );
-  const form = invitations ? (
+  const date = studioDateParts(event.startTime, language);
+  const submitLabel = invitations
+    ? copy("invitations.generate", { count: validInvitationCount(quantity) ? +quantity : 1 })
+    : t("mCreateCode");
+  const form = <View style={s.form}>
+    {embedded && <View style={s.event}>
+      {!!event.bannerUrl && <EventImage uri={event.bannerUrl} style={s.thumbnail} fallback="neutral" />}
+      <View style={{flex:1, gap:4}}>
+        <Text style={[s.text,{fontSize:17}]}>{event.title}</Text>
+        <Text style={s.note}>{[event.locationName, date.day+" "+date.month, date.time].filter(Boolean).join(" · ")}</Text>
+      </View>
+    </View>}
+    {invitations ? (
     <>
-      <Field testID="flow-guest-name" label={t("mLabel")} value={label} onChange={setLabel} maxLength={120} />
-      <Select
-        label={t("mType")}
+      <Field testID="flow-guest-name" label={t("mLabel")} placeholder={t("mListExample")} value={label} onChange={setLabel} maxLength={120} />
+      {event.ticketTypes.length > 1 ? <Select
+        label={t("mTier")} icon={Ticket}
+        placeholder={copy("invitations.typePlaceholder")}
         value={ticket}
         onChange={type}
         options={event.ticketTypes.map((r) => ({ value: r.id, label: r.name }))}
-      />
-      {!event.ticketTypes.length && <Text style={s.note}>{copy("invitations.noTicketTypes")}</Text>}
-      <Field
-        testID="flow-guest-quantity"
-        numeric
-        label={copy("invitations.quantity")}
-        value={quantity}
-        onChange={qty}
-        maxLength={3}
-      />
-      <Text style={s.note}>{copy("invitations.quantityHint")}</Text>
+      /> : <View style={{gap:8}}>
+        <Text style={s.text}>{t("mTier")}</Text>
+        {event.ticketTypes[0] ? <View style={s.tier}>
+          <Ticket size={19} color={c.pink} /><Text style={[s.text,{flexShrink:1}]}>{event.ticketTypes[0].name}</Text>
+        </View> : <Text style={s.note}>{copy("invitations.noTicketTypes")}</Text>}
+      </View>}
+      <View style={[s.divider,{gap:10}]}>
+        <View style={[s.row,{justifyContent:"space-between", flexWrap:"wrap"}]}>
+          <Text style={s.text}>{copy("invitations.quantity")}</Text>
+          <View style={s.stepper}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("mMinus")} disabled={!quantity || +quantity <= 1}
+              onPress={() => qty(stepInvitationCount(quantity,-1))} style={s.step}>
+              <Minus color={+quantity > 1 ? c.ink : "#74747B"} size={18}/>
+            </Pressable>
+            <FormInput variant="bare" testID="flow-guest-quantity" accessibilityLabel={copy("invitations.quantity")}
+              style={s.number} value={quantity} keyboardType="number-pad" maxLength={3}
+              onChangeText={value => qty(value.replace(/\D/g,""))} invalid={!validInvitationCount(quantity)}/>
+            <Pressable testID="guest-increment" accessibilityRole="button" accessibilityLabel={t("mPlus")} disabled={+quantity >= 100}
+              onPress={() => qty(stepInvitationCount(quantity,1))} style={s.step}>
+              <Plus color={+quantity >= 100 ? "#74747B" : c.ink} size={18}/>
+            </Pressable>
+          </View>
+        </View>
+        <Text style={[s.note,!validInvitationCount(quantity) && s.error]}>{t("mQuantityHint")}</Text>
+      </View>
     </>
   ) : (
     <>
-      <Field
-        testID="flow-code"
-        label={t("mId")}
-        value={code}
-        onChange={(v) => setCode(v.toUpperCase())}
-        maxLength={40}
-      />
-      <Field
-        testID="flow-percent"
-        numeric
-        label={t("mDiscountField")}
-        value={percent}
-        onChange={setPercent}
-      />
-      <Field
-        numeric
-        label={t("mLimit")}
-        value={limit}
-        onChange={setLimit}
-        placeholder={copy("promoCodes.limitPlaceholder")}
-      />
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: period }}
-        onPress={() => schedule(!period)}
-        style={s.row}
-      >
-        <Text style={s.text}>
-          {period ? "✓  " : "+  "}
-          {t("mSchedule")}
-        </Text>
-      </Pressable>
-      {period && (
-        <>
+      <View style={{gap:8}}>
+        <Field testID="flow-code" label={t("mId")} value={code} placeholder="VIP20"
+          onChange={value => setCode(value.toUpperCase())} maxLength={40} />
+        <Text style={[s.note, !!code && !!issues.code && s.error]}>{t(duplicate ? "mDuplicate" : "mCodeHint")}</Text>
+      </View>
+      <View style={s.amounts}>
+        <View style={{flexGrow:1,flexBasis:120,gap:8}}>
+          <View>
+            <Field testID="flow-percent" numeric label={t("mDiscount")} value={percent} maxLength={2}
+              inputStyle={{paddingRight:36}} onChange={value => setPercent(value.replace(/\D/g,""))}/>
+            <Text pointerEvents="none" style={s.percent}>%</Text>
+          </View>
+          {!!issues.discount && <Text style={[s.note,s.error]}>{t(issues.discount)}</Text>}
+        </View>
+        <View style={{flexGrow:1,flexBasis:152,gap:8}}>
+          <Field numeric testID="guest-limit" label={t("mMaxUses")} value={limit} maxLength={10}
+            onChange={value => setLimit(value.replace(/\D/g,""))} placeholder={t("mUnlimited")}/>
+          {!!issues.limit && <Text style={[s.note,s.error]}>{t(issues.limit)}</Text>}
+        </View>
+      </View>
+      <View style={[s.divider,{gap:14}]}>
+        <View style={s.row}>
+          <CalendarDays color={c.pink} size={20}/>
+          <Pressable accessible={false} onPress={() => schedule(!period)} style={{flex:1,gap:3}}>
+            <Text style={s.text}>{t("mPeriod")}</Text>
+            {!period && <Text style={s.note}>{t("mNoPeriod")}</Text>}
+          </Pressable>
+          <Switch testID="guest-schedule" accessibilityLabel={t("mPeriod")} value={period}
+            onValueChange={schedule} trackColor={{true:c.pink,false:"#414149"}} thumbColor="white"
+            {...(Platform.OS === "web" && { activeThumbColor: "white" })}/>
+        </View>
+        {period && <>
           <DateTimeField label={t("gateFrom")} value={start} onChange={from} />
           <DateTimeField label={t("gateUntil")} value={end} onChange={to} />
-        </>
-      )}
-      {!!code && !body && <Text style={s.note}>{t(duplicate ? "mDuplicate" : "mCodeError")}</Text>}
+          {!!start && !!end && !!issues.period && <Text style={[s.note,s.error]}>{t(issues.period)}</Text>}
+        </>}
+      </View>
     </>
-  );
+  )}</View>;
   const controls = (
     <>
       {((current.data?.length ?? 0) > 6 || query !== "") && (
@@ -311,19 +343,14 @@ export function GuestList({
         </View>
       )}
       <StudioFilterChips groups={groups} values={filters} onApply={filter} />
-      {(!embedded || !!query || (current.data?.length??0)>6) && <LinearGradient
-        style={[s.card, s.row, { paddingVertical: 28 }]}
-        colors={["#241A25", "#311D28", "#602038"]}
-        start={{ x: 0, y: 0.6 }}
-        end={{ x: 1, y: 0.3 }}
-      >
+      {(!!query || (current.data?.length??0)>(embedded?6:0)) && <View style={[s.card,s.row]}>
         {counts.map(([k, n]) => (
           <View key={k} style={{ flex: 1, gap: 12 }}>
             <Text style={s.note}>{t(k)}</Text>
             <Text style={s.heading}>{n}</Text>
           </View>
         ))}
-      </LinearGradient>}
+      </View>}
     </>
   );
   function batchRows(batch: (typeof batches)[number]) {
@@ -406,14 +433,14 @@ export function GuestList({
     );
   }
   if(embedded && creating) return <DesktopForm title={button} busy={action.busy}
-    dirty={!!label || !!code || period || !!limit || quantity!=="1" || percent!=="10"} close={back}>
+    dirty={!!label || !!code || period || !!limit || quantity!=="1" || percent!=="10" || (!!ticket && event.ticketTypes.length > 1)} close={back}>
     {form}
     {action.feedback}
-    {primary("save",invitations ? copy("invitations.generate",{count:Number(quantity)||0}) : button,save,!valid)}
+    {primary("save",submitLabel,save,!valid || readOnly)}
   </DesktopForm>;
   return (
     <>
-      <View style={s.row}>
+      <View style={[s.row,{marginBottom:embedded?12:22}]}>
         {!embedded && <FlowBack onPress={back} />}
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={[s.heading,embedded&&{fontSize:18}]}>{creating ? button : title}</Text>
@@ -500,11 +527,11 @@ export function GuestList({
       )}
       {!confirm && action.feedback}
       {!embedded && !readOnly && current.isSuccess && (
-        <View style={{ flexGrow: 1, justifyContent: "flex-end" }}>
+        <View style={{ flexGrow: 1, justifyContent: "flex-end", paddingTop:24 }}>
           {creating
             ? primary(
                 "save",
-                invitations ? copy("invitations.generate", { count: Number(quantity) || 0 }) : button,
+                submitLabel,
                 save,
                 !valid,
               )
@@ -559,6 +586,17 @@ export function GuestList({
   );
 }
 const s = StyleSheet.create({
+  form: { gap:24 },
+  event: { flexDirection:"row", gap:12, alignItems:"center", paddingBottom:20, borderBottomWidth:1, borderColor:c.line },
+  thumbnail: { width:60, height:48, borderRadius:11 },
+  tier: { flexDirection:"row", gap:12, alignItems:"center", backgroundColor:c.panel, borderRadius:16, paddingHorizontal:15, minHeight:50 },
+  divider: { borderTopWidth:1, borderColor:c.line, paddingTop:20 },
+  stepper: { flexDirection:"row", alignItems:"center", borderRadius:24, backgroundColor:"#28282E" },
+  step: { width:44, height:44, justifyContent:"center", alignItems:"center" },
+  number: { color:c.ink, fontWeight:"600", fontSize:17, minHeight:44, width:52, textAlign:"center", borderRadius:12 },
+  amounts: { flexDirection:"row", gap:14, flexWrap:"wrap" },
+  percent: { position:"absolute", right:15, bottom:16, fontWeight:"600", fontSize:16, color:c.muted },
+  error: { color:"#FF7294" },
   card: { backgroundColor: c.panel, borderRadius: 20, borderCurve: "continuous", gap: 10, padding: 16 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   line: { borderTopWidth: 1, borderColor: c.line },
