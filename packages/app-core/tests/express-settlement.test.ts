@@ -5,10 +5,27 @@ import { checkoutTotals } from "../src/checkout/totals";
 import {
   emptyRefundDraft,
   refundDecision,
+  refundControls,
   refundLines,
+  refundNotice,
   studioRevenue,
   type RefundQuote,
 } from "../src/studio/finance";
+
+test("a confirmed full refund can still need review without being partial", () => {
+  const full = { requiresAttention: true, refundStatus: "succeeded", customerTotalBani: 1205, refundedAmountBani: 1205 } as const;
+  assert.equal(refundNotice(full), "refundAttention.fullReview");
+  assert.equal(refundNotice({ ...full, requiresAttention: false }), "refundAttention.fullyRefunded");
+  assert.equal(refundNotice({ ...full, refundStatus: "partial", refundedAmountBani: 1000 }), "refundAttention.stillPartial");
+  assert.equal(refundNotice({ ...full, refundStatus: "partial", refundedAmountBani: 1000, requiresAttention: false }), "refundAttention.ticketsReturned");
+  assert.equal(refundNotice({ ...full, refundStatus: "pending", refundedAmountBani: 0 }), "refundAttention.pendingReview");
+  assert.equal(refundNotice({ ...full, refundStatus: "failed", refundedAmountBani: 0 }), "refundAttention.failedReview");
+  for (const result of [
+    { ...full, refundedAmountBani: 0 }, { ...full, refundedAmountBani: 1300 },
+    { ...full, customerTotalBani: 0, refundedAmountBani: 0 },
+    { ...full, refundStatus: "partial" as const }, { ...full, refundStatus: "none" as const, requiresAttention: false },
+  ]) assert.equal(refundNotice(result), "refundAttention.checkDetails");
+});
 
 test("checkout preview matches the order basis after discounts and preserves ticket overrides", () => {
   for (const [priceRon, qty, discount, expected] of [
@@ -60,35 +77,57 @@ const quote: RefundQuote = {
   paymentReference: "internal-only",
 };
 
-test("refund requires approval and only administrators can attach processing evidence", () => {
-  const draft = {
-    ...emptyRefundDraft,
-    reason: "review",
-    evidence: "report-line",
-    payer: "organizer" as const,
-  };
-  assert.equal(refundDecision(quote, draft, false), null);
-  const approved = { ...draft, confirmed: true };
-  assert.deepEqual(refundDecision(quote, approved, false), {
-    reason: "review",
-    revision: "v1",
-    confirmed: true,
-  });
-  assert.equal(refundDecision(quote, approved, true), null);
-  for (const cost of ["1.5", "-1", "2147483648", " "])
-    assert.equal(refundDecision(quote, { ...approved, cost }, true), null);
-  assert.deepEqual(refundDecision(quote, { ...approved, cost: "0" }, true), {
-    reason: "review",
-    revision: "v1",
-    confirmed: true,
-    evidence: "report-line",
-    responsibility: "organizer",
-    costBani: 0,
-  });
-  for (const ro of [true, false]) {
+test("a processing report cannot authorize an application fee refund", () => {
+  const draft = { ...emptyRefundDraft, confirmed:true, reason:"review", evidence:"report-line" };
+  assert.equal(refundDecision(quote, draft, true), null);
+  for (const ro of [true,false]) {
     assert.doesNotMatch(refundLines(quote, ro, false).join(" "), /internal-only|2[.,]61/);
     assert.match(refundLines(quote, ro, true).join(" "), /internal-only/);
   }
+});
+
+test("rescheduled order needs a fresh approval for the entire payment, with the original fee retained", () => {
+  const q = { ...quote, refundKind:"rescheduled" as const, customerStatus:"none", refundBani:10700, customerReturnedBani:0, targetBani:0,
+    originalStartTime:"2026-12-10T23:15:00Z", currentStartTime:"2026-12-20T23:15:00Z" };
+  const draft = {...emptyRefundDraft, confirmed:true,reason:"date changed"};
+  assert.equal(refundDecision(q,{...draft,confirmed:false},false),null);
+  assert.equal(refundDecision(q,draft,true),null);
+  assert.equal(refundDecision({...q,refundBani:10000},draft,false),null);
+  assert.equal(refundDecision(q,draft,false)?.expectedRefundBani,10700);
+  for(const ro of [true,false]) {
+    const lines=refundLines(q,ro,false).join(" ");
+    assert.match(lines,ro ? /Cerere primită, așteaptă aprobarea/ : /Request received, awaiting approval/);
+    assert.doesNotMatch(refundLines({...q, eligible:false},ro,false).join(" "),/Cerere primită|Request received/);
+    assert.match(lines,/11 .* → 21 .*107[.,]00 RON.*7[.,]00 RON.*-7[.,]00 RON/);
+    assert.doesNotMatch(lines,/internal-only|2[.,]61/);
+    assert.match(refundControls(q,ro).confirm,/Spottr/);
+  }
+});
+
+test("a buyer cancellation confirms the ticket amount and never exposes a payer choice", () => {
+  const q = { ...quote, refundKind: "buyer" as const, refundBani: 10000, targetBani:0, customerReturnedBani: 0 };
+  const d = { ...emptyRefundDraft, confirmed: true, reason: "requested" };
+  assert.equal(refundDecision(q,d,false)?.expectedRefundBani,10000);
+  assert.equal(refundDecision({...q,refundBani:10700},d,false),null);
+  assert.equal(refundDecision(q,d,true),null);
+  assert.match(refundControls(q,true).confirm,/renunțarea/);
+  assert.match(refundLines(q,true,false).join(" "),/100,00 RON.*7,00 RON/);
+});
+
+test("technical error and fee-only recovery require an explicit finance decision", () => {
+  const q = { ...quote, refundKind: "technical" as const, refundBani: 10700, customerReturnedBani: 0 };
+  const d = { ...emptyRefundDraft, confirmed: true, reason: "incident" };
+  assert.equal(refundDecision(q,d,false),null);
+  assert.equal(refundDecision(q,d,true),null);
+  const approved = { ...d, evidence: "case-0001" };
+  assert.deepEqual(refundDecision(q,approved,true),{confirmed:true,reason:d.reason,revision:q.revision,expectedRefundBani:10700,evidence:approved.evidence,technicalRefund:true,responsibility:"spottr"});
+  const recovery = { ...q, resume:true,customerReturnedBani:10700 };
+  assert.ok(refundDecision(recovery,approved,true));
+  assert.match(refundControls(recovery,false).confirm,/only the remaining fee/);
+  assert.equal(refundDecision({...recovery,customerReturnedBani:10500},approved,true),null);
+  const canceled={...quote,source:"event_cancellation"};
+  assert.equal(refundDecision(canceled,approved,true),null);
+
 });
 
 test("settlement reports only the retained fee against the organizer balance", () => {

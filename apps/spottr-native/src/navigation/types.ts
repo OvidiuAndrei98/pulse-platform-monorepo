@@ -58,7 +58,7 @@ export type RootParamList = {
     fromCamera?:boolean;
   };
   Wardrobe: { staff?: boolean } | undefined;
-  Admin: { section?: string; organizerId?: string } | undefined;
+  Admin: { section?: string; organizerId?: string; id?: string } | undefined;
   QuickScanner: { token?: string } | undefined;
   Checkout: { eventId: string; ticketTypeId?: string; quantities?: Record<string,number>; outing?: {planId?:string;decisionRound:number;recipientIds:string[];extraConfirmed?:boolean}; recipientNames?:string[] };
   CheckoutReturn: { eventId: string; sessionId?: string; nativeOrderId?: string; cancelled?: string };

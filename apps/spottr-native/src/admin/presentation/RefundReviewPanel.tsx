@@ -1,6 +1,7 @@
 "use client";
 
 import { RefundLookup, OrderRefund } from "../../studio/OrderRefund";
+import { refundReviewNotice } from "@packages/app-core/studio/finance";
 import { View } from "react-native";
 
 import { Feedback, Loading } from "../../ui/common";
@@ -23,6 +24,7 @@ export function RefundReviewPanel({
 }: {
   model: Pick<
     AdminOperationsScreenModel,
+    | "language"
     | "busy"
     | "copy"
     | "date"
@@ -69,7 +71,7 @@ export function RefundReviewPanel({
                   {item.eventTitle}
                 </Text>
                 <Badge
-                  text={copy(
+                  text={item.stripeEnvironment==="unknown"?(model.language==="ro"?"Necunoscut":"Unknown"):copy(
                     item.stripeLivemode
                       ? "refundAttention.live"
                       : "refundAttention.test",
@@ -130,6 +132,7 @@ export function RefundReviewPanel({
               <Text style={styles.body}>
                 {copy("refundAttention.tickets")}: {item.ticketCount}
               </Text>
+              <Text style={styles.body}>{copy(refundReviewNotice(item))}</Text>
               <OrderRefund admin id={item.orderId}/>
               <Action
                 title={copy(

@@ -162,7 +162,7 @@ export function StudioFinance(props: Props) {
       <span>{t("studioFlow.docs.order")} {item.orderId.slice(0, 8).toUpperCase()}
         <small>{item.eventTitle} · {documentAmount(item.customerTotalBani, i18n.language)}</small>
       </span>
-      <strong>{t(processing ? "studioFlow.ledger.processing" : "studioFlow.ledger.checkStatus")}</strong>
+      <strong>{t(item.operationStatus === "requested" ? "refundAttention.rescheduled" : processing ? "studioFlow.ledger.processing" : "studioFlow.ledger.checkStatus")}</strong>
       <ChevronRight size={16} aria-hidden />
     </button>;
   };

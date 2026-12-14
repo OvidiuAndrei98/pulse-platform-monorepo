@@ -11,45 +11,71 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stripe/stripe-go/v87"
 	db "pulse-api/db/generated"
+	"pulse-api/internal/organizer"
 )
 
 const expressModel = "express_v1"
-const expressPolicy = "2026-12-13"
+const previousExpressPolicy = "2026-12-13"
+const buyerPolicyVersion = "ticket-only-v1"
 
 var errUnverifiedRefund = errors.New("unverified refund snapshot")
 
-// A nil cost is not a zero cost. Only verified payment processing is eligible.
+// A confirmed technical incident is the only authorization to make the
+// organizer whole. Never derive an amount to credit from a processing cost.
 type adjustment struct {
-	target, delta, shortfall int64
-	state                    string
+	target, delta int64
+	state         string
 }
 
-func feeAdjustment(f, returned int64, cost *int64, responsibility string, accepted bool) adjustment {
-	if f < 0 || returned < 0 || returned > f || !accepted || (cost != nil && *cost < 0) {
+func refundAdjustment(kind string, fee, returned int64, payer string, accepted bool) adjustment {
+	if !accepted || fee < 0 || returned < 0 || returned > fee {
 		return adjustment{state: "review"}
 	}
-	target, loss := f, int64(0)
-	switch responsibility {
-	case "organizer":
-		if cost == nil {
-			return adjustment{state: "pending_cost"}
+	switch kind {
+	case "technical":
+		if payer == "spottr" {
+			a := adjustment{target: fee, delta: fee - returned, state: "settled"}
+			if a.delta > 0 {
+				a.state = "adjusting"
+			}
+			return a
 		}
-		target = max(0, f-*cost)
-		loss = max(0, *cost-f)
-	case "spottr":
-	default:
-		return adjustment{state: "review"}
+	case "standard", "buyer", "rescheduled":
+		if returned == 0 && payer == "organizer" {
+			return adjustment{state: "settled"}
+		}
 	}
-	a := adjustment{target, max(0, target-returned), loss + max(0, returned-target), "settled"}
-	if a.delta > 0 {
-		a.state = "adjusting"
-	} else if a.shortfall > 0 {
-		a.state = "shortfall"
-	}
-	return a
+	return adjustment{state: "review"}
 }
+
 func policyAccepted(o db.Orders) bool {
-	return o.ProcessingModel == expressModel && o.RefundPolicyVersion.String == expressPolicy && o.PolicyOrganizerID.Valid && o.PolicyAcceptedAt.Valid && !o.PolicyAcceptedAt.Time.After(o.CreatedAt.Time)
+	return o.ProcessingModel == expressModel && (o.RefundPolicyVersion.String == organizer.AgreementVersion || o.RefundPolicyVersion.String == previousExpressPolicy) && o.PolicyOrganizerID.Valid && o.PolicyAcceptedAt.Valid && !o.PolicyAcceptedAt.Time.After(o.CreatedAt.Time)
+}
+
+// Never deduct an absorbed fee or recalculate the price from today's commission.
+func ticketOnlyEligible(o db.Orders) bool {
+	return policyAccepted(o) && o.BuyerRefundPolicy.String == buyerPolicyVersion &&
+		o.FeeAbsorbed.Valid && !o.FeeAbsorbed.Bool && o.TotalAmount > 0 &&
+		o.CustomerTicketingFeeBani > 0 && o.CustomerTicketingFeeBani == o.PlatformFeeBani
+}
+
+// A coincidentally equal partial refund in the Stripe dashboard is not proof
+// of fulfillment. Metadata covers a crash between Stripe acceptance and our ID write.
+func buyerReturnConfirmed(op db.OrderRefundOperations, s refundSnapshot) bool {
+	if op.RefundKind != "buyer" || !op.RequestedBani.Valid || op.RequestedBani.Int64 != op.RefundAmountBani ||
+		s.pending != 0 || s.confirmed != op.RefundAmountBani {
+		return false
+	}
+	for _, r := range s.refunds {
+		if r.Status == "succeeded" && r.Amount == op.RefundAmountBani {
+			if op.StripeRefundID.Valid {
+				return r.ID == op.StripeRefundID.String
+			}
+			return r.Metadata["spottr_refund_operation_id"] == op.ID.String() &&
+				r.Metadata["spottr_refund_revision"] == fmt.Sprint(op.DecisionRevision)
+		}
+	}
+	return false
 }
 
 type refundSnapshot struct {
@@ -159,15 +185,64 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 	if int64(o.StripeAmountRefundedBani) > s.confirmed && !s.failed {
 		return errUnverifiedRefund
 	}
-	if o.Status == db.OrderStatusRefunded && s.confirmed != s.charge.Amount {
+	if op.RefundKind == "buyer" && (!ticketOnlyEligible(o) || op.Source != "studio" || !op.ActorID.Valid || op.RefundAmountBani != int64(o.TotalAmount)*100) {
+		return errUnverifiedRefund
+	}
+	if op.RefundKind == "technical" && (!policyAccepted(o) || op.Source != "studio" || !op.ActorID.Valid || op.Responsibility != "spottr") {
+		return errUnverifiedRefund
+	}
+	if op.RefundKind == "rescheduled" {
+		change, e := orderDateChange(ctx, conn, id)
+		if e != nil || !change.requested || !policyAccepted(o) || op.Source != "studio" ||
+			op.ActorID != o.PolicyOrganizerID || op.Responsibility != "organizer" || op.RefundAmountBani != s.charge.Amount {
+			return errUnverifiedRefund
+		}
+	}
+	buyerDone := buyerReturnConfirmed(op, s)
+	full := s.confirmed == s.charge.Amount
+	if op.RefundKind == "buyer" && full && !op.CancellationRequestID.Valid {
+		// A full external refund exceeded the approved ticket value. Only finance
+		// may decide the fee. Preserve the original approval in refund_decisions.
+		changed, e := conn.Exec(ctx, `UPDATE order_refund_operations SET refund_kind='standard',refund_amount_bani=$2,
+			responsibility='review',source='stripe_dashboard',fee_state='review',status='needs_review',updated_at=now()
+			WHERE order_id=$1 AND refund_kind='buyer' AND cancellation_request_id IS NULL`, id, s.charge.Amount)
+		if e != nil {
+			return e
+		}
+		if changed.RowsAffected() != 1 {
+			return errUnverifiedRefund
+		}
+		op, err = q.GetOrderRefundOperation(ctx, id)
+		if err != nil {
+			return err
+		}
+	}
+	// A later cancellation has its own debit for the balance. Never change
+	// the parameters of an ambiguous in-flight request or reuse its Stripe key.
+	if op.RefundKind == "buyer" && op.CancellationRequestID.Valid && (buyerDone || full || !op.RequestedBani.Valid) {
+		err = conn.QueryRow(ctx, `UPDATE order_refund_operations SET refund_kind='standard',refund_amount_bani=$2,source='event_cancellation',
+			requested_bani=NULL,stripe_refund_id=NULL,decision_revision=decision_revision+1,fee_state='waiting_customer',
+			status=CASE WHEN status='processing' THEN status ELSE 'pending' END,attempt_count=CASE WHEN status='processing' THEN attempt_count ELSE 0 END,next_attempt_at=now(),updated_at=now()
+			WHERE order_id=$1 AND refund_kind='buyer' AND cancellation_request_id=$3 RETURNING decision_revision`, id, s.charge.Amount, op.CancellationRequestID).Scan(&op.DecisionRevision)
+		if err != nil {
+			return err
+		}
+		op, err = q.GetOrderRefundOperation(ctx, id)
+		if err != nil {
+			return err
+		}
+		buyerDone = false
+	}
+	topUp := op.CancellationRequestID.Valid && op.RefundKind == "standard" && ticketOnlyEligible(o) &&
+		o.StripeAmountRefundedBani == s.confirmed && s.confirmed == int64(o.TotalAmount)*100 && op.FeeState != "reversed"
+	if o.Status == db.OrderStatusRefunded && !full && !buyerDone && !topUp {
 		// Do not reissue credentials, restore inventory twice or retry the customer.
 		return markReversal(ctx, conn, id, s)
 	}
-	full := s.confirmed == s.charge.Amount
 	authorized := op.Source == "studio" || op.CancellationRequestID.Valid
 	// Only an approved cancellation may top up an external partial refund.
-	remaining := s.charge.Amount - s.confirmed
-	canSubmit := authorized && !full && s.pending == 0 && !op.StripeRefundID.Valid && !s.charge.Disputed && o.Status == db.OrderStatusCompleted && (s.confirmed == 0 || op.CancellationRequestID.Valid) && op.FeeState != "customer_failed"
+	remaining := op.RefundAmountBani - s.confirmed
+	canSubmit := authorized && remaining > 0 && s.pending == 0 && !op.StripeRefundID.Valid && !s.charge.Disputed && (o.Status == db.OrderStatusCompleted || topUp) && (s.confirmed == 0 || op.CancellationRequestID.Valid) && op.FeeState != "customer_failed"
 	if canSubmit && s.failed {
 		// An explicit retry acknowledges prior terminal attempts. A newly failed
 		// attempt after a crash must be recorded before anyone can authorize a retry.
@@ -189,7 +264,7 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 		if !execute {
 			return nil
 		}
-		if op.Status != "processing" || op.RefundAmountBani != s.charge.Amount {
+		if op.Status != "processing" || (op.RefundKind != "buyer" && op.RefundAmountBani != s.charge.Amount) {
 			return errUnverifiedRefund
 		}
 		if op.RequestedBani.Valid && op.RequestedBani.Int64 != remaining {
@@ -209,7 +284,9 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 			}
 		}
 		// Freeze the requested amount before submission. Never re-key on timeout.
-		_, err = conn.Exec(ctx, `UPDATE order_refund_operations SET requested_bani=$2 WHERE order_id=$1`, id, remaining)
+		err = conn.QueryRow(ctx, `UPDATE order_refund_operations SET requested_bani=$2 WHERE order_id=$1
+			AND decision_revision=$3 AND cancellation_request_id IS NOT DISTINCT FROM $4::uuid AND status='processing'
+			RETURNING requested_bani`, id, remaining, op.DecisionRevision, op.CancellationRequestID).Scan(&op.RequestedBani)
 		if err != nil {
 			return err
 		}
@@ -217,6 +294,9 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 		p.SetStripeAccount(o.StripeConnectedAccountID.String)
 		p.SetIdempotencyKey(fmt.Sprintf("spottr-customer-%s-%d", op.ID.String(), op.DecisionRevision))
 		p.AddMetadata("spottr_refund_operation_id", op.ID.String())
+		if op.RefundKind == "buyer" {
+			p.AddMetadata("spottr_refund_revision", fmt.Sprint(op.DecisionRevision))
+		}
 		r, e := h.client.V1Refunds.Create(ctx, p)
 		if e != nil {
 			return e
@@ -224,6 +304,7 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 		if r == nil || r.ID == "" || stripeChargeID(r.Charge) != s.charge.ID || r.Amount != remaining {
 			return errUnverifiedRefund
 		}
+		op.StripeRefundID = pgtype.Text{String: r.ID, Valid: true}
 		_, err = conn.Exec(ctx, `UPDATE order_refund_operations SET stripe_refund_id=$2,status='stripe_pending',updated_at=now() WHERE order_id=$1`, id, r.ID)
 		if err != nil {
 			return err
@@ -242,6 +323,7 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 			return errUnverifiedRefund
 		}
 		full = s.confirmed == s.charge.Amount
+		buyerDone = buyerReturnConfirmed(op, s)
 	}
 	if len(s.refunds) == 0 {
 		return errUnverifiedRefund
@@ -249,7 +331,11 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 	if err = recordCustomer(ctx, conn, o, op, s); err != nil {
 		return err
 	}
-	if !full {
+	if !full && !buyerDone {
+		return nil
+	}
+	if buyerDone && op.CancellationRequestID.Valid {
+		// The next reconciliation advances to the cancellation debit.
 		return nil
 	}
 	if o.AutomaticInvoiceRefundEnabled && h.invoicing != nil {
@@ -288,7 +374,9 @@ func recordCustomer(ctx context.Context, c *pgxpool.Conn, o db.Orders, op db.Ord
 		return err
 	}
 	full := s.confirmed == s.charge.Amount
-	if full && (locked.Status == db.OrderStatusCompleted || locked.Status == db.OrderStatusPending) {
+	buyerDone := buyerReturnConfirmed(op, s)
+	complete := full || buyerDone
+	if complete && (locked.Status == db.OrderStatusCompleted || locked.Status == db.OrderStatusPending) {
 		if err = releaseRefundInventory(ctx, q, locked); err != nil {
 			return err
 		}
@@ -297,6 +385,13 @@ func recordCustomer(ctx context.Context, c *pgxpool.Conn, o db.Orders, op db.Ord
 	switch {
 	case full:
 		status, attention, job, feeState = "succeeded", true, "pending", "waiting_cost"
+	case buyerDone:
+		job, feeState = "pending", "waiting_cost"
+		if _, err = tx.Exec(ctx, `UPDATE billing_invoices SET status='needs_review',error_message='Rambursare parțială. Verifică manual factura pentru suma rămasă.',updated_at=now()
+			WHERE order_id=$1 AND status IN ('pending','failed')
+			  AND NOT EXISTS (SELECT FROM orders o WHERE o.id=$1 AND o.stripe_livemode IS TRUE AND o.automatic_invoice_refund_enabled)`, o.ID); err != nil {
+			return err
+		}
 	case s.pending > 0:
 		status, job, feeState = "pending", "stripe_pending", "waiting_customer"
 	case s.confirmed == 0 && s.failed:
@@ -306,25 +401,29 @@ func recordCustomer(ctx context.Context, c *pgxpool.Conn, o db.Orders, op db.Ord
 	if err = recordObservations(ctx, tx, o.ID, s); err != nil {
 		return err
 	}
-	if full && locked.Status == db.OrderStatusRefunded && int64(locked.StripeAmountRefundedBani) == s.confirmed && locked.StripeRefundStatus == "succeeded" {
+	if complete && locked.Status == db.OrderStatusRefunded && int64(locked.StripeAmountRefundedBani) == s.confirmed && locked.StripeRefundStatus == status {
 		return tx.Commit(ctx)
 	}
 	if full && op.Status == "processing" {
 		job = "processing"
 	}
-	if !full && s.pending == 0 && op.CancellationRequestID.Valid && s.confirmed > 0 && op.StripeRefundID.Valid {
+	if !complete && s.pending == 0 && op.CancellationRequestID.Valid && s.confirmed > 0 && op.StripeRefundID.Valid {
 		feeState = "customer_failed"
 	}
 	_, err = tx.Exec(ctx, `UPDATE orders SET status=CASE WHEN $2 THEN 'refunded'::order_status ELSE status END,
  stripe_charge_id=$3,stripe_amount_refunded_bani=$4,stripe_refund_status=$5::varchar,stripe_refund_needs_attention=$6,
- stripe_refund_updated_at=CASE WHEN stripe_refund_status<>$5::varchar OR stripe_amount_refunded_bani<>$4 THEN now() ELSE stripe_refund_updated_at END,refund_origin=$7,platform_fee_status=CASE WHEN $2 THEN 'refund_pending' WHEN $6 THEN 'needs_review' ELSE 'earned' END WHERE id=$1`, o.ID, full, s.charge.ID, s.confirmed, status, attention, op.Source)
+ stripe_refund_updated_at=CASE WHEN stripe_refund_status<>$5::varchar OR stripe_amount_refunded_bani<>$4 THEN now() ELSE stripe_refund_updated_at END,refund_origin=$7,platform_fee_status=CASE WHEN $2 THEN 'refund_pending' WHEN $6 THEN 'needs_review' ELSE 'earned' END WHERE id=$1`, o.ID, complete, s.charge.ID, s.confirmed, status, attention, op.Source)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE order_refund_operations SET status=CASE WHEN $2::varchar='pending' AND status='processing' THEN status ELSE $2::varchar END,fee_state=$3,updated_at=now(),
- attempt_count=CASE WHEN $2::varchar='stripe_pending' OR $3='customer_failed' THEN 0 ELSE attempt_count END WHERE order_id=$1`, o.ID, job, feeState)
+	updated, err := tx.Exec(ctx, `UPDATE order_refund_operations SET status=CASE WHEN $2::varchar='pending' AND status='processing' THEN status ELSE $2::varchar END,fee_state=$3,updated_at=now(),
+ attempt_count=CASE WHEN $2::varchar='stripe_pending' OR $3='customer_failed' THEN 0 ELSE attempt_count END
+ WHERE order_id=$1 AND decision_revision=$4 AND cancellation_request_id IS NOT DISTINCT FROM $5::uuid`, o.ID, job, feeState, op.DecisionRevision, op.CancellationRequestID)
 	if err != nil {
 		return err
+	}
+	if updated.RowsAffected() != 1 {
+		return errUnverifiedRefund
 	}
 	if job == "needs_review" && op.CancellationRequestID.Valid {
 		if _, err = tx.Exec(ctx, `UPDATE event_cancellation_requests SET status='failed' WHERE id=$1 AND status='refunding'`, op.CancellationRequestID); err != nil {
@@ -359,13 +458,17 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 	if err != nil {
 		return err
 	}
-	var cost *int64
-	if op.ProcessingCostBani.Valid && op.CostEvidence.Valid {
-		cost = &op.ProcessingCostBani.Int64
+	// A historical, already-settled adjustment must not be re-executed or
+	// reclassified on a duplicate webhook. New external credits need review.
+	if op.Status == "succeeded" && op.FeeState == "settled" && op.ApplicationFeeRefundedBani == f.AmountRefunded && f.AmountRefunded > 0 {
+		return nil
 	}
-	a := feeAdjustment(f.Amount, f.AmountRefunded, cost, op.Responsibility, policyAccepted(o))
+	a := refundAdjustment(op.RefundKind, f.Amount, f.AmountRefunded, op.Responsibility, policyAccepted(o))
+	if op.RefundKind == "buyer" && ch.AmountRefunded == ch.Amount {
+		a = adjustment{state: "review"}
+	}
 	var refundID string
-	if execute && op.Status == "processing" && a.delta > 0 {
+	if execute && op.Status == "processing" && op.RefundKind == "technical" && a.delta > 0 {
 		p := &stripe.FeeRefundCreateParams{ID: stripe.String(f.ID), Amount: stripe.Int64(a.delta)}
 		p.SetIdempotencyKey(fmt.Sprintf("spottr-adjust-%s-%d-%d", op.ID.String(), f.AmountRefunded, a.target))
 		p.AddMetadata("spottr_refund_operation_id", op.ID.String())
@@ -382,11 +485,11 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 		if err != nil {
 			return err
 		}
-		a = feeAdjustment(f.Amount, f.AmountRefunded, cost, op.Responsibility, policyAccepted(o))
+		a = refundAdjustment(op.RefundKind, f.Amount, f.AmountRefunded, op.Responsibility, policyAccepted(o))
 	}
 	state, feeStatus := "pending", "refund_pending"
 	var target *int64
-	if a.state != "pending_cost" && a.state != "review" {
+	if a.state != "review" {
 		target = &a.target
 	}
 	switch a.state {
@@ -395,7 +498,7 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 		if f.AmountRefunded == f.Amount {
 			feeStatus = "refunded"
 		}
-	case "review", "shortfall":
+	case "review":
 		state, feeStatus = "needs_review", "needs_review"
 	default:
 		if op.AttemptCount >= 10 {
@@ -415,11 +518,15 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE order_refund_operations SET status=$2,fee_state=$3,fee_target_bani=$4,shortfall_bani=$5,
+	updated, err := tx.Exec(ctx, `UPDATE order_refund_operations SET status=$2,fee_state=$3,fee_target_bani=$4,shortfall_bani=$5,
  application_fee_refunded_bani=$6,stripe_application_fee_id=NULLIF($7,''),stripe_fee_refund_id=COALESCE(NULLIF($8,''),stripe_fee_refund_id),
- next_attempt_at=CASE WHEN $3='pending_cost' THEN now()+interval '6 hours' ELSE now()+interval '30 seconds' END,updated_at=now() WHERE order_id=$1`, o.ID, state, a.state, target, a.shortfall, f.AmountRefunded, f.ID, refundID)
+ next_attempt_at=now()+interval '30 seconds',updated_at=now()
+ WHERE order_id=$1 AND cancellation_request_id IS NOT DISTINCT FROM $9::uuid AND decision_revision=$10`, o.ID, state, a.state, target, int64(0), f.AmountRefunded, f.ID, refundID, op.CancellationRequestID, op.DecisionRevision)
 	if err != nil {
 		return err
+	}
+	if updated.RowsAffected() != 1 {
+		return errUnverifiedRefund
 	}
 	_, err = tx.Exec(ctx, `UPDATE orders SET platform_fee_status=$2,platform_fee_refunded_bani=$3,stripe_refund_needs_attention=$4 WHERE id=$1`, o.ID, feeStatus, f.AmountRefunded, state != "succeeded")
 	if err != nil {

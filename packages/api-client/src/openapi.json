@@ -6,6 +6,39 @@
   },
   "tags": [],
   "paths": {
+    "/admin/access": {
+      "post": {
+        "operationId": "AdminOperations_adminAccess",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccess"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/commissions": {
       "get": {
         "operationId": "AdminOperations_getCommissions",
@@ -114,7 +147,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReviewEventCancellationPayload"
+                "$ref": "#/components/schemas/ApproveEventCancellationPayload"
               }
             }
           }
@@ -183,6 +216,34 @@
                     "status"
                   ]
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/inspect": {
+      "post": {
+        "operationId": "AdminOperations_adminInspect",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDataset"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminFilter"
               }
             }
           }
@@ -464,6 +525,34 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CostDecision"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/transition": {
+      "post": {
+        "operationId": "AdminOperations_adminTransition",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDataset"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTransition"
               }
             }
           }
@@ -6539,6 +6628,65 @@
         }
       }
     },
+    "/users/me/orders/{id}/reschedule-refund": {
+      "post": {
+        "operationId": "UserOperations_requestRescheduleRefund",
+        "description": "Notify the organizer only. No payment or ticket changes until Studio approval.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requested": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "requested"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmed": {
+                    "type": "boolean"
+                  },
+                  "startTime": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "confirmed",
+                  "startTime"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/users/me/saved-events": {
       "get": {
         "operationId": "UserOperations_getSavedEvents",
@@ -7608,6 +7756,229 @@
           }
         }
       },
+      "AdminAccess": {
+        "type": "object",
+        "required": [
+          "environment",
+          "state",
+          "role",
+          "permissions"
+        ],
+        "properties": {
+          "environment": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "string"
+          },
+          "sensitiveUntil": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AdminDataset": {
+        "type": "object",
+        "required": [
+          "checkedAt",
+          "rows"
+        ],
+        "properties": {
+          "checkedAt": {
+            "type": "string"
+          },
+          "heartbeat": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEntry"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "csv": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "organizer": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminFact"
+            }
+          },
+          "destination": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminFact": {
+        "type": "object",
+        "required": [
+          "key",
+          "value"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminFilter": {
+        "type": "object",
+        "required": [
+          "view"
+        ],
+        "properties": {
+          "view": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "term": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "organizer": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AdminTransition": {
+        "type": "object",
+        "required": [
+          "action",
+          "id",
+          "revision"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ApiError": {
         "type": "object",
         "required": [
@@ -7616,6 +7987,23 @@
         "properties": {
           "message": {
             "type": "string"
+          }
+        }
+      },
+      "ApproveEventCancellationPayload": {
+        "type": "object",
+        "required": [
+          "feePolicy"
+        ],
+        "properties": {
+          "adminNote": {
+            "type": "string"
+          },
+          "feePolicy": {
+            "type": "string",
+            "enum": [
+              "retain"
+            ]
           }
         }
       },
@@ -8104,20 +8492,22 @@
       "CostDecision": {
         "type": "object",
         "required": [
+          "technicalRefund",
           "responsibility",
           "evidence"
         ],
         "properties": {
+          "technicalRefund": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
           "responsibility": {
             "type": "string",
             "enum": [
-              "organizer",
               "spottr"
             ]
-          },
-          "costBani": {
-            "type": "integer",
-            "format": "int64"
           },
           "evidence": {
             "type": "string"
@@ -8137,6 +8527,12 @@
           "billingDetails"
         ],
         "properties": {
+          "buyerRefundPolicy": {
+            "type": "string",
+            "enum": [
+              "ticket-only-v1"
+            ]
+          },
           "outing": {
             "$ref": "#/components/schemas/OutingPurchase"
           },
@@ -12212,12 +12608,14 @@
             "enum": [
               "event_cancellation",
               "stripe_dashboard",
-              "studio"
+              "studio",
+              "rescheduled"
             ]
           },
           "operationStatus": {
             "type": "string",
             "enum": [
+              "requested",
               "pending",
               "processing",
               "stripe_pending",
@@ -12235,6 +12633,9 @@
           },
           "stripeLivemode": {
             "type": "boolean"
+          },
+          "stripeEnvironment": {
+            "type": "string"
           },
           "purchasedAt": {
             "type": "string",
@@ -12254,6 +12655,10 @@
           "confirmed"
         ],
         "properties": {
+          "expectedRefundBani": {
+            "type": "integer",
+            "format": "int64"
+          },
           "revision": {
             "type": "string"
           },
@@ -12285,6 +12690,27 @@
           "history"
         ],
         "properties": {
+          "refundKind": {
+            "type": "string",
+            "enum": [
+              "buyer",
+              "technical",
+              "standard",
+              "rescheduled"
+            ]
+          },
+          "originalStartTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currentStartTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refundBani": {
+            "type": "integer",
+            "format": "int64"
+          },
           "paymentReference": {
             "type": "string"
           },
@@ -12424,13 +12850,6 @@
       "ReviewEventCancellationPayload": {
         "type": "object",
         "properties": {
-          "feePolicy": {
-            "type": "string",
-            "enum": [
-              "retain",
-              "refund"
-            ]
-          },
           "adminNote": {
             "type": "string"
           }
@@ -14033,6 +14452,14 @@
           "invoiceRequested"
         ],
         "properties": {
+          "rescheduleRefund": {
+            "type": "string",
+            "enum": [
+              "available",
+              "requested"
+            ],
+            "description": "Only the original buyer can ask the organizer to approve a refund after a date change."
+          },
           "ticketRecipients": {
             "type": "array",
             "items": {

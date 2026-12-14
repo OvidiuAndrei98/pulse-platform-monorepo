@@ -17,6 +17,7 @@ export function CheckoutSummaryStep({model, prices}: {model: Pick<CheckoutConten
  if(!totals)return null;
  return (<Step number={3} active={step === 2} completed={false} title={copy('checkout.orderSummary')} hint={copy('checkout.summaryStepHint')}>
           {totals?.tickets.map(ticket => <Price key={ticket.id} label={`${quantities[ticket.id]} × ${ticket.name}`} value={formatRon(quantities[ticket.id]! * ticket.priceRon)} />)}{prices}
+          <Text style={s.hint}>{copy('checkout.refundPolicy')}</Text>
           <View style={s.prices}><Text style={s.hint}>{email}</Text><Text style={s.label}>{details.name}</Text>{details.type === 'company' && <Text style={s.hint}>{details.taxId} {details.registrationNumber}</Text>}<Text style={s.hint}>{[details.address, details.city, details.sector || details.county, details.country].filter(Boolean).join(', ')}</Text><Text style={s.hint}>{copy('checkout.stripePayment')}</Text></View>
         </Step>);
 }

@@ -120,7 +120,7 @@
 .refunds { margin-top: 58px; }
 .refunds > p { margin-top: 57px; }
 .sales h2, .refunds h2 { margin-block: 0 28px; }
-.page .refundRow {
+.refundRow {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -153,7 +153,7 @@
   .page { padding-top: 24px; }
   .page > h2 { margin-block: 18px 12px; }
   .money { min-height: 228px; gap: 3px; }
-  .page .refundRow { min-height: 88px; }
+  .refundRow { min-height: 88px; }
   .sales img { height: 84px; }
   .metrics { min-height: 104px; }
 }

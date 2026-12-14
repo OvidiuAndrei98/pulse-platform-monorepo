@@ -39,19 +39,23 @@ SELECT orders.id AS order_id,
        orders.platform_fee_bani::BIGINT AS platform_fee_bani,
        orders.platform_fee_status,
        orders.stripe_refund_status,
-       COALESCE(orders.refund_origin, 'stripe_dashboard')::TEXT AS refund_origin,
-       COALESCE(operation.status, 'needs_review')::TEXT AS operation_status,
+       CASE WHEN reschedule.requested_at IS NOT NULL THEN 'rescheduled'
+            ELSE COALESCE(orders.refund_origin, 'stripe_dashboard') END::TEXT AS refund_origin,
+       CASE WHEN reschedule.requested_at IS NOT NULL THEN 'requested'
+            ELSE COALESCE(operation.status, 'needs_review') END::TEXT AS operation_status,
        operation.error_message,
        COALESCE((SELECT SUM(items.quantity)::BIGINT FROM order_items items WHERE items.order_id = orders.id), 0)::BIGINT AS ticket_count,
        COALESCE(orders.stripe_livemode, FALSE)::BOOLEAN AS stripe_livemode,
+       (CASE WHEN orders.stripe_livemode THEN 'live' WHEN NOT orders.stripe_livemode THEN 'test' ELSE 'unknown' END)::text AS stripe_environment,
        orders.created_at AS purchased_at,
-       COALESCE(orders.stripe_refund_updated_at, operation.updated_at, orders.created_at) AS updated_at
+       COALESCE(reschedule.requested_at, orders.stripe_refund_updated_at, operation.updated_at, orders.created_at) AS updated_at
 FROM orders
 JOIN events event ON event.id = orders.event_id
 LEFT JOIN order_refund_operations operation ON operation.order_id = orders.id
+LEFT JOIN available_reschedule_refunds reschedule ON reschedule.order_id = orders.id
 WHERE event.organizer_id = sqlc.arg(organizer_id)
-  AND orders.stripe_refund_needs_attention IS TRUE
-ORDER BY COALESCE(orders.stripe_refund_updated_at, operation.updated_at, orders.created_at) DESC;
+  AND (orders.stripe_refund_needs_attention IS TRUE OR reschedule.requested_at IS NOT NULL)
+ORDER BY COALESCE(reschedule.requested_at, orders.stripe_refund_updated_at, operation.updated_at, orders.created_at) DESC;
 
 -- name: ListAdminRefundsRequiringAttention :many
 SELECT orders.id AS order_id,
@@ -72,6 +76,7 @@ SELECT orders.id AS order_id,
        operation.error_message,
        COALESCE((SELECT SUM(items.quantity)::BIGINT FROM order_items items WHERE items.order_id = orders.id), 0)::BIGINT AS ticket_count,
        COALESCE(orders.stripe_livemode, FALSE)::BOOLEAN AS stripe_livemode,
+       (CASE WHEN orders.stripe_livemode THEN 'live' WHEN NOT orders.stripe_livemode THEN 'test' ELSE 'unknown' END)::text AS stripe_environment,
        orders.created_at AS purchased_at,
        COALESCE(orders.stripe_refund_updated_at, operation.updated_at, orders.created_at) AS updated_at
 FROM orders
@@ -127,7 +132,8 @@ WITH reviewed AS (
         updated_at = CURRENT_TIMESTAMP
     WHERE event_cancellation_requests.id = sqlc.arg(id) AND event_cancellation_requests.status = 'pending'
       AND NOT EXISTS (SELECT 1 FROM orders other WHERE other.event_id=event_cancellation_requests.event_id
-        AND other.status='completed' AND other.total_amount>0 AND other.stripe_livemode IS DISTINCT FROM sqlc.arg(is_live)::boolean
+        AND (other.status='completed' OR (other.status='refunded' AND other.buyer_refund_policy IS NOT NULL AND other.stripe_amount_refunded_bani < other.total_amount::bigint*100 + other.customer_ticketing_fee_bani))
+        AND other.total_amount>0 AND other.stripe_livemode IS DISTINCT FROM sqlc.arg(is_live)::boolean
         )
     RETURNING *
 ), fees_held AS (
@@ -165,14 +171,21 @@ WITH reviewed AS (
       AND (orders.stripe_livemode=sqlc.arg(is_live)::boolean AND (orders.stripe_livemode OR orders.processing_model='express_v1'))
     ON CONFLICT (order_id) DO UPDATE SET
         cancellation_request_id = EXCLUDED.cancellation_request_id,
+        responsibility = CASE WHEN EXCLUDED.fee_policy='actual' AND order_refund_operations.refund_kind <> 'technical'
+            AND (order_refund_operations.status <> 'succeeded' OR order_refund_operations.refund_kind='buyer')
+            THEN 'organizer' ELSE order_refund_operations.responsibility END,
         source = CASE WHEN EXCLUDED.fee_policy='actual' THEN order_refund_operations.source ELSE EXCLUDED.source END,
         fee_policy = EXCLUDED.fee_policy,
-        attempt_count=CASE WHEN order_refund_operations.status='needs_review' THEN 0 ELSE order_refund_operations.attempt_count END,
+        attempt_count=CASE WHEN order_refund_operations.status='needs_review'
+                             OR (order_refund_operations.refund_kind='buyer' AND order_refund_operations.status<>'processing')
+                           THEN 0 ELSE order_refund_operations.attempt_count END,
         decision_revision=order_refund_operations.decision_revision+CASE WHEN order_refund_operations.fee_state='customer_failed' THEN 1 ELSE 0 END,
         requested_bani=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN NULL ELSE order_refund_operations.requested_bani END,
         stripe_refund_id=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN NULL ELSE order_refund_operations.stripe_refund_id END,
         fee_state=CASE WHEN order_refund_operations.fee_state='customer_failed' THEN 'waiting_customer' ELSE order_refund_operations.fee_state END,
-        status = CASE WHEN EXCLUDED.fee_policy='actual' AND order_refund_operations.status IN ('processing','stripe_pending') THEN order_refund_operations.status WHEN order_refund_operations.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
+        status = CASE WHEN EXCLUDED.fee_policy='actual' AND order_refund_operations.status IN ('processing','stripe_pending') THEN order_refund_operations.status
+                      WHEN order_refund_operations.refund_kind='buyer' THEN 'pending'
+                      WHEN order_refund_operations.status = 'succeeded' THEN 'succeeded' ELSE 'pending' END,
         next_attempt_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
     RETURNING order_id

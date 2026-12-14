@@ -8,7 +8,7 @@ import {
 } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
-import { desktopLedger, ledgerSection, ledgerSections, studioRevenue, validOrderId, type LedgerSection } from "@packages/app-core/studio/finance";
+import { desktopLedger, ledgerSection, ledgerSections, refundNotice, refundReviewNotice, studioRevenue, validOrderId, type LedgerSection } from "@packages/app-core/studio/finance";
 import { invoiceCollections, documentAmount, filterFinance, financeFilters, reviewState, type Collection } from "@packages/app-core/studio/documents";
 import { studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { accountApi, useAuth } from "../auth/AuthProvider";
@@ -158,10 +158,10 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
   };
   const check = (item: Refund) => {
     setMessage("");
-    void action.run(() => accountApi<{ requiresAttention: boolean }>(
+    void action.run(() => accountApi<components["schemas"]["RefundReconciliationResponse"]>(
       "/dashboard/finance/refunds-attention/" + encodeURIComponent(item.orderId) + "/reconcile", { method: "POST" }),
     undefined, result => {
-      setMessage(copy(result.requiresAttention ? "refundAttention.stillPartial" : "refundAttention.fullyRefunded"));
+      setMessage(copy(refundNotice(result)));
       void refunds.refetch(); void sales.refetch();
     });
   };
@@ -239,17 +239,18 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
                 <Text style={s.name}>{t("docs.order")} {item.orderId.slice(0, 8).toUpperCase()}</Text>
                 <Text style={s.muted}>{item.eventTitle}   ·   {money(item.customerTotalBani)}</Text>
               </View>
-              <Text style={[s.label, { color: "#FFC384", maxWidth: "35%" }]}>{t(processing ? "ledger.processing" : "ledger.checkStatus")}</Text>
+              <Text style={[s.label, { color: "#FFC384", maxWidth: "35%" }]}>{item.operationStatus === "requested" ? copy("refundAttention.rescheduled") : t(processing ? "ledger.processing" : "ledger.checkStatus")}</Text>
               <ChevronRight size={16} color={c.muted} />
             </View>
           </Pressable>
           {selected && <View style={[s.box, { padding: 16, gap: 12 }]}>
+            <Text style={s.muted}>{copy(refundReviewNotice(item))}</Text>
             <OrderRefund id={item.orderId} />
             <Text style={s.name}>{item.orderId}</Text>
-            <Text style={s.muted}>{copy("refundAttention.status." + item.stripeRefundStatus)} · {copy("refundAttention.updatedAt", { date: date(item.updatedAt) })}</Text>
+            <Text style={s.muted}>{copy(item.operationStatus === "requested" ? "refundAttention.rescheduled" : "refundAttention.status." + item.stripeRefundStatus)} · {copy("refundAttention.updatedAt", { date: date(item.updatedAt) })}</Text>
             <Text style={s.label}>{copy("refundAttention.refunded")} · {money(item.refundedAmountBani)}</Text>
             <Text style={s.label}>{copy("refundAttention.remaining")} · {money(item.remainingAmountBani)}</Text>
-            {button("flow-check-refund", copy("refundAttention.checkStripe"), RefreshCw, () => check(item))}
+            {item.operationStatus !== "requested" && button("flow-check-refund", copy("refundAttention.checkStripe"), RefreshCw, () => check(item))}
           </View>}
         </View>;
       })}

@@ -12,6 +12,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { RefundAttentionItem } from "@/core/DataProvider";
 import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
+import { refundReviewNotice } from "@packages/app-core/studio/finance";
 import { financialTitle } from "./FinancialUi";
 import { useState } from "react";
 
@@ -63,11 +64,7 @@ export function RefundAttentionList({
               {t("refundAttention.title")}
             </h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              {t(
-                admin
-                  ? "refundAttention.adminSubtitle"
-                  : "refundAttention.organizerSubtitle",
-              )}
+              {t("refundAttention.adminSubtitle")}
             </p>
           </div>
         </div>
@@ -121,7 +118,7 @@ export function RefundAttentionList({
                       </span>
                       <span className="mt-1 block text-muted-foreground">
                         {item.eventTitle} · {formatDateTime(item.purchasedAt)} ·{" "}
-                        {t("refundAttention.status." + item.stripeRefundStatus)}
+                        {t(item.operationStatus === "requested" ? "refundAttention.rescheduled" : "refundAttention.status." + item.stripeRefundStatus)}
                       </span>
                     </span>
                     <span className="shrink-0 font-semibold">
@@ -131,11 +128,9 @@ export function RefundAttentionList({
                 ))}
                 {(admin || expanded === item.orderId) && (
                   <div className={admin ? "" : "pb-4"}>
-                    {!admin && (
-                      <p className="mb-4 text-sm text-muted-foreground">
-                        {t("refundAttention.organizerSubtitle")}
-                      </p>
-                    )}
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      {t(refundReviewNotice(item))}
+                    </p>
                     <div className="flex min-w-0 items-start justify-between gap-3">
                       <div className="min-w-0">
                         <h3 className="truncate text-sm font-semibold text-foreground">
@@ -155,7 +150,7 @@ export function RefundAttentionList({
                               : "border-sky-300/20 bg-sky-300/[0.08] text-sky-200"
                           }`}
                         >
-                          {t(
+                          {item.stripeEnvironment==="unknown"?(i18n.language==="ro"?"Necunoscut":"Unknown"):t(
                             item.stripeLivemode
                               ? "refundAttention.live"
                               : "refundAttention.test",
@@ -163,7 +158,7 @@ export function RefundAttentionList({
                         </span>
                         <span className="rounded-full border border-amber-300/20 bg-amber-300/[0.08] px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-100">
                           {t(
-                            `refundAttention.status.${item.stripeRefundStatus}`,
+                            item.operationStatus === "requested" ? "refundAttention.rescheduled" : `refundAttention.status.${item.stripeRefundStatus}`,
                           )}
                         </span>
                       </div>
@@ -224,7 +219,7 @@ export function RefundAttentionList({
                           {item.ticketCount}
                         </span>
                       </p>
-                      <button
+                      {item.operationStatus !== "requested" && <button
                         type="button"
                         onClick={() => onReconcile(item.orderId)}
                         disabled={Boolean(reconcilingOrderId)}
@@ -240,7 +235,7 @@ export function RefundAttentionList({
                             ? "refundAttention.checking"
                             : "refundAttention.checkStripe",
                         )}
-                      </button>
+                      </button>}
                     </div>
 
                     {item.errorMessage && (

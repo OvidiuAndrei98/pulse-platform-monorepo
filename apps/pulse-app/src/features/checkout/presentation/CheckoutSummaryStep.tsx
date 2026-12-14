@@ -30,6 +30,7 @@ export function CheckoutSummaryStep({model, prices}: {model: Pick<TicketCheckout
               ))}
             </div>
             {prices}
+            <p className="mt-3 text-sm leading-5 text-white/75">{t("checkout.refundPolicy")}</p>
             <div className="mt-5 space-y-1 border-t border-white/10 pt-4 text-xs leading-5 text-white/55">
               <p className="break-all">{guestEmail}</p>
               <p className="font-semibold text-white/80">

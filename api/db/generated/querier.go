@@ -25,6 +25,7 @@ type Querier interface {
 	BackfillBillingInvoiceRefunds(ctx context.Context) (int64, error)
 	BackfillBillingInvoices(ctx context.Context) (int64, error)
 	BeginConnectCreation(ctx context.Context, arg BeginConnectCreationParams) (pgtype.UUID, error)
+	BeginPartialInvoiceCredit(ctx context.Context, arg BeginPartialInvoiceCreditParams) (int64, error)
 	BeginPromotionInvoiceDispatch(ctx context.Context, arg BeginPromotionInvoiceDispatchParams) (int64, error)
 	BindPendingOrderStripePayment(ctx context.Context, arg BindPendingOrderStripePaymentParams) (Orders, error)
 	// Older checkouts have no recorded provider deadline or replayable request.
@@ -113,7 +114,7 @@ type Querier interface {
 	GetAvailablePromoCode(ctx context.Context, arg GetAvailablePromoCodeParams) (GetAvailablePromoCodeRow, error)
 	GetAvailablePromoCodeForUpdate(ctx context.Context, arg GetAvailablePromoCodeForUpdateParams) (GetAvailablePromoCodeForUpdateRow, error)
 	GetBillingInvoiceIssueData(ctx context.Context, id pgtype.UUID) (GetBillingInvoiceIssueDataRow, error)
-	GetBillingInvoiceRefundIssueData(ctx context.Context, id pgtype.UUID) (GetBillingInvoiceRefundIssueDataRow, error)
+	GetBillingInvoiceRefundIssueData(ctx context.Context, arg GetBillingInvoiceRefundIssueDataParams) (GetBillingInvoiceRefundIssueDataRow, error)
 	GetCheckoutOrganizerProfile(ctx context.Context, userID pgtype.UUID) (OrganizerProfiles, error)
 	GetCommentsForEvent(ctx context.Context, arg GetCommentsForEventParams) ([]GetCommentsForEventRow, error)
 	GetEffectiveCommission(ctx context.Context, organizerID pgtype.UUID) (GetEffectiveCommissionRow, error)
@@ -186,7 +187,9 @@ type Querier interface {
 	// Home composes its short lists after checking live/future, exclusions and
 	// distance. Only Discover uses a random feed sample at this stage.
 	ListActivePromotionCampaignEvents(ctx context.Context, arg ListActivePromotionCampaignEventsParams) ([]ListActivePromotionCampaignEventsRow, error)
+	ListAdminAudit(ctx context.Context, skipRows int32) ([]ListAdminAuditRow, error)
 	ListAdminEventCancellationRequests(ctx context.Context, isLive bool) ([]ListAdminEventCancellationRequestsRow, error)
+	ListAdminMembers(ctx context.Context, skipRows int32) ([]ListAdminMembersRow, error)
 	ListAdminPromotionInvoiceAttention(ctx context.Context) ([]ListAdminPromotionInvoiceAttentionRow, error)
 	ListAdminRefundsRequiringAttention(ctx context.Context) ([]ListAdminRefundsRequiringAttentionRow, error)
 	ListBillingInvoiceItems(ctx context.Context, orderID pgtype.UUID) ([]ListBillingInvoiceItemsRow, error)
@@ -265,6 +268,7 @@ type Querier interface {
 	PromotionRefundStateExists(ctx context.Context, paymentIntentID string) (bool, error)
 	PublishDueEvents(ctx context.Context) ([]pgtype.UUID, error)
 	ReconcileLegacyEventBannerReferences(ctx context.Context) error
+	ReconcilePartialInvoiceCredits(ctx context.Context) (int64, error)
 	RecordEventBannerAssetDeletionFailure(ctx context.Context, arg RecordEventBannerAssetDeletionFailureParams) (int64, error)
 	RecordPromotionClick(ctx context.Context, arg RecordPromotionClickParams) error
 	RecordPromotionImpression(ctx context.Context, arg RecordPromotionImpressionParams) error
@@ -284,6 +288,7 @@ type Querier interface {
 	RetryBillingInvoiceRefund(ctx context.Context, arg RetryBillingInvoiceRefundParams) (BillingInvoiceRefunds, error)
 	RetryEventCancellationRefunds(ctx context.Context, id pgtype.UUID) (int64, error)
 	ReviewOrganizerVerification(ctx context.Context, arg ReviewOrganizerVerificationParams) (OrganizerProfiles, error)
+	RevokeAdminAccess(ctx context.Context, userID pgtype.UUID) error
 	RevokeInvitationTicket(ctx context.Context, arg RevokeInvitationTicketParams) (int64, error)
 	RevokeScannerAccess(ctx context.Context, arg RevokeScannerAccessParams) error
 	SaveEvent(ctx context.Context, arg SaveEventParams) error

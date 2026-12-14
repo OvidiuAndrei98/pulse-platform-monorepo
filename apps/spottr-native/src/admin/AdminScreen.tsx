@@ -24,9 +24,10 @@ import { CommissionsPanel } from "./CommissionsPanel";
 import { ClientErrorsPanel } from "./ClientErrorsPanel";
 import { colors } from "../ui/theme";
 
-import { AdminShell, AdminOverview } from "./AdminShell";
+import { AdminShell } from "./AdminShell";
 import { OrganizerDirectory } from "./OrganizerDirectory";
 import { adminSection, adminLabel } from "@packages/app-core/admin/navigation";
+import {impact} from "@packages/app-core/admin/console";
 import { queryClient } from "../data/queries";
 
 export function AdminScreen() {
@@ -59,10 +60,8 @@ export function AdminScreen() {
       </SafeAreaView>
     );
   return (
-    <AdminShell section={section}>
-      {section === "overview" ? (
-        <AdminOverview />
-      ) : section === "organizers" ? (
+    <AdminShell key={user.id} section={section}>
+      {section === "organizers" ? (
         <OrganizerDirectory
           key={user.id + ":" + (organizerId ?? "directory")}
           organizerId={organizerId}
@@ -226,12 +225,12 @@ function AdminOperationsScreen(
           if (!busy) setTarget(undefined);
         }}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop,viewport.width<600&&{padding:0,paddingTop:insets.top,paddingBottom:insets.bottom}]}>
           <View
             accessibilityViewIsModal
             style={[
               styles.modal,
-              { maxHeight: viewport.height - insets.top - insets.bottom - 40 },
+              viewport.width<600 ? {flex:1,borderRadius:0,width:"100%"} : { maxHeight: viewport.height - insets.top - insets.bottom - 40 },
             ]}
           >
             <ScrollView
@@ -263,6 +262,7 @@ function AdminOperationsScreen(
                       ? copy("adminCancellations.confirmHint." + target.action)
                       : ""}
               </Text>
+              {target?.kind==="cancellation"&&<Text style={styles.body}>{impact(target.request,language==="ro")}</Text>}
               {target?.kind === "cancellation" && target.action !== "retry" ? (
                 <TextInput
                   accessibilityLabel={copy("adminCancellations.note")}

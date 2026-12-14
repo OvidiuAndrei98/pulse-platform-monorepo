@@ -1,4 +1,5 @@
 import type { components, paths } from "@packages/api-client/schema";
+import { rescheduledDate } from "../checkout/orderHistory";
 import { stripeAccess } from "../dashboard/financialStudio";
 
 export const ledgerSections = ["revenue", "invoices", "stripe", "refunds"] as const;
@@ -80,21 +81,55 @@ export function studioRevenue(rows: readonly Revenue[]) {
 }
 
 export type RefundQuote = Schemas["RefundQuote"];
+type Reconciliation = Schemas["RefundReconciliationResponse"];
+
+// A fee review can keep a fully refunded order in the attention queue.
+export function refundNotice(result: Reconciliation) {
+  const { customerTotalBani: total, refundedAmountBani: paid, refundStatus, requiresAttention } = result;
+  if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(paid) || paid < 0 ||
+      paid > total || typeof requiresAttention !== "boolean") return "refundAttention.checkDetails";
+  if (refundStatus === "succeeded" && paid === total) {
+    return requiresAttention ? "refundAttention.fullReview" : "refundAttention.fullyRefunded";
+  }
+  if (refundStatus === "partial" && paid > 0 && paid < total)
+    return requiresAttention ? "refundAttention.stillPartial" : "refundAttention.ticketsReturned";
+  if (refundStatus === "pending") return "refundAttention.pendingReview";
+  if (refundStatus === "failed") return "refundAttention.failedReview";
+  return "refundAttention.checkDetails";
+}
+
+export function refundReviewNotice(item: Schemas["RefundAttentionResponse"]) {
+  if (item.operationStatus === "requested") return "refundAttention.rescheduleRequest";
+  return refundNotice({
+    requiresAttention: true,
+    refundStatus: item.stripeRefundStatus,
+    refundedAmountBani: item.refundedAmountBani,
+    customerTotalBani: item.customerTotalBani,
+  });
+}
+
+export function refundErrorMessage(error: unknown, ro: boolean) {
+  if (error && typeof error === "object" && "status" in error && error.status === 403) {
+    return ro ? "Contul tău nu are permisiunea pentru această operațiune." : "Your account does not have permission for this action.";
+  }
+  return refundCopy(ro).unavailable;
+}
+
 export type RefundDraft = {
   reason: string;
   confirmed: boolean;
-  cost: string;
   evidence: string;
-  payer: "" | "organizer" | "spottr";
 };
 export const emptyRefundDraft: RefundDraft = {
   reason: "",
   confirmed: false,
-  payer: "",
-  cost: "",
   evidence: "",
 };
 export const validOrderId = (id: string) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+
+function isFeeRecovery(q: RefundQuote) {
+  return q.refundKind === "technical" && q.resume && q.customerReturnedBani === q.grossBani;
+}
 
 export function refundDecision(
   q: RefundQuote | undefined,
@@ -104,44 +139,53 @@ export function refundDecision(
   const reason = draft.reason.trim();
   if (!q?.eligible || !draft.confirmed || reason.length < 3 || reason.length > 320) return null;
   const body: Schemas["RefundDecision"] = { revision: q.revision, reason, confirmed: true };
-  if (!admin) return body;
+  if (q.refundKind === "buyer" || q.refundKind === "technical" || q.refundKind === "rescheduled") {
+    const amount = q.refundBani;
+    if (amount == null || !Number.isSafeInteger(amount) || amount <= 0 ||
+      (q.customerReturnedBani !== 0 && !isFeeRecovery(q)) || q.grossBani !== amount + (q.refundKind === "buyer" ? q.feeBani : 0)) return null;
+    body.expectedRefundBani = amount;
+  }
+  if (!admin) return q.refundKind === "technical" ? null : body;
   const evidence = draft.evidence.trim();
-  if (!draft.payer || evidence.length < 5 || evidence.length > 160) return null;
-  const costBani = draft.cost === "" ? undefined : Number(draft.cost);
-  if (costBani == null ? draft.payer !== "spottr" : !/^\d+$/.test(draft.cost) || costBani > 2147483647)
-    return null;
-  return { ...body, evidence, responsibility: draft.payer, costBani } satisfies Schemas["CostDecision"];
+  if (q.refundKind !== "technical" || evidence.length < 5 || evidence.length > 160) return null;
+  return { ...body, evidence, responsibility: "spottr", technicalRefund: true } satisfies Schemas["CostDecision"];
 }
 
 export function refundCopy(ro: boolean) {
   return ro
     ? {
+        rescheduled: "Eveniment reprogramat",
+        rescheduledConfirm: "Aprob rambursarea integrală pentru reprogramare. Toate biletele din comandă se invalidează, iar Spottr păstrează comisionul.",
+        approve: "Aprobă rambursarea",
+        balance: "Soldul organizatorului după rambursare",
         resume: "Reia cererea existentă",
         open: "Detalii rambursare",
-        admin: "Verifică decontul",
+        admin: "Verifică rambursarea",
+        technical: "Eroare tehnică Spottr",
+        feeResume: "Reia restituirea comisionului",
+        feeConfirm: "Clientul a primit toată suma. Confirm doar restituirea comisionului rămas către organizator.",
+        incident: "Referință unică a incidentului pentru această comandă, fără date personale",
+        technicalConfirm: "Confirm eroarea Spottr, rambursarea integrală și invalidarea biletelor. Spottr suportă procesarea.",
+        buyerConfirm: "Confirm renunțarea clientului și invalidarea tuturor biletelor. Taxa de ticketing rămâne la Spottr.",
+        buyer: "Renunțare la cererea clientului",
+        ticketRefund: "Rambursează biletele",
+        toBuyer: "Rambursare client",
+        retained: "Taxă de ticketing reținută",
         order: "ID comandă",
         tickets: "Bilete",
-        gross: "Debit brut pentru rambursarea integrală",
+        gross: "Total plătit de client",
         paid: "Restituit clientului",
-        fee: "Comision inițial",
-        cost: "Procesare eligibilă",
         target: "De restituit organizatorului în total",
         returned: "Comision deja restituit",
-        net: "Debit net la atingerea țintei",
         pending: "În curs de confirmare",
         loss: "Diferență nerecuperată",
         organizer: "Organizator",
         review: "În verificare",
         spottr: "Spottr",
-        payer: "Procesare suportată de",
         reason: "Motiv (minimum 3 caractere)",
-        evidence: "Referință unică din raportul Stripe, fără date personale",
-        amount: "Cost verificat în bani, după corecții",
         submit: "Rambursează comanda",
-        save: "Salvează decizia",
         confirm: "Confirm rambursarea integrală și invalidarea biletelor",
-        checked: "Am verificat plata, contul, mediul, moneda și dovada",
-        hint: "Soldul trebuie să acopere debitul brut. Dacă fondurile sunt insuficiente, rambursarea poate rămâne în așteptare. Comisionul se reglează separat după confirmare.",
+        hint: "Soldul trebuie să acopere debitul brut. Dacă fondurile sunt insuficiente, rambursarea poate rămâne în așteptare. Spottr păstrează comisionul.",
         unavailable:
           "Operațiune indisponibilă sau date modificate. Reîncarcă detaliile înainte de a continua.",
         sent: "Cerere înregistrată. Verifică starea înainte de orice altă acțiune.",
@@ -150,38 +194,56 @@ export function refundCopy(ro: boolean) {
         settlement: "Comision",
       }
     : {
+        rescheduled: "Event rescheduled",
+        rescheduledConfirm: "I approve a full refund for the date change. All tickets in the order will be invalidated and Spottr keeps the fee.",
+        approve: "Approve refund",
+        balance: "Organizer balance after refund",
         resume: "Resume existing request",
         open: "Refund details",
-        admin: "Review settlement",
+        admin: "Review refund",
+        technical: "Spottr technical error",
+        feeResume: "Retry fee return",
+        feeConfirm: "The buyer was refunded in full. I confirm only the remaining fee return to the organizer.",
+        incident: "Unique incident reference for this order, without personal data",
+        technicalConfirm: "I confirm a Spottr error, full refund and ticket invalidation. Spottr covers processing.",
+        buyerConfirm: "I confirm the buyer requested cancellation and all tickets will be invalidated. Spottr retains the ticketing fee.",
+        buyer: "Buyer requested cancellation",
+        ticketRefund: "Refund tickets",
+        toBuyer: "Buyer refund",
+        retained: "Ticketing fee retained",
         order: "Order ID",
         tickets: "Tickets",
-        gross: "Gross debit for full refund",
+        gross: "Total paid by buyer",
         paid: "Returned to buyer",
-        fee: "Original fee",
-        cost: "Eligible processing cost",
         target: "Total fee return target",
         returned: "Fee already returned",
-        net: "Net debit at target",
         pending: "Pending confirmation",
         loss: "Unrecovered difference",
         organizer: "Organizer",
         review: "Under review",
         spottr: "Spottr",
-        payer: "Processing paid by",
         reason: "Reason (at least 3 characters)",
-        evidence: "Unique Stripe report reference, no personal data",
-        amount: "Verified net processing cost in bani",
         submit: "Refund order",
-        save: "Save decision",
         confirm: "Confirm full refund and ticket invalidation",
-        checked: "I verified payment, account, mode, currency and evidence",
-        hint: "The balance must cover the gross debit. Insufficient funds can leave the refund pending. Fee adjustments follow separately after confirmation.",
+        hint: "The balance must cover the gross debit. Insufficient funds can leave the refund pending. Spottr retains the fee.",
         unavailable: "Unavailable or details changed. Reload the details before proceeding.",
         sent: "Request recorded. Check its status before taking further action.",
         history: "History",
         customer: "Customer",
         settlement: "Fee",
       };
+}
+
+export function refundControls(q: RefundQuote, ro: boolean) {
+  const t = refundCopy(ro);
+  const technical = q.refundKind === "technical";
+  const buyer = q.refundKind === "buyer";
+  const rescheduled = q.refundKind === "rescheduled";
+  return {
+    evidence: t.incident,
+    confirm: isFeeRecovery(q) ? t.feeConfirm : technical ? t.technicalConfirm : rescheduled ? t.rescheduledConfirm : buyer ? t.buyerConfirm : t.confirm,
+    submit: isFeeRecovery(q) ? t.feeResume : q.resume ? t.resume : rescheduled ? t.approve : buyer ? t.ticketRefund : t.submit,
+  };
 }
 
 export function refundLines(q: RefundQuote, ro: boolean, admin: boolean) {
@@ -196,8 +258,8 @@ export function refundLines(q: RefundQuote, ro: boolean, admin: boolean) {
     pending: t.pending,
     waiting_customer: t.pending,
     waiting_cost: t.pending,
-    pending_cost: t.pending,
-    adjusting: t.pending,
+    pending_cost: ro ? "Se verifică taxa de procesare" : "Processing cost under review",
+    adjusting: ro ? "Se ajustează comisionul" : "Fee adjustment in progress",
     review: t.review,
     customer_failed: ro ? "Eșuată" : "Failed",
     failed: ro ? "Eșuată" : "Failed",
@@ -211,27 +273,41 @@ export function refundLines(q: RefundQuote, ro: boolean, admin: boolean) {
     stripe_dashboard: "Stripe",
     event_cancellation: ro ? "Anulare" : "Cancellation",
     studio: "Studio",
+    rescheduled: t.rescheduled,
   };
+  const buyer = q.refundKind === "buyer";
+  const technical = q.refundKind === "technical";
+  const rescheduled = q.refundKind === "rescheduled";
+  const dates = [q.originalStartTime, q.currentStartTime]
+    .filter((date): date is string => !!date && Number.isFinite(Date.parse(date)))
+    .map(date => rescheduledDate(date, ro ? "ro" : "en"));
+  const balance = q.refundBani == null || q.targetBani == null ? undefined
+    : q.grossBani - q.feeBani - q.refundBani + q.targetBani;
+  let customerStatus = states[q.customerStatus] ?? t.review;
+  if (rescheduled && q.eligible && !q.resume && q.customerStatus === "none") {
+    customerStatus = ro ? "Cerere primită, așteaptă aprobarea" : "Request received, awaiting approval";
+  } else if (buyer && q.customerStatus === "partial" && q.customerReturnedBani === q.refundBani && q.feeStatus === "settled") {
+    customerStatus = states.succeeded ?? t.review;
+  }
+  const details = [
+    ...(technical ? [t.technical, t.target + " · " + money(q.targetBani)]
+      : q.targetBani === 0 ? [t.retained + " · " + money(q.feeBani)] : [t.settlement + " · " + t.review]),
+    ...(q.returnedBani ? [t.returned + " · " + money(q.returnedBani)] : []),
+    ...(balance != null ? [t.balance + " · " + money(balance)] : []),
+  ];
   return [
     q.eventTitle,
     q.orderId,
     ...(admin && q.paymentReference ? [q.paymentReference] : []),
     t.tickets + " · " + q.tickets,
-    t.customer + " · " + (states[q.customerStatus] ?? t.review),
+    ...(buyer ? [t.buyer] : rescheduled ? [t.rescheduled, ...(dates.length === 2 ? [dates.join(" → ")] : [])] : []),
+    t.customer + " · " + customerStatus,
     t.gross + " · " + money(q.grossBani),
+    ...(q.refundBani != null ? [t.toBuyer + " · " + money(q.refundBani)] : []),
     t.paid + " · " + money(q.customerReturnedBani),
-    t.settlement + " · " + (states[q.feeStatus] ?? t.review),
-    t.fee + " · " + money(q.feeBani),
-    t.payer + " · " + (states[q.responsibility] ?? t.review),
-    ...(admin || q.responsibility !== "spottr" ? [t.cost + " · " + money(q.costBani)] : []),
-    t.target + " · " + money(q.targetBani),
-    t.returned + " · " + money(q.returnedBani),
-    t.net +
-      " · " +
-      money(q.targetBani == null ? undefined : q.grossBani - Math.max(q.targetBani, q.returnedBani ?? 0)),
-    ...(admin ? [t.loss + " · " + money(q.shortfallBani)] : []),
+    ...details,
     [states[q.source], q.reason].filter(Boolean).join(" · "),
-    t.hint,
+    ...(q.eligible && !admin && !buyer ? [t.hint] : []),
     ...(q.history.length
       ? [
           t.history,

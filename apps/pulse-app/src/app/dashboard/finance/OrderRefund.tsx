@@ -4,6 +4,8 @@ import { ApiClient } from "@packages/api-client/client";
 import { useState, useRef } from "react";
 import {
   refundDecision,
+  refundControls,
+  refundErrorMessage,
   refundCopy,
   refundLines,
   validOrderId,
@@ -20,6 +22,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
   const [message, notify] = useState("");
   const lock = useRef(false);
   const decision = refundDecision(quote, draft, admin);
+  const controls = quote && refundControls(quote, ro);
   const update = (patch: Partial<typeof draft>) => set((prev) => ({ ...prev, confirmed: false, ...patch }));
   async function run(submit = false) {
     if (lock.current || !validOrderId(id) || (submit && (!decision || quote?.orderId !== id))) return;
@@ -39,9 +42,9 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
       if (result.orderId.toLowerCase() !== id.toLowerCase()) throw new Error();
       show(result);
       if (submit) notify(t.sent);
-    } catch {
+    } catch (error) {
       show(undefined);
-      notify(t.unavailable);
+      notify(refundErrorMessage(error, ro));
     } finally {
       set(emptyRefundDraft);
       working(false);
@@ -68,36 +71,18 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
           ))}
         </div>
       )}
-      {quote?.eligible && (
+      {quote?.eligible && controls && (!admin || quote.refundKind === "technical") && (
         <fieldset className="grid gap-3" disabled={busy}>
           {admin && (
-            <>
-              <span>{t.payer}</span>
-              {(["organizer", "spottr"] as const).map((payer) => (
-                <label key={payer}>
-                  <input type="radio" checked={draft.payer === payer} onChange={() => update({ payer })} />{" "}
-                  {t[payer]}
-                </label>
-              ))}
-              <label>
-                {t.amount}
-                <input
-                  className={input}
-                  inputMode="numeric"
-                  value={draft.cost}
-                  onChange={(e) => update({ cost: e.target.value })}
-                />
-              </label>
-              <label>
-                {t.evidence}
-                <input
-                  className={input}
-                  maxLength={160}
-                  value={draft.evidence}
-                  onChange={(e) => update({ evidence: e.target.value })}
-                />
-              </label>
-            </>
+            <label>
+              {controls.evidence}
+              <input
+                className={input}
+                maxLength={160}
+                value={draft.evidence}
+                onChange={(e) => update({ evidence: e.target.value })}
+              />
+            </label>
           )}
           <label>
             {t.reason}
@@ -114,7 +99,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
               checked={draft.confirmed}
               onChange={(e) => update({ confirmed: e.target.checked })}
             />{" "}
-            {admin ? t.checked : t.confirm}
+            {controls.confirm}
           </label>
           <button
             type="button"
@@ -122,7 +107,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
             disabled={!decision}
             onClick={() => void run(true)}
           >
-            {admin ? t.save : quote.resume ? t.resume : t.submit}
+            {controls.submit}
           </button>
         </fieldset>
       )}

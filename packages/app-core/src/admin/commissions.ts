@@ -27,7 +27,7 @@ export function parseCommissionSettings(value: unknown): CommissionSettings {
   return row;
 }
 export const commissionText = (ro: boolean) => ro ? {
-  title: 'Comisioane organizatori', standard: 'Comision standard', negotiated: 'Negociat', inherited: 'Standard',
+  conflict:'Alt administrator a modificat comisionul. Închide editorul și reîncarcă pagina.', title: 'Comisioane organizatori', standard: 'Comision standard', negotiated: 'Negociat', inherited: 'Standard',
   hint: 'Organizatorii pe Standard preiau automat modificările standardului. Comisioanele negociate rămân fixe până le modifici.',
   future: 'Se aplică doar comenzilor noi. Plățile deja începute și comenzile anterioare își păstrează comisionul.',
   search: 'Caută firma sau emailul', percent: 'Procent (%)', fixed: 'Sumă fixă (RON)', edit: 'Modifică', save: 'Salvează comisionul', cancel: 'Renunță',
@@ -35,7 +35,7 @@ export const commissionText = (ro: boolean) => ro ? {
   invalid: 'Introdu un procent între 0 și 100 și o sumă între 0 și 1.000 RON, cu cel mult două zecimale.',
   failed: 'Comisionul nu a putut fi salvat. Dacă a fost modificat între timp, reîncarcă datele și încearcă din nou.', loadFailed: 'Comisioanele nu au putut fi încărcate.', saved: 'Comision salvat.',
 } : {
-  title: 'Organizer commissions', standard: 'Standard commission', negotiated: 'Negotiated', inherited: 'Standard',
+  conflict:'Commission changed elsewhere. Close this editor and reload the page.', title: 'Organizer commissions', standard: 'Standard commission', negotiated: 'Negotiated', inherited: 'Standard',
   hint: 'Organizers on Standard automatically inherit changes to the standard. Negotiated commissions stay fixed until you edit them.',
   future: 'Applies to new orders only. Payments already started and previous orders keep their commission.',
   search: 'Search company or email', percent: 'Percentage (%)', fixed: 'Fixed amount (RON)', edit: 'Edit', save: 'Save commission', cancel: 'Cancel',
@@ -43,3 +43,10 @@ export const commissionText = (ro: boolean) => ro ? {
   invalid: 'Enter a percentage from 0 to 100 and an amount from 0 to 1,000 RON, with up to two decimal places.',
   failed: 'The commission could not be saved. If it changed in the meantime, reload the data and try again.', loadFailed: 'Commissions could not be loaded.', saved: 'Commission saved.',
 };
+
+export function preview(before:CommissionTerms,after:CommissionTerms|null,ro:boolean){
+ if(!after)return '';
+ // 100 RON per ticket makes the basis point rate equal to the variable fee in bani.
+ const fee=(t:CommissionTerms,n:number)=>((t.rateBps*n+(t.perOrderBani??t.perTicketBani*n))/100).toFixed(2);
+ return [(ro?'Înainte → După':'Before → After'),...[1,3].map(n=>n+' × 100 RON · '+fee(before,n)+' → '+fee(after,n)+' RON')].join('\n')
+}

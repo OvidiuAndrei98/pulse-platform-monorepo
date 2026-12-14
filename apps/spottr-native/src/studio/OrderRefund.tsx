@@ -6,6 +6,8 @@ import { flowColors } from "./flowTheme";
 import { useState, useRef } from "react";
 import {
   refundDecision,
+  refundControls,
+  refundErrorMessage,
   refundCopy,
   refundLines,
   validOrderId,
@@ -22,6 +24,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
   const [message, notify] = useState("");
   const lock = useRef(false);
   const decision = refundDecision(quote, draft, admin);
+  const controls = quote && refundControls(quote, ro);
   const update = (patch: Partial<typeof draft>) => set((prev) => ({ ...prev, confirmed: false, ...patch }));
   async function run(submit = false) {
     if (lock.current || !validOrderId(id) || (submit && (!decision || quote?.orderId !== id))) return;
@@ -35,9 +38,9 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
       if (result.orderId.toLowerCase() !== id.toLowerCase()) throw new Error();
       show(result);
       if (submit) notify(t.sent);
-    } catch {
+    } catch (error) {
       show(undefined);
-      notify(t.unavailable);
+      notify(refundErrorMessage(error, ro));
     } finally {
       set(emptyRefundDraft);
       working(false);
@@ -45,7 +48,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
     }
   }
 
-  const field = (key: "reason" | "cost" | "evidence", label: string) => (
+  const field = (key: "reason" | "evidence", label: string) => (
     <View>
       <Text>{label}</Text>
       <TextInput
@@ -53,7 +56,6 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
         accessibilityLabel={label}
         value={draft[key]}
         editable={!busy}
-        keyboardType={key === "cost" ? "number-pad" : "default"}
         maxLength={key === "reason" ? 320 : 160}
         onChangeText={(value) => update({ [key]: value })}
       />
@@ -71,30 +73,9 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
             {line}
           </Text>
         ))}
-      {quote?.eligible && (
+      {quote?.eligible && controls && (!admin || quote.refundKind === "technical") && (
         <>
-          {admin && (
-            <>
-              <Text>{t.payer}</Text>
-              {(["organizer", "spottr"] as const).map((payer) => (
-                <Pressable
-                  key={payer}
-                  style={s.button}
-                  disabled={busy}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: draft.payer === payer }}
-                  onPress={() => update({ payer })}
-                >
-                  <Text>
-                    {draft.payer === payer ? "● " : "○ "}
-                    {t[payer]}
-                  </Text>
-                </Pressable>
-              ))}
-              {field("cost", t.amount)}
-              {field("evidence", t.evidence)}
-            </>
-          )}
+          {admin && field("evidence", controls.evidence)}
           {field("reason", t.reason)}
           <Pressable
             style={s.button}
@@ -105,7 +86,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
           >
             <Text>
               {draft.confirmed ? "☑ " : "☐ "}
-              {admin ? t.checked : t.confirm}
+              {controls.confirm}
             </Text>
           </Pressable>
           <Pressable
@@ -118,7 +99,7 @@ export function OrderRefund({ id, admin = false }: { id: string; admin?: boolean
             onPress={() => void run(true)}
           >
             <Text style={{ color: "#fff", fontWeight: "700" }}>
-              {admin ? t.save : quote.resume ? t.resume : t.submit}
+              {controls.submit}
             </Text>
           </Pressable>
         </>

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
+	"pulse-api/internal/availability"
 	"sort"
 	"strings"
 	"time"
@@ -73,11 +74,13 @@ type CheckoutItemRequest struct {
 type expectedCheckoutTotalKey struct{}
 type verifiedSaleKey struct{}
 type verifiedSale struct {
-	account string
-	fee     int64
+	account     string
+	fee         int64
+	buyerPolicy string
 }
 
 type CreateCheckoutRequest struct {
+	BuyerRefundPolicy       string                   `json:"buyerRefundPolicy,omitempty"`
 	Outing                  *OutingRecipientsRequest `json:"outing,omitempty"`
 	ExpectedPlatformFeeBani *int64                   `json:"expectedPlatformFeeBani,omitempty"`
 	ExpectedTotalBani       *int64                   `json:"expectedTotalBani,omitempty"`
@@ -263,7 +266,7 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if req.ExpectedTotalBani == nil || req.ExpectedPlatformFeeBani == nil {
+	if req.ExpectedTotalBani == nil || req.ExpectedPlatformFeeBani == nil || (req.BuyerRefundPolicy != "" && req.BuyerRefundPolicy != buyerPolicyVersion) {
 		router.RespondWithError(w, 409, "CHECKOUT_PRICE_CHANGED")
 		return
 	}
@@ -273,7 +276,7 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 		router.RespondWithError(w, 409, "STRIPE_EXPRESS_REQUIRED")
 		return
 	}
-	ctx := context.WithValue(r.Context(), verifiedSaleKey{}, verifiedSale{accountID, *req.ExpectedPlatformFeeBani})
+	ctx := context.WithValue(r.Context(), verifiedSaleKey{}, verifiedSale{account: accountID, fee: *req.ExpectedPlatformFeeBani, buyerPolicy: req.BuyerRefundPolicy})
 	r = r.WithContext(context.WithValue(ctx, expectedCheckoutTotalKey{}, req.ExpectedTotalBani))
 	if req.Outing != nil {
 		r = r.WithContext(context.WithValue(r.Context(), outingPurchaseKey{}, req.Outing))
@@ -580,6 +583,9 @@ LIMIT 1`, eventID, userID, ticketTypeID).Scan(&existingOrderID)
 	}
 	if err := qtx.IncrementTicketsSold(ctx, db.IncrementTicketsSoldParams{ID: ticketType.ID, TicketsSold: 1}); err != nil {
 		return pgtype.UUID{}, false, err
+	}
+	if message := availability.Pause(ctx, tx, eventID, "sales"); message != "" {
+		return pgtype.UUID{}, false, &checkoutRequestError{status: http.StatusConflict, message: message}
 	}
 	order, err := qtx.CreateFreeBookingOrder(ctx, db.CreateFreeBookingOrderParams{
 		UserID: userID, Email: email, EventID: eventID,
@@ -903,6 +909,9 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		}
 	}
 
+	if message := availability.Pause(ctx, tx, eventID, "sales"); message != "" {
+		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusConflict, message: message}
+	}
 	order, err := qtx.CreateCheckoutOrder(ctx, db.CreateCheckoutOrderParams{
 		UserID:                    userID,
 		EventID:                   eventID,
@@ -931,7 +940,7 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		return db.Orders{}, nil, "", "", "", false, err
 	}
 	// Bind the reviewed agreement, fee terms and original account in the reservation transaction.
-	if _, err = tx.Exec(ctx, `UPDATE orders SET processing_model='express_v1',commission_basis=$2,commission_rate_bps=$3,commission_fixed_bani=$4,fee_absorbed=$5,refund_policy_version=$6,policy_accepted_at=$7,policy_organizer_id=$8 WHERE id=$1`, order.ID, basis, commission.RateBps, fixed, event.OrganizerAbsorbsServiceFee, profile.OrganizerAgreementVersion, profile.OrganizerAgreementAcceptedAt, event.OrganizerID); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE orders SET processing_model='express_v1',commission_basis=$2,commission_rate_bps=$3,commission_fixed_bani=$4,fee_absorbed=$5,refund_policy_version=$6,policy_accepted_at=$7,policy_organizer_id=$8,buyer_refund_policy=NULLIF($9,'') WHERE id=$1`, order.ID, basis, commission.RateBps, fixed, event.OrganizerAbsorbsServiceFee, profile.OrganizerAgreementVersion, profile.OrganizerAgreementAcceptedAt, event.OrganizerID, sale.buyerPolicy); err != nil {
 		return db.Orders{}, nil, "", "", "", false, err
 	}
 	order, err = qtx.GetOrderForUpdate(ctx, order.ID)
@@ -1566,21 +1575,16 @@ func (h *CheckoutHandler) ReconcileChargeRefund(ctx context.Context, charge stri
 	}
 	if fullRefund {
 		if errors.Is(operationErr, pgx.ErrNoRows) || (operationErr == nil && operation.Source == "stripe_dashboard" && operation.FeePolicy == "review") {
-			// A full refund without a Spottr operation was initiated directly in
-			// Stripe. It must not remain commissionable: queue a separate refund
-			// of the Application Fee back to the connected account.
+			// A manual customer refund is not authorization to credit a fee.
 			operation, operationErr = qtx.UpsertManualRefundOperation(ctx, db.UpsertManualRefundOperationParams{
-				OrderID: order.ID, FeePolicy: "refund", Status: "pending", StripeRefundID: pgtype.Text{}, RefundAmountBani: charge.AmountRefunded,
+				OrderID: order.ID, FeePolicy: "retain", Status: "succeeded", StripeRefundID: pgtype.Text{}, RefundAmountBani: charge.AmountRefunded,
 			})
 			if operationErr != nil {
 				return operationErr
 			}
-			if err := qtx.MarkOrderPlatformFeePending(ctx, db.MarkOrderPlatformFeePendingParams{
-				OrderID: order.ID, Status: "refund_pending", RefundOrigin: optionalText("stripe_dashboard"), NeedsAttention: false,
-			}); err != nil {
+			if err := qtx.MarkOrderPlatformFeeRetained(ctx, db.MarkOrderPlatformFeeRetainedParams{OrderID: order.ID, RefundOrigin: optionalText("stripe_dashboard")}); err != nil {
 				return err
 			}
-			manualFeeRefundQueued = true
 		} else {
 			if operation.FeePolicy == "refund" && operation.Status != "succeeded" {
 				manualFeeRefundQueued = true
@@ -2149,4 +2153,22 @@ func generateValidationHash() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(value), nil
+}
+
+// ResendExistingTickets uses the original recipient and the current holder projection.
+// The caller owns the audited claim and locks the order and tickets during delivery.
+func (h *CheckoutHandler) ResendExistingTickets(ctx context.Context, tx pgx.Tx, id string) error {
+	var oid pgtype.UUID
+	if err := oid.Scan(id); err != nil {
+		return err
+	}
+	rows, err := db.New(tx).ListOrderTicketEmailDetails(ctx, oid)
+	if err != nil || len(rows) == 0 || h.mailer == nil {
+		return errors.New("ticket delivery unavailable")
+	}
+	tickets := make([]email.TicketDelivery, 0, len(rows))
+	for _, r := range rows {
+		tickets = append(tickets, email.TicketDelivery{ID: common.UUIDToString(r.TicketID), StartTime: r.StartTime.Time, TicketTypeName: r.TicketTypeName, ValidationHash: r.ValidationHash})
+	}
+	return h.mailer.SendTicketConfirmationEmail(ctx, rows[0].Email, rows[0].EventTitle, rows[0].LocationName, true, rows[0].TotalAmount == 0, tickets)
 }

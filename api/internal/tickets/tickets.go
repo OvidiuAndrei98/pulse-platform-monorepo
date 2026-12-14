@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"pulse-api/internal/availability"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -132,6 +133,10 @@ func (h *Handler) HandlePurchaseTickets(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// 6. Creăm comanda (Order) în starea implicită 'pending' (în așteptarea plății Stripe)
+	if message := availability.Pause(r.Context(), tx, pgEventID, "sales"); message != "" {
+		router.RespondWithError(w, http.StatusConflict, message)
+		return
+	}
 	order, err := qtx.CreateOrder(ctx, db.CreateOrderParams{
 		UserID:      pgUserID,
 		EventID:     pgEventID,

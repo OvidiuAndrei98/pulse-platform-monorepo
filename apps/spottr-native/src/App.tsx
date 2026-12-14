@@ -44,7 +44,7 @@ import { usePreferences } from "./usePreferences";
 import { InterfaceProvider } from "./ui/InterfaceProvider";
 import { queryClient } from "./data/queries";
 import {
-  SceneMainTabBar,
+
   MainTabBarProvider,
   MainTabBarRegistration,
 } from "./navigation/MainTabBar";
@@ -533,22 +533,8 @@ function ScannerDashboardRoute({
       exit={() => navigation.popTo("Tabs", { screen: "Home" })} />
   ) : null;
 }
-function AdminRoute() {
-  return <AdminContent />;
-}
-function ProfileAdminRoute() {
-  return <AdminContent embedded />;
-}
-function AdminContent({ embedded = false }: { embedded?: boolean }) {
-  return (
-    <View testID="admin-profile" style={{ flex: 1 }}>
-      <View style={{ flex: 1, paddingBottom: 88 }}>
-        <AdminScreen />
-      </View>
-      {!embedded && <SceneMainTabBar />}
-    </View>
-  );
-}
+function AdminRoute(){return <View testID="admin-profile" style={{ flex: 1 }}><AdminScreen /></View>}
+const ProfileAdminRoute=AdminRoute;
 // UIKit cannot push a root card on top of a presented Event modal. Keep the
 // purchase stack inside that presentation so an interactive native back swipe
 // reveals the actual Event view (including its scroll), not a snapshot or reload.

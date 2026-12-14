@@ -6,7 +6,7 @@ import { apiRoot } from "@/core/apiRoot";
 
 import { ValidationEvent } from "@/core/DataProvider";
 
-export const ORGANIZER_AGREEMENT_VERSION = "2026-12-13";
+export const ORGANIZER_AGREEMENT_VERSION = "2026-12-14";
 
 export const apiHealthUrl = apiRoot.replace(/\/api\/v1\/?$/, "/health");
 

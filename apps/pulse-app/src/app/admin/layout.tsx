@@ -1,30 +1,318 @@
 "use client";
-import { useEffect, type ReactNode } from 'react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useTranslation } from 'react-i18next';
-import { ShieldCheck, ArrowUpRight } from 'lucide-react';
-import { useDataProvider } from '@/core/DataProviderContext';
-import { adminSections, adminLabel, adminHref, adminSection } from '@packages/app-core/admin/navigation';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useTranslation } from "react-i18next";
+import {
+  Bell,
+  Search,
+  Activity,
+  Menu,
+  ShieldCheck,
+  ArrowUpRight,
+  UserRound,
+  LogOut,
+  KeyRound,
+} from "lucide-react";
+import { useDataProvider } from "@/core/DataProviderContext";
+import {
+  adminHref,
+  adminLabel,
+  adminSection,
+  groups,
+  tabs,
+  type AdminSection,
+} from "@packages/app-core/admin/navigation";
+import {
+  accessData,
+  label,
+  otpTimeout,
+  type Access,
+} from "@packages/app-core/admin/console";
+import { api, Session, type Lists } from "./session";
+import "./admin.css";
 export default function AdminLayout({ children }: { children: ReactNode }) {
-  const { user, isAdmin, loading } = useDataProvider(), { i18n } = useTranslation(), path = usePathname(), ro = i18n.language.startsWith('ro');
-  const selected = adminSection(path.split('/')[2]);
-  useEffect(() => { document.title = adminLabel(selected,ro) + ' · SPOTTR Admin'; if(loading||!isAdmin||!user)return; const target=document.querySelector<HTMLElement>('#admin-content h1') || document.querySelector<HTMLElement>('#admin-content'); target?.setAttribute('tabindex','-1'); target?.focus({preventScroll:true}); document.querySelector('details[data-admin-menu]')?.removeAttribute('open'); }, [path,selected,ro,loading,isAdmin,user?.properties.id]);
-  if (loading) return <main className="app-page-spacing" role="status">{ro ? 'Se verifică accesul…' : 'Checking access…'}</main>;
-  if (!isAdmin || !user) return <main className="app-page-spacing space-y-4"><h1>{ro ? 'Acces rezervat administratorilor' : 'Administrator access required'}</h1><Link href="/">{ro ? 'Înapoi la evenimente' : 'Back to events'}</Link></main>;
-  const menu = <nav aria-label={ro ? 'Secțiuni administrare' : 'Administration sections'} className="grid gap-1">{adminSections.map(section => <Link key={section} href={adminHref(section)} aria-current={selected === section ? 'page' : undefined}
-    className={'min-h-11 rounded-xl px-4 py-3 text-sm font-medium outline-offset-4 transition-colors ' + (selected === section ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-white/5 hover:text-foreground')}>{adminLabel(section,ro)}</Link>)}</nav>;
-  return <div key={user.properties.id} className="mx-auto grid min-h-dvh max-w-[1500px] gap-8 px-4 py-6 text-foreground sm:px-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10 lg:px-10">
-    <a href="#admin-content" className="fixed left-4 top-4 z-50 -translate-y-32 rounded-lg bg-background p-3 shadow-lg focus:translate-y-0">{ro ? 'Sari la conținut' : 'Skip to content'}</a>
-    <aside className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-1"><Link href="/admin" className="flex min-h-11 items-center gap-3 text-sm font-semibold"><ShieldCheck aria-hidden="true" className="size-5 text-primary" /><span>SPOTTR <span className="text-muted-foreground">Admin</span></span></Link><div className="hidden lg:block">{menu}</div><details data-admin-menu className="rounded-xl border border-white/15 lg:hidden"><summary className="cursor-pointer p-4 font-medium">{adminLabel(selected,ro)} · {ro ? 'Meniu' : 'Menu'}</summary><div className="p-2">{menu}</div></details>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Link replace prefetch={false} href="/studio" data-testid="admin-organizer-account"
-          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 text-sm font-semibold hover:bg-white/15">
-          SPOTTR Studio <ArrowUpRight aria-hidden="true" className="size-4" />
-        </Link>
-        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground underline underline-offset-4">{ro ? 'Deschide platforma' : 'Open platform'}<ArrowUpRight aria-hidden="true" className="size-4" /></Link>
+  const { user, isAdmin, loading } = useDataProvider(),
+    { i18n } = useTranslation(),
+    ro = i18n.language.startsWith("ro");
+  if (loading)
+    return (
+      <main className="app-page-spacing" role="status">
+        {label("loading", ro)}
+      </main>
+    );
+  if (!isAdmin || !user)
+    return (
+      <main className="app-page-spacing space-y-4">
+        <h1>
+          {ro
+            ? "Acces rezervat administratorilor"
+            : "Administrator access required"}
+        </h1>
+        <Link href="/">{ro ? "Înapoi la evenimente" : "Back to events"}</Link>
+      </main>
+    );
+  return (
+    <Shell key={user.properties.id} user={user.properties.id} ro={ro}>
+      {children}
+    </Shell>
+  );
+}
+function Shell({
+  user,
+  ro,
+  children,
+}: {
+  user: string;
+  ro: boolean;
+  children: ReactNode;
+}) {
+  const router = useRouter(),
+    path = usePathname(),
+    section = adminSection(path.split("/")[2]),
+    t = (s: string) => label(s, ro),
+    { logout } = useDataProvider();
+  const [access, set] = useState<Access>(),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false),
+    [code, enter] = useState("");
+  const [lists] = useState<Lists>(() => new Map());
+  const pending = useRef<AbortController | null>(null);
+  const check = useCallback(async (code = "") => {
+    if (pending.current) return;
+    const ctrl = (pending.current = new AbortController()),
+      timer = setTimeout(() => ctrl.abort(), 12000);
+    fail("");
+    wait(true);
+    enter("");
+    try {
+      const a = accessData(await api("access", { code }, ctrl.signal));
+      if (pending.current === ctrl) {
+        set(a);
+        if (code && a.state === "mfa") fail("badCode");
+      }
+    } catch {
+      if (pending.current === ctrl) {
+        set(undefined);
+        fail("failed");
+      }
+    } finally {
+      clearTimeout(timer);
+      if (pending.current === ctrl) {
+        pending.current = null;
+        wait(false);
+      }
+    }
+  }, []);
+  useEffect(() => {
+    void check();
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
+    };
+  }, [check]);
+  const verified = access?.state === "verified";
+  useEffect(() => {
+    if (!verified) lists.clear();
+  }, [verified, lists]);
+  useEffect(() => {
+    if (!verified || !access) return;
+    function shortcut(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        router.push("/admin/search");
+      }
+    }
+    const recheck = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    const timer = setTimeout(
+      () => set({ ...access, state: "mfa" }),
+      otpTimeout(access),
+    );
+    document.addEventListener("keydown", shortcut);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("keydown", shortcut);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [access, verified, router, check]);
+  useEffect(() => {
+    document.title = t(section) + " · Spottr Admin";
+    if (verified) {
+      document
+        .querySelector<HTMLElement>("#admin-content")
+        ?.focus({ preventScroll: true });
+      document.querySelector("details[data-profile]")?.removeAttribute("open");
+    }
+  }, [section, path, verified, ro]);
+  const brand = (
+    <Link className="ops-brand" href="/admin">
+      <ShieldCheck aria-hidden size={21} /> SPOTTR <small>Admin</small>
+    </Link>
+  );
+  if (!verified || !access)
+    return (
+      <main className="ops ops-auth">
+        {brand}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void check(code);
+          }}
+        >
+          <h1>{t(access?.state || error || "loading")}</h1>
+          {access?.state === "mfa" && (
+            <input
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              required
+              maxLength={6}
+              aria-label={t("mfa")}
+              placeholder="000000"
+              value={code}
+              onChange={(e) => enter(e.target.value)}
+            />
+          )}
+          {error && <p role="alert">{t(error)}</p>}
+          <button disabled={busy} className="ops-primary">
+            {t(
+              busy
+                ? "loading"
+                : access?.state === "mfa"
+                  ? "confirm"
+                  : "recheck",
+            )}
+          </button>
+          <Link href="/">{t("back")}</Link>
+          <button type="button" onClick={logout}>
+            {t("logout")}
+          </button>
+        </form>
+      </main>
+    );
+  const can = (s: string) => s === "more" || access.permissions.includes(s);
+  const menu = (
+    <nav aria-label={ro ? "Secțiuni administrare" : "Administration sections"}>
+      {groups.map(
+        (g) =>
+          g.items.some(can) && (
+            <section key={g.title[0]}>
+              <h2>{g.title[ro ? 0 : 1]}</h2>
+              {g.items.filter(can).map((s) => (
+                <Link
+                  aria-current={section === s ? "page" : undefined}
+                  href={adminHref(s)}
+                  key={s}
+                >
+                  {adminLabel(s, ro)}
+                </Link>
+              ))}
+            </section>
+          ),
+      )}
+    </nav>
+  );
+  const studio = (
+    <Link
+      href="/studio"
+      replace
+      prefetch={false}
+      data-testid="admin-organizer-account"
+    >
+      SPOTTR Studio <ArrowUpRight size={16} />
+    </Link>
+  );
+  return (
+    <Session.Provider value={{ user, ro, access, section, lists }}>
+      <div className="ops">
+        <a href="#admin-content" className="ops-skip">
+          {ro ? "Sari la conținut" : "Skip to content"}
+        </a>
+        <aside>
+          {brand}
+          {menu}
+          {studio}
+        </aside>
+        <div className="ops-body">
+          <header className="ops-bar">
+            <strong>{t(section)}</strong>
+            <span className="ops-env" data-live={access.environment === "live"}>
+              {t(access.environment)}
+            </span>
+            <Link href="/admin/search" className="ops-search">
+              <Search size={16} />
+              {t("lookup")}
+              <kbd>Ctrl K</kbd>
+            </Link>
+            <Link
+              className="ops-bell"
+              href="/admin/alerts"
+              aria-label={t("alerts")}
+            >
+              <Bell size={19} />
+            </Link>
+            <details data-profile>
+              <summary aria-label={t("profile")}>
+                <UserRound size={19} />
+              </summary>
+              <div>
+                <small>{t(access.role)}</small>
+                <button onClick={() => set({ ...access, state: "mfa" })}>
+                  <KeyRound size={16} />
+                  {t("reauth")}
+                </button>
+                <Link href="/">
+                  {ro ? "Deschide platforma" : "Open platform"}
+                </Link>
+                <button onClick={logout}>
+                  <LogOut size={16} />
+                  {t("logout")}
+                </button>
+              </div>
+            </details>
+          </header>
+          <main id="admin-content" tabIndex={-1}>
+            {!can(section) ? (
+              <p role="alert">{t("denied")}</p>
+            ) : section === "more" ? (
+              <>
+                {menu}
+                {studio}
+              </>
+            ) : (
+              children
+            )}
+          </main>
+        </div>
+        <nav className="ops-tabs">
+          {tabs.map((s, i) => {
+            const Icon = [Activity, Bell, Search, Menu][i]!;
+            return (
+              <Link
+                key={s}
+                aria-current={
+                  (tabs.includes(section) ? section : "more") === s
+                    ? "page"
+                    : undefined
+                }
+                href={adminHref(s)}
+              >
+                <Icon size={20} />
+                {t(s)}
+              </Link>
+            );
+          })}
+        </nav>
       </div>
-    </aside>
-    <main id="admin-content" tabIndex={-1} className="min-w-0 pb-20 outline-none [&_h1]:outline-none lg:col-start-2 lg:row-start-1">{children}</main>
-  </div>;
+    </Session.Provider>
+  );
 }

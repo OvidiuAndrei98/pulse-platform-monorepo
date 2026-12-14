@@ -50,7 +50,7 @@ VALUES($1,$2,'not-used','user',TRUE) RETURNING id`, fmt.Sprintf("free-buyer-two-
 	if _, err := pool.Exec(ctx, `INSERT INTO organizer_profiles(
 user_id,cui,company_name,fiscal_address,is_verified,verification_status,
 stripe_account_id,stripe_charges_enabled,stripe_payouts_enabled,stripe_details_submitted,stripe_charge_type,organizer_agreement_version,organizer_agreement_accepted_at)
-VALUES($1,$2,'Free Booking Test SRL','Test address',TRUE,'approved',$3,TRUE,TRUE,TRUE,'direct','2026-12-13',now())`,
+VALUES($1,$2,'Free Booking Test SRL','Test address',TRUE,'approved',$3,TRUE,TRUE,TRUE,'direct','2026-12-14',now())`,
 		fixture.ownerID, fmt.Sprintf("T%015d", suffix%1_000_000_000_000_000), fmt.Sprintf("acct_test_free_%d", suffix)); err != nil {
 		t.Fatal(err)
 	}

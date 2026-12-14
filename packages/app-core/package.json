@@ -31,6 +31,7 @@
     "./async/actionGate": "./src/async/actionGate.ts",
     "./checkout/totals": "./src/checkout/totals.ts",
     "./auth/credentialFill": "./src/auth/credentialFill.ts",
+    "./admin/console": "./src/admin/console.ts",
     "./admin/navigation": "./src/admin/navigation.ts",
     "./diagnostics/report": "./src/diagnostics/report.ts",
     "./diagnostics/presentation": "./src/diagnostics/presentation.ts",

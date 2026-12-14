@@ -8,11 +8,11 @@ import { SavedEventRows, profilePanel } from '../profile/SavedEventRows';
 import { StackActions, useIsFocused, useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '../auth/AuthProvider';
+import { accountApi, useAuth } from '../auth/AuthProvider';
 import { usePreferences } from '../usePreferences';
 import { useTickets } from '../data/useTickets';
 import { useOrders } from '../data/useOrders';
-import { isInvoiceOrder, invoiceStatusKey, orderStatusKey, orderTotalBani } from '@packages/app-core/checkout/orderHistory';
+import { isInvoiceOrder, invoiceStatusKey, orderStatusKey, orderTotalBani, rescheduledDate } from '@packages/app-core/checkout/orderHistory';
 import { TicketListViewport } from '../profile/TicketListViewport';
 import { useWalletLists } from '../profile/useWalletLists';
 import { GlassSegmentedControl } from '../ui/GlassSegmentedControl';
@@ -73,7 +73,7 @@ export function OrdersScreen() {
     {query.isError&&<Feedback compact title={copy('feedback.loadFailed')} retry={()=>void query.refetch()}/>}
     {query.isPending?<Loading/>:!orders.length?!query.isError&&<View style={{padding:24,gap:8,alignItems:'center'}}><Receipt size={22} color={colors.muted}/><Text style={title}>{copy('orders.transactionsEmpty')}</Text><Text style={[muted,{textAlign:'center'}]}>{copy('orders.transactionsEmptyHint')}</Text></View>:<View style={profilePanel}>{orders.map((order,index)=>{
       const hasInvoice=isInvoiceOrder(order), refunded=order.status==='refunded'||order.refundedAmountBani>0;
-      const chargeStatus=orderStatusKey(order.status);
+      const chargeStatus=orderStatusKey(order.status, order.stripeRefundStatus);
       return <React.Fragment key={order.id}>
         {index>0&&<View style={listStyles.rule}/>}
         <View testID={'invoice-'+order.id} style={listStyles.order}>
@@ -89,6 +89,7 @@ export function OrdersScreen() {
             </View>
           </View>
           <View style={listStyles.orderMeta}>
+              {order.rescheduleRefund && <RescheduleRequest key={order.id+order.startTime} id={order.id} startTime={order.startTime} requested={order.rescheduleRefund === 'requested'} reload={async()=> (await query.refetch()).isSuccess}/>}
               {order.ticketRecipients?.map((recipient,i)=><Text key={i} style={muted}>{copy('outings.v2.'+(recipient.status==='self'?'self':recipient.status==='pending'?'pendingTicket':recipient.status==='accepted'?'acceptedTicket':recipient.status==='processing'?'processing':'returnedTicket'),{name:recipient.name})}</Text>)}
               {order.refundedAmountBani>0&&<Text style={muted}>{copy('orders.refundedAmount',{amount:formatRon(order.refundedAmountBani/100)})}</Text>}
               {hasInvoice&&(order.invoiceDocumentUrl?
@@ -111,6 +112,49 @@ export function OrdersScreen() {
     })}</View>}
     {link.error&&<Feedback compact title={copy('feedback.actionFailed')}/>}
   </AccountPage>;
+}
+
+function RescheduleRequest({id,startTime,requested,reload}: {id:string; startTime:string; requested:boolean; reload:()=>Promise<boolean>}) {
+  const {copy,language} = usePreferences();
+  const [state,setState] = useState<'idle'|'confirm'|'sending'|'sent'|'error'>('idle');
+  const lock = useRef(false);
+  const sending = state === 'sending';
+  async function send() {
+    if (lock.current || state !== 'confirm' || requested) return;
+    lock.current = true;
+    setState('sending');
+    try {
+      const response = await accountApi<{requested:boolean}>('/users/me/orders/'+encodeURIComponent(id)+'/reschedule-refund', {
+        method:'POST', body:{confirmed:true,startTime},
+      });
+      setState(response.requested ? 'sent' : 'error');
+    } catch {
+      setState('error');
+    } finally {
+      lock.current = false;
+    }
+  }
+  return <View style={{marginVertical:8,gap:4}}>
+    <Text style={muted}>{copy('orders.moved',{date:rescheduledDate(startTime,language)})}</Text>
+    {requested || state === 'sent' ? <Text accessibilityLiveRegion="polite" style={muted}>{copy('orders.requestSent')}</Text> :
+      state === 'error' ? <>
+        <Text accessibilityLiveRegion="polite" style={muted}>{copy('orders.requestError')}</Text>
+        <Pressable accessibilityRole="button" style={listStyles.document} onPress={async()=>{if(await reload()) setState('idle');}}>
+          <Text style={{color:colors.accent}}>{copy('orders.refreshOrders')}</Text>
+        </Pressable>
+      </> :
+      state === 'idle' ? <Pressable accessibilityRole="button" style={listStyles.document} onPress={()=>setState('confirm')}>
+        <Text style={{color:colors.accent}}>{copy('orders.requestRefund')}</Text>
+      </Pressable> : <>
+        <Text style={muted}>{copy('orders.confirmRefund')}</Text>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:16}}>
+          <Pressable accessibilityRole="button" style={listStyles.document} disabled={sending} onPress={()=>void send()}>
+            <Text style={{color:colors.accent}}>{copy(sending?'common.loading':'orders.sendRequest')}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={listStyles.document} disabled={sending} onPress={()=>setState('idle')}><Text>{copy('common.cancel')}</Text></Pressable>
+        </View>
+      </>}
+  </View>;
 }
 
 function DocumentAction({label,onPress}:{label:string;onPress:()=>void}){

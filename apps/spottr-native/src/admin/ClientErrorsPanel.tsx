@@ -5,6 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useAuth, accountApi } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
+import {FormInput} from "../ui/FormInput";
 import { Button, Feedback, Loading } from "../ui/common";
 import { parseErrorPage } from "@packages/app-core/diagnostics/report";
 import { exportClientErrors } from "./exportClientErrors";
@@ -26,7 +27,7 @@ export function ClientErrorsPanel({
     ro = language === "ro";
   const [open, setOpen] = useState(initiallyOpen),
     [platform, setPlatform] = useState(""),
-    [detail, setDetail] = useState(""),
+    [version,versionFilter]=useState(""),[days,period]=useState(30),[detail, setDetail] = useState(""),
     [exporting, setExporting] = useState(false),
     [exportFailed, setExportFailed] = useState(false);
   const allowed = user?.role === "admin";
@@ -46,13 +47,14 @@ export function ClientErrorsPanel({
     getNextPageParam: (page) => page.nextCursor || undefined,
   });
   if (!allowed) return null;
-  const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const rows=(query.data?.pages.flatMap(page=>page.items)??[]).filter(row=>(!version||row.appVersion===version.trim())&&Date.parse(row.receivedAt)>=Date.now()-days*86400000);
   const download = async () => {
     if (exporting) return;
     const token = controller.getToken();
     setExporting(true);
     setExportFailed(false);
     try {
+      await accountApi("/admin/inspect",{method:"POST",token,body:{view:"errors",scope:"export"}});
       await exportClientErrors(
         rows,
         () =>
@@ -79,6 +81,7 @@ export function ClientErrorsPanel({
               ? "Rapoarte tehnice din ultimele 30 de zile. Mesajele brute și datele personale sunt excluse."
               : "Technical reports from the last 30 days. Raw messages and personal data are excluded."}
           </Text>
+          <FormInput accessibilityLabel={ro?"Versiune":"Version"} value={version} onChangeText={versionFilter} placeholder={ro?"Versiune exactă":"Exact version"}/><Text style={{color:"#aaa"}}>{ro?"Filtre și export pentru rapoartele încărcate":"Filters and export apply to loaded reports"}</Text><View style={{flexDirection:"row",gap:10}}>{[1,7,30].map(n=><Pressable accessibilityRole="button" style={{minHeight:48,padding:12}} key={n} onPress={()=>period(n)}><Text style={{color:"white"}}>{days===n?"✓ ":""}{n}{ro?" z":" d"}</Text></Pressable>)}</View>
           {!diagnosticsEnabled && (
             <Text style={{ color: "#aaa", fontSize: 12 }}>
               {ro

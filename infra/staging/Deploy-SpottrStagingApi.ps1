@@ -9,6 +9,12 @@ param(
     [ValidatePattern("^$|^arn:aws:secretsmanager:eu-central-1:959222626220:secret:spottr/staging/expo-push-[a-zA-Z0-9_-]+$")]
     [string]$ExpoPushAccessTokenSecretArn,
     [ValidateSet("true", "false")]
+    [string]$AdminObserve,
+    [ValidateSet("true", "false")]
+    [string]$AdminEmail,
+    [ValidateSet("true", "false")]
+    [string]$AdminAccessConfigured,
+    [ValidateSet("true", "false")]
     [string]$GoogleMapsKeyConfigured
 )
 
@@ -204,6 +210,14 @@ try {
     }
     if ($PSBoundParameters.ContainsKey("StripeAccountsWebhookConfigured")) {
         $deploymentParameters += "StripeAccountsWebhookConfigured=$($StripeAccountsWebhookConfigured.ToLowerInvariant())"
+    }
+    foreach ($option in @("AdminObserve","AdminEmail")) {
+        if ($PSBoundParameters.ContainsKey($option)) {
+            $deploymentParameters += "$option=$($PSBoundParameters[$option].ToLowerInvariant())"
+        }
+    }
+    if ($PSBoundParameters.ContainsKey("AdminAccessConfigured")) {
+        $deploymentParameters += "AdminAccessConfigured=$($AdminAccessConfigured.ToLowerInvariant())"
     }
     if ($PSBoundParameters.ContainsKey("GoogleMapsKeyConfigured")) {
         $deploymentParameters += "GoogleMapsKeyConfigured=$($GoogleMapsKeyConfigured.ToLowerInvariant())"

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"pulse-api/internal/availability"
 	"strings"
 	"time"
 
@@ -164,6 +165,10 @@ func (h *Handler) HandleCreateInvitation(w http.ResponseWriter, r *http.Request)
 	batchID, err := invitationUUID()
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Invitatiile nu au putut fi generate")
+		return
+	}
+	if message := availability.Pause(r.Context(), tx, eventID, "invites"); message != "" {
+		router.RespondWithError(w, http.StatusConflict, message)
 		return
 	}
 	label := strings.TrimSpace(req.Label)

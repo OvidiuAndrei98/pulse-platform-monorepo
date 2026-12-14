@@ -706,6 +706,7 @@ WITH ranked_campaigns AS (
     FROM promotion_campaigns campaign
     JOIN events event ON event.id = campaign.event_id
     WHERE campaign.status = 'active'
+      AND spottr_pause($2::text, 'promotion', event.id, event.organizer_id, campaign.id) IS NULL
       AND campaign.starts_at <= CURRENT_TIMESTAMP
       AND campaign.ends_at > CURRENT_TIMESTAMP
       AND event.status = 'published'
@@ -714,7 +715,7 @@ WITH ranked_campaigns AS (
       AND NOT EXISTS (
           SELECT 1
           FROM user_hidden_event_categories hidden
-          WHERE hidden.user_id = $2
+          WHERE hidden.user_id = $3
             AND hidden.category = UPPER(event.category)
       )
 )
@@ -725,8 +726,9 @@ ORDER BY RANDOM()
 `
 
 type ListActivePromotionCampaignEventsParams struct {
-	HomeCity string      `json:"home_city"`
-	UserID   pgtype.UUID `json:"user_id"`
+	HomeCity           string      `json:"home_city"`
+	ControlEnvironment string      `json:"control_environment"`
+	UserID             pgtype.UUID `json:"user_id"`
 }
 
 type ListActivePromotionCampaignEventsRow struct {
@@ -739,7 +741,7 @@ type ListActivePromotionCampaignEventsRow struct {
 // Home composes its short lists after checking live/future, exclusions and
 // distance. Only Discover uses a random feed sample at this stage.
 func (q *Queries) ListActivePromotionCampaignEvents(ctx context.Context, arg ListActivePromotionCampaignEventsParams) ([]ListActivePromotionCampaignEventsRow, error) {
-	rows, err := q.db.Query(ctx, listActivePromotionCampaignEvents, arg.HomeCity, arg.UserID)
+	rows, err := q.db.Query(ctx, listActivePromotionCampaignEvents, arg.HomeCity, arg.ControlEnvironment, arg.UserID)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDataProvider } from "@/core/DataProviderContext";
+import {api} from "./session";
 import { apiRoot } from "@/core/apiRoot";
 import { getAccessTokenSync } from "@/lib/native/sessionStorage";
 import { parseErrorPage, type ErrorEntry } from "@packages/app-core/diagnostics/report";
@@ -13,7 +14,7 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
     ro = i18n.language.startsWith("ro");
   const [open, setOpen] = useState(initiallyOpen),
     [platform, setPlatform] = useState(""),
-    [rows, setRows] = useState<ErrorEntry[]>([]),
+    [version,versionFilter]=useState(""), [days,period]=useState(30), [loaded, setRows] = useState<ErrorEntry[]>([]),
     [cursor, setCursor] = useState(""),
     [busy, setBusy] = useState(false),
     [failed, setFailed] = useState(false);
@@ -84,7 +85,9 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
   if (!isAdmin) return null;
   const button =
     "rounded-full bg-white/10 px-4 py-2 text-sm disabled:opacity-50";
-  const download = () => {
+  const rows=loaded.filter(row=>(!version||row.appVersion===version.trim())&&Date.parse(row.receivedAt)>=Date.now()-days*86400000);
+  const download = async () => {
+    try{await api("inspect",{view:"errors",scope:"export"},AbortSignal.timeout(10000))}catch{setFailed(true);return}
     const url = URL.createObjectURL(
       new Blob(
         [
@@ -135,6 +138,7 @@ export function ClientErrorsPanel({ initiallyOpen = false }: { initiallyOpen?: b
               {ro ? "Actualizează" : "Refresh"}
             </button>
           </div>
+          <div className="flex flex-wrap gap-2"><input className="diagnostics-filter" aria-label={ro?"Versiune":"Version"} placeholder={ro?"Versiune exactă":"Exact version"} value={version} onChange={e=>versionFilter(e.target.value)}/>{[1,7,30].map(n=><button type="button" className={button} aria-pressed={days===n} key={n} onClick={()=>period(n)}>{days===n?"✓ ":""}{n}{ro?" z":" d"}</button>)}</div><small>{ro?"Filtre și export pentru rapoartele încărcate":"Filters and export apply to loaded reports"}</small>
           {busy && <p>{ro ? "Se încarcă…" : "Loading…"}</p>}
           {failed && (
             <p role="alert" className="text-red-300">

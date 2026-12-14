@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"pulse-api/internal/availability"
 	"strconv"
 	"strings"
 	"time"
@@ -492,6 +493,10 @@ func (h *Handler) HandleCreateCheckout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if message := availability.Pause(r.Context(), tx, eventID, "promotion"); message != "" {
+		router.RespondWithError(w, http.StatusConflict, message)
+		return
+	}
 	campaignID, err := qtx.CreatePromotionCampaign(r.Context(), db.CreatePromotionCampaignParams{
 		EventID:                     eventID,
 		OrganizerID:                 organizerID,
@@ -859,7 +864,7 @@ func (h *Handler) HandleListActive(w http.ResponseWriter, r *http.Request) {
 		queries = queries.WithTx(tx)
 	}
 	userID, _ := authenticatedUserID(ctx)
-	rows, err := queries.ListActivePromotionCampaignEvents(ctx, db.ListActivePromotionCampaignEventsParams{HomeCity: homeCity, UserID: userID})
+	rows, err := queries.ListActivePromotionCampaignEvents(ctx, db.ListActivePromotionCampaignEventsParams{ControlEnvironment: availability.Environment(), HomeCity: homeCity, UserID: userID})
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Promovarile nu au putut fi incarcate")
 		return

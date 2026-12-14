@@ -104,18 +104,15 @@ export function CancellationReviewPanel({
             ) : null}
             {request.status === "pending" ? (
               <View style={{ gap: 8 }}>
-                {(["reject", "refund", "retain"] as const).filter(action=>action!=="refund"|| !request.expressOrders || request.expressOrders!==request.orderCount).map((action) => (
+                {(["reject", "retain"] as const).map((action) => (
                   <Action
                     key={action}
                     title={copy(
                       action === "reject"
                         ? "adminCancellations.reject"
-                        : action === "refund"
-                          ? "adminCancellations.approveRefundFee"
-                          : request.expressOrders && request.expressOrders===request.orderCount ? "adminCancellations.approveExpress" : "adminCancellations.approveRetainFee",
+                        : "adminCancellations.approveExpress",
                     )}
                     primary={action === "retain"}
-                    warning={action === "refund"}
                     disabled={busy}
                     onPress={() =>
                       choose({ kind: "cancellation", request, action })

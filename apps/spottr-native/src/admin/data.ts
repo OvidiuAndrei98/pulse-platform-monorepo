@@ -11,7 +11,7 @@ export type Cancellation = Schema["EventCancellationRequestResponse"];
 export type Refund = Schema["RefundAttentionResponse"];
 export type PromotionInvoice = Schema["PromotionInvoiceAttentionResponse"];
 export type ReviewStatus = "pending" | "approved" | "rejected";
-export type CancellationAction = "retain" | "refund" | "reject" | "retry";
+export type CancellationAction = "retain" | "reject" | "retry";
 export type StripeStatus =
   | "active"
   | "onboarding"
@@ -273,7 +273,7 @@ export function createAdminApi(
     ) => {
       const auth = token();
       if (
-        !["retain", "refund", "reject", "retry"].includes(action) ||
+        !["retain", "reject", "retry"].includes(action) ||
         !canReviewCancellation(target, action) ||
         note.length > 2000
       )
@@ -303,9 +303,12 @@ export function createAdminApi(
           { method: "POST", token: token() },
         ),
       );
-      if (typeof result.requiresAttention !== "boolean")
+      if (typeof result.requiresAttention !== "boolean" ||
+          typeof result.refundStatus !== "string" ||
+          !["none", "pending", "partial", "succeeded", "failed", "requires_action"].includes(result.refundStatus))
         throw new Error("INVALID_ADMIN_RESPONSE");
-      return { requiresAttention: result.requiresAttention };
+      requireMoney(result, ["refundedAmountBani", "customerTotalBani"]);
+      return result as Schema["RefundReconciliationResponse"];
     },
   };
 }

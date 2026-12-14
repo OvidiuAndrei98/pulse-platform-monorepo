@@ -16,8 +16,10 @@ import (
 
 // HandlersConfig colectează toate funcțiile HTTP și middleware-urile necesare.
 type HandlersConfig struct {
-	Wardrobe http.Handler
-	Outings  http.Handler
+	AdminGuard  func(http.Handler) http.Handler
+	AdminRoutes func(chi.Router)
+	Wardrobe    http.Handler
+	Outings     http.Handler
 	// HealthCheck verifies critical dependencies before the load balancer accepts the task.
 	HealthCheck func(context.Context) error
 
@@ -52,6 +54,7 @@ type HandlersConfig struct {
 	UploadUserAvatar         http.HandlerFunc
 	GetUserTickets           http.HandlerFunc
 	GetUserOrders            http.HandlerFunc
+	RequestRescheduleRefund  http.HandlerFunc
 	GetSavedEvents           http.HandlerFunc
 	ListNotifications        http.HandlerFunc
 	GetNotification          http.HandlerFunc
@@ -362,6 +365,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.With(identityLimit("media_upload", 30, time.Minute), uploadSlots).Post("/me/avatar", cfg.UploadUserAvatar)
 				r.Get("/me/tickets", cfg.GetUserTickets)
 				r.Get("/me/orders", cfg.GetUserOrders)
+				if cfg.RequestRescheduleRefund != nil {
+					r.With(identityLimit("reschedule_refund", 10, time.Minute)).Post("/me/orders/{id}/reschedule-refund", cfg.RequestRescheduleRefund)
+				}
 				r.Get("/me/saved-events", cfg.GetSavedEvents)
 				r.Get("/me/hidden-categories", cfg.ListHiddenCategories)
 				r.Get("/me/home-genres", cfg.GetHomeGenres)
@@ -525,6 +531,21 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 			r.Group(func(r chi.Router) {
 				if cfg.AdminMiddleware != nil {
 					r.Use(cfg.AdminMiddleware)
+				}
+				if cfg.AdminGuard != nil && cfg.AdminRoutes != nil && cfg.AuthMiddleware != nil && cfg.AdminMiddleware != nil {
+					r.Use(func(next http.Handler) http.Handler {
+						strict := identityLimit("admin_mfa", 12, time.Minute)(next)
+						ordinary := identityLimit("admin_console", 180, time.Minute)(next)
+						return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+							if strings.HasSuffix(req.URL.Path, "/admin/access") {
+								strict.ServeHTTP(w, req)
+								return
+							}
+							ordinary.ServeHTTP(w, req)
+						})
+					})
+					r.Use(cfg.AdminGuard)
+					cfg.AdminRoutes(r)
 				}
 				r.Get("/admin/organizers", cfg.ListOrganizerVerifications)
 				if cfg.AuthMiddleware != nil && cfg.AdminMiddleware != nil && cfg.AdminOrganizerDirectory != nil && cfg.AdminOrganizerDetail != nil {
