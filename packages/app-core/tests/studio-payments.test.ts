@@ -12,6 +12,16 @@ const row: StudioPayment = {
 };
 const page = { items: [row], nextCursor: "A", total: 100000 };
 
+test("Studio shows a refund entry for paid orders and approval for a date change, never a second refund", () => {
+  assert.equal(paymentFields(row, "ro").refundAction, "start");
+  assert.equal(paymentFields({ ...row, status: "review", operationStatus: "requested" }, "ro").refundAction, "approve");
+  for (const status of ["refunded", "partial", "processing", "review"] as const) {
+    assert.equal(paymentFields({ ...row, status }, "en").refundAction, "details");
+  }
+  assert.equal(paymentFields({ ...row, refundedAmountBani: 1205 }, "ro").refundAction, "details");
+  assert.equal(paymentFields({ ...row, stripeRefundStatus: "pending" }, "ro").refundAction, "details");
+});
+
 test("reschedule requests require approval, and completed refunds may still need a fee review", () => {
   const request = paymentFields({ ...row, status: "review", operationStatus: "requested" }, "ro");
   assert.equal(request.status, "Reprogramare");

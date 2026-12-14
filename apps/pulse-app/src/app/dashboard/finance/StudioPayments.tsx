@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import { ApiClient } from "@packages/api-client/client";
 import {
   PaymentFeed, PAYMENT_PAGE_SIZE, STUDIO_PAYMENTS_PATH, paymentCopy, paymentDate,
   paymentFields, paymentFilters, type StudioPayment,
 } from "@packages/app-core/studio/payments";
-import { validOrderId } from "@packages/app-core/studio/finance";
+import { refundCopy, validOrderId } from "@packages/app-core/studio/finance";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import type { OrganizerFinanceEvent } from "@/core/DataProvider";
@@ -24,7 +25,7 @@ type Props = {
 };
 
 function PaymentDetails({ item, close, checking, check, changed }: Pick<Props, "check" | "checking"> & {
-  item: StudioPayment; close(): void; changed(): void;
+  item: StudioPayment; close(): void; changed(message?: string): void;
 }) {
   const { t, i18n } = useTranslation();
   const copy = paymentCopy(i18n.language);
@@ -48,13 +49,14 @@ function PaymentDetails({ item, close, checking, check, changed }: Pick<Props, "
       {fields.reviewNotice && <p className={s.notice}>{t(fields.reviewNotice)}</p>}
       {fields.canReconcile && <div className={s.review}>
         <button type="button" disabled={!!checking} data-testid="payment-check" onClick={async () => {
-          if (await check(item.orderId)) { changed(); close(); }
+          if (await check(item.orderId)) changed();
         }}>
           <RefreshCw size={17} aria-hidden />{t(checking ? "refundAttention.checking" : "refundAttention.checkStripe")}
         </button>
         <p>{t("studioFlow.ledger.hint")}</p>
       </div>}
-      <OrderRefund id={item.orderId} onSubmitted={changed} />
+      <OrderRefund id={item.orderId} action={fields.refundAction}
+        onSubmitted={() => changed(refundCopy(i18n.language.startsWith("ro")).sent)} />
     </div>
   </ModalFrame>;
 }
@@ -67,7 +69,7 @@ export function StudioPayments({ sales, checking, check, refreshSales }: Props) 
     ApiClient.instance.post(STUDIO_PAYMENTS_PATH, { body, signal })));
   const { page, index, total, values, query, error, busy, reviewing } = useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getSnapshot);
   const [selected, select] = useState<string>();
-  const dirty = useRef(false);
+  const active = useRef(false);
   const rows = page?.items ?? [];
   const item = rows.find(row => row.orderId === selected);
   const filtered = !!query.trim() || !!Object.keys(values).length;
@@ -76,16 +78,17 @@ export function StudioPayments({ sales, checking, check, refreshSales }: Props) 
   const groups = paymentFilters(lang, sales, values, reviewing);
   useEffect(() => {
     let mounted = true;
+    active.current = true;
     queueMicrotask(() => { if (mounted) feed.refresh(); });
-    return () => { mounted = false; feed.stop(); };
+    return () => { mounted = false; active.current = false; feed.stop(); };
   }, [feed]);
-  const close = () => {
-    select(undefined);
-    if (dirty.current) {
-      dirty.current = false;
-      refreshSales();
-      feed.refresh();
-    }
+  const changed = (id: string, message?: string) => {
+    if (!active.current) return;
+    // The operator may have closed this drawer or opened a different order during the request.
+    select(current => current === id ? undefined : current);
+    if (message) toast.success(message);
+    feed.refresh();
+    refreshSales();
   };
   const turn = (next: () => void) => {
     next();
@@ -135,7 +138,7 @@ export function StudioPayments({ sales, checking, check, refreshSales }: Props) 
               <ChevronRight size={18} aria-hidden /></button>
           </footer>}
         </div>}
-    {item && <PaymentDetails key={item.orderId} item={item} close={close} checking={checking} check={check}
-      changed={() => { dirty.current = true; }} />}
+    {item && <PaymentDetails key={item.orderId} item={item} close={() => select(undefined)} checking={checking} check={check}
+      changed={message => changed(item.orderId, message)} />}
   </section>;
 }

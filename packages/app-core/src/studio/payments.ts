@@ -2,7 +2,7 @@ import type { components, paths } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "../events/discoveryFilters";
 import { translate } from "../i18n/translate";
 import { financeFilters, studioPeriod, type DocumentCount } from "./documents";
-import { refundReviewNotice } from "./finance";
+import { refundReviewNotice, type RefundAction } from "./finance";
 import type { StudioFilterValues } from "./filters";
 
 export const STUDIO_PAYMENTS_PATH = "/dashboard/finance/payments/search" satisfies keyof paths;
@@ -61,6 +61,9 @@ export function paymentFields(item: StudioPayment, language: string) {
     { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " RON";
   const known = item.status !== "refunded" || item.refundedAmountBani === item.customerTotalBani;
   const requested = item.operationStatus === "requested";
+  // This is only an entry to the live quote. The server decides eligibility.
+  const refundAction: RefundAction = item.stripeRefundStatus !== "none" || item.refundedAmountBani !== 0 ? "details"
+    : requested ? "approve" : item.status === "paid" ? "start" : "details";
   const review = needsReview(item.status);
   const refund = item.status !== "paid" && !requested;
   const facts = [
@@ -73,7 +76,7 @@ export function paymentFields(item: StudioPayment, language: string) {
   if (refund) facts.push(
     [copy.refundedAmount, known ? money(item.refundedAmountBani) : copy.unknown],
     [copy.balance, known ? money(Math.max(0, item.customerTotalBani - item.refundedAmountBani)) : copy.unknown]);
-  return { facts, refund, amount: money(item.customerTotalBani), shortId: item.orderId.slice(0, 8).toUpperCase(),
+  return { facts, refund, refundAction, amount: money(item.customerTotalBani), shortId: item.orderId.slice(0, 8).toUpperCase(),
     canReconcile: review && !requested, reviewNotice: review ? refundReviewNotice(item) : undefined,
     status: requested ? translate(language.startsWith("ro") ? "ro" : "en", "refundAttention.rescheduled") : copy[item.status],
     color: item.status === "paid" ? "#55E4BE" : review ? "#FFC384" : "#B9B9C4" };

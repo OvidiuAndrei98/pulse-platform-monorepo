@@ -235,7 +235,7 @@ func (h *CheckoutHandler) syncExpressRefund(ctx context.Context, id pgtype.UUID,
 	}
 	topUp := op.CancellationRequestID.Valid && op.RefundKind == "standard" && ticketOnlyEligible(o) &&
 		o.StripeAmountRefundedBani == s.confirmed && s.confirmed == int64(o.TotalAmount)*100 && op.FeeState != "reversed"
-	if o.Status == db.OrderStatusRefunded && !full && !buyerDone && !topUp {
+	if op.FeeState == "reversed" || (o.Status == db.OrderStatusRefunded && !full && !buyerDone && !topUp) {
 		// Do not reissue credentials, restore inventory twice or retry the customer.
 		return markReversal(ctx, conn, id, s)
 	}
@@ -442,8 +442,14 @@ func markReversal(ctx context.Context, c *pgxpool.Conn, id pgtype.UUID, s refund
 	if err = recordObservations(ctx, tx, id, s); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `WITH hold AS (UPDATE orders SET stripe_amount_refunded_bani=$2,stripe_refund_status='failed',stripe_refund_needs_attention=true,platform_fee_status='needs_review' WHERE id=$1)
- UPDATE order_refund_operations SET status='needs_review',fee_state='reversed', updated_at=now() WHERE order_id=$1`, id, s.confirmed)
+	// A later successful observation updates the customer amount but cannot
+	// clear a reversal or authorize any further payment on its own.
+	status := "failed"
+	if s.confirmed == s.charge.Amount {
+		status = "succeeded"
+	}
+	_, err = tx.Exec(ctx, `WITH hold AS (UPDATE orders SET stripe_amount_refunded_bani=$2,stripe_refund_status=$3,stripe_refund_needs_attention=true,platform_fee_status='needs_review' WHERE id=$1)
+ UPDATE order_refund_operations SET status='needs_review',fee_state='reversed', updated_at=now() WHERE order_id=$1`, id, s.confirmed, status)
 	if err != nil {
 		return err
 	}
@@ -453,6 +459,18 @@ func markReversal(ctx context.Context, c *pgxpool.Conn, id pgtype.UUID, s refund
 	return tx.Commit(ctx)
 }
 
+func feeSnapshotConflicts(o db.Orders, op db.OrderRefundOperations, ch *stripe.Charge, fee *stripe.ApplicationFee) bool {
+	return op.FeeState == "reversed" || (op.Source == "stripe_dashboard" && ch.Disputed) ||
+		fee.AmountRefunded < max(int64(o.PlatformFeeRefundedBani), op.ApplicationFeeRefundedBani) ||
+		(op.StripeFeeRefundID.Valid && fee.AmountRefunded == 0)
+}
+
+func verifiedDashboardReturn(op db.OrderRefundOperations, ch *stripe.Charge, fee *stripe.ApplicationFee) bool {
+	return op.Source == "stripe_dashboard" && op.Reason == "external" && op.RefundKind == "standard" &&
+		op.FeePolicy == "actual" && op.Responsibility == "review" && !op.ActorID.Valid && !op.CancellationRequestID.Valid &&
+		!op.RequestedBani.Valid && ch.AmountRefunded == ch.Amount && op.RefundAmountBani == ch.Amount && fee.AmountRefunded == 0
+}
+
 func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn, o db.Orders, op db.OrderRefundOperations, ch *stripe.Charge, execute bool) error {
 	f, err := h.readApplicationFee(ctx, o, ch)
 	if err != nil {
@@ -460,11 +478,20 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 	}
 	// A historical, already-settled adjustment must not be re-executed or
 	// reclassified on a duplicate webhook. New external credits need review.
-	if op.Status == "succeeded" && op.FeeState == "settled" && op.ApplicationFeeRefundedBani == f.AmountRefunded && f.AmountRefunded > 0 {
+	conflict := feeSnapshotConflicts(o, op, ch, f)
+	if !conflict && op.Status == "succeeded" && op.FeeState == "settled" && op.ApplicationFeeRefundedBani == f.AmountRefunded && f.AmountRefunded > 0 {
 		return nil
 	}
-	a := refundAdjustment(op.RefundKind, f.Amount, f.AmountRefunded, op.Responsibility, policyAccepted(o))
-	if op.RefundKind == "buyer" && ch.AmountRefunded == ch.Amount {
+	// A standalone Dashboard refund has no Studio decision. Once the full
+	// customer refund and the intact fee have both been verified, the
+	// organizer bears the debit. Never reclassify a Studio over-refund,
+	// an existing credit, or a disputed payment as a clean external return.
+	responsibility := op.Responsibility
+	if !conflict && policyAccepted(o) && verifiedDashboardReturn(op, ch, f) {
+		responsibility = "organizer"
+	}
+	a := refundAdjustment(op.RefundKind, f.Amount, f.AmountRefunded, responsibility, policyAccepted(o))
+	if conflict || (op.RefundKind == "buyer" && ch.AmountRefunded == ch.Amount) {
 		a = adjustment{state: "review"}
 	}
 	var refundID string
@@ -486,7 +513,12 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 			return err
 		}
 		a = refundAdjustment(op.RefundKind, f.Amount, f.AmountRefunded, op.Responsibility, policyAccepted(o))
+		if feeSnapshotConflicts(o, op, ch, f) {
+			a = adjustment{state: "review"}
+		}
 	}
+	// A refunded fee is cumulative. A stale read must never erase a credit.
+	returned := max(f.AmountRefunded, op.ApplicationFeeRefundedBani, int64(o.PlatformFeeRefundedBani))
 	state, feeStatus := "pending", "refund_pending"
 	var target *int64
 	if a.state != "review" {
@@ -505,7 +537,7 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 			state, feeStatus = "needs_review", "needs_review"
 		}
 	}
-	if !execute && op.Status == state && op.FeeState == a.state && op.ApplicationFeeRefundedBani == f.AmountRefunded {
+	if !execute && op.Status == state && op.FeeState == a.state && op.ApplicationFeeRefundedBani == returned && int64(o.PlatformFeeRefundedBani) == returned {
 		return nil
 	}
 	tx, err := c.Begin(ctx)
@@ -513,26 +545,26 @@ func (h *CheckoutHandler) settleExpressFee(ctx context.Context, c *pgxpool.Conn,
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if op.FeeState != a.state || op.ApplicationFeeRefundedBani != f.AmountRefunded {
-		if _, err = tx.Exec(ctx, `INSERT INTO refund_ledger(order_id,kind,external_id,amount_bani,state) VALUES($1,'fee',$2,$3,$4)`, o.ID, refundID, f.AmountRefunded, a.state); err != nil {
+	if op.FeeState != a.state || op.ApplicationFeeRefundedBani != returned {
+		if _, err = tx.Exec(ctx, `INSERT INTO refund_ledger(order_id,kind,external_id,amount_bani,state) VALUES($1,'fee',$2,$3,$4)`, o.ID, refundID, returned, a.state); err != nil {
 			return err
 		}
 	}
-	updated, err := tx.Exec(ctx, `UPDATE order_refund_operations SET status=$2,fee_state=$3,fee_target_bani=$4,shortfall_bani=$5,
+	updated, err := tx.Exec(ctx, `UPDATE order_refund_operations SET status=$2,fee_state=$3,fee_target_bani=$4,shortfall_bani=$5,responsibility=$11,
  application_fee_refunded_bani=$6,stripe_application_fee_id=NULLIF($7,''),stripe_fee_refund_id=COALESCE(NULLIF($8,''),stripe_fee_refund_id),
  next_attempt_at=now()+interval '30 seconds',updated_at=now()
- WHERE order_id=$1 AND cancellation_request_id IS NOT DISTINCT FROM $9::uuid AND decision_revision=$10`, o.ID, state, a.state, target, int64(0), f.AmountRefunded, f.ID, refundID, op.CancellationRequestID, op.DecisionRevision)
+ WHERE order_id=$1 AND cancellation_request_id IS NOT DISTINCT FROM $9::uuid AND decision_revision=$10`, o.ID, state, a.state, target, int64(0), returned, f.ID, refundID, op.CancellationRequestID, op.DecisionRevision, responsibility)
 	if err != nil {
 		return err
 	}
 	if updated.RowsAffected() != 1 {
 		return errUnverifiedRefund
 	}
-	_, err = tx.Exec(ctx, `UPDATE orders SET platform_fee_status=$2,platform_fee_refunded_bani=$3,stripe_refund_needs_attention=$4 WHERE id=$1`, o.ID, feeStatus, f.AmountRefunded, state != "succeeded")
+	_, err = tx.Exec(ctx, `UPDATE orders SET platform_fee_status=$2,platform_fee_refunded_bani=$3,stripe_refund_needs_attention=$4 WHERE id=$1`, o.ID, feeStatus, returned, state != "succeeded")
 	if err != nil {
 		return err
 	}
-	if f.AmountRefunded > int64(o.PlatformFeeRefundedBani) {
+	if returned > int64(o.PlatformFeeRefundedBani) {
 		_, err = tx.Exec(ctx, `UPDATE platform_commission_invoices i SET status='needs_review',error_message='Commission correction required',updated_at=now() FROM orders o JOIN events e ON e.id=o.event_id
  WHERE o.id=$1 AND i.organizer_id=e.organizer_id AND i.status='issued' AND (coalesce(o.completed_at,o.created_at) AT TIME ZONE 'Europe/Bucharest')::date>=i.period_start AND (coalesce(o.completed_at,o.created_at) AT TIME ZONE 'Europe/Bucharest')::date<i.period_end`, o.ID)
 		if err != nil {

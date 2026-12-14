@@ -6,7 +6,7 @@ import {
   paymentFields, paymentFilters, type StudioPayment, type StudioPaymentPage,
 } from "@packages/app-core/studio/payments";
 import type { components } from "@packages/api-client/schema";
-import { refundNotice, validOrderId } from "@packages/app-core/studio/finance";
+import { refundCopy, refundNotice, validOrderId } from "@packages/app-core/studio/finance";
 import { accountApi } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
@@ -35,7 +35,7 @@ function Status({ item }: { item: ReturnType<typeof paymentFields> }) {
   </View>;
 }
 
-function Details({ item, close, changed }: { item: StudioPayment; close(message?: string): void; changed(): void }) {
+function Details({ item, close, changed }: { item: StudioPayment; close(): void; changed(message: string): void }) {
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const desktop = useStudioDesktop();
@@ -52,8 +52,7 @@ function Details({ item, close, changed }: { item: StudioPayment; close(message?
     try {
       const result = await accountApi<components["schemas"]["RefundReconciliationResponse"]>(
         "/dashboard/finance/refunds-attention/" + encodeURIComponent(item.orderId) + "/reconcile", { method: "POST" });
-      changed();
-      close(copy(refundNotice(result)));
+      changed(copy(refundNotice(result)));
     } catch {
       notify(copy("refundAttention.checkFailed"));
     } finally {
@@ -89,7 +88,8 @@ function Details({ item, close, changed }: { item: StudioPayment; close(message?
       {!!message && <Text style={d.strong} accessibilityLiveRegion="polite">{message}</Text>}
       <Text style={d.caption}>{t("ledger.hint")}</Text>
     </View>}
-    <OrderRefund id={item.orderId} onSubmitted={changed} />
+    <OrderRefund id={item.orderId} action={fields.refundAction}
+      onSubmitted={() => changed(refundCopy(language.startsWith("ro")).sent)} />
   </View>;
   return desktop ? <AppSideMenu open title={labels.details} onClose={() => { if (!lock.current) close(); }}>{content}</AppSideMenu> :
     <AppModal open presentation="sheet" title={labels.details} onClose={() => close()} dismissible={!busy}>{content}</AppModal>;
@@ -106,7 +106,7 @@ export function FlowPayments({ events, eventId, active, top, onRefresh }: Props)
   const { page, index, total, values, query, error, busy, reviewing } = useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getSnapshot);
   const [selected, select] = useState<string>();
   const [notice, setNotice] = useState<string>();
-  const dirty = useRef(false);
+  const visible = useRef(false);
   const rows = page?.items ?? [];
   const item = rows.find(row => row.orderId === selected);
   const filtered = !!query.trim() || !!Object.keys(values).length;
@@ -118,17 +118,16 @@ export function FlowPayments({ events, eventId, active, top, onRefresh }: Props)
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
+    visible.current = active;
     if (active) feed.refresh();
-    return feed.stop;
+    return () => { visible.current = false; feed.stop(); };
   }, [active, feed]);
-  const close = (message?: string) => {
-    select(undefined);
+  const changed = (id: string, message: string) => {
+    if (!visible.current) return;
+    select(current => current === id ? undefined : current);
     setNotice(message);
-    if (dirty.current) {
-      dirty.current = false;
-      onRefresh();
-      feed.refresh();
-    }
+    feed.refresh();
+    onRefresh();
   };
   return <View style={{ gap: 16 }}>
     <View style={[d.head, { marginBottom: 0 }]}>
@@ -188,7 +187,8 @@ export function FlowPayments({ events, eventId, active, top, onRefresh }: Props)
           })}
         </View>}
       </View>}
-    {active && item && <Details key={item.orderId} item={item} close={close} changed={() => { dirty.current = true; }} />}
+    {active && item && <Details key={item.orderId} item={item} close={() => select(undefined)}
+      changed={message => changed(item.orderId, message)} />}
   </View>;
 }
 

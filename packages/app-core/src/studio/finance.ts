@@ -127,6 +127,22 @@ export const emptyRefundDraft: RefundDraft = {
 };
 export const validOrderId = (id: string) => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
 
+export type RefundAction = "start" | "approve" | "details";
+
+export function refundEntry(action: RefundAction, ro: boolean, organizer: boolean, quote?: RefundQuote) {
+  const t = refundCopy(ro);
+  const readOnly = !organizer && action !== "details";
+  const primary = !quote && !readOnly && action !== "details";
+  const label = primary ? (action === "approve" ? t.reviewRequest : t.start) : quote ? t.refresh : t.open;
+  let hint: string | undefined;
+  if (readOnly) hint = t.readOnly;
+  else if (quote && !quote.eligible && quote.customerStatus === "none" && !quote.customerReturnedBani) {
+    hint = quote.refundKind === "rescheduled" && action !== "approve" ? t.needRequest : t.notEligible;
+  }
+  const preview = action !== "details" && organizer && !!quote?.eligible && !quote.resume;
+  return { primary, label, hint, preview };
+}
+
 function isFeeRecovery(q: RefundQuote) {
   return q.refundKind === "technical" && q.resume && q.customerReturnedBani === q.grossBani;
 }
@@ -160,6 +176,12 @@ export function refundCopy(ro: boolean) {
         balance: "Soldul organizatorului după rambursare",
         resume: "Reia cererea existentă",
         open: "Detalii rambursare",
+        start: "Inițiază rambursarea",
+        reviewRequest: "Verifică cererea de rambursare",
+        refresh: "Reîncarcă detaliile",
+        readOnly: "În Studio, contul de administrator poate verifica plățile pentru propriile evenimente. Doar organizatorul poate iniția o rambursare aici.",
+        needRequest: "Pentru o reprogramare, cumpărătorul trebuie să solicite rambursarea din istoricul comenzilor înainte de aprobare.",
+        notEligible: "Rambursarea din Studio este indisponibilă pentru această comandă. Verifică starea plății și dacă vreun bilet a fost validat.",
         admin: "Verifică rambursarea",
         technical: "Eroare tehnică Spottr",
         feeResume: "Reia restituirea comisionului",
@@ -170,7 +192,11 @@ export function refundCopy(ro: boolean) {
         buyer: "Renunțare la cererea clientului",
         ticketRefund: "Rambursează biletele",
         toBuyer: "Rambursare client",
-        retained: "Taxă de ticketing reținută",
+        retained: "Comision Spottr reținut",
+        external: "Rambursare din Stripe",
+        feeHistory: "Comision restituit organizatorului",
+        feeKept: "Comision păstrat de Spottr",
+        feeCheck: "Verificarea comisionului a început",
         order: "ID comandă",
         tickets: "Bilete",
         gross: "Total plătit de client",
@@ -200,6 +226,12 @@ export function refundCopy(ro: boolean) {
         balance: "Organizer balance after refund",
         resume: "Resume existing request",
         open: "Refund details",
+        start: "Start refund",
+        reviewRequest: "Review refund request",
+        refresh: "Reload details",
+        readOnly: "Admins can check payments for their own events in Studio. Only organizers can start a refund here.",
+        needRequest: "For a date change, the buyer must request a refund from order history before approval.",
+        notEligible: "This order is unavailable for a Studio refund. Check the payment status and whether a ticket has been scanned.",
         admin: "Review refund",
         technical: "Spottr technical error",
         feeResume: "Retry fee return",
@@ -210,7 +242,11 @@ export function refundCopy(ro: boolean) {
         buyer: "Buyer requested cancellation",
         ticketRefund: "Refund tickets",
         toBuyer: "Buyer refund",
-        retained: "Ticketing fee retained",
+        retained: "Spottr fee retained",
+        external: "Refund from Stripe",
+        feeHistory: "Fee returned to organizer",
+        feeKept: "Fee retained by Spottr",
+        feeCheck: "Fee review started",
         order: "Order ID",
         tickets: "Tickets",
         gross: "Total paid by buyer",
@@ -246,7 +282,7 @@ export function refundControls(q: RefundQuote, ro: boolean) {
   };
 }
 
-export function refundLines(q: RefundQuote, ro: boolean, admin: boolean) {
+export function refundLines(q: RefundQuote, ro: boolean, admin: boolean, inPaymentDetails = false) {
   const t = refundCopy(ro);
   const money = (v?: number) =>
     v == null
@@ -295,36 +331,42 @@ export function refundLines(q: RefundQuote, ro: boolean, admin: boolean) {
     ...(q.returnedBani ? [t.returned + " · " + money(q.returnedBani)] : []),
     ...(balance != null ? [t.balance + " · " + money(balance)] : []),
   ];
+  // The payment drawer already shows the order, event, tickets and gross.
+  // Keep the live refund amount and the financial impact next to confirmation.
+  const reason = buyer ? [t.buyer] : rescheduled ? [t.rescheduled, ...(dates.length === 2 ? [dates.join(" → ")] : [])] : [];
+  const amount = q.refundBani != null ? [t.toBuyer + " · " + money(q.refundBani)] : [];
+  if (inPaymentDetails && !admin && q.eligible && !q.resume && q.customerReturnedBani === 0 && !q.history.length) {
+    return [...reason, ...amount, ...details, ...(buyer ? [] : [t.hint])];
+  }
+  const history = q.history.map(line => {
+    const parts = line.split(" · ");
+    const [kind, state, value] = parts;
+    // The ledger stores the cumulative amount credited back, not the original fee.
+    if (kind === "fee" && value === "0.00 RON" && (state === "settled" || state === "review")) {
+      return [state === "settled" ? t.feeKept : t.feeCheck, ...parts.slice(3)].join(" · ");
+    }
+    const labels: Record<string, string> = { customer: t.customer, fee: t.feeHistory, ...states };
+    return parts.map((part, i) => i < 2 && Object.hasOwn(labels, part) ? labels[part] : part).join(" · ");
+  });
+  if (history.length) history.unshift(t.history);
+  const external = q.source === "stripe_dashboard" && q.reason === "external";
+  if (inPaymentDetails && !admin && external && q.customerStatus === "succeeded" && q.customerReturnedBani === q.grossBani) {
+    return [t.external, t.paid + " · " + money(q.customerReturnedBani), ...details, ...history];
+  }
   return [
     q.eventTitle,
     q.orderId,
     ...(admin && q.paymentReference ? [q.paymentReference] : []),
     t.tickets + " · " + q.tickets,
-    ...(buyer ? [t.buyer] : rescheduled ? [t.rescheduled, ...(dates.length === 2 ? [dates.join(" → ")] : [])] : []),
+    ...reason,
     t.customer + " · " + customerStatus,
     t.gross + " · " + money(q.grossBani),
-    ...(q.refundBani != null ? [t.toBuyer + " · " + money(q.refundBani)] : []),
+    ...amount,
     t.paid + " · " + money(q.customerReturnedBani),
     ...details,
-    [states[q.source], q.reason].filter(Boolean).join(" · "),
+    external ? t.external : [states[q.source], q.reason].filter(Boolean).join(" · "),
     ...(q.eligible && !admin && !buyer ? [t.hint] : []),
-    ...(q.history.length
-      ? [
-          t.history,
-          ...q.history.map((line) =>
-            line
-              .split(" · ")
-              .map((part, i) =>
-                i < 2
-                  ? (({ customer: t.customer, fee: t.settlement, ...states } as Record<string, string>)[
-                      part
-                    ] ?? part)
-                  : part,
-              )
-              .join(" · "),
-          ),
-        ]
-      : []),
+    ...history,
   ];
 }
 

@@ -33,6 +33,12 @@ Spottr păstrează comisionul pentru renunțare, anulare și reprogramare. La o 
 6. Pentru o eroare tehnică se folosește Admin → Rambursări, cu identificatorul complet al comenzii și o referință internă verificabilă. Numai după confirmarea rambursării integrale a clientului se folosește [Application Fee Refunds](https://docs.stripe.com/api/fee_refunds/create) pentru întregul comision rămas de acoperit. O reluare a acestei operații nu mai debitează clientului sau organizatorului suma biletelor. Verificați separat ajustările externe, diferențele și documentele lunare marcate pentru revizuire.
 7. În exemplul de renunțare cu taxa reținută, factura de 12,05 lei se corectează cu −10 lei. Rămân 2,05 lei. Facturarea lunară Spottr folosește comisionul câștigat după scăderea retururilor de comision.
 
+### Verificarea unei plăți în Studio
+
+În Studio → Finanțe → Plăți → Toate plățile, organizatorul deschide plata și alege **Inițiază rambursarea**. Prima apăsare verifică eligibilitatea și afișează sumele. Pentru a trimite cererea, organizatorul introduce motivul, bifează confirmarea și apasă **Rambursează biletele** pentru o renunțare cu taxa reținută. Administratorul poate verifica în Stripe plățile pentru propriile evenimente. Doar organizatorul poate iniția rambursări din Studio.
+
+Pentru o rambursare integrală inițiată direct din Stripe, Spottr verifică plata, comisionul și politica acceptată la cumpărare. Dacă suma restituită clientului este confirmată, comisionul este intact și nu există conflicte, operațiunea se închide automat cu diferența în sarcina organizatorului. Pentru o comandă mai veche rămasă în **De verificat**, deschideți plata și folosiți **Verifică în Stripe**. Această verificare nu trimite o nouă rambursare. O dispută, o restituire externă a comisionului sau date contradictorii necesită verificare manuală.
+
 ### Stornarea parțială a facturii cumpărătorului
 
 - Pentru comenzile live eligibile cu facturare automată, API-ul păstrează la emitere pozițiile biletelor după reduceri, TVA-ul și data facturii. Verifică apoi identitatea emitentului și datele de facturare din comandă. Dacă returul ajunge primul, workerul emite factura originală înaintea corecției. O rambursare integrală înaintea emiterii păstrează fluxul de anulare a facturii neexpediate.

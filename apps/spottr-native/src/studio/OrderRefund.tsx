@@ -1,10 +1,12 @@
 import { View, Pressable, TextInput, StyleSheet } from "react-native";
 import { Text } from "../ui/Text";
-import { accountApi } from "../auth/AuthProvider";
+import { accountApi, useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { flowColors } from "./flowTheme";
 import { useState, useRef } from "react";
 import {
+  refundEntry,
+  type RefundAction,
   refundDecision,
   refundControls,
   refundErrorMessage,
@@ -15,8 +17,9 @@ import {
   type RefundQuote,
 } from "@packages/app-core/studio/finance";
 
-export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; admin?: boolean; onSubmitted?(): void }) {
+export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: string; admin?: boolean; action?: RefundAction; onSubmitted?(): void }) {
   const ro = usePreferences().language.startsWith("ro");
+  const organizer = useAuth("account").user?.role === "organizer";
   const t = refundCopy(ro);
   const [quote, show] = useState<RefundQuote>();
   const [draft, set] = useState(emptyRefundDraft);
@@ -25,6 +28,7 @@ export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; ad
   const lock = useRef(false);
   const decision = refundDecision(quote, draft, admin);
   const controls = quote && refundControls(quote, ro);
+  const entry = refundEntry(action ?? "details", ro, organizer, quote);
   const update = (patch: Partial<typeof draft>) => set((prev) => ({ ...prev, confirmed: false, ...patch }));
   async function run(submit = false) {
     if (lock.current || !validOrderId(id) || (submit && (!decision || quote?.orderId !== id))) return;
@@ -66,17 +70,19 @@ export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; ad
   );
   return (
     <View style={s.box}>
-      <Pressable accessibilityRole="button" style={s.button} disabled={busy} onPress={() => void run()}>
-        <Text style={s.label}>{admin ? t.admin : t.open}</Text>
-      </Pressable>
+      {!entry.preview && <Pressable accessibilityRole="button" testID={entry.primary ? "payment-start-refund" : "payment-refund-details"}
+        style={[s.button, entry.primary && { backgroundColor: flowColors.pink }, busy && { opacity: 0.5 }]} disabled={busy} onPress={() => void run()}>
+        <Text style={[s.label, entry.primary && { color: "#fff", fontWeight: "700" }]}>{admin ? t.admin : entry.label}</Text>
+      </Pressable>}
+      {!admin && entry.hint && <Text style={s.detail} accessibilityLiveRegion="polite">{entry.hint}</Text>}
       {!!message && <Text style={s.label} accessibilityLiveRegion="polite">{message}</Text>}
       {quote &&
-        refundLines(quote, ro, admin).map((line, i) => (
+        refundLines(quote, ro, admin, action !== undefined).map((line, i) => (
           <Text key={i} style={s.detail}>
             {line}
           </Text>
         ))}
-      {quote?.eligible && controls && (!admin || quote.refundKind === "technical") && (
+      {quote?.eligible && controls && (admin ? quote.refundKind === "technical" : organizer) && (
         <>
           {admin && field("evidence", controls.evidence)}
           {field("reason", t.reason)}
@@ -94,6 +100,7 @@ export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; ad
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            testID="payment-submit-refund"
             disabled={busy || !decision}
             style={[
               s.button,

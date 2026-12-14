@@ -173,6 +173,9 @@ func (h *CheckoutHandler) refundAction(w http.ResponseWriter, r *http.Request, a
 	} else if !admin && ticketOnlyEligible(locked) {
 		a.Kind, a.Refund = "buyer", int64(locked.TotalAmount)*100
 	}
+	if feeErr == nil && feeSnapshotConflicts(locked, op, s.charge, f) {
+		feeErr = errUnverifiedRefund
+	}
 	if feeErr == nil {
 		a.Returned = &f.AmountRefunded
 	}

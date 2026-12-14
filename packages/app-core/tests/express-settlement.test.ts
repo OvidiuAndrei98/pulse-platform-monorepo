@@ -5,6 +5,7 @@ import { checkoutTotals } from "../src/checkout/totals";
 import {
   emptyRefundDraft,
   refundDecision,
+  refundEntry,
   refundControls,
   refundLines,
   refundNotice,
@@ -76,6 +77,31 @@ const quote: RefundQuote = {
   costBani: 261,
   paymentReference: "internal-only",
 };
+
+test("the Studio refund entry explains read-only accounts and distinguishes retained fees from credits", () => {
+  const preview = { ...quote, customerStatus: "none", customerReturnedBani: 0, targetBani: 0, refundBani: 10000, refundKind: "buyer" as const };
+  assert.equal(refundEntry("start", true, true).label, "Inițiază rambursarea");
+  assert.equal(refundEntry("start", true, false).primary, false);
+  assert.match(refundEntry("start", true, false).hint ?? "", /administrator/);
+  assert.equal(refundEntry("approve", false, true).label, "Review refund request");
+  assert.ok(refundEntry("start", true, true, preview).preview);
+  const summary = refundLines(preview, true, false, true).join(" ");
+  assert.match(summary, /100,00 RON.*7,00 RON.*0,00 RON/);
+  assert.doesNotMatch(summary, /Nesolicitată|internal-only/);
+  const external = { ...quote, source:"stripe_dashboard", reason:"external", feeStatus:"settled", refundKind:"standard" as const,
+    responsibility:"organizer", eligible:false, targetBani:0, refundBani:10700,
+    history:["fee · settled · 0.00 RON · 14.12.2026 10:01", "fee · review · 0.00 RON · 14.12.2026 10:00"] };
+  const lines = refundLines(external, true, false).join(" ");
+  assert.match(lines, /Comision Spottr reținut · 7,00 RON.*-7,00 RON.*Rambursare din Stripe/);
+  assert.match(lines, /Comision păstrat de Spottr · 14.12.2026 10:01/);
+  assert.match(lines, /Verificarea comisionului a început · 14.12.2026 10:00/);
+  assert.doesNotMatch(lines, /external|În verificare|Comision restituit organizatorului/);
+  const details = refundLines(external, false, false, true);
+  assert.ok(details.includes("Fee retained by Spottr · 14.12.2026 10:01"));
+  assert.ok(!details.includes(external.orderId));
+  assert.ok(refundLines({ ...external, history: ["fee · settled · 2.00 RON"] }, true, false).some(line =>
+    line.startsWith("Comision restituit organizatorului") && line.includes("2.00 RON")));
+});
 
 test("a processing report cannot authorize an application fee refund", () => {
   const draft = { ...emptyRefundDraft, confirmed:true, reason:"review", evidence:"report-line" };

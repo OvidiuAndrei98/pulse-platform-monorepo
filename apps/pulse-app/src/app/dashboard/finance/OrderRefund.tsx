@@ -2,7 +2,10 @@
 import { useTranslation } from "react-i18next";
 import { ApiClient } from "@packages/api-client/client";
 import { useState, useRef } from "react";
+import { useDataProvider } from "@/core/DataProviderContext";
 import {
+  refundEntry,
+  type RefundAction,
   refundDecision,
   refundControls,
   refundErrorMessage,
@@ -13,8 +16,9 @@ import {
   type RefundQuote,
 } from "@packages/app-core/studio/finance";
 
-export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; admin?: boolean; onSubmitted?(): void }) {
+export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: string; admin?: boolean; action?: RefundAction; onSubmitted?(): void }) {
   const ro = useTranslation().i18n.language.startsWith("ro");
+  const organizer = useDataProvider().user?.properties.role === "organizer";
   const t = refundCopy(ro);
   const [quote, show] = useState<RefundQuote>();
   const [draft, set] = useState(emptyRefundDraft);
@@ -23,6 +27,7 @@ export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; ad
   const lock = useRef(false);
   const decision = refundDecision(quote, draft, admin);
   const controls = quote && refundControls(quote, ro);
+  const entry = refundEntry(action ?? "details", ro, organizer, quote);
   const update = (patch: Partial<typeof draft>) => set((prev) => ({ ...prev, confirmed: false, ...patch }));
   async function run(submit = false) {
     if (lock.current || !validOrderId(id) || (submit && (!decision || quote?.orderId !== id))) return;
@@ -58,23 +63,25 @@ export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; ad
   const input = "w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white";
   return (
     <section className="my-3 grid gap-3 break-words text-sm" aria-busy={busy}>
-      <button
+      {!entry.preview && <button
         type="button"
-        className="min-h-11 rounded-full border border-white/20 px-4 font-semibold"
+        data-testid={entry.primary ? "payment-start-refund" : "payment-refund-details"}
+        className={"min-h-11 rounded-full px-4 font-semibold disabled:opacity-50 " + (entry.primary ? "bg-primary text-white" : "border border-white/20")}
         disabled={busy}
         onClick={() => void run()}
       >
-        {admin ? t.admin : t.open}
-      </button>
+        {admin ? t.admin : entry.label}
+      </button>}
+      {!admin && entry.hint && <p className="text-muted-foreground" role="status">{entry.hint}</p>}
       {message && <p role="status">{message}</p>}
       {quote && (
         <div className="grid gap-1 text-muted-foreground">
-          {refundLines(quote, ro, admin).map((line, i) => (
+          {refundLines(quote, ro, admin, action !== undefined).map((line, i) => (
             <p key={i}>{line}</p>
           ))}
         </div>
       )}
-      {quote?.eligible && controls && (!admin || quote.refundKind === "technical") && (
+      {quote?.eligible && controls && (admin ? quote.refundKind === "technical" : organizer) && (
         <fieldset className="grid gap-3" disabled={busy}>
           {admin && (
             <label>
@@ -107,6 +114,7 @@ export function OrderRefund({ id, admin = false, onSubmitted }: { id: string; ad
           <button
             type="button"
             className="min-h-11 rounded-full bg-primary px-4 font-semibold text-white disabled:opacity-40"
+            data-testid="payment-submit-refund"
             disabled={!decision}
             onClick={() => void run(true)}
           >

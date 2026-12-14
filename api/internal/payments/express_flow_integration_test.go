@@ -18,7 +18,7 @@ import (
 )
 
 func TestExpressSettlementFlow(t *testing.T) {
-	for _, scenario := range []string{"studio", "external", "cancel", "retry", "race", "buyer", "buyerRace", "buyerCancel", "buyerPendingCancel", "technical", "technicalRecovery", "absorbed", "buyerLostResponse", "buyerExternalFull", "rescheduled", "movedAfterFailure", "laterSale", "sameDay"} {
+	for _, scenario := range []string{"studio", "external", "externalIntact", "externalReview", "externalDisputed", "cancel", "retry", "race", "buyer", "buyerRace", "buyerCancel", "buyerPendingCancel", "technical", "technicalRecovery", "absorbed", "buyerLostResponse", "buyerExternalFull", "rescheduled", "movedAfterFailure", "laterSale", "sameDay"} {
 		t.Run(scenario, func(t *testing.T) {
 			pool := paymentSecurityTestPool(t)
 			f := seedFreeBookingFixture(t, pool)
@@ -92,7 +92,7 @@ func TestExpressSettlementFlow(t *testing.T) {
 							sum += r["amount"].(int)
 						}
 					}
-					fmt.Fprintf(w, `{"id":"ch_%s","paid":true,"captured":true,"payment_intent":"pi_%s","application_fee":"fee_test","amount":%d,"currency":"ron","amount_refunded":%d}`, id, id, total, sum)
+					fmt.Fprintf(w, `{"id":"ch_%s","paid":true,"captured":true,"payment_intent":"pi_%s","application_fee":"fee_test","amount":%d,"currency":"ron","amount_refunded":%d,"disputed":%t}`, id, id, total, sum, scenario == "externalDisputed")
 				case "/v1/refunds":
 					if r.Method == "POST" {
 						submitted++
@@ -396,6 +396,66 @@ func TestExpressSettlementFlow(t *testing.T) {
 					}
 					studio()
 				}
+			case "externalIntact", "externalReview", "externalDisputed":
+				add(10700, "succeeded")
+				if scenario == "externalReview" {
+					// Before this fix a confirmed dashboard refund was left in review.
+					exec(`UPDATE orders SET status='refunded', stripe_refund_status='succeeded', stripe_amount_refunded_bani=10700,
+						stripe_refund_needs_attention=true, platform_fee_status='needs_review', refund_origin='stripe_dashboard' WHERE id=$1`, o.ID)
+					exec(`INSERT INTO order_refund_operations(order_id,source,fee_policy,status,refund_amount_bani,reason,fee_state)
+						VALUES($1,'stripe_dashboard','actual','needs_review',10700,'external','review')`, o.ID)
+				}
+				sync()
+				sync()
+				order, e := q.GetOrderForUpdate(ctx, o.ID)
+				if e != nil || order.Status != "refunded" || order.StripeAmountRefundedBani != 10700 || adjusted != 0 || submitted != 0 {
+					t.Fatal("external refund reconciliation moved money or lost the refund", e)
+				}
+				if scenario == "externalDisputed" {
+					if !order.StripeRefundNeedsAttention {
+						t.Fatal("dispute needs review")
+					}
+					return
+				}
+				preview := call(false, "organizer", f.ownerID, "", 200)
+				if order.StripeRefundNeedsAttention || order.PlatformFeeStatus != "earned" || preview.Eligible ||
+					preview.FeeStatus != "settled" || preview.Target == nil || *preview.Target != 0 || preview.Responsibility != "organizer" {
+					t.Fatalf("intact fee still unresolved: status=%s attention=%v fee=%s", order.PlatformFeeStatus, order.StripeRefundNeedsAttention, preview.FeeStatus)
+				}
+				attention, e := q.ListOrganizerRefundsRequiringAttention(ctx, f.ownerID)
+				if e != nil || len(attention) != 0 {
+					t.Fatal("resolved refund still in Studio review", e)
+				}
+				if scenario == "externalReview" {
+					refunds[0]["status"] = "failed"
+					sync()
+					refunds[0]["status"] = "succeeded"
+					sync()
+					sync()
+					reversed, err := q.GetOrderRefundOperation(ctx, o.ID)
+					preview = call(false, "organizer", f.ownerID, "", 200)
+					if err != nil || reversed.Status != "needs_review" || reversed.FeeState != "reversed" ||
+						preview.Target != nil || preview.Eligible || adjusted != 0 || submitted != 0 {
+						t.Fatal("later snapshot cleared a reversal", err)
+					}
+					return
+				}
+				feeReturned = 100
+				sync()
+				order, e = q.GetOrderForUpdate(ctx, o.ID)
+				if e != nil || !order.StripeRefundNeedsAttention || adjusted != 0 || submitted != 0 {
+					t.Fatal("later fee return must reopen review", e)
+				}
+				feeReturned = 0
+				sync()
+				sync()
+				order, e = q.GetOrderForUpdate(ctx, o.ID)
+				preview = call(false, "organizer", f.ownerID, "", 200)
+				if e != nil || !order.StripeRefundNeedsAttention || order.PlatformFeeRefundedBani != 100 ||
+					preview.Target != nil || preview.Eligible || adjusted != 0 || submitted != 0 {
+					t.Fatal("stale snapshot erased a previously observed fee credit", e)
+				}
+				return
 			case "external", "cancel":
 				add(4000, "succeeded")
 				sync()

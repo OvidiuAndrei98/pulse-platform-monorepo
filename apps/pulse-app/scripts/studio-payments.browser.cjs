@@ -30,11 +30,20 @@ function fixture(seed, lang) {
         return { orderId: (3761485153 - n).toString(16) + "-0000-4000-8000-000000000044", eventId,
           eventTitle: titles[n % titles.length], status, purchasedAt: date, updatedAt: date, ticketCount: 2,
           customerTotalBani: 10650, platformFeeBani: 500, refundedAmountBani: status === "refunded" ? 10650 : status === "paid" ? 0 : 5000,
-          stripeRefundStatus: status === "review" ? "failed" : "succeeded", stripeLivemode: false,
+          stripeRefundStatus: status === "paid" ? "none" : status === "review" ? "failed" : "succeeded", stripeLivemode: false,
           ...(body.state === "attention" ? { operationStatus: "requested", stripeRefundStatus: "none", refundedAmountBani: 0 } : {}) };
       });
       return Response.json({ items, total: offset ? undefined : total,
         nextCursor: offset + items.length < total ? String(offset + items.length) : undefined });
+    }
+    if (route?.startsWith("dashboard/finance/orders/") && route.endsWith("/refund") && (init?.method ?? input.method ?? "GET") === "GET") {
+      const orderId = route.split("/")[3];
+      const eligible = orderId.startsWith((3761485153 - 1).toString(16));
+      return Response.json({ orderId, eventTitle: "Neon Pulse", tickets: 2, eligible, revision:"qa",
+        grossBani:10650, feeBani:500, refundedBani:0, customerReturnedBani:eligible ? 0 : 10650, targetBani:0, returnedBani:0,
+        refundBani:eligible ? 10150 : 10650, refundKind:eligible ? "buyer" : "standard", responsibility:"organizer",
+        source:eligible ? "studio" : "stripe_dashboard", reason:eligible ? "" : "external", customerStatus:eligible ? "none" : "succeeded",
+        feeStatus:eligible ? "none" : "settled", history:[] });
     }
     if (route?.startsWith("dashboard/finance/")) {
       window.ledger.actions.push(route);
@@ -86,6 +95,32 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay }) => {
       await until(el(row(25)) + " && !" + el(row(0)));
       await click("payments-prev");
       await until(el(row(0)) + " && !" + el(row(25)));
+      const closeDetails = async () => {
+        for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key:"Escape", code:"Escape", windowsVirtualKeyCode:27 });
+        await until("!" + el("payment-details"));
+        await delay(500);
+      };
+      const checkEntry = async () => {
+        await click(row(1));
+        await until(el("payment-details"));
+        await delay(450);
+        assert.ok(await evaluate("!!" + el("payment-start-refund")), "paid order must offer an explicit refund action");
+        await click("payment-start-refund");
+        await until(el("payment-submit-refund"));
+        assert.ok(await evaluate(el("payment-submit-refund") + ".disabled || " + el("payment-submit-refund") + ".getAttribute('aria-disabled') === 'true'"), "approval needs confirmation");
+        assert.deepEqual(await evaluate("window.ledger.actions"), []);
+        await shot("refund-" + await evaluate("innerWidth"));
+        await closeDetails();
+      };
+      await checkEntry();
+      await click(row(2));
+      await until(el("payment-details"));
+      await delay(450);
+      assert.equal(await evaluate("!!" + el("payment-start-refund")), false);
+      await click("payment-refund-details");
+      await until("document.body.innerText.includes(" + JSON.stringify(language === "ro" ? "Comision Spottr reținut" : "Spottr fee retained") + ")");
+      assert.equal(await evaluate("!!" + el("payment-submit-refund")), false);
+      await closeDetails();
       await click(row(0));
       await until(el("payment-details"));
       const checkStripe = el(native ? "flow-check-refund" : "payment-check");
@@ -100,7 +135,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay }) => {
       await click(row(0));
       await until(el("payment-details"));
       await until("document.body.innerText.includes(" + JSON.stringify(language === "ro" ? "Cumpărătorul a cerut" : "The buyer requested") + ")");
-      assert.ok(await evaluate("document.body.innerText.includes(" + JSON.stringify(language === "ro" ? "Detalii rambursare" : "Refund details") + ")"));
+      assert.ok(await evaluate("!!" + el("payment-start-refund")));
       assert.equal(await evaluate("!!" + checkStripe), false, "approval does not reconcile a refund");
       await shot("date-change");
       for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key:"Escape", code:"Escape", windowsVirtualKeyCode:27 });
@@ -160,6 +195,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay }) => {
       console.log("PASS", client, "filter preview, apply and reset status");
       await size(820);
       await shot("tablet");
+      if (await evaluate(el(row(1)) + "?.offsetWidth")) await checkEntry();
       await size(390);
       if (!await evaluate(el(row(0)) + "?.offsetWidth")) {
         await until(el(tab));
@@ -167,6 +203,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay }) => {
       }
       await until(el(row(0)));
       await shot("mobile");
+      await checkEntry();
       assert.ok(await equalWidth(), "even segments on mobile");
       await click(row(0));
       await until(el("payment-details"));
