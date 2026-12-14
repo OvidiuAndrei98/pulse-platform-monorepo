@@ -7,23 +7,33 @@ and issues tickets after server-side verification.
 
 ## Ticket commission
 
-The standard commission is **5% of the discounted ticket subtotal + 1.50 RON
-per ticket**. Both clients share the preview calculation; the API resolves the
-organizer's current commission and snapshots the amounts on the order. Explicit
-negotiated commissions still take precedence. Buyer-paid fees are added to the
-ticket subtotal; organizer-covered fees are retained from it. Free bookings and
-automatic invoicing do not add a fee.
+The standard commission is **5.5% of the discounted ticket subtotal plus
+1.50 RON once per paid order**. The API rounds the percentage component up
+to the nearest ban. Free bookings and automatic invoicing add no fee.
 
-Apply `internal/database/migrations/20261018120000_standard_ticket_commission.sql`
-when deploying this pricing change. It updates the standard used by existing and
-new organizers on Standard without repricing any existing order or changing a
-negotiated override. The admin can subsequently edit the standard as before.
+The [Express order fee migration](internal/database/migrations/20261213010000_express_order_fees.sql)
+sets this standard. Admins can update it later. Negotiated rates take precedence,
+including existing agreements that charge a fixed amount per ticket. The API
+stores the applied rate, fee basis and amounts on each order. Changes to the
+standard leave existing orders unchanged.
 
-Clients must send `expectedTotalBani` for buyer-paid checkout. A missing or stale
-quote returns `CHECKOUT_PRICE_CHANGED` before reserving inventory or creating a
-Stripe payment. Update both clients alongside the API; a previous app that has
-not loaded the new fee must not silently charge it. Agreement version 2026-10-18
-contains the updated standard and the negotiated-commission exception.
+For every new paid checkout, both clients must send `expectedTotalBani` (the
+amount the buyer pays) and `expectedPlatformFeeBani` (the full commission).
+The buyer either pays the fee on top of the subtotal or the organizer covers
+it from the proceeds. For two 50 RON tickets bought together at the standard
+rate, the commission is 7 RON in either case.
+
+| Fee paid by | Buyer pays | `expectedTotalBani` | `expectedPlatformFeeBani` |
+| --- | ---: | ---: | ---: |
+| Buyer | 107 RON | 10700 | 700 |
+| Organizer | 100 RON | 10000 | 700 |
+
+Deploy both clients alongside the API. If either amount is missing or differs
+from the server calculation, the API returns HTTP 409 `CHECKOUT_PRICE_CHANGED`
+before reserving tickets or creating a Stripe payment. Paid sales also require
+an eligible Stripe Express account and acceptance of organizer agreement
+version `2026-12-13`. If either check fails, the API returns HTTP 409
+`STRIPE_EXPRESS_REQUIRED`.
 
 ## Deploy before releasing the native build
 
