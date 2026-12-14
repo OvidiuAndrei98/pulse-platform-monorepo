@@ -65,7 +65,7 @@ test('Search captures keyboard drags without scrolling or remounting native resu
       useDerivedValue: (read: () => unknown) => ({ get value() { return read(); } }), useAnimatedReaction: empty,
       useAnimatedStyle: (factory: () => unknown) => factory() },
     'lucide-react-native': { SlidersHorizontal: 'SlidersHorizontal' },
-    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 60, bottom: 34 }) },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 60, bottom: 34, left: 0, right: 0 }) },
     '@react-navigation/native': { useNavigation: () => navigation, useRoute: () => route, useScrollToTop: (target: any) => { scrollTarget = target; } },
     '../usePreferences': { usePreferences: () => ({ copy: (s: string) => s }) },
     '../auth/AuthProvider': { useAuth: (scope: string) => { assert.equal(scope, 'account'); return {}; } },
@@ -98,7 +98,8 @@ test('Search captures keyboard drags without scrolling or remounting native resu
   assert.equal(root.props.style.paddingTop,0,'The iOS viewport extends beneath the header');
   assert.equal(header.props.style.position,'absolute');
   assert.equal(header.props.style.backgroundColor,undefined,'No opaque header backdrop');
-  assert.equal(list.props.contentContainerStyle.paddingTop,124,'Only the initial content is inset below the controls');
+  assert.equal(header.props.style.top, 68, 'The header clears the safe area by 8pt');
+  assert.equal(list.props.contentContainerStyle.paddingTop, header.props.style.top + 64, 'Only the initial content is inset below the controls');
   const ref = list.props.ref; let scrollEnabled = true;
   ref.current = { getNativeScrollRef: () => ({ setNativeProps: (props: any) => { scrollEnabled=props.scrollEnabled; } }), scrollToOffset: () => resets++ };
   const interaction = find(root, (n: any) => n.type === 'DiscoverySearchInteraction');

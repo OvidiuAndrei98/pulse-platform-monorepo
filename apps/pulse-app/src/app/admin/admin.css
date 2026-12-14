@@ -178,7 +178,7 @@
 }
 .ops #admin-content {
   outline: none;
-  padding: clamp(16px, 3vw, 48px);
+  padding: var(--page-top) var(--page-gutter) var(--page-bottom);
   min-width: 0;
 }
 .ops .ops-tabs,
@@ -417,7 +417,7 @@
     color: var(--primary);
   }
   .ops .ops-panel {
-    padding: calc(16px + env(safe-area-inset-top)) 16px
+    padding: var(--viewport-top) var(--page-gutter)
       calc(20px + env(safe-area-inset-bottom));
   }
 }

@@ -4,16 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import { usePreventRemove } from "@react-navigation/native";
 import {
   ChevronRight,
-  Copy,
   House,
-  ScanLine,
   Settings2,
   Share2,
-  Shirt,
   SlidersHorizontal,
   UserPlus,
   UsersRound,
-  Wallet,
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import type { Overview, Command } from "@packages/app-core/wardrobe/model";
@@ -23,7 +19,8 @@ import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardE
 import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import type { DashboardEvent } from "../dashboard/data";
-import { DateTimeField } from "../dashboard/DateTimeField";
+import { GateAccess } from "./GateAccess";
+import { ActionButton } from "../ui/ActionButton";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import { useDashboardPolling } from "../dashboard/useDashboardPolling";
 import { scannerApi } from "../scanner/runtime";
@@ -33,9 +30,10 @@ import { Feedback, Loading } from "../ui/common";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
 import { DesktopTeam } from "./DesktopTeam";
 import { StudioPicker } from "./StudioPicker";
-import { desktopCopy } from "@packages/app-core/studio/desktopEvent";
+import { TeamMemberAccess } from "./TeamMemberAccess";
+import { desktopCopy, teamInitials, type Assignment } from "@packages/app-core/studio/desktopEvent";
 import { Text } from "../ui/Text";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { StudioFilterTabs, StudioFilterButton, StudioFilterChips } from "./StudioFilters";
 import { StudioFilterPanel } from "./StudioFilterPanel";
@@ -51,8 +49,9 @@ type Props = {
   dock: React.ReactNode;
   open: (page: "event" | "manage" | "social") => void;
 };
-type Member = { role: "entry" | "desk"; name: string; id: string; subtitle: string; online?: boolean };
-type Removal = { role: Member["role"] | "link"; id: string; name: string };
+type Member = Assignment & { subtitle: string };
+type GateLink = { role: "link"; id: string; name: string };
+type Removal = Assignment | GateLink;
 
 export function FlowTeam({ event, active, exit, dock, open, events, selectEvent, initialSection }: Props) {
   const { t, language } = useFlowText();
@@ -72,10 +71,9 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     [label, setLabel] = useState("");
   const [start, from] = useState(formatToDatetimeLocal(event.startTime)),
     [end, until] = useState(formatToDatetimeLocal(event.endTime));
-  const [preview, setPreview] = useState(false),
-    [link, setLink] = useState(""),
+  const [link, setLink] = useState(""),
     [copied, mark] = useState(false);
-  const [removal, remove] = useState<Removal>(),
+  const [dialog, setDialog] = useState<GateLink | { role: "member"; id: string }>(),
     [error, fail] = useState(false),
     [busy, lock] = useState(false);
   const [filters, filter] = useState<StudioFilterValues>(initialSection === "entry" && !event.externalTicketUrl ? { role: "entry" } : {}),
@@ -140,7 +138,8 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
           name: p.name,
           role: "desk" as const,
           online: p.online,
-          subtitle: t(p.role === "operator" ? "deskRole" : "deskLead"),
+          supervisor: p.role === "supervisor",
+          subtitle: t(p.role === "supervisor" ? "deskLead" : "deskRole"),
         }))
       : []),
   ];
@@ -157,20 +156,26 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     fail(false);
     setLink("");
     mark(false);
-    setPreview(false);
+    from(formatToDatetimeLocal(event.startTime));
+    until(formatToDatetimeLocal(event.endTime));
     setLabel("");
     setEmail("");
     assign(canEntry ? "entry" : "desk");
     supervise(false);
   };
+  const inspect = (id: string) => { fail(false); setDialog({ role: "member", id }); };
+  const dismissDialog = () => {
+    if (pending.current) return;
+    setDialog(undefined);
+    fail(false);
+  };
   const back = useStudioBack(true, () => {
     if (pending.current) return;
     if (panel) return setPanel(false);
-    if (removal) return remove(undefined);
-    if (preview && !link) return setPreview(false);
+    if (dialog) return dismissDialog();
     if (page !== "team" && !directLink) return go("team");
     exit();
-  }, !!panel || !!removal || (preview && !link) || page !== "team");
+  }, !!panel || !!dialog || page !== "team");
   usePreventRemove(busy, () => {});
   const act = async (operation: () => Promise<unknown>, done?: () => void) => {
     if (pending.current || !owner || !active || controller.getToken() !== token) return;
@@ -203,11 +208,10 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
         await refresh(row.role);
       },
       () => {
-        remove(undefined);
+        setDialog(undefined);
         if (row.role === "link") {
           setLink("");
           mark(false);
-          setLabel("");
         }
       },
     );
@@ -240,6 +244,7 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     Date.parse(b) > Date.now();
   const make = () =>
     act(async () => {
+      if (link || !editable || !canEntry || !validTime || !label.trim() || !links.isSuccess) return;
       const result = await scannerApi.createAccess(
         {
           id,
@@ -258,16 +263,8 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
       if (!result.url) throw new Error("LINK_MISSING");
       if (mounted.current && controller.getToken() === token) {
         setLink(result.url);
-        setPreview(false);
       }
       await links.refetch();
-    });
-  const stamp = (date: string) =>
-    new Date(date).toLocaleString(language === "ro" ? "ro-RO" : "en-GB", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
     });
   const button = (key: string, run: () => void, disabled = false, secondary = false) => (
     <Pressable
@@ -285,8 +282,6 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     >
       {key === "addTeammate" ? (
         <UserPlus color={c.ink} size={19} />
-      ) : key === "gateCopy" ? (
-        <Copy color={c.ink} size={19} />
       ) : null}
       <Text style={s.text}>{t(key)}</Text>
     </Pressable>
@@ -335,17 +330,15 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
                 people.map((m) => (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={[m.name, m.subtitle, t(teamStatus(m.online)), t("memberRemove")].join(" · ")}
+                    accessibilityLabel={[m.name, m.subtitle, t(teamStatus(m.online)), ui.eventAccess].join(" · ")}
                     key={m.id}
                     testID={"flow-person-" + m.role}
-                    onPress={() => {
-                      fail(false);
-                      remove(m);
-                    }}
+                    disabled={busy}
+                    onPress={() => inspect(m.id)}
                     style={[s.row, s.line]}
                   >
                     <View style={[s.avatar, m.online === false && { opacity: 0.58 }]}>
-                      <Text style={s.text}>{m.name.slice(0, 1).toLocaleUpperCase()}</Text>
+                      <Text style={s.text}>{teamInitials(m.name)}</Text>
                     </View>
                     <View style={{ flex: 1, gap: 5 }}>
                       <Text style={s.text}>{m.name}</Text>
@@ -408,119 +401,19 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
       <Text style={s.note}>{t("teamRoleOnly")}</Text>
     </>
   );
-  const temporary = (
-    <>
-      {link ? (
-        <>
-          <Text style={s.sub}>{label}</Text>
-          <Text style={s.note}>
-            {stamp(a)} – {stamp(b)}
-          </Text>
-          <Text style={s.note}>{t("gateOnce")}</Text>
-          {button(
-            copied ? "gateCopied" : "gateCopy",
-            () =>
-              void act(
-                async () => {
-                  if (!(await Clipboard.setStringAsync(link))) throw new Error("COPY_FAILED");
-                },
-                () => mark(true),
-              ),
-          )}
-        </>
-      ) : !editable ? null : preview ? (
-        <View style={s.card}>
-          <ScanLine size={30} color={c.green} />
-          <Text style={s.sub}>{t("gateCamera")}</Text>
-          <Text style={s.text}>
-            {event.title} · {label}
-          </Text>
-          <Text style={s.note}>
-            {stamp(a)} – {stamp(b)}
-          </Text>
-        </View>
-      ) : (
-        <>
-          <View style={{ gap: 10 }}>
-            <Text style={s.note}>{t("gateLabel")}</Text>
-            <FormInput
-              testID="flow-gate-name"
-              accessibilityLabel={t("gateLabel")}
-              placeholder={t("gateLabel")}
-              value={label}
-              onChangeText={setLabel}
-              maxLength={100}
-              returnKeyType="done"
-              onSubmitEditing={Keyboard.dismiss}
-            />
-          </View>
-          <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
-            <View style={{ minWidth: 144, flex: 1 }}>
-              <DateTimeField label={t("gateFrom")} variant="scanner" value={start} onChange={from} />
-            </View>
-            <View style={{ minWidth: 144, flex: 1 }}>
-              <DateTimeField label={t("gateUntil")} variant="scanner" value={end} onChange={until} />
-            </View>
-          </View>
-          {!validTime && <Text style={s.note}>{t("gateTimeError")}</Text>}
-        </>
-      )}
-      {!!editable && (
-        <View style={{ gap: 14 }}>
-          <Text style={s.sub}>{t("gateSummary")}</Text>
-          <View style={[s.card, { gap: 0, paddingVertical: 0 }]}>
-            {(
-              [
-                ["gateCamera", ScanLine],
-                ["gateFinance", Wallet],
-                ["wardrobe", Shirt],
-              ] as const
-            ).map(([key, Icon], i) => (
-              <View
-                key={key}
-                style={[s.row, { minHeight: 54 }, i > 0 && { borderTopColor: c.line, borderTopWidth: 1 }]}
-              >
-                <Icon size={18} color={i ? c.muted : c.green} />
-                <Text style={[s.text, { flex: 1, fontSize: 14 }]}>{t(key)}</Text>
-                <Text style={s.note}>{t(i ? "gateDeny" : "gateAllow")}</Text>
-              </View>
-            ))}
-          </View>
-          <Text style={s.note}>{t("gateHint")}</Text>
-        </View>
-      )}
-      {links.isError
-        ? retry
-        : !preview &&
-          links.data?.map((item) => (
-            <Pressable
-              accessibilityRole="button"
-              disabled={!!item.revokedAt || Date.parse(item.endsAt) <= Date.now()}
-              key={item.id}
-              testID="flow-access"
-              style={[s.row, s.line]}
-              onPress={() => {
-                fail(false);
-                remove({ role: "link", name: item.label, id: item.id });
-              }}
-            >
-              <View style={{ flex: 1, gap: 5 }}>
-                <Text style={s.text}>{item.label}</Text>
-                <Text style={s.note}>
-                  {stamp(item.startsAt)} – {stamp(item.endsAt)}
-                </Text>
-              </View>
-              <Text style={s.note}>
-                {item.revokedAt
-                  ? t("gateRevoked")
-                  : Date.parse(item.endsAt) <= Date.now()
-                    ? t("gatePast")
-                    : t("memberRemove")}
-              </Text>
-            </Pressable>
-          ))}
-    </>
-  );
+  const temporary = <>
+    {links.isError && !link && retry}
+    <GateAccess editable={editable} busy={busy} valid={validTime} disabled={!canEntry || !links.isSuccess}
+      label={label} start={start} end={end} created={!!link} copied={copied} entries={links.isSuccess ? links.data : []}
+      onLabel={setLabel} onStart={from} onEnd={until} onCreate={make} onReset={() => go("link")}
+      onCopy={() => void act(async () => {
+        mark(false);
+        // Expo's legacy web fallback can report success when the browser refused the copy.
+        if (Platform.OS === "web") await navigator.clipboard.writeText(link);
+        else if (!(await Clipboard.setStringAsync(link))) throw new Error("COPY_FAILED");
+      }, () => mark(true))}
+      onRevoke={item => { fail(false); setDialog({ role: "link", name: item.label, id: item.id }); }} />
+  </>;
   const footer =
     page === "team"
       ? editable && (canDesk || canEntry) && button("addTeammate", () => go("member"))
@@ -530,23 +423,33 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
             () => void add(),
             !editable || !(role === "entry" ? canEntry : canDesk) || !/^\S+@\S+\.\S+$/.test(email.trim()),
           )
-        : !link &&
-          editable &&
-          button(
-            preview ? "gateMake" : "gatePreview",
-            preview ? () => void make() : () => setPreview(true),
-            !label.trim() || !validTime || !canEntry,
-          );
+        : null;
   const title = t(page === "team" ? "edition.team" : page === "link" ? "gateTemporary" : "addTeammate");
   const problem = error && (
     <Text accessibilityLiveRegion="polite" style={[s.note, { color: "#FF829E" }]}>
-        {partial?ui.partial:t("teamFailure")}
+        {partial ? ui.partial : page !== "link" ? t("teamFailure") :
+          t(dialog ? "gateRemoveError" : link ? "gateClipboard" : "gateFailure")}
     </Text>
+  );
+  const accessDialog = dialog?.role === "member" ? (
+    <TeamMemberAccess id={dialog.id} eventTitle={event.title} rows={rows}
+      partial={(!external && !canEntry) || !canDesk} busy={busy} error={error}
+      onClose={dismissDialog} onRevoke={erase} />
+  ) : dialog && (
+    <AppModal title={t("memberRemove")} presentation={events ? "dialog" : "sheet"}
+      dismissible={!busy} open onClose={dismissDialog}>
+      <View style={{ gap: 14 }}>
+        <Text style={s.text}>{t("gateRevoke", { name: dialog.name })}</Text>
+        {problem}
+        <ActionButton tone="danger" title={t("memberRemove")} testID="flow-team-memberRemove" busy={busy}
+          onPress={() => void erase(dialog)} />
+        {!events && button("teamCancel", dismissDialog, false, true)}
+      </View>
+    </AppModal>
   );
   if(events && selectEvent && owner){
     const dismiss=()=>{
       if(busy)return;
-      if(preview&&!link)return setPreview(false);
       if(email || (!!label&&!link)){
         if(Platform.OS==="web"){if(!window.confirm(ui.discard))return;}
         else return Alert.alert(ui.discard,undefined,[{text:ui.cancel,style:"cancel"},{text:language==="ro"?"Renunță":"Discard",style:"destructive",onPress:()=>go("team")}]);
@@ -559,19 +462,13 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     return <StudioBackBoundary enabled {...back}>
       <DesktopTeam event={event} events={events} selectEvent={selectEvent} busy={busy} feedback={feedback}
         unavailable={{entry:!canEntry,desk:!canDesk}}
-        rows={rows.map(row=>({...row,supervisor:row.role==="desk" && desk.data?.some(item=>item.id===row.id && item.role==="supervisor")}))}
+        rows={rows}
         add={editable&&(canDesk||canEntry)?()=>go("member"):undefined} gate={canEntry?()=>go("link"):undefined}
-        revoke={row=>{fail(false);remove(row);}}>
+        inspect={inspect}>
         {page!=="team" && <AppSideMenu open title={title} onClose={dismiss}>
-          <View style={{gap:20}}>{page==="member"?member:temporary}{!removal && problem}{footer}</View>
+          <View style={{gap:20}}>{page==="member"?member:temporary}{!dialog && problem}{footer}</View>
         </AppSideMenu>}
-        {removal && <AppModal title={t("memberRemove")} dismissible={!busy} open onClose={()=>remove(undefined)}>
-          <View style={{gap:16}}>
-            <Text style={s.text}>{t(removal.role==="link"?"gateRevoke":"memberConfirm",{name:removal.name})}</Text>
-            <Text style={s.note}>{t("teamRoleOnly")}</Text>{problem}
-            {button("memberRemove",()=>void erase(removal))}
-          </View>
-        </AppModal>}
+        {accessDialog}
       </DesktopTeam>
     </StudioBackBoundary>;
   }
@@ -622,7 +519,7 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
             <View
               style={[{ flex: 1 }, wide && { padding: 24, borderRadius: 25, backgroundColor: "#101014" }]}
             >
-              <View style={[s.row, { paddingBottom: 16 }]}>
+              <View style={studioPageHeading}>
                 <FlowBack onPress={back.back} />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text accessibilityRole="header" style={s.title}>
@@ -645,13 +542,13 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
               </View>
               <FormScrollView
                 key={page}
-                contentContainerStyle={{ gap: 26, paddingTop: 12, paddingBottom: 20 }}
+                contentContainerStyle={{ gap: 26, paddingBottom: 20 }}
                 style={{ flex: 1 }}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
               >
                 {page === "team" ? team : page === "link" ? temporary : member}
-                {!removal && problem}
+                {!dialog && problem}
               </FormScrollView>
               {!!footer && <View style={{ paddingTop: 14 }}>{footer}</View>}
             </View>
@@ -666,38 +563,7 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
                 count={() => null}
               />
             )}
-            {removal && (
-              <AppModal
-                title={t("memberRemove")}
-                presentation="sheet"
-                dismissible={!busy}
-                open
-                onClose={() => {
-                  if (!busy) {
-                    remove(undefined);
-                    fail(false);
-                  }
-                }}
-              >
-                <View style={{ gap: 14 }}>
-                  <Text style={s.text}>
-                    {t(removal.role === "link" ? "gateRevoke" : "memberConfirm", { name: removal.name })}
-                  </Text>
-                  <Text style={s.note}>{t("teamRoleOnly")}</Text>
-                  {problem}
-                  {button("memberRemove", () => void erase(removal))}
-                  {button(
-                    "teamCancel",
-                    () => {
-                      remove(undefined);
-                      fail(false);
-                    },
-                    false,
-                    true,
-                  )}
-                </View>
-              </AppModal>
-            )}
+            {accessDialog}
           </View>
         ) : (
           <>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { usePreventRemove } from "@react-navigation/native";
 import {
@@ -26,7 +26,7 @@ import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents"
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { eventPath } from "../dashboard/data";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
-import { Feedback, Loading } from "../ui/common";
+import { EventImage, Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
 import { useRailLock } from "./StudioRail";
@@ -172,9 +172,7 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
     <View style={{ gap: 20 }}>
       <View style={[s.columns, !first && s.stacked]}>
         <View style={[s.poster, first]}>
-          {!!event.bannerUrl && (
-            <Image source={{ uri: event.bannerUrl }} resizeMode="cover" style={StyleSheet.absoluteFill} />
-          )}
+          <EventImage uri={event.bannerUrl} fadeIn={false} style={StyleSheet.absoluteFill} />
         </View>
         <View style={[s.panel, { flex: 1 }]}>
           {state.internal ? (
@@ -265,8 +263,8 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
       keyboardShouldPersistTaps="handled"
       testID="flow-management"
       contentContainerStyle={{
-        paddingHorizontal: width >= 1200 ? Math.round(width * 0.025) : pad,
-        paddingTop: Math.max(24, top - 10),
+        paddingHorizontal: pad,
+        paddingTop: top,
         paddingBottom: inset + 6,
       }}
     >
@@ -282,11 +280,11 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
         </View>
       )}
       {section === "guests" && (
-        <View style={{ gap: 42 }}>
-          <View style={{ gap: 14 }}>
+        <View key={event.id} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 28 }}>
+          <View style={s.guestList}>
             <GuestList {...part} invitations />
           </View>
-          <View style={{ gap: 14 }}>
+          <View style={s.guestList}>
             <GuestList {...part} invitations={false} />
           </View>
         </View>
@@ -435,6 +433,7 @@ function Meter({ value, total }: { value: number; total: number }) {
 }
 
 const s = StyleSheet.create({
+  guestList: { flexBasis: 480, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   title: { fontSize: 30, fontWeight: "700", lineHeight: 38, letterSpacing: -1.35, color: c.ink },
   note: { fontSize: 14, fontWeight: "500", letterSpacing: -0.35, color: "#aaaab6" },

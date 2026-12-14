@@ -7,7 +7,7 @@ import { AccountHeader } from '../profile/AccountHeader';
 import { SavedEventRows, profilePanel } from '../profile/SavedEventRows';
 import { StackActions, useIsFocused, useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePageInsets } from '../ui/usePageInsets';
 import { accountApi, useAuth } from '../auth/AuthProvider';
 import { usePreferences } from '../usePreferences';
 import { useTickets } from '../data/useTickets';
@@ -163,8 +163,8 @@ function DocumentAction({label,onPress}:{label:string;onPress:()=>void}){
 function AccountPage({ id, title: heading, subtitle, stickyControls, pane = 'active', historyContent, children }: React.PropsWithChildren<{
   id: string; title: string; subtitle?: string; stickyControls?: React.ReactNode; pane?: 'active' | 'history'; historyContent?: React.ReactNode;
 }>) {
-  const navigation = useNavigation<CompositeNavigationProp<NativeStackNavigationProp<ProfileParamList>,NativeStackNavigationProp<RootParamList>>>(), safe = useSafeAreaInsets(), { user, ready } = useAuth('account'), { copy } = usePreferences(), focused=useIsFocused();
-  const scroll = useRef<FlatListInstance>(null), historyScroll = useRef<FlatListInstance>(null), top = Math.max(12, safe.top);
+  const navigation = useNavigation<CompositeNavigationProp<NativeStackNavigationProp<ProfileParamList>,NativeStackNavigationProp<RootParamList>>>(), page = usePageInsets(), { user, ready } = useAuth('account'), { copy } = usePreferences(), focused=useIsFocused();
+  const scroll = useRef<FlatListInstance>(null), historyScroll = useRef<FlatListInstance>(null), top = page.top;
   const activeRows = useMemo(() => React.Children.toArray(children), [children]);
   const historyRows = useMemo(() => React.Children.toArray(historyContent), [historyContent]);
   useEffect(() => { if (focused && ready && !user) navigation.navigate('Auth', { returnTab: 'Profile' }); }, [focused,ready,user,navigation]);
@@ -178,20 +178,20 @@ function AccountPage({ id, title: heading, subtitle, stickyControls, pane = 'act
   if (stickyControls) return <View testID={id} style={{ flex: 1, backgroundColor: colors.bg }}>
     <View testID="tickets-sticky-header" style={{width:'100%',maxWidth:640,alignSelf:'center',gap:12,paddingTop:top,paddingBottom:8,backgroundColor:colors.bg}}>
       <AccountHeader title={heading} subtitle={subtitle} onBack={back}/>
-      <View style={{paddingHorizontal:20}}>{stickyControls}</View>
+      <View style={{paddingHorizontal:page.gutter}}>{stickyControls}</View>
     </View>
     <View style={{flex:1,minHeight:0,overflow:'hidden'}}>
       {(['active', 'history'] as const).map(value => <View key={value} pointerEvents={pane === value ? 'auto' : 'none'}
         accessibilityElementsHidden={pane !== value} importantForAccessibility={pane === value ? 'auto' : 'no-hide-descendants'} aria-hidden={pane !== value}
         style={[StyleSheet.absoluteFill, { opacity: pane === value ? 1 : 0 }, Platform.OS === 'web' && pane !== value && ({ visibility: 'hidden' } as never)]}>
         <TicketListViewport testID={'tickets-' + value + '-list'} rows={value === 'active' ? activeRows : historyRows}
-          scrollRef={value === 'active' ? scroll : historyScroll} top={0} bottom={safe.bottom+16}/>
+          scrollRef={value === 'active' ? scroll : historyScroll} top={0} bottom={page.bottom+16}/>
       </View>)}
     </View>
   </View>;
   return <View testID={id} style={{flex:1,backgroundColor:colors.bg,paddingTop:top}}>
     <AccountHeader title={heading} subtitle={subtitle} onBack={back}/>
-    <ScrollView contentContainerStyle={{width:'100%',maxWidth:760,alignSelf:'center',paddingHorizontal:20,paddingTop:24,paddingBottom:Math.max(28,safe.bottom+16),gap:16}}>
+    <ScrollView contentContainerStyle={{width:'100%',maxWidth:760,alignSelf:'center',paddingHorizontal:page.gutter,paddingTop:16,paddingBottom:Math.max(28,page.bottom+16),gap:16}}>
       {children}
     </ScrollView>
   </View>;

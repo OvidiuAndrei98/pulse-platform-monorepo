@@ -21,6 +21,7 @@ import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { manageLink, numberText } from "./edition";
 import { readOperations } from "./useOperations";
 import { eventLabel, useStudio } from "./StudioWorkspace";
+import { StudioEventImage } from "./StudioEventImage";
 import { useStudioDesktop } from "./useStudioDesktop";
 import table from "./catalog.module.css";
 import s from "./events.module.css";
@@ -89,7 +90,7 @@ export function StudioEvents() {
   const active = query.trim() || selected.length > 0;
   const row = (event: Event) => <Link key={event.id} href={desktop && tab === "drafts" ? "/studio/editor?eventId=" + encodeURIComponent(event.id) + "&from=studio-events" : manageLink(event.id, "studio-events")}
     data-studio-drilldown="" className={s.row}>
-    {event.bannerUrl && <img src={event.bannerUrl} alt="" />}
+    <StudioEventImage src={event.bannerUrl} />
     <div><strong>{event.title}</strong><p>{eventLabel(event, true)}</p>
       {tab === "drafts" && event.updatedAt && <small>{t("edited")} {formatEventDateShort(event.updatedAt)}</small>}
       {tab === "past" && <small>{numberText(studioEventMetrics(event).sold, i18n.language)} {t("tickets")}</small>}
@@ -192,11 +193,10 @@ function Poster({ event, live, wide }: { event: Event; live: boolean; wide?: boo
   const { day, month, time } = studioDateParts(event.startTime, i18n.language);
   const date = [day + " " + month, time].filter(Boolean).join(" · ");
   if (wide) {
-    const photo = event.bannerUrl ? <img src={event.bannerUrl} alt=""/> : <span className={table.blank}/>;
     const sales = numberText(sold, i18n.language) + (capacity != null ? " / " + numberText(capacity, i18n.language) : "");
     const amount = revenue != null ? numberText(revenue, i18n.language) + " RON" : "—";
     return <Link href={manageLink(event.id, "studio-events")} data-studio-drilldown="" className={live ? table.live : table.row} data-testid={"poster-" + event.id}>
-      <div className={table.event}>{photo}
+      <div className={table.event}><StudioEventImage src={event.bannerUrl} />
         <div>
           {live && <span className={table.status}>{t("liveShort")}</span>}
           <strong>{event.title}</strong>
@@ -218,7 +218,7 @@ function Poster({ event, live, wide }: { event: Event; live: boolean; wide?: boo
   }
   return <Link href={manageLink(event.id, "studio-events")} data-studio-drilldown="" data-live={live}
     className={s.poster} data-testid={"poster-" + event.id}>
-    {event.bannerUrl ? <img src={event.bannerUrl} alt="" /> : <span className={s.blank} />}
+    <StudioEventImage src={event.bannerUrl} />
     <div className={s.top}><span>{t(live ? "liveShort" : event.status === "scheduled" ? "scheduled" : "upcoming")}</span><time>{date}</time></div>
     <div className={s.name}><h3>{event.title}</h3><p>{event.locationName || event.city}<span>　·　{live ? date : time}</span></p></div>
     {!live && <time className={s.day} dateTime={event.startTime}>{day}<small>{month}</small></time>}

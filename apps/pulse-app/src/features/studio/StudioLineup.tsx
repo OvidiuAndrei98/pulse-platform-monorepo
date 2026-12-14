@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Camera, Check, ChevronRight, Clock3, MicVocal, Plus, Search, Star, Trash2 } from "lucide-react";
+import { AudioLines, Camera, Check, ChevronRight, Clock3, MicVocal, PenLine, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { orderedPerformers } from "@packages/app-core/events/dateTimeValues";
 import { PublicEventsService, type SpotifyArtist } from "@/core/DataProvider";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { Input } from "@/components/ui/Field";
 import { TimePicker } from "@/features/events/form/DateTimePicker";
 import type { Draft } from "./editorData";
 import s from "./lineup.module.css";
@@ -66,6 +67,7 @@ function ArtistSheet({ value, editing, close, save }: {
   const [uploading, busy] = useState(false);
   const [error, fail] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const title = removing ? t("lineup.removeArtist",{name:artist.name}) : editing ? value.name : t("lineup.addArtist");
   const choosing = !manual && artist.source !== "SPOTIFY";
   const patch = (data:Partial<Artist>) => set(prev=>({...prev,...data}));
@@ -99,7 +101,7 @@ function ArtistSheet({ value, editing, close, save }: {
     if (removing) confirm(false);
     else close();
   }
-  return <ModalFrame open sheet label={title} className={choice.sheet} onClose={dismiss} dismissible={!uploading} testId="studio-artist-sheet">
+  return <ModalFrame open sheet label={title} className={choice.sheet + " " + s.artistSheet} onClose={dismiss} dismissible={!uploading} testId="studio-artist-sheet">
     <ModalHeader title={title} onClose={dismiss} disabled={uploading} />
     <div className={s.editor} data-drawer-keyboard-scroll>
       {removing ? <button className={s.remove} type="button" data-testid="studio-artist-confirm" onClick={()=>save()}>{t("lineup.removeArtist",{name:artist.name})}</button> :
@@ -108,20 +110,26 @@ function ArtistSheet({ value, editing, close, save }: {
             {[false,true].map(mode => <button type="button" key={String(mode)} aria-pressed={mode===manual}
               data-testid={mode ? "studio-manual-artist" : "studio-spotify-artist"}
               onClick={()=>{ if (mode!==manual || !mode && !choosing) {setManual(mode);search("");fail("");set(blank());} }}>
-              {t(mode ? "lineup.manualEntry" : "lineup.searchSpotify")}
+              {mode ? <PenLine size={16} aria-hidden/> : <AudioLines size={17} aria-hidden/>}
+              {t(mode ? "lineup.manualEntry" : "lineup.spotify")}
             </button>)}
           </div>}
           {choosing ? <>
-            <div className={s.search}><Search size={20}/><input type="search" value={query} autoComplete="off" placeholder={t("lineup.searchArtist")}
-              aria-label={t("lineup.searchArtist")} onChange={event=>search(event.target.value)} enterKeyHint="search"
-              onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();event.currentTarget.blur();}}}/></div>
+            <div className={s.search + " ui-input-shell ui-input-shell--brand"}>
+              <Search size={19} aria-hidden/>
+              <Input bare ref={searchField} type="search" value={query} autoComplete="off" placeholder={t("lineup.searchArtist")}
+                aria-label={t("lineup.searchArtist")} onChange={event=>{search(event.target.value);fail("");}} enterKeyHint="search"
+                onKeyDown={event=>{if(event.key==="Enter" && !event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.blur();}}}/>
+              {query && <button className={s.clear} type="button" aria-label={t("search.clearInput")} data-testid="studio-artist-clear"
+                onClick={()=>{search("");fail("");searchField.current?.focus();}}><X size={16} aria-hidden/></button>}
+            </div>
             {looking ? <p role="status">{t("lineup.searching")}</p> : query.trim().length >= 2 && !results.length && !error &&
               <p role="status">{local("noResults")}</p>}
-            {results.map(item=><button key={item.id} className={s.row} type="button" data-testid="studio-artist-result"
+            {!!results.length && <div className={s.results}>{results.map(item=><button key={item.id} className={s.row} type="button" data-testid="studio-artist-result"
               onClick={()=>set({...blank(),source:"SPOTIFY",name:item.name,imageUrl:item.imageUrl||"",spotifyUrl:item.spotifyUrl||""})}>
               <span className={s.photo}><Photo artist={item}/></span>
               <span><strong>{item.name}</strong><small>{item.genres?.slice(0,2).join(" · ") || t("lineup.spotifyArtist")}</small></span><Plus size={18}/>
-            </button>)}
+            </button>)}</div>}
           </> : <>
             <div className={s.identity}>
               <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden
@@ -129,19 +137,19 @@ function ArtistSheet({ value, editing, close, save }: {
               <button type="button" className={s.photo} onClick={()=>file.current?.click()} aria-label={t(artist.imageUrl ? "media.replaceImage" : "lineup.uploadImage")}>
                 <Photo artist={artist}/><Camera size={19}/>
               </button>
-              <label>{t("lineup.artistName")}<input type="text" maxLength={120} value={artist.name} placeholder={t("lineup.artistNamePlaceholder")}
+              <label>{t("lineup.artistName")}<Input type="text" maxLength={120} value={artist.name} placeholder={t("lineup.artistNamePlaceholder")}
                 onChange={event=>patch({name:event.target.value})} data-testid="studio-artist-name"/></label>
             </div>
             <div className={s.fields}>
-              <label>{t("lineup.stage")}<input type="text" value={artist.stage} maxLength={120} placeholder={t("lineup.stagePlaceholder")}
+              <label>{t("lineup.stage")}<Input type="text" value={artist.stage} maxLength={120} placeholder={t("lineup.stagePlaceholder")}
                 onChange={event=>patch({stage:event.target.value})}/></label>
               <div>{t("lineup.time")}<TimePicker sheetClassName={choice.sheet} value={artist.performanceTime} onChange={performanceTime=>patch({performanceTime})}/></div>
             </div>
             <button type="button" role="switch" aria-checked={artist.isHeadliner} onClick={()=>patch({isHeadliner:!artist.isHeadliner})}
               className={s.row}><Star size={19}/><span>{t("lineup.headliner")}<small>{t("lineup.headlinerHint")}</small></span><i/></button>
             <details><summary>{t("lineup.optionalLinks")}</summary>
-              <label>{t("lineup.imageUrl")}<input type="url" value={artist.imageUrl} onChange={event=>patch({imageUrl:event.target.value})}/></label>
-              {artist.source === "MANUAL" && <label>{t("lineup.spotifyProfile")}<input type="url" value={artist.spotifyUrl} onChange={event=>patch({spotifyUrl:event.target.value})}/></label>}
+              <label>{t("lineup.imageUrl")}<Input type="url" value={artist.imageUrl} onChange={event=>patch({imageUrl:event.target.value})}/></label>
+              {artist.source === "MANUAL" && <label>{t("lineup.spotifyProfile")}<Input type="url" value={artist.spotifyUrl} onChange={event=>patch({spotifyUrl:event.target.value})}/></label>}
             </details>
             {editing && <button className={s.remove} type="button" data-testid="studio-artist-remove" onClick={()=>confirm(true)}><Trash2 size={18}/>{t("lineup.removeArtist",{name:value.name})}</button>}
             <button className={s.save} type="button" data-testid="studio-artist-save" disabled={!artist.name.trim() || uploading}

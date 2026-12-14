@@ -1,4 +1,3 @@
-import { OrderRefund } from "./OrderRefund";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Pressable, AppState, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -22,11 +21,12 @@ import { AppSideMenu } from "../ui/AppModal";
 import { d, LedgerRow } from "./DesktopLedger";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Props = {
   inline?: boolean;
   collection?: Collection;
+  onCollectionChange?(kind?: Collection): void;
   active?: boolean;
   dock?: React.ReactNode;
   events?: readonly DashboardEvent[];
@@ -44,7 +44,7 @@ function DocumentLine({ item, onPress }: { item: StudioDocument; onPress(): void
   const state = documentStatus(item.status);
   const Icon = state === "issued" ? ReceiptText : state === "pending" ? Clock3 : CircleAlert;
   const number = documentNumber(item);
-  const order = item.orderId && t("docs.order") + " " + item.orderId;
+  const order = item.orderId && t("docs.order") + " " + item.orderId.slice(0, 8);
   const date = documentDate(item, language);
   const caption = item.kind === "credit_note" ? [t("docs.credit"), documentProvider(item)] :
     [item.eventTitle, number ? order : documentAmount(item.amountBani, language), item.periodStart || item.campaignPlan];
@@ -100,7 +100,6 @@ function DocumentDetail({ item, event, feed, pending }: { item: StudioDocument; 
       <PosterTitle title={item.eventTitle} size={wide ? 56 : 49} />
       {!!item.orderId && <Text style={s.muted}>{t("docs.order")} {item.orderId}</Text>}
     </View>}
-    {item.collection==="buyer" && !!item.orderId && <OrderRefund key={item.orderId} id={item.orderId}/>}
     <Text style={s.section}>{t("docs.documents")}</Text>
     <View style={s.group}>
       {links.map(({ title, label, url, amount, state, Icon }) =>
@@ -111,7 +110,7 @@ function DocumentDetail({ item, event, feed, pending }: { item: StudioDocument; 
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={s.name}>{title || label}</Text>
               <Text style={s.muted}>{label} · {t("docs." + state)}</Text>
-              {!url && <Text style={s.muted}>{t("docs.unavailable")}</Text>}
+              {!!url && <Text style={s.pink}>{t("docs.open")}</Text>}
             </View>
             {!!amount && <Text style={s.muted}>{amount}</Text>}
           </View>
@@ -136,16 +135,16 @@ function DocumentDetail({ item, event, feed, pending }: { item: StudioDocument; 
 export function FlowDocuments(props: Props) {
   const { user } = useAuth("account");
   if (!user || (user.role !== "organizer" && user.role !== "admin")) return <FlowBack onPress={props.exit} />;
-  return <DocumentWorkspace key={JSON.stringify([user.id, user.role, props.collection])}
+  return <DocumentWorkspace key={JSON.stringify([user.id, user.role, props.onCollectionChange ? "inline" : props.collection])}
     {...props} />;
 }
 
-function DocumentWorkspace({ exit, inline, active = true, dock, open, events, collection: initial }: Props) {
+function DocumentWorkspace({ exit, inline, active = true, dock, open, events, collection: initial, onCollectionChange }: Props) {
   const { wide, desktop, top, bottom, pad, width, inset, height } = useFlowLayout();
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const [stack, setStack] = useState<(Collection | undefined)[]>([initial]);
-  const collection = stack[stack.length - 1];
+  const collection = onCollectionChange ? initial : stack[stack.length - 1];
   const [feeds] = useState(() => new Map<Collection | undefined, DocumentFeed>());
   if (!feeds.has(collection)) feeds.set(collection, new DocumentFeed(collection, (body, signal) =>
     accountApi<StudioDocumentPage>(STUDIO_DOCUMENTS_PATH, { method: "POST", body, signal })));
@@ -163,7 +162,7 @@ function DocumentWorkspace({ exit, inline, active = true, dock, open, events, co
   const matched = t("docs.matched", { count: page?.total ?? 0 });
   const heading = item ? [t(item.kind === "credit_note" ? "docs.credit" : "docs.invoice"), documentNumber(item)].join(" ") :
     t("docs." + (collection ?? "title"));
-  const subtitle = item ? [item.orderId && t("docs.order") + " " + item.orderId, item.eventTitle].filter(Boolean).join("   ·   ") :
+  const subtitle = item ? (!item.eventTitle && item.orderId ? t("docs.order") + " " + item.orderId : "") :
     criteria && page ? matched : t("docs." + (collection ? collection + "Hint" : "hint"));
   const back = () => {
     if (id) return select(undefined);
@@ -196,14 +195,13 @@ function DocumentWorkspace({ exit, inline, active = true, dock, open, events, co
     <MotionPressable accessibilityRole="button" style={[s.line, s.button]} testID="flow-documents-footer" onPress={press}>
       <Icon size={20} color={c.ink} /><Text style={s.name}>{t(label)}</Text>
     </MotionPressable>;
-  const offset = wide ? desktop ? top : Math.max(8, top - 6) : top + 6;
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const titleStyle = [s.title, wide && { fontSize: desktop ? 37 : 33, lineHeight: 47 }];
-  const header = <View style={[s.line, { minHeight: wide ? 96 : 68, alignItems: "flex-start", gap: 9 }]}>
+  const header = <View style={studioHeader}>
     <FlowBack onPress={boundary.back} />
-    <View style={{ flex: 1, gap: 2, paddingBottom: 8 }}>
+    <View style={{ flex: 1, gap: 4 }}>
       <Text accessibilityRole="header" style={titleStyle}>{heading}</Text>
-      <Text style={[s.muted, wide && { fontSize: 15.5, lineHeight: 20 }]}>{subtitle}</Text>
+      {!!subtitle && <Text style={[s.muted, wide && { fontSize: 15.5, lineHeight: 20 }]}>{subtitle}</Text>}
     </View>
   </View>;
   const recentVisible = !criteria && recent.length > 0;
@@ -215,7 +213,12 @@ function DocumentWorkspace({ exit, inline, active = true, dock, open, events, co
         <View style={[d.line, { gap:3, flexWrap:"wrap" }]}>
           {[undefined, ...invoiceCollections].map(kind =>
             <Pressable key={kind || "all"} accessibilityRole="button" accessibilityState={{ selected:kind === collection }}
-              testID={"flow-finance-" + (kind || "all")} onPress={() => { reset(); setStack([kind]); select(undefined); }}
+              testID={"flow-finance-" + (kind || "all")} onPress={() => {
+                reset();
+                if (onCollectionChange) onCollectionChange(kind);
+                else setStack([kind]);
+                select(undefined);
+              }}
               style={{ minHeight:38, borderRadius:22, justifyContent:"center", paddingHorizontal:width < 1000 ? 10 : 18,
                 backgroundColor:kind === collection ? "#27272C" : "transparent" }}>
               <Text style={kind === collection ? d.strong : d.cell}>{kind ? labels[kind] : labels.all}</Text>
@@ -272,7 +275,7 @@ function DocumentWorkspace({ exit, inline, active = true, dock, open, events, co
   }
   return <StudioBackBoundary {...boundary} enabled={active}>
     <View style={{ flex: 1, backgroundColor: c.bg }} testID="flow-documents">
-      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: offset, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
+      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           {header}
           <View style={{ flex: 1, display: item ? "none" : "flex" }}>
@@ -282,7 +285,7 @@ function DocumentWorkspace({ exit, inline, active = true, dock, open, events, co
             {filtered && <View style={{ marginTop: 16 }}><StudioFilterChips {...filters} /></View>}
             <ScrollView ref={list} testID="flow-documents-list" showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}
-              contentContainerStyle={{ paddingTop: filtered ? 18 : wide ? desktop ? 42 : 27 : 37, paddingBottom: 14 }}>
+              contentContainerStyle={{ paddingTop: 16, paddingBottom: 14 }}>
               {recentVisible && <>
                 <View style={[s.line, { justifyContent: "space-between" }]}>
                   <Text style={s.section}>{t("docs.searches")}</Text>

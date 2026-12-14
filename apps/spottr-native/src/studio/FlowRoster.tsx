@@ -17,7 +17,7 @@ import { Text } from "../ui/Text";
 import { FlowBack, FlowButton, RoundControl, useFlowText } from "./FlowControls";
 import { StudioFilters, StudioFilterTabs, StudioFilterChips } from "./StudioFilters";
 import { Meter } from "./FlowHome";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioTitleRow, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Totals = Pick<RegistryPage, "totalScanned" | "totalTickets">;
 type Props = {
@@ -94,7 +94,7 @@ export function FlowRoster({
       </View>
     ) : null;
   const header = (
-    <View style={s.row}>
+    <View style={studioTitleRow}>
       {!wide && <FlowBack onPress={exit} />}
       <View style={{ gap: 4, flex: 1 }}>
         <Text accessibilityRole="header" style={s.title}>

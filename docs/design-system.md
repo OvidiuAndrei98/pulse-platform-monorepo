@@ -12,6 +12,19 @@ Reguli și componente introduse în prima etapă a auditului global. Nu toate pa
 
 Fișierul CSS generat se comite împreună cu JSON-ul. Build-ul verifică sincronizarea, nu rescrie automat tema.
 
+## Spațierea paginilor
+
+Pentru o pagină obișnuită, folosește valorile din `tokens.layout`. Pe web aplică `app-page-spacing` pe container sau `--page-top` și `--page-gutter` în modulul CSS. În React Native folosește `usePageInsets()`, iar în Studio preia `top` și `pad` din `useFlowLayout()`.
+
+| Reper | Spațiu |
+| --- | --- |
+| Margini laterale | 20 până la lățimea de 759, 24 între 760 și 1299, 32 de la 1300 |
+| Începutul antetului | 24 de la partea de sus a ecranului, cu minimum 8 sub zona rezervată sistemului |
+| Control de navigare și distanța până la titlu | 44 și 12 |
+| Interval între secțiuni | 16 |
+
+Valorile sunt în pixeli CSS pe web și în puncte logice în aplicație. Aplică spațiul superior o singură dată. Dacă antetul îl asigură deja, conținutul pornește cu intervalul de secțiune. În Capacitor, corpul paginii rezervă deja zona de siguranță. Pentru panouri fixate direct pe ecran folosește `--viewport-top`. Păstrează spațiul necesar sub bara de navigare și tastatură. Harta, camera și imaginile pe tot ecranul pot ajunge la margini.
+
 ## Identitate și roluri
 
 | Rol | Regulă |

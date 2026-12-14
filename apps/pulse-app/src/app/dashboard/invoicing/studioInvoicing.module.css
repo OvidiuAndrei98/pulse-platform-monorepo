@@ -7,7 +7,7 @@
   margin-inline: auto;
   max-width: 1032px;
   min-height: calc(100dvh - 64px);
-  padding: 0 20px max(24px, var(--native-safe-bottom, 0px));
+  padding: 0 var(--page-gutter) var(--page-bottom);
   letter-spacing: -.025em;
 }
 .page h1, .page h2, .page p { margin: 0; }
@@ -15,9 +15,8 @@
 .page h2 { font-size: 20px; letter-spacing: -.045em; }
 .page p { color: var(--muted); line-height: 1.35; font-size: 14px; }
 .page button { cursor: pointer; min-height: 44px; }
-.line, .documents { display: flex; align-items: center; gap: 14px; }
-.line { justify-content: space-between; margin-block: 14px 23px; }
-.line button { color: var(--accent); font-weight: 600; font-size: 14px; }
+.line { display: flex; align-items: center; gap: 14px; justify-content: space-between; margin-block: var(--ui-layout-section-gap); }
+.line a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 600; font-size: 14px; }
 .banner {
   border-radius: 19px;
   background: #19191d;
@@ -49,23 +48,12 @@
 .banner p { color: #ebe0e7; }
 .providers { margin-block: 12px 16px; }
 .page > p { margin-bottom: 38px; }
-.page .documents {
-  margin-top: auto;
-  min-height: 54px;
-  background: #24242a;
-  justify-content: center;
-  border-radius: 28px;
-  font-weight: 600;
-}
 @media (min-width: 1024px) {
-  .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
+  .page { padding-bottom: 64px; min-height: min(100dvh, 888px); }
   .page h1 { font-size: 37px; }
   .page h2 { font-size: 22px; }
   .banner h2 { font-size: 25px; }
-  .line { margin-block: 28px 23px; }
 }
 @media (min-width: 1024px) and (max-width: 1280px) {
-  .page { padding-top: 24px; }
   .banner { min-height: 148px; }
-  .line { margin-block: 17px 13px; }
 }

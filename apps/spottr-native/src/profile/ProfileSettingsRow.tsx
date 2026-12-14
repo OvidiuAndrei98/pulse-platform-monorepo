@@ -21,6 +21,7 @@ export function ProfileSettingsRow({
   danger,
   expanded,
   separator,
+  compact,
   testID,
 }: {
   icon: LucideIcon;
@@ -36,6 +37,7 @@ export function ProfileSettingsRow({
   danger?: boolean;
   expanded?: boolean;
   separator?: boolean;
+  compact?: boolean;
   testID?: string;
 }) {
   const rotation = useSharedValue(0);
@@ -45,6 +47,7 @@ export function ProfileSettingsRow({
   }, [expanded, rotation]);
   const chevronMotion = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }));
   const foreground = danger ? "#f87171" : colors.text;
+  const rowStyle = [s.row, tileColor && s.settingsRow, compact && s.compactRow];
   const content = (
     <>
       <View style={tileColor ? s.settingsTile : s.rowIcon}>
@@ -64,7 +67,7 @@ export function ProfileSettingsRow({
   );
   return (
     <View>
-      {separator && <View style={s.separator} />}
+      {separator && <View style={[s.separator, compact && s.compactSeparator]} />}
       {onPress ? (
         <NativePressable
           testID={testID}
@@ -73,12 +76,12 @@ export function ProfileSettingsRow({
           aria-expanded={expanded}
           onPress={onPress}
           disabled={disabled}
-          style={({ pressed }) => [s.row, tileColor && s.settingsRow, expanded && s.settingsSelected, pressed && s.settingsPressed, disabled && s.settingsDisabled]}
+          style={({ pressed }) => [rowStyle, expanded && s.settingsSelected, pressed && s.settingsPressed, disabled && s.settingsDisabled]}
         >
           {content}
         </NativePressable>
       ) : (
-        <View style={[s.row, tileColor && s.settingsRow]}>{content}</View>
+        <View style={rowStyle}>{content}</View>
       )}
     </View>
   );

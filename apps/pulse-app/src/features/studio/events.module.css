@@ -1,7 +1,7 @@
 .page { padding: 0 var(--edge) 24px; }
 .toolbar, .toolbar button, .toolbar a, .tabs, .search, .chips, .chips button, .top, .top span, .totals > div, .row, .add, .sheet header, .groups fieldset div, .sheet header button { display: flex; align-items: center; }
 /* The top inset belongs to the sticky header so only the catalogue moves. */
-.toolbar { flex-wrap: wrap; gap: 20px 6px; position: sticky; top: 0; padding-top: max(55px,var(--top)); z-index: 4; background: #09090b; }
+.toolbar { flex-wrap: wrap; gap: 20px 6px; position: sticky; top: var(--native-safe-top); padding-top: var(--page-top); z-index: 4; background: #09090b; }
 .toolbar h1 { font-size: 1.875rem; font-weight: 700; margin-right: auto; letter-spacing: -.05em; }
 .toolbar button, .toolbar a, .tabs, .search, .chips button, .add, .sheet button, .empty a, .empty button {
   min-height: 44px;
@@ -100,7 +100,9 @@ dialog.sheet[open] {
 .search:focus-within { border-color: var(--studio-pink, #ff0446); }
 @media (max-width: 759px) {
   .page { background: #09090b; }
-  .toolbar { display: grid; grid-template-columns: minmax(0,1fr) 44px; gap: 17px 10px; }
+  .toolbar { display: grid; grid-template-columns: minmax(0,1fr) 44px; gap: var(--ui-layout-section-gap) 10px; padding-bottom: var(--ui-layout-section-gap); }
+  .toolbar + .chips { padding-top: 4px; }
+  .toolbar + :is(.posters, .rows) { margin-top: 4px; }
   .toolbar h1, .toolbar .search { grid-area: 1/1; }
   .toolbar h1 { font-size: 2rem; transition: opacity .16s; }
   .toolbar .create, .posters h2, .totals .friends { display: none; }
@@ -145,7 +147,7 @@ dialog.sheet[open] {
   .toolbar h1, .toolbar .search, .toolbar .search *, .toolbar .toggle svg { transition: none !important; }
 }
 @media (min-width: 760px) {
-  .toolbar { display: grid; grid-template-columns: minmax(0,340px) minmax(0,1fr) minmax(178px,30%) 46px; gap: 32px 10px; padding-top: max(24px,var(--top)); padding-bottom: 16px; }
+  .toolbar { display: grid; grid-template-columns: minmax(0,340px) minmax(0,1fr) minmax(178px,30%) 46px; gap: 32px 10px; padding-bottom: 16px; }
   .toolbar h1 { font-size: clamp(28px,2.5vw,34px); }
   .toolbar .create { grid-column: 3/-1; justify-self: end; gap: 9px; background: var(--studio-pink); min-height: 53px; font-size: 1rem; padding-inline: 30px; }
   .tabs { grid-column: 1; grid-row: 2; }

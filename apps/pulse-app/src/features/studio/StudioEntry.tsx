@@ -11,6 +11,7 @@ import { useStudioPresence } from "./useStudioPresence";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { Input } from "@/components/ui/Field";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useTicketValidation, type TicketValidationWorkspaceModel } from "@/features/scanner/useTicketValidation";
 import { ValidationCompanySetup } from "@/features/scanner/presentation/ValidationCompanySetup";
@@ -87,7 +88,7 @@ function Entry({ id }: { id: string }) {
     if (!id && event) router.push("/studio/scan?eventId=" + encodeURIComponent(event.id) + "&from=picker");
   }, [router, event, id]);
   if (eventsLoading || profileLoading || !active) return <RequestProgress className="min-h-dvh justify-center" />;
-  if (!id) return <main className="mx-auto max-w-4xl space-y-4 px-5 pt-[max(28px,var(--native-safe-top))] pb-[max(28px,var(--native-safe-bottom))]" data-testid="validation-event-list">
+  if (!id) return <main className="app-page-spacing mx-auto max-w-4xl space-y-4 pb-[var(--page-bottom)]" data-testid="validation-event-list">
     <header className="flex items-center gap-3">
       <Link href={back} aria-label={t("common.back")} className={s.circle}><ChevronLeft /></Link>
       <h1 className="text-2xl font-bold">{t("validation.title")}</h1>
@@ -203,9 +204,9 @@ function Viewfinder({ model, back, openLookup }: {
         </div>
         {desktop && !event.canManage && isOnline && <div className={s.staffLookups}>{lookup}<button type="button" disabled={busy} onClick={history}>{labels.viewHistory}</button></div>}
         {event.canManage ? !desktop && lookup : <div className={s.station}>{event.locationName} {status}</div>}
-        <form className={s.code} onSubmit={e => { e.preventDefault(); e.currentTarget.querySelector("input")?.blur(); }}>
+        <form className={s.code + " ui-input-shell ui-input-shell--brand"} onSubmit={e => { e.preventDefault(); e.currentTarget.querySelector("input")?.blur(); }}>
           <Keyboard size={22} aria-hidden />
-          <input data-testid="scanner-code-input" value={model.validationHash} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+          <Input bare data-testid="scanner-code-input" value={model.validationHash} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
             onChange={e => model.setValidationHash(e.target.value)} aria-label={t("enterCode")} placeholder={t("enterCode")}
             enterKeyHint="done" onKeyDown={e => {
               if (!e.nativeEvent.isComposing && (e.key === "Escape" || e.key === "Enter")) {

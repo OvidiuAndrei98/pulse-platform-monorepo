@@ -1,7 +1,7 @@
 .page {
   --ink-secondary: #a8a8b3;
   container-type: inline-size;
-  padding: 0 clamp(20px, 2.5vw, 40px) 36px;
+  padding: 0 var(--edge) 36px;
   min-width: 0;
   font-size: .875rem;
   letter-spacing: -.025em;

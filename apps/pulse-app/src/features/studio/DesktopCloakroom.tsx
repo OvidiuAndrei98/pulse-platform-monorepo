@@ -8,6 +8,7 @@ import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
 import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { RequestError } from "@/components/ui/RequestFeedback";
+import { StudioEventPicker } from "./StudioEventPicker";
 import { StudioChoice } from "./StudioChoice";
 import type { DeskProps } from "./StudioDesk";
 import base from "./admissions.module.css";
@@ -44,7 +45,7 @@ export function DesktopRack({overview, zone, choose, open, current}:{
   </section>;
 }
 
-export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zoneId,chooseZone}:DeskProps & {back:string}) {
+export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zoneId,chooseZone,events,switchLocked}:DeskProps & {back:string}) {
   const { t,i18n }=useTranslation("studio");
   const ro=i18n.language.startsWith("ro");
   const [query,search]=useState("");
@@ -56,7 +57,9 @@ export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zone
   const openItem=(item:Deposit)=>open("stored",item);
   return <main className={base.page+" "+s.page} data-testid="studio-desk">
     <header className={base.head}>
-      <h1>{t("cloakroom")}</h1><span>{edition.title}</span>
+      <h1>{t("cloakroom")}</h1>{overview.canManage ?
+        <StudioEventPicker event={edition} catalog={{ area: "wardrobe", events }} disabled={switchLocked} /> :
+        <span>{edition.title}</span>}
       {overview.canManage ? <button className={base.pill} type="button" onClick={()=>open("setup")}><Settings2 size={17}/>{settings}</button> :
         <Link className={base.pill} href={back}>{t("myEvents")}</Link>}
     </header>

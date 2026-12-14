@@ -17,7 +17,7 @@ function fixture(platform='ios'){
  const mocks:any={
   react,'react-native':{...symbols(['ActivityIndicator','FlatList','Pressable','ScrollView','View']),Platform:{OS:platform},StyleSheet:{create:(styles:unknown)=>styles},useWindowDimensions:()=>({width:390,height:844})},
   '@react-navigation/native':{useNavigation:()=>({navigate(){},canGoBack:()=>true,goBack(){}}),useIsFocused:()=>focused},
-  'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom:34})},'lucide-react-native':symbols(['ArrowUp','BellOff','CalendarDays','Check','ChevronRight','Images','Plus','UsersRound']),
+  'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom:34,left:0,right:0})},'lucide-react-native':symbols(['ArrowUp','BellOff','CalendarDays','Check','ChevronRight','Images','Plus','UsersRound']),
   '@packages/app-core/social/groups':{groupMembershipCounts:()=>({accepted:2,pending:0}),preferredGroupOuting:()=>undefined},
   '@packages/app-core/outings/model':{planningCityKey:(value:string)=>value,planningToday:()=>''},
   '@packages/app-core/outings/presentation':{outingDate:()=>''}, './GroupContent':{GroupAvatar:'GroupAvatar',EventPreview:'EventPreview',OutingSummary:'OutingSummary',ConversationRow:'ConversationRow',MessageMeta:'MessageMeta'},'./GroupEventReference':{GroupEventReference:'GroupEventReference'},'./groupStyles':{groupStyles:{}},'@packages/app-core/social/groupPresentation':{conversationTitle:(group:any)=>group.name,groupConversationRows,groupChosenHistory,groupConversationDay,groupOutingPredecessors,groupNightDate,pinnedOutingPresentation,isCanonicalGroupReference},'./useGroups':{useGroups:()=>model},

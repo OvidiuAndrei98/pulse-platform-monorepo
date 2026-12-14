@@ -19,9 +19,9 @@ import { Feedback } from "../ui/common";
 import { usePreferences } from "../usePreferences";
 import { RoundControl, useFlowText } from "./FlowControls";
 import { AccountActions, EditPublicProfile, ProfileAvatar, SignOut } from "./FlowProfileActions";
-import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
+import { studioHeader, flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
 import { desktopLedger } from "@packages/app-core/studio/finance";
-import { d, ledgerInset } from "./DesktopLedger";
+import { d } from "./DesktopLedger";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { accessLost } from "./useOperations";
 
@@ -145,7 +145,7 @@ export function FlowProfile({ account, tools, close, admin, open, active = true 
   return <View testID="flow-profile" style={{ flex: 1 }}>
     {expandedLayout ?
       <ScrollView {...studioScrollProps} testID="flow-hub" showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal:ledgerInset(width,pad), paddingTop:Math.max(23, top-11), paddingBottom:bottom }}>
+        contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom:bottom }}>
         <View style={d.head}><Text accessibilityRole="header" style={d.title}>{t("railSettings")}</Text></View>
         <MotionPressable testID="flow-profile-edit" accessibilityRole="button" onPress={() => show("edit")}
           style={[d.panel,d.line,{paddingVertical:26,paddingHorizontal:23,gap:17}]}>
@@ -184,7 +184,7 @@ export function FlowProfile({ account, tools, close, admin, open, active = true 
       <ScrollView {...studioScrollProps} {...navbar} testID="flow-hub" showsVerticalScrollIndicator={false}
         style={Platform.OS === "web" && !wide ? { scrollPaddingBottom: bottom } as ViewStyle : undefined}
         contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
-        <View style={[s.line, { justifyContent: "space-between", minHeight: 44, marginBottom: 24 }]}>
+        <View style={studioHeader}>
           <Text style={[s.title, desktop && { fontSize: 34 }]} accessibilityRole="header">{t(wide ? "railSettings" : "studio")}</Text>
           {!wide && <RoundControl label={t("railSettings")} id="flow-profile-settings" icon={Settings} onPress={() => show("settings")} />}
         </View>

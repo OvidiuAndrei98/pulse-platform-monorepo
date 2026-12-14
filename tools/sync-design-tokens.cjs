@@ -4,6 +4,7 @@ const variables=[
  ...Object.entries(tokens.colors).map(([key,value])=>['--ui-'+kebab(key),value]),
  ...Object.entries(tokens.radius).map(([key,value])=>['--ui-radius-'+key,value+'px']),
  ...Object.entries(tokens.spacing).map(([key,value])=>['--ui-space-'+key,value+'px']),
+ ...Object.entries(tokens.layout).map(([key,value])=>['--ui-layout-'+kebab(key),value+'px']),
  ...Object.entries(tokens.control).map(([key,value])=>['--ui-control-'+kebab(key),value+'px']),
  ...Object.entries(tokens.motion).map(([key,value])=>['--ui-motion-'+key,value+'ms']),
  ...Object.entries(tokens.type).flatMap(([key,value])=>[['--ui-text-'+key,value.size/16+'rem'],['--ui-leading-'+key,value.lineHeight],['--ui-weight-'+key,value.weight]])

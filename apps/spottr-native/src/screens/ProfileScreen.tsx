@@ -20,7 +20,7 @@ import {
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { MotionPressable as Pressable } from "../ui/MotionPressable";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePageInsets } from '../ui/usePageInsets';
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -71,7 +71,6 @@ import { useEventClock } from "../data/useEventClock";
 import { useNavbarScroll } from '../navigation/useNavbarScroll';
 import { nativeCrashReporting } from '../diagnostics/runtime';
 
-const profileGutter=20;
 type ProfileAction = "avatar" | "password" | "language" | "privacy" | "details";
 type ProfileNotice = { kind: "error" | "success"; key: string };
 const actionMessages: Record<ProfileAction, { success?: string; error: string }> = {
@@ -133,7 +132,7 @@ export function ProfileScreen() {
   const auth = useAuth('account'),
     { copy, language, setLanguage } = usePreferences('copy');
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>(),
-    safe = useSafeAreaInsets();
+    page = usePageInsets();
   const [supportError,setSupportError]=useState(false);
   const [row, setRow] = useState(""),
     [sheet, setSheet] = useState<"preferences" | "connect" | "delete" | null>(
@@ -211,8 +210,8 @@ export function ProfileScreen() {
         keyboardShouldPersistTaps="handled"
         style={{ flex: 1, backgroundColor: "#000" }}
         contentContainerStyle={{
-          paddingTop: Math.max(24, safe.top),
-          paddingHorizontal: profileGutter,
+          paddingTop: page.top,
+          paddingHorizontal: page.gutter,
           paddingBottom: 110,
           gap: 28,
         }}
@@ -299,7 +298,7 @@ export function ProfileScreen() {
               retry={() => void tickets.refetch()}
             />
           ) : groups.length ? (
-            <ProfileWalletRail key={user.id} owner={user.id} groups={groups} now={now} onOpen={wallet.open} gutter={profileGutter}/>
+            <ProfileWalletRail key={user.id} owner={user.id} groups={groups} now={now} onOpen={wallet.open} gutter={page.gutter}/>
           ) : (
             <ProfileEmptyState testID="profile-empty-tickets" icon={Ticket}
               title={copy('wallet.noUpcoming')}

@@ -19,6 +19,7 @@ import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useStudioDesktop } from "@/features/studio/useStudioDesktop";
 import type { DeskProps } from "@/features/studio/StudioDesk";
 import { StudioTransaction } from "@/features/studio/StudioTransaction";
+import { ZoneSettings } from "@/features/studio/ZoneSettings";
 import { StudioInventory, type InventoryState } from "@/features/studio/StudioInventory";
 import { wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
 import {
@@ -300,12 +301,21 @@ export function WardrobePage({
     setIntakeStep(0); setFlowError(""); setAdvanced(false); setAdding(false);
     setItems({ coat: studio && value === "receive" ? 1 : 0, bag: 0, backpack: 0 }); setZone(""); setMoveZone("");
     setPickupItems({ coat: 0, bag: 0, backpack: 0 }); setReason(""); setRecovery(false);
-    if (studio && (value === "stored" || value === "history" || value === "unclaimed" ||
+    // The settings and the desk use the same overview. Keep it mounted
+    // during revalidation so Back works even on a slow connection.
+    if (studio && o && (value === "setup" || (task === "setup" && value === "receive"))) {
+      void store.refresh(true, { background: true, reuseCatalog: true });
+    } else if (studio && (value === "stored" || value === "history" || value === "unclaimed" ||
       desktop && (value === "receive" || value === "pickup") && !state.search && !state.cursor && !state.history && !state.unclaimed) && o) store.select(undefined);
     else void store.change({ history: value === "history", unclaimed: value === "unclaimed", search: "" });
     document.querySelector('[data-testid="wardrobe-page"]')?.scrollIntoView({block:"start"});
   };
-  useEffect(()=>{if(task==='setup'&&!canManage){setTask('receive');setTab('operations');}},[task,canManage]);
+  useEffect(() => {
+    if (task !== "setup" || canManage) return;
+    if (studio) setDeskVisible(true);
+    setTask("receive");
+    setTab("operations");
+  }, [task, canManage, studio]);
   const nextClient = () => beginTask('receive');
   const [eventView, setEventView] = useState<"active" | "past">("active");
   const [eventSearch, setEventSearch] = useState("");
@@ -445,15 +455,22 @@ export function WardrobePage({
   }
   if (studio && deskVisible && entryView === "operations" && o && event) {
     return studio.render({
-      overview: o, edition: event, zoneId: deskZone, chooseZone: chooseDeskZone, failed: !!state.syncError || !!state.error,
+      overview: o, edition: event, events: state.events, switchLocked: busy || locked,
+      zoneId: deskZone, chooseZone: chooseDeskZone, failed: !!state.syncError || !!state.error,
       refresh: () => void store.refresh(true),
-      open: (value, item) => {
+      open: (value, item, section) => {
         if (busy || locked) return;
+        if (value === "setup") setSetupTab(section ?? "zones");
         if (item) { setTask("stored"); setTab("operations"); store.select(item); }
         else beginTask(value);
         setDeskVisible(false);
       },
     });
+  }
+  if (studio && !deskVisible && entryView === "operations" && task === "setup" && o?.canManage && o.eventId === state.eventId) {
+    return <ZoneSettings key={o.eventId} data={o} store={store} ro={ro} busy={busy || locked}
+      loading={state.loading} error={state.error} syncError={state.syncError}
+      fromDesk={!setupRequested} initialTeam={setupTab === "team"} onBack={leaveEvent} />;
   }
   if (studio && !deskVisible && entryView === "operations" && event && (task === "receive" || task === "pickup")) {
     return <StudioTransaction key={task} initialZone={desktop ? deskZone : ""} store={store} state={state} event={event} mode={task} back={leaveEvent}
@@ -462,7 +479,7 @@ export function WardrobePage({
   if (staff && state.eventId && entryView === "setup" && o) {
     const event = state.events.find(item => item.id === state.eventId);
     return <WardrobeSetup key={user.properties.id + state.eventId} account={user.properties.id}
-      studio={studio ? event : undefined}
+      studio={studio && event ? { event, events: state.events, switchLocked: busy || locked } : undefined}
       eventId={state.eventId} title={o.title} metadata={event ? wardrobeEventDescription(event, ro) : ""}
       store={store} onExit={leaveEvent} onFinished={setupFinished} />;
   }
@@ -593,7 +610,7 @@ export function WardrobePage({
           {state.eventId && (!!state.syncError || !!state.error) && refreshControl}
           {setupNotice && <p role="status">{setupNotice}</p>}
           {secondarySelected && <div className={s.between}>
-            <button type="button" className={s.backEvents} data-testid="wardrobe-back-operations" disabled={busy} onClick={setupRequested && task === "setup" ? leaveEvent : () => beginTask(taskGroups.primary[0]!)}>
+            <button type="button" className={s.backEvents} data-testid="wardrobe-back-operations" disabled={busy} onClick={studio && task === "setup" ? leaveEvent : () => beginTask(taskGroups.primary[0]!)}>
               <ArrowLeft size={18}/>{setupRequested && task === "setup" ? t("studioFlow.mOps") : flow.operations}
             </button>{refreshControl}
           </div>}

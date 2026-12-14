@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { EditionSection, EditionSummary } from "@packages/app-core/studio/editionSummary";
 import type { Event } from "@/core/DataProvider";
 import tool from "./tool.module.css";
+import { StudioEventImage } from "./StudioEventImage";
 import s from "./editionSummary.module.css";
 
 type Props = {
@@ -31,7 +32,7 @@ export function StudioEditionSummary({ event, section, summary, edit }: Props) {
     <div className={s.summary} data-testid={"studio-summary-" + section} data-section={section}>
       {summary.poster && (
         <div className={tool.poster + " " + s.cover}>
-          {event.bannerUrl && <img src={event.bannerUrl} alt="" />}
+          <StudioEventImage src={event.bannerUrl} />
           <strong>{event.title}</strong>
           <p>{summary.poster}</p>
         </div>

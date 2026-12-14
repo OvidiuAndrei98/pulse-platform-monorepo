@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { desktopLedger } from "@packages/app-core/studio/finance";
@@ -26,12 +26,14 @@ import {
   type CampaignFilter,
 } from "@packages/app-core/dashboard/financialStudio";
 import {
+  promotionEventChoices,
   studioCampaignDays,
   studioCampaigns,
   studioPromotionEligibility,
 } from "@packages/app-core/studio/promotions";
 import { promotionDates } from "@packages/app-core/promotions/promotionDates";
-import { normalizeStudioSearch } from "@packages/app-core/studio/filters";
+import { PromotionEventPicker, PromotionHeading } from "./PromotionSetup";
+import setup from "./promotionSetup.module.css";
 import { DISCOVERY_TIME_ZONE, shiftCalendarDay } from "@packages/app-core/events/discoveryFilters";
 import type { Event, PromotionCampaign, PromotionPlan } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
@@ -125,31 +127,12 @@ export function StudioPromotions() {
   const campaignName = (value: CampaignFilter) =>
     value === "all" ? t("advHistory") : copy("promotions.status." + value);
   const label = (p: Placement) => t(p === "home_banner" ? "advBanner" : "advStandard");
-  const title = picker
-    ? t("advPick")
-    : preview
-      ? place
-        ? t("advPeriod")
-        : labels.create
-      : insights
-        ? t("advInsights")
-        : t("hub.promotions");
-  const subtitle = picker
-    ? labels.create
-    : preview
-      ? [event?.title, place ? label(place) : t("advPlace")].filter(Boolean).join(" · ")
-      : insights
-        ? (status === "all" ? t("advAll") : campaignName(status)) + " · " + t("advTotal")
-        : t("advOverview", { active: active.length, scheduled: counts.scheduled });
+  const title = !browse ? labels.create : insights ? t("advInsights") : t("hub.promotions");
+  const subtitle = insights
+    ? (status === "all" ? t("advAll") : campaignName(status)) + " · " + t("advTotal")
+    : t("advOverview", { active: active.length, scheduled: counts.scheduled });
   const issue = studioPromotionEligibility(event, plans.data, now);
   const noPeriod = !desktop && preview && !place && !info.error && !info.refreshError && issue === "tooShort";
-  const eligible = events.filter(
-    (e) =>
-      !studioPromotionEligibility(e, plans.data, now) &&
-      normalizeStudioSearch([e.title, e.city, e.locationName].join(" ")).includes(
-        normalizeStudioSearch(query),
-      ),
-  );
   const date = (iso: string) =>
     new Date(iso).toLocaleDateString(lang, { day: "numeric", month: "short", timeZone: DISCOVERY_TIME_ZONE });
   const period = (first: string, last: string) =>
@@ -232,13 +215,19 @@ export function StudioPromotions() {
         {e.bannerUrl && <img src={e.bannerUrl} alt="" />}
         <div>
           <span>
-            {picker ? t(Date.parse(e.startTime) <= now ? "advLive" : "advFuture") : t(noPeriod ? "advHomePreview" : "advPreview")}
+            {place ? label(place) : t(noPeriod ? "advHomePreview" : "advPreview")}
           </span>
         </div>
         <h2>{e.title}</h2>
         <div>{[date(e.startTime), !noPeriod && e.locationName, e.city].filter(Boolean).join("　·　")}</div>
       </div>
     );
+  }
+  function configure(selected: Event, choices: ReactNode) {
+    return <div className={setup.configure}>
+      {cover(selected)}
+      <div className={setup.choices}>{choices}</div>
+    </div>;
   }
   function body() {
     if (info.pending) return <RequestProgress />;
@@ -277,23 +266,12 @@ export function StudioPromotions() {
         </>
       );
     }
-    if (picker)
-      return (
-        <>
-          <h2>{t("advEligible")}</h2>
-          {eligible.map((e) => (
-            <Link
-              key={e.id}
-              data-testid="studio-promotion-event"
-              href={route({ choice: e.id, view: null, placement: null, change: null })}
-            >
-              {cover(e)}
-            </Link>
-          ))}
-          {!eligible.length && <p>{query ? labels.noMatch : copy("promotions.noEligibleEvents")}</p>}
-          <p>{t("advHelp")}</p>
-        </>
-      );
+    if (picker) return <PromotionEventPicker
+      choices={promotionEventChoices(events, plans.data, now, query, lang)}
+      query={query}
+      search={value => replace("find", value)}
+      href={choice => route({ choice, view: null, placement: null, change: null })}
+    />;
     if (noPeriod && event) return <>
       {cover(event)}
       <div className={s.notice} role="alert" data-testid="studio-adv-no-period">
@@ -315,9 +293,8 @@ export function StudioPromotions() {
     if (place) {
       const offers = plans.data.filter((p) => p.placement === place);
       const hold = offers[0]?.reservationSeconds;
-      return (
+      return configure(event,
         <>
-          {cover(event)}
           <h2>{t("advChoose")}</h2>
           {offers.map((p) => {
             const first = promotionDates(p, event.endTime, new Date(now))[0];
@@ -360,9 +337,8 @@ export function StudioPromotions() {
         </>
       );
     }
-    return (
+    return configure(event,
       <>
-        {cover(event)}
         <h2>{t("advWhere")}</h2>
         <div className={s.group}>
           {placements.map((p, i) => {
@@ -406,6 +382,8 @@ export function StudioPromotions() {
     );
   }
   const alt = place === "feed" ? "home_banner" : "feed";
+  const canSwitch = place && event && !issue && plans.data.some(plan =>
+    plan.placement === alt && promotionDates(plan, event.endTime, new Date(now)).length > 0);
   useStudioScroll(user.properties.id, "studio-promotion-" + (desktop && browse ? "all" : params.toString()), !info.pending);
   if (desktop && browse) {
     const allCampaigns = studioCampaigns(campaigns.data, { now });
@@ -473,23 +451,27 @@ export function StudioPromotions() {
     </main>;
   }
   return (
-    <main className={s.page} data-testid="studio-promotion" data-no-period={noPeriod || undefined}>
+    <main className={browse ? s.page : s.page + " " + setup.page} data-testid="studio-promotion" data-no-period={noPeriod || undefined}>
       <section className={s.panel}>
-        <header>
-          <Link data-testid="studio-promotion-back" data-root={browse && !insights && !external} className={s.back} href={back} aria-label={t("goBack")}>
-            <ChevronLeft size={22} />
-          </Link>
-          <div>
-            <h1>{title}</h1>
-            {!info.pending && !info.error && <p>{subtitle}</p>}
-          </div>
-          {browse && !insights && (
-            <Link data-testid="studio-all-campaigns" className={s.all} href={url + "?view=insights"}>
-              {t("advAll")}
+        {!browse ? (
+          <PromotionHeading title={title} back={back} step={picker ? 0 : place ? 2 : 1} />
+        ) : (
+          <header>
+            <Link data-testid="studio-promotion-back" data-root={!insights && !external} className={s.back} href={back} aria-label={t("goBack")}>
+              <ChevronLeft size={22} />
             </Link>
-          )}
-        </header>
-        {(insights || picker) && (
+            <div>
+              <h1>{title}</h1>
+              {!info.pending && !info.error && <p>{subtitle}</p>}
+            </div>
+            {!insights && (
+              <Link data-testid="studio-all-campaigns" className={s.all} href={url + "?view=insights"}>
+                {t("advAll")}
+              </Link>
+            )}
+          </header>
+        )}
+        {insights && (
           <div className={s.filters}>
             <label>
               <Search size={18} />
@@ -497,19 +479,16 @@ export function StudioPromotions() {
                 aria-label={labels.search}
                 type="search"
                 defaultValue={query}
-                key={picker ? "event" : "campaign"}
-                onChange={(e) => replace(picker ? "find" : "q", e.currentTarget.value)}
+                onChange={(e) => replace("q", e.currentTarget.value)}
                 placeholder={labels.search}
               />
             </label>
-            {insights && (
-              <StudioChoice value={status} placeholder={t("advState")} onChange={value => replace("status", value === "all" ? "" : value)}
-                options={states.map(item => ({value:item,label:campaignName(item) + " (" + counts[item] + ")"}))} />
-            )}
+            <StudioChoice value={status} placeholder={t("advState")} onChange={value => replace("status", value === "all" ? "" : value)}
+              options={states.map(item => ({value:item,label:campaignName(item) + " (" + counts[item] + ")"}))} />
           </div>
         )}
-        <div className={s.body}>{body()}</div>
-        <div className={s.foot}>
+        <div className={browse || noPeriod ? s.body : setup.content}>{body()}</div>
+        {!picker && <div className={browse || noPeriod ? s.foot : setup.secondary}>
           {browse ? (
             <Link
               data-testid="studio-adv-action"
@@ -518,11 +497,6 @@ export function StudioPromotions() {
             >
               <Plus size={19} />
               {labels.create}
-            </Link>
-          ) : picker ? (
-            <Link href={back}>
-              <ChevronLeft size={17} />
-              {t(external ? "goBack" : "advReturn")}
             </Link>
           ) : noPeriod ? (
             <>
@@ -533,7 +507,7 @@ export function StudioPromotions() {
                 <CalendarDays size={19} />{t("advChooseOther")}
               </Link>
             </>
-          ) : place && plans.data.some((p) => p.placement === alt) ? (
+          ) : canSwitch ? (
             <Link replace data-testid="studio-adv-action" href={route({ placement: alt })}>
               <RotateCcw size={17} />
               {t("advSwitch", { type: label(alt) })}
@@ -544,7 +518,7 @@ export function StudioPromotions() {
               {t("advChange")}
             </Link>
           )}
-        </div>
+        </div>}
       </section>
     </main>
   );

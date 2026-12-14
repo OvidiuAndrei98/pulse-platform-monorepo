@@ -251,7 +251,7 @@ export default function EventStandalonePage() {
         <div className="absolute inset-0 bg-gradient-to-b from-[#090b0a]/5 via-[#090b0a]/45 to-[#090b0a]/90" />
       </div>
 
-      <div className="app-page-gutter relative z-10 mx-auto w-full max-w-7xl pb-12 pt-5 sm:pt-8">
+      <div className="app-page-spacing relative z-10 mx-auto w-full max-w-7xl pb-12">
         <header className="flex items-center justify-between gap-4">
           <BackLink
             href="/events"

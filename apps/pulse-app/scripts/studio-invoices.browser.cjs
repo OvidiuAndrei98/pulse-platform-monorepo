@@ -3,10 +3,30 @@ const assert = require("node:assert/strict");
 const { withBrowser } = require("../../spottr-native/tests/browser-harness.cjs");
 const mock = require("./studio-account-fixture.cjs");
 
+function fixture(seed) {
+  seed();
+  sessionStorage.stripeScenario = "active";
+  const fetchFixture = window.fetch;
+  window.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    if (url.pathname.endsWith("/dashboard/invoicing/settings")) return Response.json({ connected: false });
+    const response = await fetchFixture(input, init);
+    if (!url.pathname.endsWith("/dashboard/finance/documents/search") || !response.ok) return response;
+    const page = await response.json();
+    for (const item of page.items) {
+      if (item.collection === "buyer") {
+        item.orderId = "00000000-0000-4000-8000-000000000022";
+        item.eventTitle = "Studio QA";
+      } else item.documentUrl = "https://invoice.invalid/sample";
+    }
+    return Response.json(page);
+  };
+}
+
 withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => {
   await call("Network.enable");
   await call("Network.setBlockedURLs", { urls: ["https://*", "http://127.0.0.1:8080/*", "http://localhost:8080/*"] });
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: "(" + mock.toString() + ")()" });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: "(" + fixture + ")(" + mock + ")" });
   const el = id => "document.querySelector('[data-testid=" + id + "]')";
   const viewport = async (width, height) => {
     await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
@@ -14,16 +34,15 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
   };
   for (const native of [true, false]) {
     const name = native ? "expo" : "next";
+    if (process.argv[2] && name !== process.argv[2]) continue;
+    const studio = "http://127.0.0.1:" + (native ? "8083" : "8085") + "/studio/";
     await viewport(390, 844);
-    await call("Page.navigate", { url: (native ? "http://127.0.0.1:8083/studio" : "http://127.0.0.1:8085/studio") + "?qaRole=organizer" });
-    await until(el(native ? "flow-home-empty" : "studio-empty"), 35000);
-    await click(native ? "flow-tab-studio" : "studio-studio");
-    await click(native ? "flow-hub-finance" : "studio-account-finance");
+    await call("Page.navigate", { url: studio + "finance?qaRole=organizer" });
     const prefix = native ? "flow-finance-" : "studio-finance-";
     const list = native ? "flow-documents" : "finance-documents";
     const row = native ? "flow-document-" : "finance-document-";
     const search = native ? "flow-finance-search" : "finance-documents-all";
-    await until(el(prefix + "buyer"), 25000);
+    await until(el(prefix + "buyer"), 60000);
     for (const [width, height] of [[390,844], [1024,832], [1440,952]]) {
       await viewport(width, height);
       for (const key of width >= 760 ? ["revenue","invoices","refunds","stripe"] : ["buyer","commission","promotion","refunds","invoicing","purchases","revenue","stripe"]) {
@@ -35,6 +54,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
     await viewport(390, 844);
     const close = async (detail = false) => {
       if (native) await evaluate(el(list) + ".querySelector('[data-testid=flow-back]').click()");
+      else if (!detail) await click("studio-account-return");
       else {
         await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
         await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -58,6 +78,10 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
       const detail = native ? list : "finance-document-detail";
       await until(el(detail) + "?.innerText.includes('Invoice QA 100" + (kind ? index : 0) + "')");
       await delay(350);
+      const text = await evaluate(el(detail) + ".innerText");
+      assert.doesNotMatch(text, /Refund details|Download unavailable/i);
+      assert.equal(text.includes("Open document"), kind === "commission" || kind === "promotion");
+      if (!native && kind === "commission") assert.equal(await evaluate(el(detail) + ".querySelector('a').href"), "https://invoice.invalid/sample");
       await close(true);
       await until(el(expected) + "?.offsetWidth > 0");
       console.log("PASS", name, kind || "all", "list, detail, return");
@@ -79,6 +103,46 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
     await until(el(list) + "?.innerText.includes('Unable to load documents')");
     assert.ok(!await evaluate(el(list) + ".innerText.includes('No documents yet')"));
     console.log("PASS", name, "request failure is not an empty list");
+    for (const [width, height] of [[390,844], [768,1024], [1440,900]]) {
+      await viewport(width,height);
+      await call("Page.navigate", { url: studio + "invoicing?qaRole=organizer" });
+      const history = native ? "flow-billing-history" : "finance-documents-buyer";
+      await until(el(history) + "?.offsetWidth > 0", 40000);
+      await delay(450);
+      assert.doesNotMatch(await evaluate("document.body.innerText"), /View buyer invoices/i);
+      await click(history);
+      const buyer = row + "00000000-0000-4000-8000-000000000010";
+      await until(el(buyer) + "?.offsetWidth > 0");
+      await delay(500);
+      assert.equal(await evaluate("window.lastDocumentQuery.collection"), "buyer");
+      assert.equal(await evaluate("!!" + el(list) + ".closest('dialog')"), false);
+      if (!native && width === 390) assert.equal(await evaluate(el("studio-account-return") + ".innerText"), "Finance");
+      if (!native || width >= 760) {
+        assert.equal(await evaluate("location.pathname + location.search"), "/studio/finance?view=invoices&collection=buyer");
+        if (width === 768) {
+          await viewport(390,844);
+          await until(el(buyer) + "?.offsetWidth > 0");
+        }
+        await evaluate("window.lastDocumentQuery = undefined");
+        await call("Page.reload");
+        await until("window.lastDocumentQuery?.collection==='buyer' && " + el(buyer) + "?.offsetWidth > 0", 35000);
+        if (width === 768) {
+          await viewport(width,height);
+          await until(el(prefix + "buyer") + "?.offsetWidth > 0 && " + el(buyer) + "?.offsetWidth > 0");
+        }
+        await delay(450);
+      }
+      assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1"));
+      await capture("studio-invoices-" + name + "-buyer-" + width);
+      await click(buyer);
+      const panel = el(native ? width >= 760 ? "dashboard-side-panel" : list : "finance-document-detail");
+      await until(panel + "?.innerText.includes('QA 1000')");
+      await delay(500);
+      assert.match(await evaluate(panel + ".innerText"), /10 RON/);
+      assert.equal(await evaluate("!!" + el("payment-refund-details")), false);
+      await capture("studio-invoices-" + name + "-details-" + width);
+      console.log("PASS", name, width, "invoicing shortcut, buyer collection and read-only details");
+    }
   }
   assert.deepEqual(errors, []);
 }).catch(error => { console.error(error); process.exitCode = 1; });

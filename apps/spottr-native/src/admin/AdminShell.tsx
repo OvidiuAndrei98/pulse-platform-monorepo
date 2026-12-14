@@ -1,3 +1,4 @@
+import { pageTop } from "../ui/pageLayout";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import {
   AppState,
@@ -188,7 +189,7 @@ export function AdminShell({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={{
         flex: 1,
-        paddingTop: safe.top,
+        paddingTop: pageTop(safe.top),
         paddingBottom: safe.bottom,
         paddingHorizontal: Math.max(safe.left, safe.right),
         backgroundColor: colors.bg,
@@ -342,8 +343,8 @@ const s = StyleSheet.create({
   head: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingHorizontal: 20,
+    paddingBottom: 16,
     borderBottomWidth: 1,
     borderColor: colors.line,
   },

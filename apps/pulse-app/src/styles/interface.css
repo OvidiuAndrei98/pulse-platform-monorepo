@@ -23,7 +23,7 @@
 .ui-field-hint { color:var(--ui-muted); }
 .ui-surface { min-width:0; padding:16px; border:1px solid var(--ui-border); border-radius:var(--ui-radius-surface); background:var(--ui-surface); color:var(--ui-text); }
 .ui-surface--raised { background:var(--ui-raised); }
-.ui-page-header { display:flex; align-items:flex-start; gap:16px; flex-wrap:wrap; }
+.ui-page-header { display:flex; align-items:center; min-height:var(--ui-layout-header-height); gap:var(--ui-layout-header-gap); flex-wrap:wrap; }
 .ui-page-heading { flex:1; min-width:0; }
 .ui-page-title { margin:0; color:var(--ui-text); font-size:var(--ui-text-title); font-weight:700; line-height:1.25; letter-spacing:-.02em; overflow-wrap:anywhere; }
 .ui-page-description { margin-top:6px; color:var(--ui-muted); font-size:var(--ui-text-label); line-height:1.5; }

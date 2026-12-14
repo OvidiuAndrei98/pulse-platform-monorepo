@@ -1,6 +1,24 @@
 import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { tabPageInsets } from "../navigation/tabCapsuleGeometry";
+import { pageGutter, pageLayout } from "../ui/pageLayout";
+
+export const studioTitleRow = {
+  minHeight: pageLayout.headerHeight,
+  gap: pageLayout.headerGap,
+  flexDirection: "row",
+  alignItems: "center",
+} as const;
+
+export const studioPageHeading = {
+  ...studioTitleRow,
+  marginBottom: pageLayout.sectionGap,
+} as const;
+
+export const studioHeader = {
+  ...studioPageHeading,
+  justifyContent: "space-between",
+} as const;
 
 export const flowColors = {
   bg: "#070709", panel: "#19191D", ink: "#FBFBFC", muted: "#B9B9C6",
@@ -21,10 +39,10 @@ export function useFlowLayout() {
   const safe = useSafeAreaInsets();
   const wide = width >= 760 && (Platform.OS === "web" || width >= 760 * fontScale);
   const desktop = wide && width >= 1300;
-  const pad = Math.max(safe.left, safe.right, desktop ? 28 : wide ? 24 : width < 360 ? 16 : 20);
+  const pad = pageGutter(width, safe);
   const page = tabPageInsets(safe);
-  const top = wide ? Math.max(safe.top + 8, desktop ? 34 : 26) : page.paddingTop;
-  const inset = Math.max(safe.bottom, wide ? 16 : 20);
+  const top = page.paddingTop;
+  const inset = Math.max(safe.bottom, pageLayout.bottom);
   const narrow = width < 350 * Math.max(1, fontScale);
   return { width, height, wide, desktop, narrow, pad, top, inset, bottom: wide ? inset + 8 : page.paddingBottom };
 }

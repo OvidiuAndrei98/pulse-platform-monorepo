@@ -38,10 +38,11 @@ import { Meter } from "./FlowHome";
 import { useOperations } from "./useOperations";
 import { StudioFilterButton } from "./StudioFilters";
 import { StudioFilterPanel } from "./StudioFilterPanel";
-import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
+import { studioPageHeading, flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
 
 type Props = {
   event: DashboardEvent;
+  eventPicker?: React.ReactNode;
   page: "social" | "scans";
   initialMethod?: boolean;
   exit: () => void;
@@ -478,13 +479,13 @@ function ReportPage(props: Omit<Content, "data">) {
   if (desktop && scan) return <StudioBackBoundary enabled={active} {...back}>
     <View style={{flex:1, backgroundColor:c.bg}}>
       {ops.isError && <Feedback title={ops.denied ? t("edition.denied") : t("opsError")} retry={()=>void ops.refetch()}/>}
-      {ops.data ? <DesktopScans event={event} data={ops.data} canScan={canScan} offline={!event.externalTicketUrl && !ops.denied && !ops.missing} open={open}/> : ops.isPending ? <Loading/> : null}
+      {ops.data ? <DesktopScans eventPicker={props.eventPicker} event={event} data={ops.data} canScan={canScan} offline={!event.externalTicketUrl && !ops.denied && !ops.missing} open={open}/> : ops.isPending ? <Loading/> : null}
     </View>
   </StudioBackBoundary>;
   return (
     <StudioBackBoundary enabled={active} {...back}>
       <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: top }} testID={"flow-report-" + page}>
-        <View style={[s.row, { paddingHorizontal: pad, paddingBottom: wide ? 24 : 12 }]}>
+        <View style={[studioPageHeading, { paddingHorizontal: pad }]}>
           <FlowBack onPress={back.back} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
@@ -539,7 +540,6 @@ function ReportPage(props: Omit<Content, "data">) {
             key={String(details)}
             contentContainerStyle={{
               flexGrow: 1,
-              paddingTop: wide ? 4 : 14,
               paddingHorizontal: pad,
               paddingBottom: wide ? bottom + 12 : canScan ? 16 : inset + 30,
               gap: wide ? 22 : report ? 14 : 26,

@@ -44,7 +44,7 @@ export function StudioRail({ tab, select, account, open, hasEvent, internal, loc
     </Pressable>;
   };
   return <ScrollView {...studioScrollProps} testID="flow-rail" style={{ width: wide ? Math.min(236, Math.max(178, Math.round(width * .16))) : desktop ? 232 : 190, flexGrow: 0, flexShrink: 0, backgroundColor: "#111115", borderTopRightRadius: wide ? 0 : 28, borderBottomRightRadius: wide ? 0 : 28, borderCurve: "continuous" }}
-    contentContainerStyle={{ flexGrow: 1, paddingHorizontal: wide ? 12 : 14, gap: wide ? 5 : 6, paddingTop: wide ? Math.max(top - 10,22) : Math.max(top - (desktop ? 8 : 0),26), paddingBottom: Math.max(26,inset) }}>
+    contentContainerStyle={{ flexGrow: 1, paddingHorizontal: wide ? 12 : 14, gap: wide ? 5 : 6, paddingTop: top, paddingBottom: Math.max(26,inset) }}>
     <View style={[s.row, { marginLeft: 10, minHeight: 32, marginBottom: wide ? 20 : 30 }]}>
       <FlowBrand large />
     </View>

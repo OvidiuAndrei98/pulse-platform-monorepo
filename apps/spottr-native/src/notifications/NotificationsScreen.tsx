@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, SectionList, StyleSheet, useWin
 import { Bell, BellRing, Calendar, CheckCheck, Heart, MessageCircle, ShieldAlert, Sparkles, Ticket, UserPlus, UsersRound } from 'lucide-react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePageInsets } from '../ui/usePageInsets';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import type { RootParamList } from '../navigation/types';
@@ -33,7 +33,7 @@ export function NotificationsScreen(props: Props) {
 function NotificationsInbox({ navigation }: Props) {
   const { copy, language } = usePreferences('copy');
   const { user, ready } = useAuth('account');
-  const safe = useSafeAreaInsets(), client = useQueryClient(), query = useNotifications();
+  const page = usePageInsets(), client = useQueryClient(), query = useNotifications();
   const {width, fontScale} = useWindowDimensions();
   const compact = width < 360 || fontScale > 1.25;
   const social = useSocial({ includeFriends: false, includeFeed: false, includeRequests: false });
@@ -72,8 +72,8 @@ function NotificationsInbox({ navigation }: Props) {
     setRefreshing(true);
     try { await query.refetch(); } finally { setRefreshing(false); }
   };
-  return <View testID="notifications-screen" style={[s.screen, { paddingTop: Math.max(safe.top, 16) }]}>
-    <View style={s.header}>
+  return <View testID="notifications-screen" style={[s.screen, { paddingTop: page.top }]}>
+    <View style={[s.header, { paddingHorizontal: page.gutter }]}>
       <GlassPressable testID="notifications-back" accessibilityLabel={copy('common.back')} onPress={back} style={s.control}>
         <ActionIcon name="back" color={colors.text} size={22} />
       </GlassPressable>
@@ -99,7 +99,7 @@ function NotificationsInbox({ navigation }: Props) {
       sections={sections}
       keyExtractor={item => item.id}
       style={s.list}
-      contentContainerStyle={{ paddingBottom: safe.bottom + 24, flexGrow: 1 }}
+      contentContainerStyle={{ paddingBottom: page.bottom + 24, flexGrow: 1 }}
       showsVerticalScrollIndicator={false}
       stickySectionHeadersEnabled={false}
       initialNumToRender={12}
@@ -201,7 +201,7 @@ function NotificationAvatar({ item, image }: { item: Notification; image?: strin
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: tokens.spacing.lg, paddingTop: tokens.spacing.sm, paddingBottom: tokens.spacing.lg, gap: tokens.spacing.sm },
+  header: { flexDirection: 'row', alignItems: 'center', paddingBottom: tokens.layout.sectionGap, gap: tokens.spacing.sm },
   control: { width: tokens.control.regular, height: tokens.control.regular, borderRadius: tokens.control.regular / 2, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#ffffff1a', backgroundColor: '#ffffff0d' },
   heading: { flex: 1, minWidth: 0, gap: 2, paddingLeft: tokens.spacing.xs },
   title: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: -0.6 },

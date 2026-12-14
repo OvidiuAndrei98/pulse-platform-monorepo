@@ -1,3 +1,5 @@
+import { pageLayout, pageTop } from "../ui/pageLayout";
+
 // Resting proportions and bounded visual deformation. Position springs remain
 // in tabCapsuleSpring / FixedCapsuleTabBar; neither travel nor hit areas resize.
 export const tabBarInset = 4;
@@ -5,8 +7,8 @@ export const tabBarHeight = 62;
 export const tabBarBottom = 20;
 export function tabPageInsets(safe: { top: number; bottom: number }) {
   return {
-    paddingTop: Math.max(safe.top, 24),
-    paddingBottom: tabBarHeight + Math.max(tabBarBottom, safe.bottom) + 24,
+    paddingTop: pageTop(safe.top),
+    paddingBottom: tabBarHeight + Math.max(tabBarBottom, safe.bottom) + pageLayout.bottom,
   };
 }
 export const iosTabBarBottom = (safeBottom: number) => Math.max(12, safeBottom - 12);

@@ -12,7 +12,8 @@ import { TabBar } from "../navigation/TabBar";
 import { GlassPressableFallback, type GlassPressableProps } from "../ui/GlassPressableFallback";
 import { useReducedTransparencyPreference } from "../ui/useReducedTransparencyPreference";
 import { Text } from "../ui/Text";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { pageLayout } from "../ui/pageLayout";
+import { flowColors as c } from "./flowTheme";
 
 export function StudioCapsule({ style, ...props }: GlassPressableProps) {
   const Control = useReducedTransparencyPreference() ? GlassPressableFallback : GlassPressable;
@@ -143,8 +144,7 @@ export function RoundControl({
   id?: string;
   style?: ViewStyle;
 }) {
-  const { wide } = useFlowLayout(),
-    size = wide ? 48 : 44;
+  const size = pageLayout.headerHeight;
   const Button = useReducedTransparencyPreference() ? GlassPressableFallback : GlassPressable;
   return (
     <Button

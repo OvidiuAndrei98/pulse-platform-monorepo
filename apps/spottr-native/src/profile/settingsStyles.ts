@@ -8,6 +8,8 @@ export const settingsStyles = StyleSheet.create({
   hint: { fontSize: 12, lineHeight: 18, color: colors.muted, marginTop: 3 },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: "#38383a", marginLeft: 54, marginRight: 14 },
   settingsRow: { minHeight: 50, paddingVertical: 9, paddingHorizontal: 14 },
+  compactRow: { gap: 8, paddingHorizontal: 10 },
+  compactSeparator: { marginLeft: 46, marginRight: 10 },
   settingsSelected: { backgroundColor: "#252527" },
   settingsPressed: { backgroundColor: "#303032" },
   settingsDisabled: { opacity: 0.5 },

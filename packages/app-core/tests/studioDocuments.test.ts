@@ -1,12 +1,17 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import {
-  DocumentFeed, documentFilters, documentQuery, filterFinance, filterPurchases, financeFilters,
+  DocumentFeed, documentFilters, documentQuery, filterFinance, filterPurchases, financeFilters, invoiceCollection,
   purchaseFilters, reviewState, studioPeriod,
 } from "../src/studio/documents";
 import { studioRevenue, type StudioDocument, type StudioDocumentPage, type StudioDocumentQuery } from "../src/studio/finance";
 import { changeStudioFilter, studioFilterSelection } from "../src/studio/filters";
 import { invoiceConnection, invoiceDraft, invoiceSelection, invoiceSelectionIssue } from "../src/dashboard/financialStudio";
+
+test("invoice links only select an existing collection", () => {
+  for (const kind of ["buyer", "commission", "promotion"]) assert.equal(invoiceCollection(kind), kind);
+  for (const value of [null, "", "other", "buyer&state=issued"]) assert.equal(invoiceCollection(value), undefined);
+});
 
 const row: StudioDocument = {
   id: "c1", collection: "buyer", status: "issued", kind: "credit_note", provider: "oblio", amountBani: -8000,

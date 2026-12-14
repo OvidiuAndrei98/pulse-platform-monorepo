@@ -1,3 +1,4 @@
+import { pageTop } from "../ui/pageLayout";
 import { openAccountPage } from '../navigation/accountNavigation';
 import { AccentPressable } from '../ui/AccentPressable';
 import { ActionIcon } from '../ui/ActionIcon';
@@ -176,7 +177,7 @@ export function CheckoutResultContent({ route, navigation, embedded = false, onD
   const canCancel = nativeOrderId && (status === 'pending' || status === 'unavailable') && getNativePayment(nativeOrderId, eventId, token)?.status === 'pending' && !getNativePayment(nativeOrderId, eventId, token)?.cancelRequested;
 
   const ResultScroll = embedded ? AppSheetScrollView : ScrollView;
-  return <ResultScroll testID="checkout-return" style={s.screen} contentContainerStyle={[s.content, { paddingTop: embedded ? 44 : Math.max(28, safe.top + 16), paddingBottom: embedded ? 20 : Math.max(28, safe.bottom + 16) }]}>
+  return <ResultScroll testID="checkout-return" style={s.screen} contentContainerStyle={[s.content, { paddingTop: embedded ? 44 : pageTop(safe.top), paddingBottom: embedded ? 20 : Math.max(28, safe.bottom + 16) }]}>
     <View style={s.card}>
 
       <Text accessibilityRole="header" style={s.title}>{copy(title)}</Text>

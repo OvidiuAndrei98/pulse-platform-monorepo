@@ -13,7 +13,7 @@
 .header {
   gap: 8px;
   justify-content: space-between;
-  padding: max(54px, calc(var(--top) + 8px)) 0 15px;
+  padding: var(--page-top) 0 var(--ui-layout-section-gap);
   background: #09090b;
 }
 .brand { min-width: 0; gap: 8px; }
@@ -87,7 +87,6 @@
   .overview { --g: 16px; --pad: 18px; max-width: none; padding-bottom: var(--edge); }
   .overview .phone, .header .brand, .feature time, .upcoming { display: none; }
   .wide { display: inline; }
-  .header { padding: max(23px,var(--top)) 0 26px; }
   .header h2 { font-size: 28px; font-weight: 700; letter-spacing: -.05em; }
   .hero { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto; gap: 30px 12px; }
   .feature { grid-template-columns: 104px minmax(0,1fr); gap: 20px; }
@@ -140,7 +139,6 @@
 }
 @media (min-width: 1300px) {
   .overview { --g: 22px; --pad: 23px; }
-  .header { padding-bottom: 39px; }
   .header h2 { font-size: 34px; }
   .hero { row-gap: 34px; }
   .feature { grid-template-columns: 116px minmax(0,1fr); }
@@ -158,13 +156,11 @@
 @media (max-width: 349px) {
   .actions { flex-direction: column; align-items: stretch; }
 }
-@media (max-height: 730px) { .header { padding-top: max(10px, calc(var(--top) + 8px)); } }
 
 .caption p { display: flex; align-items: baseline; gap: 7px; }
 .caption p span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .caption p span:not(:first-child) { flex-shrink: 0; }
 @media (max-width: 759px) {
-  .header { padding-bottom: 13px; }
   .header > * { min-height: 44px; display: flex; align-items: center; }
   .header > .wide { display: none; }
   .caption h1 { font-size: 2rem; line-height: 1.1875; }
@@ -214,6 +210,12 @@
 .badge { padding-inline: 14px; gap: 8px; font-size: .8125rem; }
 .badge[data-live=true]::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ff3663; flex: none; }
 .rows { margin-top: 19px; }
+/* Keep the status in the same column when a read-only row has no chevron. */
+.rows > div::after { content: ""; flex: 0 0 16px; }
+@media (max-width: 349px) {
+  .controls .rows > * { gap: 8px; padding-inline: 10px; }
+  .controls .rows > * + *::before { inset-inline: 46px 10px; }
+}
 
 @media (min-width: 760px) {
   .sales[data-history=false] { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -232,13 +234,10 @@
   .summary .sales strong { font-size: clamp(20px,1.9vw,30px); }
   .summary .sales small { font-size: 13px; }
 }
-@media (max-width: 759px) and (min-height: 860px) {
-  .header { padding-top: max(70px,calc(var(--top) + 8px)); }
-}
 @media (max-width: 379px) { .shortcuts span { display: none; } }
 @media (max-width: 759px) { .shortcuts:lang(ro) span { display: none; } }
 .overview[data-desk] { --g:clamp(12px,1.52vw,22px); --pad:clamp(14px,1.52vw,22px); max-width:1600px; }
-.overview[data-desk] .header { padding:24px 0 22px; min-height:87px; }
+.overview[data-desk] .header { min-height:calc(var(--page-top) + var(--ui-layout-header-height) + var(--ui-layout-section-gap)); }
 .overview[data-desk] .header h2 { font-size:30px; line-height:40px; }
 .overview[data-desk] .hero { row-gap:22px; }
 .overview[data-desk] .feature { grid-template-columns:94px minmax(0,1fr); gap:18px; }

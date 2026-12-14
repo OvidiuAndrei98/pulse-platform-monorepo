@@ -2,7 +2,7 @@
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  padding: max(56px, var(--top)) var(--edge) max(30px, var(--floor));
+  padding: var(--page-top) var(--edge) max(30px, var(--floor));
 }
 .list { gap: 14px; max-width: 720px; margin-inline: auto; }
 .shift header, .list header, .shift a, .list > a, .name { display: flex; align-items: center; gap: 14px; }

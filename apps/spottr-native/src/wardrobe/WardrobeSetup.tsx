@@ -8,7 +8,7 @@ import {
   useWindowDimensions,
   type TextInputProps,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePageInsets } from '../ui/usePageInsets';
 import { Check, ChevronDown, Info, Plus } from "lucide-react-native";
 import { FormScrollView, KeyboardFooter } from "../ui/KeyboardForms";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -57,14 +57,14 @@ export function WardrobeSetup({
 }) {
   const { copy, language } = usePreferences();
   const c = wardrobeText(language.startsWith("ro"));
-  const safe = useSafeAreaInsets();
+  const page = usePageInsets();
   const { width, height, fontScale } = useWindowDimensions();
   const compact = height < 540;
   const labels = setupCopy(language.startsWith("ro"));
   const form = useSetupViewport();
   const returnOffset = useRef(0);
   const groupedFields = width >= 380 && fontScale < 1.3;
-  const gutter = width >= 640 ? 32 : 20;
+  const gutter = page.gutter;
   const [footerHeight, setFooterHeight] = useState(0);
   const [draft, setDraft] = useState<WardrobeSetupDraft>();
   const [showErrors, setShowErrors] = useState(false);
@@ -223,8 +223,8 @@ export function WardrobeSetup({
         : copy("wardrobeSetup.continue");
   const insets = { paddingHorizontal: gutter };
   return (
-    <View testID="wardrobe-setup-wizard" style={{ flex: 1, paddingTop: embedded ? 0 : safe.top }}>
-      <View testID="setup-header" style={[s.container, s.header, insets, compact && { paddingVertical: 8 }]}>
+    <View testID="wardrobe-setup-wizard" style={{ flex: 1, paddingTop: embedded ? 0 : page.top }}>
+      <View testID="setup-header" style={[s.container, s.header, insets, compact && { paddingVertical: 8 }, !embedded && { paddingTop: 0 }]}>
         <GroupBack testID="setup-back" onPress={back} />
         <View style={{ flex: 1 }}>
           <Text accessibilityRole="header" numberOfLines={compact ? 1 : undefined} style={s.title}>
@@ -573,7 +573,7 @@ export function WardrobeSetup({
           }}
           style={s.footer}
         >
-          <View style={[s.container, s.footerContent, insets, { paddingBottom: Math.max(safe.bottom, 16) }]}>
+          <View style={[s.container, s.footerContent, insets, { paddingBottom: Math.max(page.bottom, 16) }]}>
             <ActionButton
               tone="ghost"
               disabled={saving}

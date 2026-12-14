@@ -38,7 +38,8 @@ import type { WardrobeDeskProps } from "../wardrobe/WardrobeScreen";
 import { FlowBack, FlowButton, RoundControl, useFlowText } from "./FlowControls";
 import { StudioPicker } from "./StudioPicker";
 import { StudioFilters, StudioFilterTabs, StudioFilterChips } from "./StudioFilters";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { pageLayout } from "../ui/pageLayout";
+import { studioTitleRow, flowColors as c, useFlowLayout } from "./flowTheme";
 import { StationCover } from "./StationCover";
 
 type Search = { q: string; values: StudioFilterValues; pages: string[] };
@@ -351,8 +352,8 @@ export function FlowInventory({
           <StationCover event={{ ...event, locationName: event.location }} />
         </View>
       )}
-      <View style={[{ flex: 1, gap: 12 }, wide && s.panel]}>
-        <View style={[s.row, phone && { marginBottom: 20 }]}>
+      <View style={[{ flex: 1, gap: pageLayout.sectionGap }, wide && s.panel]}>
+        <View style={studioTitleRow}>
           <FlowBack onPress={back} />
           <View style={{ flex: 1, gap: 4 }}>
             <Text accessibilityRole="header" style={s.title}>

@@ -113,7 +113,7 @@ function TicketValidationWorkspace(props: Parameters<typeof useTicketValidation>
 
   if (!selectedEvent) return (
     <main className="text-foreground pb-[max(32px,var(--native-safe-bottom))]">
-      <div className="mx-auto max-w-[1200px] space-y-4 px-5 pt-4 sm:px-8 lg:pt-7" data-testid="validation-event-list">
+      <div className="app-page-spacing mx-auto max-w-[1200px] space-y-4" data-testid="validation-event-list">
         <header className="space-y-2">
           <div className="flex items-center gap-3">
             {backControl}
@@ -130,7 +130,7 @@ function TicketValidationWorkspace(props: Parameters<typeof useTicketValidation>
 
   return (
     <main data-studio-operation="active" data-studio-busy={busy} className="text-foreground pb-[max(24px,var(--native-safe-bottom))]">
-      <div className="mx-auto max-w-[1200px] space-y-4 px-5 pt-4 sm:px-8 lg:pt-7">
+      <div className="app-page-spacing mx-auto max-w-[1200px] space-y-4">
         <div className="flex items-center gap-3">
           {backControl}
           <h1 className="flex-1 text-[28px] leading-9 font-bold tracking-tight outline-none lg:text-[32px]" ref={eventHeading} tabIndex={-1}>

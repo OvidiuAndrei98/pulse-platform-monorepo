@@ -8,7 +8,7 @@ import { FlowBack } from "./FlowControls";
 import { StudioPages, type PageActions } from "./StudioPages";
 import { e, EditorAction, EditorCard, useEditorText } from "./StudioEditorControls";
 import { Templates } from "./StudioEditorSteps";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Start = { page: "method" | "templates" } | { page: "form"; source?: string };
 type Props = {
@@ -41,9 +41,9 @@ function StartPage({ candidates, pages, active, form }: Props & { pages: PageAct
   const edition = source ? candidates.find(event => event.id === source) : undefined;
   if (current.page === "form" && (!source || edition)) return form(active, edition, back);
   return <StudioBackBoundary {...boundary} enabled={active}>
-    <View testID="flow-create-start" style={{ flex: 1, backgroundColor: c.bg, paddingTop: top + 4, paddingBottom: inset + 10, paddingHorizontal: pad }}>
+    <View testID="flow-create-start" style={{ flex: 1, backgroundColor: c.bg, paddingTop: top, paddingBottom: inset + 10, paddingHorizontal: pad }}>
       <View style={{ flex: 1, width: "100%", maxWidth: 620, alignSelf: "center" }}>
-        <View style={[e.line, { gap: 12, marginBottom: 26 }]}>
+        <View style={studioPageHeading}>
           <FlowBack onPress={back} />
           <Text accessibilityRole="header" style={[e.title, { fontSize: wide ? 30 : 23, lineHeight: wide ? 38 : 29 }]}>
             {t(templates ? "useTemplate" : "newEvent")}

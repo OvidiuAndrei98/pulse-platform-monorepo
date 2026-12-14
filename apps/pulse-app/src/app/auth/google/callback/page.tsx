@@ -42,7 +42,7 @@ export default function GoogleAuthCallbackPage() {
   }, [reloadSession, router, t]);
 
   return (
-    <main className="flex min-h-dvh items-center justify-center px-5 text-foreground">
+    <main className="flex min-h-dvh items-center justify-center app-page-gutter text-foreground">
       <div className="w-full max-w-sm border border-white/15 bg-[#101311]/90 p-6 text-center shadow-xl">
         {error ? (
           <p className="text-sm text-red-300">{error}</p>

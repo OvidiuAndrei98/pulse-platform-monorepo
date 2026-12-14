@@ -42,7 +42,7 @@ import { FlowBack, useFlowText } from "./FlowControls";
 import { usePreferences } from "../usePreferences";
 import { StudioEditorWorkspace } from "./StudioEditorWorkspace";
 import { artistCount } from "./editorDraft";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { GuestList } from "./GuestList";
 import { FlowUpdates, FlowCancellation } from "./FlowPublishing";
 import { DesktopEvent } from "./DesktopEvent";
@@ -212,7 +212,7 @@ function ManageContent({ event, active, open, pages, owner, cancel }: ManageProp
       />
     ) : (
       <>
-        <View style={[s.row, { marginBottom: wide ? 18 : 22 }]}>
+        <View style={studioPageHeading}>
           {(!wide || !!child) && <FlowBack onPress={back.back} />}
           <View style={{ flex: 1, gap: wide ? 9 : 2 }}>
             <Text accessibilityRole="header" style={[s.title, wide && { fontSize: 30, lineHeight: 38, letterSpacing: -1.29 }]}>
@@ -260,7 +260,7 @@ function ManageContent({ event, active, open, pages, owner, cancel }: ManageProp
             contentContainerStyle={{
               flexGrow: 1,
               paddingHorizontal: pad,
-              paddingTop: wide ? pad : top + (summary ? 2 : 4),
+              paddingTop: top,
               paddingBottom: wide ? pad : inset + 5,
               flexDirection: wide ? "row" : "column",
               gap: desktop ? 26 : 22,

@@ -10,7 +10,7 @@ import { useRecentSearches } from '../search/useRecentSearches';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import { profilesApi } from '../profiles/usePublicProfile';
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePageInsets } from '../ui/usePageInsets';
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { usePreferences } from "../usePreferences";
 import { seedEvent, useEvents, useHomeEvents } from "../data/queries";
@@ -41,7 +41,7 @@ const SearchContent = React.memo(function SearchContent({ navigationRef }: {
   navigationRef: React.RefObject<NativeStackScreenProps<RootParamList, 'Search'>['navigation']>;
 }) {
   const { copy, language } = usePreferences('copy'),
-    insets = useSafeAreaInsets();
+    page = usePageInsets();
   const { user, ready } = useAuth('account');
   const recent = useRecentSearches(user?.id ?? 'guest', ready);
   const [scope, setScope] = useState<'all' | 'events' | 'people' | 'organizers'>('all');
@@ -80,10 +80,10 @@ const SearchContent = React.memo(function SearchContent({ navigationRef }: {
       style={{
         flex: 1,
         backgroundColor: "#0a0a0a",
-        paddingTop: Math.max(20, insets.top),
+        paddingTop: page.top,
       }}
     >
-      <View style={{ paddingHorizontal: 20, gap: 16, paddingBottom: 20 }}>
+      <View style={{ paddingHorizontal: page.gutter, gap: 16, paddingBottom: 20 }}>
         <IconButton
           label={copy("common.back")}
           onPress={() => navigationRef.current.goBack()}
@@ -141,8 +141,8 @@ const SearchContent = React.memo(function SearchContent({ navigationRef }: {
         keyboardDismissMode="on-drag"
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingHorizontal: 12,
-          paddingBottom: Math.max(32, insets.bottom),
+          paddingHorizontal: page.gutter - 12,
+          paddingBottom: Math.max(32, page.bottom),
         }}
         ListHeaderComponent={
           <>

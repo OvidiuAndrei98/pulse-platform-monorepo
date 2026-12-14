@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSearchKeyboardEvents } from "../screens/useSearchKeyboardEvents";
 import { smoothMorphPhase } from "../screens/searchMorph";
@@ -27,6 +27,7 @@ import { useStudioBack, StudioBackBoundary } from "../dashboard/StudioBack";
 import { Logo } from "../ui/Logo";
 import { GlassPressable } from "../ui/GlassPressable";
 import { GlassInputSurface } from "../ui/GlassInputSurface";
+import { FormInput } from "../ui/FormInput";
 import { KeyboardFooter } from "../ui/KeyboardForms";
 import { AppModal } from "../ui/AppModal";
 import { Loading, Feedback } from "../ui/common";
@@ -278,7 +279,7 @@ export function FlowScanner({
         : "");
   const input = (
     <GlassInputSurface
-      style={[s.row, { minHeight: 55, paddingHorizontal: 6, borderRadius: 32, gap: 8 }]}
+      style={[s.row, s.code, Platform.OS === "web" && typing && s.codeFocus]}
       fallbackMaterialStyle={{ backgroundColor: c.panel }}
     >
       <Animated.View pointerEvents={typing ? "auto" : "none"} aria-hidden={!typing}
@@ -297,35 +298,36 @@ export function FlowScanner({
         <Keys color={c.muted} size={19} />
       </Animated.View>}
       <Animated.View style={[{ flex: 1, minWidth: 0 }, motion.field]}>
-      <TextInput
-        nativeID="flow-manual-code"
-        testID="flow-manual-code"
-        ref={keyboard.ref}
-        {...keyboard.inputProps}
-        maxLength={256}
-        accessibilityLabel={t("enter")}
-        placeholder={t("enter")}
-        placeholderTextColor={c.muted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-        spellCheck={false}
-        style={{
-          position: "relative",
-          color: c.ink,
-          flex: 1,
-          paddingHorizontal: 12,
-          minWidth: 0,
-          minHeight: 44,
-          fontSize: 16,
-        }}
-        value={code}
-        onChangeText={(value) => {
-          submitted.current = false;
-          setCode(value);
-        }}
-        editable={!busy}
-      />
+        <FormInput
+          variant="bare"
+          focusOwner="container"
+          nativeID="flow-manual-code"
+          testID="flow-manual-code"
+          ref={keyboard.ref}
+          {...keyboard.inputProps}
+          maxLength={256}
+          accessibilityLabel={t("enter")}
+          placeholder={t("enter")}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          spellCheck={false}
+          style={{
+            position: "relative",
+            color: c.ink,
+            flex: 1,
+            paddingHorizontal: 12,
+            minWidth: 0,
+            minHeight: 44,
+            fontSize: 16,
+          }}
+          value={code}
+          onChangeText={(value) => {
+            submitted.current = false;
+            setCode(value);
+          }}
+          editable={!busy}
+        />
       </Animated.View>
       <Pressable
         testID="flow-verify"
@@ -379,7 +381,7 @@ export function FlowScanner({
         style={{
           flex: 1,
           paddingHorizontal: pad,
-          paddingTop: top + 6,
+          paddingTop: top,
           paddingBottom: inset + 6,
           gap: compact ? 6 : wide ? 14 : 20,
         }}
@@ -650,6 +652,8 @@ function useScannerMotion(typing: boolean, hasCode: boolean, wide: boolean) {
 
 const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", minHeight: 44 },
+  code: { minHeight: 55, paddingHorizontal: 6, borderRadius: 32, gap: 8 },
+  codeFocus: { outlineWidth: 2, outlineOffset: 0, outlineColor: c.pink, outlineStyle: "solid" },
   framePanel: {
     borderRadius: 30,
     borderCurve: "continuous",

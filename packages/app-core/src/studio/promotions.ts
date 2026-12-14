@@ -1,10 +1,46 @@
 import type { components } from "@packages/api-client/schema";
 import { filterCampaigns, type CampaignFilter } from "../dashboard/financialStudio";
 import { productToday, shiftCalendarDay } from "../events/discoveryFilters";
+import { normalizeStudioSearch } from "./filters";
+import { studioDateParts } from "./flow";
 
 type Plan = components["schemas"]["PromotionPlanResponse"];
 type Campaign = components["schemas"]["PromotionCampaignResponse"];
 type Edition = Pick<components["schemas"]["EventResponse"], "status" | "endTime">;
+
+type PromotionEvent = Edition & {
+  id: string;
+  title: string;
+  startTime: string;
+  bannerUrl?: string;
+  locationName?: string;
+  city?: string;
+};
+
+export function promotionEventChoices(
+  events: readonly PromotionEvent[],
+  plans: Parameters<typeof studioPromotionEligibility>[1],
+  now: number,
+  search: string,
+  language: string,
+) {
+  const query = normalizeStudioSearch(search);
+  return events
+    .filter(event => !studioPromotionEligibility(event, plans, now) &&
+      normalizeStudioSearch([event.title, event.locationName, event.city].join(" ")).includes(query))
+    .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))
+    .map(event => {
+      const { day, month, time } = studioDateParts(event.startTime, language);
+      return {
+        id: event.id,
+        title: event.title,
+        bannerUrl: event.bannerUrl,
+        venue: [event.locationName, event.city].filter(Boolean).join(" · "),
+        live: Date.parse(event.startTime) <= now,
+        schedule: [[day, month].filter(Boolean).join(" "), time].filter(Boolean).join(" · "),
+      };
+    });
+}
 
 /** Match the server's full local-day intervals. The ending midnight is exclusive. */
 export function studioPromotionEligibility(

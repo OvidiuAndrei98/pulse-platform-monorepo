@@ -27,14 +27,16 @@ export function LegalDocument({
   const { t } = useTranslation();
   const pathname = usePathname();
   return (
-    <main className="mx-auto min-h-screen w-full max-w-3xl px-5 pb-32 pt-12 text-foreground sm:px-7 sm:pt-16">
-      <Link href="/" className="text-xs font-semibold text-primary transition hover:opacity-80">SPOTTR</Link>
-      {pathname?.startsWith("/legal/") && (
-        <BackLink href="/" className="mt-5 flex w-fit items-center gap-2 text-sm text-muted-foreground transition hover:text-foreground">
-          <ArrowLeft className="h-4 w-4" />{t("common.back")}
-        </BackLink>
-      )}
-      <header className="mt-7 border-b border-white/10 pb-7">
+    <main className="mx-auto min-h-screen w-full max-w-3xl app-page-spacing pb-32 text-foreground">
+      <div className="flex min-h-(--ui-layout-header-height) items-center justify-between gap-(--ui-layout-header-gap)">
+        {pathname?.startsWith("/legal/") && (
+          <BackLink href="/" className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground transition hover:text-foreground">
+            <ArrowLeft className="h-4 w-4" />{t("common.back")}
+          </BackLink>
+        )}
+        <Link href="/" className="text-xs font-semibold text-primary transition hover:opacity-80">SPOTTR</Link>
+      </div>
+      <header className="mt-(--ui-layout-section-gap) border-b border-white/10 pb-(--ui-layout-section-gap)">
         <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">{eyebrow}</p>
         <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">{title}</h1>
         <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">{intro}</p>

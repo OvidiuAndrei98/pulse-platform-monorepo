@@ -1,3 +1,4 @@
+import { usePageInsets } from '../ui/usePageInsets';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useIsFocused, useNavigation, useScrollToTop } from '@react-navigation/native';
@@ -49,6 +50,7 @@ function HomeContent({ header, active, account, ready, place }: {
   header: React.ReactNode; active: boolean; account?: string; ready: boolean; place: ReturnType<typeof useHomeLocation>;
 }) {
   const { copy } = usePreferences('copy'), safe = useSafeAreaInsets(), navbarScroll = useNavbarScroll();
+  const gutter = { paddingHorizontal: usePageInsets().gutter };
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>(), scroll = useRef<ScrollViewInstance>(null);
   useScrollToTop(scroll);
   const catalog = useLocalCatalog(place.city, account, ready && active);
@@ -138,15 +140,15 @@ function HomeContent({ header, active, account, ready, place }: {
   return <View style={s.root}><RefreshScrollView {...navbarScroll} ref={scroll} testID="home-list"
     contentContainerStyle={tabPageInsets(safe)}
     refreshing={refreshing} onRefresh={refresh} showsVerticalScrollIndicator={false}>
-    <View testID="home-heading" style={s.gutter}>{header}
+    <View testID="home-heading" style={gutter}>{header}
       {place.city && snapshot.events && <Text style={s.count}>{copy('home.exploreTonight', { count: local.tonightCount })}</Text>}
     </View>
     {!place.city ? <View testID="home-location-loading" accessibilityState={{ busy: true }}>
       <HomeLoading hero /><HomeLoading />
     </View> : <>
-    <View style={s.gutter}><WardrobeCard /></View>
-      {failure ? <View style={s.gutter}><Feedback title={copy('home.eventsUnavailable')} retry={() => void refresh()} /></View>
-        : local.heroState === 'empty' && place.city ? <View style={[s.message, s.gutter]}>
+    <View style={gutter}><WardrobeCard /></View>
+      {failure ? <View style={gutter}><Feedback title={copy('home.eventsUnavailable')} retry={() => void refresh()} /></View>
+        : local.heroState === 'empty' && place.city ? <View style={[s.message, gutter]}>
           <Text style={s.muted}>{copy('localHome.empty', { city: place.city })}</Text>
           <ActionButton title={copy('localHome.explore')} onPress={() => explore()} />
         </View> : local.heroState === 'pending' || !place.city ? <HomeLoading hero /> : null}
@@ -155,11 +157,11 @@ function HomeContent({ header, active, account, ready, place }: {
     {renderRails(true)}
     {music
       ? <HomeMusic preferences={music} editRef={editRef} canExplore={!!place.city} onEdit={() => setEditor(music)} onGenre={genre => explore('genre', genre)} />
-      : preferences.query.isError ? <View style={s.gutter}><Feedback title={copy('feedback.loadFailed')} retry={() => void preferences.query.refetch()} /></View> : null}
+      : preferences.query.isError ? <View style={gutter}><Feedback title={copy('feedback.loadFailed')} retry={() => void preferences.query.refetch()} /></View> : null}
     {renderRails(false)}
     {place.city && place.status !== 'confirmed' && place.status !== 'loading' &&
       <Pressable accessibilityRole="button" accessibilityHint={copy('localHome.chooseCity')} testID="home-city-choose"
-        style={[s.gutter, s.changeCity]} onPress={() => setCitySheet(true)}>
+        style={[gutter, s.changeCity]} onPress={() => setCitySheet(true)}>
         <MapPin size={14} color={colors.muted} /><Text style={s.muted}>{copy('localHome.savedCity', { city: place.city })}</Text>
       </Pressable>}
     </>}
@@ -174,6 +176,7 @@ function HomeSection({ kind, now, items, onMore, open, enabled, deadlines }: {
   kind: SectionKind; now: number; items: HomeItem[]; onMore: () => void; open: (event: Event) => void; enabled: boolean;
   deadlines: Map<string, number>;
 }) {
+  const gutter = { paddingHorizontal: usePageInsets().gutter };
   const { copy, language } = usePreferences('copy'), { width, fontScale } = useWindowDimensions();
   const [viewportWidth, setViewportWidth] = useState(0), [contentWidth, setContentWidth] = useState(0);
   const overflow = viewportWidth > 0 && contentWidth > viewportWidth + 1;
@@ -188,10 +191,10 @@ function HomeSection({ kind, now, items, onMore, open, enabled, deadlines }: {
       live={isLive(item.event, now)} soldOut={homeEventSoldOut(item.event, now)} promoted={!!item.campaignId} onOpen={() => openItem(item)} />
   </VisiblePromotion>;
   return <View style={s.section} testID={'home-section-' + kind}>
-    <View style={[s.heading, s.gutter]}><Text accessibilityRole="header" style={s.title}>{copy(sectionTitles[kind])}</Text>
+    <View style={[s.heading, gutter]}><Text accessibilityRole="header" style={s.title}>{copy(sectionTitles[kind])}</Text>
       <Pressable accessibilityRole="button" onPress={onMore} style={s.more}><Text style={s.link}>{copy('common.seeAll')}</Text></Pressable>
     </View>
-    {kind === 'nearby' ? <View style={[s.gutter, s.grid]}>
+    {kind === 'nearby' ? <View style={[gutter, s.grid]}>
       {items.map((item, index) => {
         if (index % columns !== 0) return null;
         return <View key={item.event.id} style={s.gridRow}>
@@ -204,11 +207,11 @@ function HomeSection({ kind, now, items, onMore, open, enabled, deadlines }: {
           {columns === 2 && index + 1 === items.length && <View style={s.gridCell} />}
         </View>;
       })}
-    </View> : items.length === 1 ? <View style={s.gutter} testID={'home-single-' + kind}>{card(items[0]!, true)}</View>
+    </View> : items.length === 1 ? <View style={gutter} testID={'home-single-' + kind}>{card(items[0]!, true)}</View>
       : <FlatList testID={'home-carousel-' + kind} data={items} horizontal keyExtractor={item => item.event.id} showsHorizontalScrollIndicator={false}
       scrollEnabled={overflow} bounces={overflow} alwaysBounceHorizontal={false}
       onLayout={e => setViewportWidth(e.nativeEvent.layout.width)} onContentSizeChange={setContentWidth}
-      initialNumToRender={Math.ceil(width / 236)} windowSize={3} contentContainerStyle={[s.gutter, { gap: 12 }]}
+      initialNumToRender={Math.ceil(width / 236)} windowSize={3} contentContainerStyle={[gutter, { gap: 12 }]}
       renderItem={({ item }) => card(item, false)} />}
   </View>;
 }
@@ -221,7 +224,7 @@ function formatDistance(km: number | undefined, language: string) {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg }, gutter: { paddingHorizontal: 20 },
+  root: { flex: 1, backgroundColor: colors.bg },
   muted: { color: colors.muted, fontSize: 14 }, count: { color: colors.accent, fontSize: 14, marginTop: 4 },
   message: { marginHorizontal: 20, marginTop: 20, paddingVertical: 22, gap: 12, borderRadius: 22, backgroundColor: '#19191d' },
   section: { marginTop: 24, gap: 10 },

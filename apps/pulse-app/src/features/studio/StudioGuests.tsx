@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { BadgePercent, CalendarDays, ChevronRight, Minus, Plus, Search, SlidersHorizontal, Ticket, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BadgePercent, CalendarDays, ChevronLeft, ChevronRight, Minus, Plus, Search, SlidersHorizontal, Ticket, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { normalizeStudioSearch, type StudioFilterValues } from "@packages/app-core/studio/filters";
+import { filterInvitations, filterPromos, guestPage, invitationResults, phaseLabel, promoPhase, promoResults, type GuestPage } from "@packages/app-core/studio/guestLists";
+import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { studioDateParts } from "@packages/app-core/studio/flow";
 import { promoIssues, stepInvitationCount, validInvitationCount } from "@packages/app-core/studio/guestForms";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
@@ -19,12 +20,22 @@ import { EventTool } from "./EventTool";
 import s from "./tool.module.css";
 import f from "./events.module.css";
 import g from "./guestForm.module.css";
+import l from "./guestList.module.css";
 
 type Confirmation = {title: string; promo?: PromoCode; rows?: InvitationTicket[]; permanent?: boolean};
-function phase(row: PromoCode) {
-  if (!row.active || row.endsAt && Date.parse(row.endsAt) <= Date.now() ||
-    row.maxRedemptions != null && row.redemptionsCount >= row.maxRedemptions) return "mClosed";
-  return row.startsAt && Date.parse(row.startsAt) > Date.now() ? "mPending" : "mActive";
+
+function Pager({ page, onChange, name, id }: {
+  page: GuestPage; onChange(index: number): void; name: string; id: string;
+}) {
+  const { t } = useTranslation(undefined, {keyPrefix:"studioFlow"});
+  if (page.pages < 2) return null;
+  return <div className={l.pager} role="group" aria-label={name}>
+    <span aria-live="polite">{page.start + 1}–{page.end} / {page.total}</span>
+    <button type="button" aria-label={t("mPreviousPage")} data-testid={id+"-prev"}
+      disabled={!page.index} onClick={() => onChange(page.index - 1)}><ChevronLeft size={17}/></button>
+    <button type="button" aria-label={t("mNextPage")} data-testid={id+"-next"}
+      disabled={page.index + 1 >= page.pages} onClick={() => onChange(page.index + 1)}><ChevronRight size={17}/></button>
+  </div>;
 }
 
 export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extra, exit, embedded }: ManagementPart & {invitations: boolean}) {
@@ -44,7 +55,11 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
   const [draft, choose] = useState<StudioFilterValues>();
   const [preview, show] = useState<InvitationTicket>();
   const [confirm, ask] = useState<Confirmation>();
-  const [expanded, expand] = useState<string>();
+  const [expanded, setExpanded] = useState<string>();
+  const [page, setPage] = useState(0);
+  const [ticketPage, setTicketPage] = useState(0);
+  const expand = (key?: string) => { setExpanded(key); setTicketPage(0); };
+  const changePage = (index: number) => { setPage(index); expand(); };
   const [label, name] = useState("");
   const [qty, amount] = useState("1");
   const [selectedTier, select] = useState("");
@@ -77,27 +92,20 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
     {key:"status", label:t("mStatus"), values:["mActive","mPending","mClosed"]},
     {key:"usage", label:t("mUsage"), values:["mUsed","mUnused"]},
   ];
-  const q = normalizeStudioSearch(query);
-  const visible = (values: StudioFilterValues) => tickets.filter(row => (!values.status || row.status === values.status) &&
-    (!values.tier || values.tier === (row.ticketType || copy("invitations.general"))) &&
-    normalizeStudioSearch(row.label + " " + (row.ticketType ?? "")).includes(q));
-  const filtered = (values: StudioFilterValues) => codes.filter(row => (!values.status || values.status === phase(row)) &&
-    (!values.usage || values.usage === (row.redemptionsCount ? "mUsed" : "mUnused")) && normalizeStudioSearch(row.code).includes(q));
-  const rows = visible(filters);
-  const promos = filtered(filters);
+  const general = copy("invitations.general");
+  const visible = (values: StudioFilterValues) => filterInvitations(tickets, values, query, general);
+  const filtered = (values: StudioFilterValues) => filterPromos(codes, values, query);
+  const invitationsList = useMemo(() => invitationResults(tickets, filters, query, general),
+    [tickets, filters, query, general]);
+  const codesList = promoResults(codes, filters, query);
   const count = draft ? invitations ? visible(draft).length : filtered(draft).length : 0;
-  const batches = new Map<string, InvitationTicket[]>();
-  for (const ticket of rows) {
-    if (!batches.has(ticket.batchId)) batches.set(ticket.batchId, []);
-    batches.get(ticket.batchId)!.push(ticket);
-  }
-  const metrics = invitations ? [
-    ["mIssue",rows.length],["mUsed",rows.filter(row => row.status === "used").length],["mActive",rows.filter(row => row.status === "active").length],
-  ] as const : [
-    ["mUses",promos.reduce((sum,row) => sum + row.redemptionsCount, 0)],
-    ["mLimit",promos.some(row => row.maxRedemptions == null) ? "—" : promos.reduce((sum,row) => sum + (row.maxRedemptions ?? 0), 0)],
-    ["mDiscount",new Set(promos.map(row => row.discountPercent)).size === 1 ? promos[0].discountPercent + "%" : "—"],
-  ] as const;
+  const batches = guestPage(invitationsList.batches, page);
+  const promoList = guestPage(codesList.rows, page);
+  const list = invitations ? batches : promoList;
+  const listId = invitations ? "guest-batches" : "guest-codes";
+  const placeholder = t(invitations ? "mFindBatch" : "mFindCode");
+  const hasFilters = Object.values(filters).some(Boolean);
+  const metrics = invitations ? invitationsList.metrics : codesList.metrics;
   const duplicate = codes.some(row => row.code.toUpperCase() === code.trim().toUpperCase());
   const issues = promoIssues(code, discount, limit, duplicate, period ? { start, end } : undefined);
   const valid = invitations ? !!label.trim() && event.ticketTypes.some(type => type.id === tier) &&
@@ -128,7 +136,7 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
       if (invitations) await user.createInvitation(id, {label: label.trim(), ticketTypeId:tier, quantity:+qty});
       else await user.createPromoCode(id, { code:code.trim(), discountPercent:+discount, maxRedemptions:limit ? +limit : undefined,
         ...(period ? {startsAt:new Date(start).toISOString(), endsAt:new Date(end).toISOString()} : {}) });
-      resetForm(); apply({}); search("");
+      resetForm(); reset();
     },copy(invitations ? "invitations.generateFailed" : "promoCodes.createFailed"));
   }
   function erase(value: Confirmation) {
@@ -160,14 +168,12 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
   }
   const confirmation = (value: Confirmation) => <button type="button" disabled={busy} data-testid="studio-guest-revoke"
     onClick={() => { fail(""); ask(value); }}>{value.title}</button>;
-  const reset = () => {search(""); apply({}); expand(undefined);};
+  const reset = () => {search(""); apply({}); changePage(0);};
   const action = !readOnly && !failed && <button className={s.action} type="button" data-testid="studio-guest-create" disabled={busy || loading || (creating && !valid)}
     onClick={() => { if (creating) save(); else {fail("");create(true);} }}>{!creating && <Plus size={20}/>}{creating ? submitLabel : heading}</button>;
   return <EventTool id="manage" event={event} title={creating ? heading : title} busy={busy} extra={extra}
     embedded={embedded} dialog={creating} dirty={!!label || !!code || period || !!limit || qty!=="1" || discount!=="10" || (!!tier && event.ticketTypes.length > 1)}
-    exit={() => { if (!creating) exit(); else if (embedded) resetForm(); else {create(false);fail("");} }} footer={action}
-    control={!creating && <button type="button" data-testid="studio-guest-filter" className={s.circle} aria-label={local("filters")}
-      onClick={() => choose(filters)}><SlidersHorizontal size={19}/></button>}>
+    exit={() => { if (!creating) exit(); else if (embedded) resetForm(); else {create(false);fail("");} }} footer={action}>
     {error && !confirm && <p role="alert">{error}</p>}
     {failed ? <RequestError onRetry={() => refresh(n => n+1)} /> : loading ? <RequestProgress /> : creating ?
       <div className={g.form}>
@@ -222,52 +228,83 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
           </div>
         </>}
       </div> : <>
-        {(query || tickets.length+codes.length > (embedded ? 5 : 0)) && <>
-          <div className={s.metrics}>{metrics.map(([key,value]) => <p key={key}>{t(key)}<strong>{value}</strong></p>)}</div>
-          <label className={g.search}><Search size={18}/><input type="search" aria-label={t("mSearch")} placeholder={t("mSearch")} value={query} onChange={e => search(e.target.value)} /></label>
-        </>}
-        {(query || Object.values(filters).some(Boolean)) && <button type="button" onClick={reset}>{t("mReset")}</button>}
-        {!embedded && invitations && <h2>{t("mBatches")}</h2>}
-        {!rows.length && !promos.length && <p>{!tickets.length && !codes.length ? copy(invitations ? "invitations.empty" : "promoCodes.empty") : t("mNoResults")}</p>}
-        {Array.from(batches, ([key,batch]) => {
-          const item = batch[0];
-          const active = batch.filter(row => row.status === "active");
-          const revoked = batch.filter(row => row.status === "revoked");
-          return <div key={key} className={s.box}>
-            <button type="button" className={s.row} data-testid="studio-guest-row" aria-expanded={expanded === key}
-              onClick={() => expand(expanded === key ? undefined : key)}>
-              <Ticket /><div>{item.label}<small>{item.ticketType || copy("invitations.general")}</small></div>
-              <small>{copy("invitations.count",{count:batch.length})}</small><ChevronRight/>
-            </button>
-            {expanded === key && <div className={s.batch}>
-              {active.length > 0 && <>
-                <button type="button" disabled={busy} onClick={() => pdf(active)}>{copy("invitations.downloadPdf")}</button>
-                <button type="button" disabled={busy} onClick={() => pdf(active,true)}>{copy("invitations.share")}</button>
-                {!readOnly && confirmation({rows:active,title:copy("invitations.revokeBatch",{count:active.length})})}
-              </>}
-              {!readOnly && revoked.length > 0 && confirmation({rows:revoked,permanent:true,title:copy("invitations.removeBatch",{count:revoked.length})})}
-              {batch.map(row => <div key={row.id} className={s.row}>
-                <button type="button" disabled={row.status !== "active"} onClick={() => show(row)}>
-                  #{row.batchIndex} · {copy("invitations.status." + row.status)}{row.status === "active" && " · QR"}
-                </button>
-                {!readOnly && row.status !== "used" && confirmation({rows:[row],permanent:row.status === "revoked",
-                  title:copy(row.status === "active" ? "invitations.revoke" : "invitations.remove")})}
-              </div>)}
-            </div>}
-          </div>;
-        })}
-        {!!promos.length && <div className={s.box}>{promos.map(item => <div key={item.id}>
-          <button type="button" className={s.row} data-testid="studio-guest-row" aria-expanded={expanded === item.id}
-            onClick={() => expand(expanded === item.id ? undefined : item.id)}>
-            <BadgePercent/><div>{item.code}<small>{item.discountPercent}% · {item.redemptionsCount} / {item.maxRedemptions ?? "—"}</small></div>
-            <small>{t(phase(item))}</small><ChevronRight/>
-          </button>
-          {expanded === item.id && <div className={s.batch}>
-            <p>{new Date(item.startsAt || item.createdAt).toLocaleString()} – {item.endsAt ? new Date(item.endsAt).toLocaleString() : "—"}</p>
-            {item.active && !readOnly && confirmation({promo:item,title:copy("promoCodes.deactivate")})}
+        <div className={l.list} data-testid={listId}>
+          {(!!(tickets.length || codes.length) || !!query || hasFilters) && <div className={l.toolbar}>
+            <label className={g.search}><Search size={18}/><input type="search" aria-label={placeholder}
+              data-testid={listId+"-search"} placeholder={placeholder} value={query}
+              onChange={e => {search(e.target.value); changePage(0);}} /></label>
+            <button type="button" data-testid="studio-guest-filter" className={s.circle} aria-label={local("filters")+" · "+title}
+              data-active={hasFilters} onClick={() => choose(filters)}><SlidersHorizontal size={19}/></button>
           </div>}
-        </div>)}</div>}
-        <p className={invitations ? undefined : s.discount}>{t(invitations ? "mHow" : "mDiscountHint")}</p>
+          {hasFilters && <button className={l.reset} type="button" onClick={reset}>{t("mReset")}</button>}
+          {!list.total ? <p className={l.empty}>{!tickets.length && !codes.length ? copy(invitations ? "invitations.empty" : "promoCodes.empty") : t("mNoResults")}</p> :
+          <div className={l.table} data-kind={listId}>
+            <div className={l.columns} aria-hidden="true">
+              {(invitations ? ["mBatch","mIssue","mUsed","mActive"] : ["mId","mDiscount","mUses","mStatus"]).map(key =>
+                <span key={key}>{t(key)}</span>)}
+            </div>
+            {batches.items.map(({id:key,items:batch,label,ticketType}) => {
+              const active = batch.filter(row => row.status === "active");
+              const revoked = batch.filter(row => row.status === "revoked");
+              const used = batch.length - active.length - revoked.length;
+              const open = expanded === key;
+              const detail = guestPage(batch, ticketPage);
+              return <div key={key}>
+                <button type="button" className={l.entry} data-testid="studio-guest-row" aria-expanded={open}
+                  aria-label={[label,ticketType || general, t("mIssue")+" "+batch.length,t("mUsed")+" "+used,t("mActive")+" "+active.length].join(", ")}
+                  onClick={() => expand(open ? undefined : key)}>
+                  <span className={l.name}><Ticket size={17}/><span><strong>{label}</strong><small>{ticketType || general}</small></span></span>
+                  <span className={l.wide}>{batch.length}</span>
+                  <span>{used}<span className={l.compact}> / {batch.length}<small>{t("mUsed")}</small></span></span>
+                  <span className={l.wide} data-positive={active.length > 0}>{active.length}</span><ChevronRight size={16}/>
+                </button>
+                {open && <div className={l.details}>
+                  <strong>{label} · {ticketType || general}</strong>
+                  <div className={l.actions}>
+                    {active.length > 0 && <>
+                      <button type="button" disabled={busy} onClick={() => pdf(active)}>{copy("invitations.downloadPdf")}</button>
+                      <button type="button" disabled={busy} onClick={() => pdf(active,true)}>{copy("invitations.share")}</button>
+                      {!readOnly && confirmation({rows:active,title:copy("invitations.revokeBatch",{count:active.length})})}
+                    </>}
+                    {!readOnly && revoked.length > 0 && confirmation({rows:revoked,permanent:true,title:copy("invitations.removeBatch",{count:revoked.length})})}
+                  </div>
+                  {detail.items.map(row => <div key={row.id} className={l.ticket}>
+                    <button type="button" disabled={row.status !== "active"} onClick={() => show(row)}>
+                      #{row.batchIndex} · {copy("invitations.status." + row.status)}{row.status === "active" && " · QR"}
+                    </button>
+                    {!readOnly && row.status !== "used" && confirmation({rows:[row],permanent:row.status === "revoked",
+                      title:copy(row.status === "active" ? "invitations.revoke" : "invitations.remove")})}
+                  </div>)}
+                  <Pager page={detail} name={label} id="guest-tickets" onChange={setTicketPage}/>
+                </div>}
+              </div>;
+            })}
+            {promoList.items.map(item => {
+              const status = promoPhase(item);
+              const open = expanded === item.id;
+              const uses = item.redemptionsCount + " / " + (item.maxRedemptions ?? "∞");
+              return <div key={item.id}>
+                <button type="button" className={l.entry} data-testid="studio-guest-row" aria-expanded={open}
+                  aria-label={[item.code,item.discountPercent+"%",t("mUses")+" "+uses,t(phaseLabel[status])].join(", ")}
+                  onClick={() => expand(open ? undefined : item.id)}>
+                  <span className={l.name}><BadgePercent size={17}/><span><strong>{item.code}</strong>
+                    <small className={l.compact}>{item.discountPercent}% · {uses} {t("mUses").toLowerCase()}</small></span></span>
+                  <span className={l.wide}>{item.discountPercent}%</span><span className={l.wide}>{uses}</span>
+                  <span className={l.status} data-status={status}>{t(phaseLabel[status])}</span><ChevronRight size={16}/>
+                </button>
+                {open && <div className={l.details}>
+                  <strong>{item.code}</strong>
+                  <p>{new Date(item.startsAt || item.createdAt).toLocaleString(i18n.language)}{item.endsAt && " – " + new Date(item.endsAt).toLocaleString(i18n.language)}</p>
+                  {item.active && !readOnly && confirmation({promo:item,title:copy("promoCodes.deactivate")})}
+                </div>}
+              </div>;
+            })}
+          </div>}
+          {!!list.total && <div className={l.bottom}>
+            <div className={l.summary}>{metrics.map(([key,value]) => <span key={key}>{t(key)} <b>{value}</b></span>)}</div>
+            <Pager page={list} name={title} id={listId} onChange={changePage}/>
+          </div>}
+        </div>
       </>}
     {draft && <ModalFrame open sheet label={local("filters")} className={f.sheet} onClose={() => choose(undefined)}>
       <div className={f.handle}/>
@@ -278,7 +315,7 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
           onClick={() => choose({...draft,[group.key]:value})}>{!value ? local("allRoles") : group.key === "tier" ? value :
             invitations ? copy("invitations.status." + value) : t(value)}</button>)}
       </div></fieldset>)}</div>
-      <footer><button type="button" disabled={!count} onClick={() => {apply(draft); expand(undefined); choose(undefined); window.scrollTo({top:0});}}>
+      <footer><button type="button" disabled={!count} onClick={() => {apply(draft); changePage(0); choose(undefined);}}>
         {count ? t("filter.show",{count}) : local("noResults")}</button></footer>
     </ModalFrame>}
     {preview && <ModalFrame open label={title} onClose={() => show(undefined)}>

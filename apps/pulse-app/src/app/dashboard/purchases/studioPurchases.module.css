@@ -12,12 +12,12 @@
   margin-inline: auto;
   max-width: 1032px;
   min-height: calc(100dvh - 64px);
-  padding: 0 20px max(24px, var(--native-safe-bottom, 0px));
+  padding: 0 var(--page-gutter) var(--page-bottom);
   letter-spacing: -.025em;
 }
 .page h1 { font-size: 23px; font-weight: 700; letter-spacing: -.045em; }
-.page h2 { font-size: 20px; letter-spacing: -.04em; font-weight: 700; margin-block: 50px 34px; }
-.page header { margin-bottom: 20px; }
+.page h2 { font-size: 20px; letter-spacing: -.04em; font-weight: 700; margin-block: var(--ui-layout-section-gap); }
+.page header { margin-bottom: var(--ui-layout-section-gap); }
 .page p { color: var(--studio-muted); font-size: 14px; }
 .page > p { margin-block: 30px; }
 .page > button { cursor: pointer; }
@@ -59,14 +59,12 @@
   background: #24242a;
 }
 @media (min-width: 1024px) {
-  .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
+  .page { padding-bottom: 64px; min-height: min(100dvh, 888px); }
   .page h1 { font-size: 37px; }
   .page h2 { font-size: 22px; }
   .cover { padding: 20px 23px; gap: 21px; }
   .cover h3 { font-size: 69px; }
 }
 @media (min-width: 1024px) and (max-width: 1280px) {
-  .page { padding-top: 24px; }
-  .page h2 { margin-block: 36px 25px; }
   .cover { min-height: 237px; }
 }

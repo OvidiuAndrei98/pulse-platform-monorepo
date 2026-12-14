@@ -1,5 +1,6 @@
 "use client";
 
+import { OrganizerEventPicker } from "./StudioEventPicker";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -61,11 +62,11 @@ export function DesktopScans({ event, data, canScan, failed, retry }: {
   const [pane, show] = useState<Pane | "live">("live");
   return <main className={s.page} data-testid="studio-scans" data-report="scans">
     <header className={s.head}>
-      <h1>{ro?"Scanări bilete":"Ticket scans"}</h1><span>{event.title}</span>
-      {canScan && <>
+      <h1>{ro?"Scanări bilete":"Ticket scans"}</h1><OrganizerEventPicker area="scans" event={event} />
+      {canScan && <div className={s.row}>
         <Link className={s.pill} href={entryLink(event.id,"offline","scans")}><CloudDownload size={18}/>{t("offline")}</Link>
         <Link className={s.primary} href={entryLink(event.id,"scan","scans")}><ScanLine size={18}/>{t("scan")}</Link>
-      </>}
+      </div>}
     </header>
     <nav className={s.tabs}>
       <button type="button" aria-pressed={pane==="live"} onClick={()=>show("live")}>{ro?"Activitate live":"Live activity"}</button>

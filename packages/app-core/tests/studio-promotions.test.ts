@@ -2,11 +2,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { campaignPeriod, campaignReceipt } from "../src/dashboard/financialStudio";
 import { promotionDates } from "../src/promotions/promotionDates";
-import { samePromotionOffer, studioCampaignDays, studioCampaigns, studioPromotionEligibility } from "../src/studio/promotions";
+import { promotionEventChoices, samePromotionOffer, studioCampaignDays, studioCampaigns, studioPromotionEligibility } from "../src/studio/promotions";
 
 const one = { id: "one_day", days: 1, name: "One", amountRon: 32, placement: "home_banner", description: "", reservationSeconds: 240 } as const;
 const spring = { startsAt: "2026-03-28T22:00:00Z", endsAt: "2026-03-29T21:00:00Z" };
 const autumn = { startsAt: "2026-10-24T21:00:00Z", endsAt: "2026-10-25T22:00:00Z" };
+
+test("promotion picker shows eligible events in date order and searches Romanian venues and cities", () => {
+  const now = Date.parse("2026-12-14T19:00:00Z");
+  const event = { id: "later", status: "published", startTime: "2026-12-19T20:00:00Z",
+    endTime: "2026-12-20T01:00:00Z", title: "Nocturnă", city: "București", locationName: "Piața Unirii" };
+  const events = [event, { ...event, id: "now", title: "Live", startTime: "2026-12-14T18:00:00Z" },
+    { ...event, id: "draft", status: "draft" }, { ...event, id: "ended", endTime: autumn.endsAt }];
+  const choices = (query: string) => promotionEventChoices(events, [one], now, query, "ro");
+  assert.deepEqual(choices("bucuresti").map(row => row.id), ["now", "later"]);
+  assert.equal(choices("piata unirii")[0]?.live, true);
+  assert.equal(choices("nocturna")[0]?.schedule, "19 dec · 22:00");
+  assert.equal(choices("absent").length, 0);
+  assert.equal(events[0]?.id, "later");
+});
 
 test("local midnight determines eligibility and day bars even on 23 and 25 hour days", () => {
   for (const window of [spring, autumn]) {

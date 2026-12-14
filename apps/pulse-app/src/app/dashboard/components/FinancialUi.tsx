@@ -25,7 +25,7 @@ export function StudioMetrics({ items }: { items: Metric[] }) {
 }
 
 export const financialRoot =
-  "mx-auto max-w-[1120px] px-5 pb-[max(32px,var(--native-safe-bottom))] pt-3 text-foreground sm:px-8 lg:pt-8";
+  "app-page-gutter mx-auto max-w-[1120px] pb-[var(--page-bottom)] text-foreground";
 export const financialPanel =
   "rounded-[20px] border border-white/10 bg-[#121214] p-4";
 export const financialTitle = "text-xl font-bold tracking-tight";

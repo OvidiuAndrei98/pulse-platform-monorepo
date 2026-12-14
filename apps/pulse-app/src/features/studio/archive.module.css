@@ -1,4 +1,4 @@
-.page { min-height:100dvh; padding:max(56px,var(--top)) var(--edge) max(26px,var(--floor)); display:flex; }
+.page { min-height:100dvh; padding:var(--page-top) var(--edge) max(26px,var(--floor)); display:flex; }
 .page > aside, .dock { display:none; }
 .page > section { flex:1; min-width:0; display:flex; flex-direction:column; gap:24px; }
 .page > section header, .page > section .totals, .back, .page > aside nav > *, .page > section nav > *, .primary { display:flex; align-items:center; gap:12px; }
@@ -21,7 +21,7 @@
 .page summary { min-height:44px; font-size:.87rem; }
 .primary { display:flex; align-items:center; justify-content:center; min-height:54px; margin-top:auto; width:100%; border-radius:32px; font-size:.95rem; font-weight:600; background:var(--studio-pink); }
 @media (min-width:950px) {
-  .page { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:22px; padding-block:max(22px,var(--top)) calc(96px + var(--floor)); }
+  .page { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:22px; padding-block:var(--page-top) calc(96px + var(--floor)); }
   .page > section { padding:22px; gap:18px; background:#101014; border:1px solid #ffffff14; border-radius:26px; }
   .page > aside { display:block; position:relative; }
   .page > aside > section { min-height:min(37dvh,385px); margin:0; }

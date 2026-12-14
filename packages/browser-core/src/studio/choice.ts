@@ -2,6 +2,17 @@ import { normalizeStudioSearch } from "@packages/app-core/studio/filters";
 
 let serial = 0;
 export type StudioOption = { value: string; label: string; subtitle?: string; image?: string };
+
+// Both web clients serve the same local cover. Keep the fallback out of event data.
+const defaultCover = "/party-event.webp";
+export function studioEventCover(url?: string | null) {
+  return url?.trim() || defaultCover;
+}
+
+export function restoreEventCover(image: HTMLImageElement) {
+  if (image.getAttribute("src") !== defaultCover) image.src = defaultCover;
+}
+
 type Choices = {
   label: string;
   value: string;
@@ -106,10 +117,11 @@ export function openStudioChoice(anchor: HTMLElement, config: Choices) {
       row.setAttribute("aria-selected", String(item.value === config.value));
       row.style.cssText = "box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;min-height:" +
         (config.eventPicker ? 62 : 42) + "px;padding:7px 11px;border-radius:11px";
-      if (config.eventPicker && item.image) {
+      if (config.eventPicker) {
         const image = document.createElement("img");
         image.alt = "";
-        image.src = item.image;
+        image.onerror = () => restoreEventCover(image);
+        image.src = studioEventCover(item.image);
         image.style.cssText = "width:50px;height:40px;border-radius:9px;object-fit:cover;flex:none";
         row.append(image);
       }

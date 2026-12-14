@@ -8,7 +8,6 @@ import {
   GalleryHorizontalEnd,
   History,
   Plus,
-  ChevronLeft,
   RotateCcw,
 } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -19,11 +18,12 @@ import {
   type CampaignFilter,
 } from "@packages/app-core/dashboard/financialStudio";
 import {
+  promotionEventChoices,
   studioCampaignDays,
   studioCampaigns,
   studioPromotionEligibility,
 } from "@packages/app-core/studio/promotions";
-import { normalizeStudioSearch, type StudioFilterValues } from "@packages/app-core/studio/filters";
+import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { shiftCalendarDay, DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
 import { Text } from "../ui/Text";
 import { EventImage, Feedback, Loading } from "../ui/common";
@@ -43,12 +43,14 @@ import {
 import { useStudioBack, StudioBackBoundary } from "../dashboard/StudioBack";
 import { desktopLedger } from "@packages/app-core/studio/finance";
 import { useStudioDesktop } from "./useStudioDesktop";
-import { LedgerRow, d, ledgerInset } from "./DesktopLedger";
+import { LedgerRow, d } from "./DesktopLedger";
 import { StudioPicker } from "./StudioPicker";
 import { StudioSearch, StudioFilters, StudioFilterChips } from "./StudioFilters";
+import { PromotionEventPicker, PromotionHeading } from "./PromotionSetup";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { useRailLock } from "./StudioRail";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { pageLayout } from "../ui/pageLayout";
+import { studioPageHeading, studioTitleRow, flowColors as c, useFlowLayout } from "./flowTheme";
 import { StudioPages, type PageActions } from "./StudioPages";
 
 type Screen =
@@ -73,7 +75,7 @@ function Cover({
   event,
   title,
   short,
-  period,
+  preview,
   top,
   bottom,
   hero = false,
@@ -82,7 +84,7 @@ function Cover({
   event?: DashboardEvent;
   title: string;
   short?: boolean;
-  period?: boolean;
+  preview?: boolean;
   top: React.ReactNode;
   bottom: React.ReactNode;
 }) {
@@ -108,14 +110,14 @@ function Cover({
                   ? 175
                   : 206,
         },
-        period && { minHeight: wide ? 148 : 172, gap: 12 },
+        preview && { minHeight: wide && width >= 1080 ? 270 : 200, gap: 12 },
       ]}
     >
       <EventImage uri={event?.bannerUrl} fadeIn={false} style={StyleSheet.absoluteFill} />
       <LinearGradient colors={["#05051098", "#09091120", "#070709ed"]} style={StyleSheet.absoluteFill} />
       <View style={s.line}>{top}</View>
       <View style={{ gap: 7 }}>
-        <PosterTitle title={title} size={short ? 24 : wide ? 54 : width < 360 ? 34 : 43} />
+        <PosterTitle title={title} size={short ? 24 : preview ? wide ? 46 : 34 : wide ? 54 : width < 360 ? 34 : 43} />
         <View style={s.line}>{bottom}</View>
       </View>
     </View>
@@ -187,7 +189,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   const { user } = useAuth("account"),
     { t, language } = useFlowText(),
     { copy } = usePreferences("copy");
-  const { desktop, width, wide, top, pad, bottom, inset, height } = useFlowLayout();
+  const { desktop, width, wide, top, pad, bottom, inset } = useFlowLayout();
   const screen = pages.current, page = screen.page;
   const expandedLayout = useStudioDesktop();
   const [search, query] = useState(""),
@@ -246,13 +248,9 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   const edition = "id" in screen ? events.find((item) => item.id === screen.id) : undefined;
   const issue = studioPromotionEligibility(edition, plans, now);
   const noPeriod = !expandedLayout && page === "placement" && !source.isError && issue === "tooShort";
-  const eligible = events.filter(
-    (e) =>
-      !studioPromotionEligibility(e, plans, now) &&
-      normalizeStudioSearch(e.title + " " + e.locationName + " " + e.city).includes(
-        normalizeStudioSearch(eventSearch),
-      ),
-  );
+  const setup = page === "picker" || page === "placement" || page === "period";
+  const configuring = setup || page === "checkout";
+  const horizontal = expandedLayout && width >= 1080;
   const results = (filters: StudioFilterValues) =>
     studioCampaigns(campaigns.data ?? [], {
       now,
@@ -287,20 +285,11 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
     checkout: t("advCheckout"),
     receipt: t("advReceipt"),
   };
-  const subtitle =
-    screen.page === "period"
-      ? edition?.title + " · " + label(screen.placement)
-      : screen.page === "placement"
-        ? [edition?.title, t("advPlace")].filter(Boolean).join(" · ")
-        : page === "overview"
-          ? t("advOverview", { active: live.length, scheduled: counts.scheduled })
-          : page === "insights"
-            ? (values.status ? copy("promotions.status." + values.status) : t("advAll")) +
-              " · " +
-              t("advTotal")
-            : page === "picker"
-              ? labels.create
-              : "";
+  const subtitle = page === "overview"
+    ? t("advOverview", { active: live.length, scheduled: counts.scheduled })
+    : page === "insights"
+      ? (values.status ? copy("promotions.status." + values.status) : t("advAll")) + " · " + t("advTotal")
+      : "";
   const see = (campaign: Campaign) => {
     if (expandedLayout && onReceipt) onReceipt(campaign.id);
     else push({ page: "receipt", campaign: campaign.id });
@@ -378,17 +367,17 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
       </Pressable>
     );
   };
-  function eventPoster(event: DashboardEvent, preview = false) {
+  function eventPoster(event: DashboardEvent) {
     const placement = screen.page === "period" ? label(screen.placement) : "";
     return (
       <Cover
         event={event}
         title={event.title}
-        period={!!placement}
+        preview={!noPeriod}
         top={
           <View style={s.badge}>
             <Text style={s.caption}>
-              {preview ? t(noPeriod ? "advHomePreview" : "advPreview") : t(Date.parse(event.startTime) <= now ? "advLive" : "advFuture")}
+              {t(noPeriod ? "advHomePreview" : "advPreview")}
             </Text>
           </View>
         }
@@ -426,13 +415,40 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
             push({ page: "picker" });
           },
         ] as const)
-      : page === "picker"
-        ? ([ChevronLeft, t(pages.depth > 2 || eventId ? "goBack" : "advReturn"), boundary.back] as const)
-        : screen.page === "period" && edition && !issue && plans.some((p) =>
+      : screen.page === "period" && edition && !issue && plans.some((p) =>
           p.placement === otherPlacement && promotionDates(p, edition.endTime, new Date(now)).length)
           ? ([RotateCcw, t("advSwitchTo", { type: label(otherPlacement) }), switchPlacement] as const)
           : null;
   const FooterIcon = footer?.[0];
+  const inlineAction = setup && !noPeriod;
+  const action = footer && FooterIcon && (
+    <Pressable
+      accessibilityRole="button"
+      testID="flow-adv-action"
+      onPress={footer[2]}
+      style={[s.line, s.action, {
+        alignSelf: horizontal && inlineAction ? "flex-start" : "stretch",
+        minHeight: inlineAction ? 44 : wide ? 59 : 53,
+        backgroundColor: summary || noPeriod ? c.pink : "#242428",
+      }]}
+    >
+      <FooterIcon color={c.ink} size={19} />
+      <Text style={s.label}>{footer[1]}</Text>
+    </Pressable>
+  );
+
+  function configure(event: DashboardEvent, choices: React.ReactNode) {
+    return <>
+      <View style={[s.setup, horizontal && s.across]}>
+        <View style={horizontal && s.preview}>
+          {eventPoster(event)}
+          {horizontal && action}
+        </View>
+        <View style={[s.setup, horizontal && s.choices]}>{choices}</View>
+      </View>
+      {!horizontal && action}
+    </>;
+  }
 
   function body() {
     if (payment)
@@ -518,34 +534,21 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
           )}
         </>
       );
-    if (page === "picker")
-      return (
-        <>
-          <Text style={s.name}>{t("advEligible")}</Text>
-          {eligible.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              testID={"flow-adv-edition-" + item.id}
-              onPress={() => {
-                Keyboard.dismiss();
-                const next: Screen = { page: "placement", id: item.id };
-                if (pages.parent?.page === "placement") pages.replace(next, "parent");
-                else pages.push(next);
-              }}
-            >
-              {eventPoster(item)}
-            </Pressable>
-          ))}
-          {!eligible.length && (
-            <Text style={s.note}>{eventSearch ? labels.noMatch : copy("promotions.noEligibleEvents")}</Text>
-          )}
-          <Text style={s.note}>{t("advHelp")}</Text>
-        </>
-      );
+    if (page === "picker") return <PromotionEventPicker
+      choices={promotionEventChoices(events, plans, now, eventSearch, language)}
+      query={eventSearch}
+      compact={!expandedLayout || width < 900}
+      search={term => { find(term); reset(); }}
+      select={id => {
+        Keyboard.dismiss();
+        const next: Screen = { page: "placement", id };
+        if (pages.parent?.page === "placement") pages.replace(next, "parent");
+        else pages.push(next);
+      }}
+    />;
     if (noPeriod && edition) return (
       <>
-        {eventPoster(edition, true)}
+        {eventPoster(edition)}
         <View accessibilityRole="alert" style={s.notice} testID="flow-adv-no-period">
           <CalendarClock color="#ffbf78" size={21} />
           <View style={{ flex: 1, gap: 8 }}>
@@ -556,20 +559,15 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
         <Text style={s.note}>{t("advPrevious")}</Text>
       </>
     );
-    if (!edition || issue)
-      return (
-        <Text accessibilityRole="alert" style={s.note}>
-          {copy(
-            issue === "tooShort"
-              ? "promotions.eventTooSoon"
-              : "promotions.ineligible." + (issue || "missing"),
-          )}
-        </Text>
-      );
+    if (!edition || issue) return <>
+      <Text accessibilityRole="alert" style={s.note}>
+        {copy(issue === "tooShort" ? "promotions.eventTooSoon" : "promotions.ineligible." + (issue || "missing"))}
+      </Text>
+      {action}
+    </>;
     if (screen.page === "placement")
-      return (
+      return configure(edition,
         <>
-          {eventPoster(edition, true)}
           <Text style={s.name}>{t("advWhere")}</Text>
           <View style={s.menu}>
             {placements.map((p, i) => {
@@ -611,10 +609,9 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
     if (screen.page === "period") {
       const offers = plans.filter((p) => p.placement === screen.placement);
       const hold = offers[0]?.reservationSeconds;
-      return (
+      return configure(edition,
         <>
-          {eventPoster(edition, true)}
-          <Text style={[s.name, { marginTop: wide ? 0 : 10 }]}>{t("advChoose")}</Text>
+          <Text style={s.name}>{t("advChoose")}</Text>
           <View style={{ gap: 10 }}>
             {offers.map((p) => {
               const first = promotionDates(p, edition.endTime, new Date(now))[0];
@@ -665,7 +662,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
     return <StudioBackBoundary {...boundary} enabled={active}>
       <View style={{ flex:1, backgroundColor:c.bg }} testID={"flow-adv-" + page}>
         <ScrollView ref={list} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal:ledgerInset(width,pad), paddingTop:Math.max(23, top-11), paddingBottom:bottom+12 }}>
+          contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom:bottom+12 }}>
           <View style={d.head}>
             <Text style={d.title} accessibilityRole="header">{t("hub.promotions")}</Text>
             <Pressable testID="flow-adv-action" accessibilityRole="button"
@@ -732,8 +729,8 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   if (expandedLayout && page === "receipt") {
     return <StudioBackBoundary {...boundary} enabled={active}>
       <ScrollView ref={list} testID="flow-adv-receipt" style={{ flex: 1, backgroundColor: c.bg }}
-        contentContainerStyle={{ paddingHorizontal: ledgerInset(width, pad), paddingTop: Math.max(23, top - 11), paddingBottom: bottom + 12 }}>
-        {(!showingReceipt || returnCampaignId) && <View style={[d.line, { marginBottom: 16 }]}>
+        contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom + 12 }}>
+        {(!showingReceipt || returnCampaignId) && <View style={studioPageHeading}>
           <FlowBack onPress={boundary.back} />
           <Text style={d.heading} accessibilityLiveRegion="polite">{receiptTitle ?? titles[page]}</Text>
         </View>}
@@ -749,14 +746,17 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
           style={{
             flex: 1,
             flexDirection: "row",
+            ...(configuring ? { alignSelf: "center", maxWidth: 1160, width: "100%" } : {}),
             paddingHorizontal: pad,
             paddingTop: top,
             paddingBottom: foot,
             gap: desktop ? 37 : 26,
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, gap: 12 }}>
-            <View style={[s.line, { minHeight: wide ? 78 : 60 }]}>
+          <View style={{ flex: 1, minWidth: 0, gap: pageLayout.sectionGap }}>
+            {configuring ? <PromotionHeading step={page === "picker" ? 0 : page === "placement" ? 1 : 2}
+              horizontal={horizontal} back={boundary.back} /> :
+            <View style={studioTitleRow}>
               {(!wide || page !== "overview") && <FlowBack onPress={boundary.back} />}
               <View style={{ flex: 1, gap: 4 }}>
                 <Text
@@ -779,19 +779,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
                   <Text style={{ color: "#FF476D", fontWeight: "600", fontSize: 14 }}>{t("advAll")}</Text>
                 </Pressable>
               )}
-            </View>
-            {page === "picker" && (
-              <View style={{ flexDirection: "row" }}>
-                <StudioSearch
-                  query={eventSearch}
-                  placeholder={t("filter.search")}
-                  onQueryChange={(term) => {
-                    find(term);
-                    reset();
-                  }}
-                />
-              </View>
-            )}
+            </View>}
             {page === "insights" && (
               <>
                 <StudioFilters
@@ -826,27 +814,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
                 <Text style={s.label}>{t("advCampaignHistory")}</Text>
               </Pressable>
             )}
-            {footer && FooterIcon && (
-              <Pressable
-                accessibilityRole="button"
-                testID="flow-adv-action"
-                onPress={footer[2]}
-                style={[
-                  s.line,
-                  {
-                    alignSelf: "stretch",
-                    justifyContent: "center",
-                    minHeight: wide ? 59 : 53,
-                    borderRadius: 99,
-                    padding: 10,
-                    backgroundColor: summary || noPeriod ? c.pink : "#242428",
-                  },
-                ]}
-              >
-                <FooterIcon color={c.ink} size={19} />
-                <Text style={s.label}>{footer[1]}</Text>
-              </Pressable>
-            )}
+            {!inlineAction && action}
           </View>
         </View>
         {wide && !payment && dock}
@@ -855,6 +823,11 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   );
 }
 const s = StyleSheet.create({
+  setup: { gap: 14 },
+  across: { flexDirection: "row", gap: 32 },
+  preview: { flex: 1, gap: 18 },
+  action: { justifyContent: "center", borderRadius: 99, paddingVertical: 10, paddingHorizontal: 18 },
+  choices: { flex: 1.15 },
   notice: { flexDirection: "row", gap: 14, minHeight: 166, padding: 16, marginTop: 35, marginBottom: 16,
     borderRadius: 18, borderWidth: 1, borderColor: "#fbfbfc0f", backgroundColor: "#261f19" },
   history: { justifyContent: "center", minHeight: 54, borderRadius: 99, padding: 10, backgroundColor: "#242428" },

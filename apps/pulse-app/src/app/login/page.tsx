@@ -112,7 +112,7 @@ function LoginContent() {
       <div
         className={`absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.2)_0%,rgba(0,0,0,0.08)_36%,rgba(0,0,0,0.88)_100%)] md:left-auto md:right-0 md:w-1/2 ${showEmailForm ? "hidden md:block" : ""}`}
       />
-      <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-[max(2rem,calc(var(--native-safe-bottom)+1.5rem))] pt-[max(1.5rem,calc(var(--native-safe-top)+1rem))] sm:px-7 md:mx-0 md:w-1/2 md:max-w-none md:px-16 md:py-10 lg:px-24">
+      <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col app-page-spacing pb-[max(2rem,calc(var(--native-safe-bottom)+1.5rem))] md:mx-0 md:w-1/2 md:max-w-none md:pb-10">
         {showEmailForm ? (
           <button
             type="button"

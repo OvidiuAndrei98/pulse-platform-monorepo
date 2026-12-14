@@ -3,25 +3,23 @@
   --secondary: #a8a8b3;
   --line: #ffffff1f;
   margin-inline: auto;
-  padding: 0 clamp(24px, 2.5vw, 40px) 32px;
+  padding: 0 var(--edge) 32px;
   min-width: 0;
   color: #fbfbfc;
   font-size: .875rem;
   letter-spacing: -.025em;
   container-type: inline-size;
 }
-.page { padding-top: calc(23px + var(--top)); }
+.page { padding-top: var(--page-top); }
 .head, .toolbar, .event, .chips, .search, .filterRow, .topAction, .profile, .profile b {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 .head, .toolbar, .filterRow { justify-content: space-between; flex-wrap: wrap; }
-.head { min-height: 42px; margin-bottom: 36px; }
+.head { min-height: var(--ui-layout-header-height); margin-bottom: var(--ui-layout-section-gap); }
 .head h1 { font-size: 1.875rem; line-height: 1.25; letter-spacing: -.06em; font-weight: 700; }
 .head > span { font-size: .8125rem; color: var(--secondary); }
-.finance { padding-inline: calc(clamp(24px, 2.5vw, 40px) - 4px); }
-.finance .head { margin-bottom: 20px; }
 .tabs { display: flex; gap: 30px; border-bottom: 1px solid var(--line); margin-bottom: 24px; overflow-x: auto; }
 .tabs button { flex: none; position: relative; min-height: 48px; color: var(--secondary); font-size: .9375rem; }
 .tabs button:focus-visible { outline-offset: -2px; }

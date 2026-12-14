@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import { Text } from "../ui/Text";
-import { flowColors as c } from "./flowTheme";
+import { studioHeader, flowColors as c } from "./flowTheme";
 import { DesktopTableRow } from "./DesktopTableRow";
 
 const proportions = {
@@ -39,12 +39,8 @@ export function LedgerRow({ kind, cells, onPress, testID, color }: Row) {
     <View style={[d.line, { gap, paddingHorizontal:inset, minHeight:43 }]}>{content}</View>;
 }
 
-export function ledgerInset(width: number, safePadding: number) {
-  return Math.max(safePadding, Math.min(40, Math.round(width * .025)));
-}
-
 export const d = StyleSheet.create({
-  head: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: 12, minHeight: 42, marginBottom: 36 },
+  head: { ...studioHeader, flexWrap: "wrap" },
   title: { color: c.ink, fontWeight:"700", fontSize:30, lineHeight:38, letterSpacing:-1.6 },
   heading: { color: c.ink, fontWeight:"600", fontSize:18, lineHeight:24, letterSpacing:-.75 },
   line: { flexDirection:"row", alignItems:"center", gap:10 },

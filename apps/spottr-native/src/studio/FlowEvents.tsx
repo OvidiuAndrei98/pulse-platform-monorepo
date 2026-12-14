@@ -54,7 +54,6 @@ export function FlowEvents(props: Props) {
 function EventCatalog({ events, now, initialFilter, active = true, scope, onCreate, onEvent, onEditDraft, onUnclaimed }: Props & { scope: string }) {
   const { wide, desktop, top, pad, bottom, width } = useFlowLayout();
   const catalog = useStudioDesktop();
-  const edge = catalog ? Math.min(44, Math.max(pad, width * .025)) : pad;
   const tight = width < 960;
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -124,12 +123,10 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   };
 
   const header = (
-    <View testID="flow-events-header" style={{ position: "absolute", top: 0, left: 0, right: 0, paddingTop: catalog ? Math.max(top - 10, 24) : top, paddingHorizontal: edge, backgroundColor: wide ? "#09090B" : undefined, paddingBottom: wide && !catalog ? 16 : 0 }}
+    <View testID="flow-events-header" style={{ paddingTop: top, paddingHorizontal: pad, paddingBottom: wide && !catalog ? 16 : 0 }}
       onLayout={({nativeEvent: {layout}}) => {
         if (active && layout.height > 0) setHeaderHeight(layout.height);
       }}>
-      {!wide && <LinearGradient pointerEvents="none" style={StyleSheet.absoluteFill}
-        colors={[c.bg, c.bg, "#070709B0", "#07070900"]} locations={[0, .52, .75, 1]} />}
       {wide ? <View style={[s.line, { minHeight: catalog ? 44 : 56, gap: 16 }]}>
         <Text accessibilityRole="header" style={[s.title, s.wideTitle, !catalog && desktop && { fontSize: 34, lineHeight: 43 }]}>{t("events")}</Text>
         <MotionPressable testID="flow-create" accessibilityRole="button" onPress={onCreate} style={[s.create, catalog && {minHeight: 44, paddingHorizontal: 24}]}>
@@ -161,7 +158,7 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
         offsets.current[tab] = Math.max(0, contentOffset.y);
         if (contentSize.height - contentOffset.y - layoutMeasurement.height < 300) more();
       }}
-      contentContainerStyle={{ paddingHorizontal: edge, paddingBottom: bottom, paddingTop: (headerHeight || top + 108) + (catalog ? 22 : wide ? 15 : 18) }}>
+      contentContainerStyle={{ paddingHorizontal: pad, paddingBottom: bottom, paddingTop: (headerHeight || top + 108) + 16 }}>
       {!rows.length && <View style={s.empty}>
         <Text style={s.caption}>{t("filter." + (hasCriteria ? "noMatches" :
           tab === "active" ? "noActive" : tab === "past" ? "noPast" : "noDrafts"))}</Text>
@@ -226,7 +223,9 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
         <Plus size={19} color={c.ink} /><Text style={s.createText}>{t("filter.create")}</Text>
       </MotionPressable>}
     </ScrollView>
-    {header}
+    <View style={{ position: "absolute", top: 0, left: 0, right: 0, backgroundColor: wide ? "#09090B" : c.bg, paddingBottom: wide ? 0 : 14 }}>
+      {header}
+    </View>
   </View>;
 }
 
@@ -255,7 +254,7 @@ function EventRow({ event, tab, now, count, open }: ItemProps) {
     t("filter.edited", { date: eventDate(updated, language) }));
   const result = [sold != null && sold + " " + t("tickets").toLocaleLowerCase(), count && t("filter.stored", { count })].filter(Boolean).join("  ·  ");
   return <MotionPressable accessibilityRole="button" onPress={open} testID={"flow-event-row-" + event.id} style={s.item}>
-    <EventImage uri={event.bannerUrl} style={s.thumb} fallback="neutral" fadeIn={false} />
+    <EventImage uri={event.bannerUrl} style={s.thumb} fadeIn={false} />
     <View style={{ flex: 1, gap: 4 }}>
       <Text style={s.name}>{event.title || t("filter.noTitle")}</Text>
       <Text style={s.caption}>{draft ? [event.category, event.vibe].filter(Boolean).join("  ·  ") :
@@ -275,7 +274,7 @@ function ScheduleRow({ event, open, separator }: { event: DashboardEvent; open()
   if (useStudioDesktop()) return <DesktopTableRow inset={18} onPress={open} testID={"flow-event-row-" + event.id}
     style={{gap:compact ? 10 : 18, paddingVertical:10, minHeight:78}}>
     <View style={[s.line, {flex:1.6,gap:compact ? 8 : 14}]}>
-      <EventImage uri={event.bannerUrl} style={{width:compact ? 42 : 62, height:compact ? 38 : 46,borderRadius:10}} fallback="neutral" fadeIn={false}/>
+      <EventImage uri={event.bannerUrl} style={{width:compact ? 42 : 62, height:compact ? 38 : 46,borderRadius:10}} fadeIn={false}/>
       <View style={{flex:1,gap:3}}>
         <Text style={[s.name,{fontSize:16}]}>{event.title || t("filter.noTitle")}</Text>
         <Text style={s.caption}>{event.locationName || event.city}</Text>
@@ -294,7 +293,7 @@ function ScheduleRow({ event, open, separator }: { event: DashboardEvent; open()
   return <MotionPressable accessibilityRole="button" onPress={open} testID={"flow-event-row-" + event.id}
     style={[s.line, { gap: compact ? 10 : 18, minHeight: desktop ? 82 : 74, paddingVertical: 11 },
       separator && { borderTopWidth: 1, borderTopColor: c.line }]}>
-    <EventImage uri={event.bannerUrl} style={{ width: compact ? 54 : 78, height: 50, borderRadius: 10 }} fallback="neutral" fadeIn={false} />
+    <EventImage uri={event.bannerUrl} style={{ width: compact ? 54 : 78, height: 50, borderRadius: 10 }} fadeIn={false} />
     <View style={{ flex: 2, minWidth: 0, gap: 4 }}>
       <Text style={s.name}>{event.title || t("filter.noTitle")}</Text>
       <Text style={s.caption}>{[event.locationName || event.city, time].filter(Boolean).join("  ·  ")}</Text>
@@ -342,7 +341,7 @@ function EventPoster({ event, tab, now, count, open, cardWidth, preview }: ItemP
     return <MotionPressable accessibilityRole="button" testID={"flow-event-row-" + event.id} onPress={open}
       style={[s.line,{padding:tight ? 14 : 0, paddingRight:16,gap:tight ? 12 : 20,backgroundColor:"#18181D",borderRadius:20,flexWrap:"wrap"}]}>
       <View style={[s.line,{flexGrow:1,flexBasis:tight ? "100%" : 0, gap:width < 1120 ? 12 : 24}]}>
-        <EventImage uri={event.bannerUrl} fallback="neutral" fadeIn={false}
+        <EventImage uri={event.bannerUrl} fadeIn={false}
           style={{width:tight ? 106 : width < 1120 ? 110 : Math.min(235,width*.18), height:tight ? 80 : width < 1120 ? 130 : 150, borderRadius:tight ? 13 : 20}}/>
         <View style={{flex:1,gap:tight ? 4 : 9,paddingVertical:8}}>
           <Text style={[s.caption,{color:"#ff4673"}]}>●  {status}</Text>
@@ -364,7 +363,7 @@ function EventPoster({ event, tab, now, count, open, cardWidth, preview }: ItemP
   const meter = tab === "active" ? <OverviewProgress value={sold} max={capacity} /> : <View style={{ height: 6 }} />;
   return <MotionPressable accessibilityRole="button" testID={"flow-event-row-" + event.id} onPress={open}
     style={[s.poster, wide && s.widePoster, { minHeight: wide ? Math.max(236, cardWidth * .55) : 179 }]}>
-    <EventImage uri={event.bannerUrl} fallback="neutral" style={StyleSheet.absoluteFill} fadeIn={false} />
+    <EventImage uri={event.bannerUrl} style={StyleSheet.absoluteFill} fadeIn={false} />
     <LinearGradient style={StyleSheet.absoluteFill} colors={["#080911BD", "#0C0D144A", "#06060A05"]}
       start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} locations={[0, .52, 1]} />
     <LinearGradient style={StyleSheet.absoluteFill} colors={wide ? ["#08080B73", "#08080B00", "#08080B51", "#0F0F16F2", "#121217"] :

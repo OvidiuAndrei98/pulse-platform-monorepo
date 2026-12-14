@@ -15,7 +15,10 @@ withBrowser(async ({ call, evaluate, until, delay, click, capture, errors }) => 
     const top = selector => header.querySelector(selector).getBoundingClientRect().top;
     const card = document.querySelector('[data-testid^="poster-"]');
     ({ controls: [top("h1"), top("input"), top("[data-testid=catalog-active]"), top("[data-testid=studio-filters]")],
-       y: scrollY, card: card.getBoundingClientRect().top, bottom: header.getBoundingClientRect().bottom })
+       y: scrollY, card: card.getBoundingClientRect().top, bottom: header.getBoundingClientRect().bottom,
+       left: header.querySelector('h1').getBoundingClientRect().left,
+       right: innerWidth - header.querySelector('[data-testid=studio-filters]').getBoundingClientRect().right,
+       controlsBottom: header.querySelector('[data-testid=studio-filters]').getBoundingClientRect().bottom })
   }`);
   for (const [width, height] of [[440, 956], [375, 667], [844, 390], [1024, 768], [1440, 900]]) {
     const mobile = width < 760;
@@ -33,6 +36,11 @@ withBrowser(async ({ call, evaluate, until, delay, click, capture, errors }) => 
     };
     const start = await measure();
     assert.ok(start.card >= start.bottom && start.y === 0);
+    if (mobile) {
+      assert.ok(start.left >= 20 && start.right >= 20);
+      assert.ok(start.bottom - start.controlsBottom >= 12, "Keep space below sticky filters");
+      assert.ok(Math.abs(start.card - start.controlsBottom - 18) < 1, "Keep the original space before the first card");
+    }
     for (const distance of [16, 260, 74]) {
       await evaluate("window.scrollTo({top:" + distance + ",behavior:'instant'})");
       await delay(100);

@@ -48,7 +48,7 @@ module.exports = function mock(language = "en") {
         return Response.json({
           userId: user.id, companyName: "Studio QA", cui: "RO1234", fiscalAddress: "Studio Test 12", isVerified: verified,
           verificationStatus: verified ? "approved" : mode,
-          organizerAgreementVersion: mode === "agreement" ? "2026-10-18" : "2026-12-13",
+          organizerAgreementVersion: mode === "agreement" ? "2026-10-18" : "2026-12-14",
           stripeAccountId: linked ? "acct_qa" : undefined, stripeChargesEnabled: linked,
           stripePayoutsEnabled: linked && mode !== "incomplete",
           stripeReconnectRequired: route === "/dashboard/stripe/status" && mode === "reconnect",

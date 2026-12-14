@@ -5,7 +5,7 @@
   --accent: #ff004a;
   color: #fafafd;
   min-width: 0;
-  padding: 24px clamp(22px, 2.5vw, 42px);
+  padding: var(--page-top) var(--edge);
   letter-spacing: -0.025em;
   font-size: 14px;
   font-weight: 500;
@@ -161,6 +161,12 @@
   border-radius: 3px;
   background: var(--accent);
   inset-inline: 0;
+}
+.guestLists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  align-items: start;
+  gap: 28px;
 }
 .grid {
   display: grid;

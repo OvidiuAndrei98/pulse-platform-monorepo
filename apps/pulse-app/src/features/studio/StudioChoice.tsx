@@ -1,6 +1,7 @@
 "use client";
 
 import { useStudioDesktop } from "./useStudioDesktop";
+import { StudioEventImage } from "./StudioEventImage";
 import { openStudioChoice, type StudioOption } from "@packages/browser-core/studio/choice";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -44,7 +45,7 @@ export function StudioChoice({label, eventPicker, value, options, placeholder, o
       aria-describedby={describedBy} data-value={value}
       aria-label={heading + (selected ? ", " + selected.label : "")} data-testid={testId}
       disabled={disabled || !options.length} onClick={() => show(!open)}>
-      {wide && eventPicker && selected?.image && <img alt="" src={selected.image} />}
+      {wide && eventPicker && selected && <StudioEventImage src={selected.image} />}
       {Icon && <Icon aria-hidden size={19}/>}<span>{selected?.label || placeholder}</span><ChevronDown size={18} />
     </button>
     {open && !wide && <ModalFrame open onClose={close} label={heading} sheet testId="studio-choice" className={s.sheet}>

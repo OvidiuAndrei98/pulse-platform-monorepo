@@ -1,3 +1,4 @@
+import { pageGutter, pageTop } from "../ui/pageLayout";
 import { ActionIcon } from '../ui/ActionIcon';
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -25,6 +26,7 @@ import { FormScrollView } from "../ui/KeyboardForms";
 import { IconButton } from "../ui/common";
 import { colors } from "../ui/theme";
 import { StudioPicker } from "../studio/StudioPicker";
+import { ZoneSettings } from "../studio/ZoneSettings";
 import { useStudioBackStep } from "../dashboard/StudioBack";
 import { withEventPosters, OperationThumbnail } from "../dashboard/OperationEventPicker";
 import { WardrobeEventList } from "./WardrobeEventList";
@@ -347,13 +349,20 @@ export function WardrobeScreen({
     setIntakeStep(0); setFlowError(""); setAdvanced(false); setAdding(false);
     setItems({ coat: 0, bag: 0, backpack: 0 }); setZone(""); setMoveZone("");
     setPickupItems({ coat: 0, bag: 0, backpack: 0 }); setReason(""); setRecovery(false);
-    void store.change({ history: value === "history", unclaimed: value === "unclaimed", search: "" });
+    if (renderDesk && o && (value === "setup" || (task === "setup" && value === "receive"))) {
+      void store.refresh(true, { background: true, reuseCatalog: true });
+    } else void store.change({ history: value === "history", unclaimed: value === "unclaimed", search: "" });
     scroll.current?.scrollTo({ y: 0, animated: false });
   };
-  useEffect(()=>{if(task==='setup'&&!canManage){setTask('receive');setTab('operations');}},[task,canManage]);
   const nextClient = () => beginTask('receive');
   const [eventSearch, setEventSearch] = useState("");
   const [deskTask, setDeskTask] = useState(false);
+  useEffect(() => {
+    if (task !== "setup" || canManage) return;
+    setDeskTask(false);
+    setTask("receive");
+    setTab("operations");
+  }, [task, canManage]);
   const searchDeposits = () => { setPickupLookup(null); void store.change({ search }); };
   const [entry, setEntry] = useState<{ id: string; view: ReturnType<typeof wardrobeInitialView> }>();
   const [setupNotice, setSetupNotice] = useState("");
@@ -515,12 +524,17 @@ export function WardrobeScreen({
     });
   if (!user)
     return (
-      <View style={[s.page, { paddingTop: safe.top + 20 }]}>
+      <View style={[s.page, { paddingTop: pageTop(safe.top), paddingHorizontal: pageGutter(width, safe) }]}>
         {button(wardrobeText(ro).signIn, () =>
           navigation.navigate("Auth"),
         )}
       </View>
     );
+  if (renderDesk && deskTask && entryView === "operations" && task === "setup" && o?.canManage && o.eventId === state.eventId) {
+    return <ZoneSettings key={o.eventId} data={o} store={store} ro={ro} busy={operationLocked}
+      loading={state.loading} error={state.error} syncError={state.syncError}
+      initialTeam={setupTab === "team"} onBack={stepBack} />;
+  }
   if (renderDesk && !deskTask) {
     return renderDesk({ state, store, event, active, start: (next, item, team) => {
       if (operationLocked || !o) return;
@@ -531,7 +545,7 @@ export function WardrobeScreen({
         store.select(item);
       } else beginTask(next);
       if (next === "receive") setItems({ coat: 1, bag: 0, backpack: 0 });
-      if (team) setSetupTab("team");
+      if (next === "setup") setSetupTab(team ? "team" : "zones");
     } });
   }
   if (staff && state.eventId && entryView === "setup" && o) {
@@ -545,7 +559,7 @@ export function WardrobeScreen({
     Math.min(width - 48, height - safe.top - safe.bottom - 170, 440),
   );
   return (
-    <View style={[s.root, { paddingTop: embedded ? 0 : safe.top }]}>
+    <View style={[s.root, { paddingTop: embedded ? 0 : pageTop(safe.top) }]}>
       {embedded && !!state.eventId && (
         <View style={[s.row, {paddingHorizontal:20,paddingTop:16,gap:12}]}>
           <GroupBack onPress={stepBack} />
@@ -553,7 +567,7 @@ export function WardrobeScreen({
         </View>
       )}
       {!embedded && (
-        <View style={[s.row, { paddingHorizontal: 20, paddingVertical: 12 }]}>
+        <View style={[s.row, { paddingHorizontal: pageGutter(width, safe), minHeight: 44 }]}>
           <IconButton
             label={c.back}
             onPress={() =>
@@ -574,7 +588,7 @@ export function WardrobeScreen({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1, paddingBottom: safe.bottom + (embedded && state.eventId ? 0 : 110) }}
       >
-        <View style={[s.page,{flexGrow:1},embedded && staff && !state.eventId && {paddingTop:16,gap:8}]}>
+        <View style={[s.page,{flexGrow:1, paddingHorizontal:pageGutter(width, safe)},embedded && staff && !state.eventId && {paddingTop:16,gap:8}]}>
           {!staff&&<Text style={s.small}>{c.hint}</Text>}
           {!operatorOnly && (state.mine?.staffAccess || embedded) && (
             <View style={s.tabs}>
@@ -684,7 +698,7 @@ export function WardrobeScreen({
               {state.eventId && (!!state.syncError || !!state.error) && refreshControl}
               {setupNotice && <Text accessibilityLiveRegion="polite" style={s.small}>{setupNotice}</Text>}
               {secondarySelected && <View style={s.between}>
-                <Pressable testID="wardrobe-back-operations" style={s.returnToDesk} accessibilityRole="button" disabled={busy} onPress={setupRequested && task === "setup" ? stepBack : () => beginTask(taskGroups.primary[0]!)}>
+                <Pressable testID="wardrobe-back-operations" style={s.returnToDesk} accessibilityRole="button" disabled={busy} onPress={renderDesk && task === "setup" ? stepBack : () => beginTask(taskGroups.primary[0]!)}>
                   <ActionIcon name="back" size={18} color={colors.text}/><Text style={s.bold}>{setupRequested && task === "setup" ? copy("studioFlow.mOps") : flow.operations}</Text>
                 </Pressable>
                 {refreshControl}

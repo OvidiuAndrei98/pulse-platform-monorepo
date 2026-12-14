@@ -1,11 +1,12 @@
 "use client";
 
 import { StudioOption, StudioOptions } from "@/features/studio/StudioOptions";
-import { Files, FileText, ReceiptText } from "lucide-react";
+import { Files, ReceiptText } from "lucide-react";
+import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
 import type { InvoicingSettings, InvoicingSettingsPayload } from "@/core/DataProvider";
-import { StudioDocuments } from "../finance/StudioDocuments";
+import { studioInvoicesLink } from "@/features/studio/studioAccountLink";
 import s from "./studioInvoicing.module.css";
 
 export function StudioInvoicing({ saved, choose }: {
@@ -14,14 +15,14 @@ export function StudioInvoicing({ saved, choose }: {
 }) {
   const { t, i18n } = useTranslation();
   const labels = studioCopy(i18n.language);
-  return <StudioDocuments collection="buyer" trigger={show => <main className={s.page} data-testid="studio-invoicing">
+  return <main className={s.page} data-testid="studio-invoicing">
     <header>
       <h1>{t("invoicing.title")}</h1>
       <p>{labels.buyerInvoices}</p>
     </header>
     <div className={s.line}>
       <h2>{labels.integration}</h2>
-      <button type="button" aria-haspopup="dialog" onClick={show}>{labels.history}</button>
+      <Link href={studioInvoicesLink("buyer")} data-testid="finance-documents-buyer">{labels.history}</Link>
     </div>
     <section className={s.banner}>
       <ReceiptText size={34} aria-hidden />
@@ -40,8 +41,5 @@ export function StudioInvoicing({ saved, choose }: {
       })}
     </StudioOptions>
     <p>{t("studioFlow.billing.hint")}</p>
-    <button type="button" aria-haspopup="dialog" onClick={show} className={s.documents} data-testid="finance-documents-buyer">
-      <FileText size={19} aria-hidden />{t("studioFlow.billing.view")}
-    </button>
-  </main>} />;
+  </main>;
 }

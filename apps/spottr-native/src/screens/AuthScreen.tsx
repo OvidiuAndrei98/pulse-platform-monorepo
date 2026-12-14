@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { ArrowRight, CheckCircle2, LockKeyhole, Mail, UserRound } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePageInsets } from '../ui/usePageInsets';
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useAuth, accountApi } from "../auth/AuthProvider";
 import { validPassword } from "../auth/session";
@@ -40,7 +40,7 @@ export function AuthScreen({
 }: NativeStackScreenProps<RootParamList, "Auth">) {
   const { copy } = usePreferences('copy'),
     auth = useAuth(),
-    safe = useSafeAreaInsets();
+    page = usePageInsets();
   const mode = route.params?.mode ?? "login";
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible());
   useEffect(() => {
@@ -272,9 +272,9 @@ export function AuthScreen({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
-          paddingHorizontal: 20,
-          paddingTop: Math.max(24, safe.top + 16),
-          paddingBottom: Math.max(32, safe.bottom + 24),
+          paddingHorizontal: page.gutter,
+          paddingTop: page.top,
+          paddingBottom: Math.max(32, page.bottom + 24),
         }}
       >
         <GlassPressable fallback={Pressable}

@@ -1,3 +1,4 @@
+import { StudioEventPicker } from "./StudioEventPicker";
 import React, { useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { FlowPurchases } from "./FlowPurchases";
@@ -17,6 +18,7 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { studioHome, type StudioFlowTab } from "@packages/app-core/studio/flow";
+import { invoiceCollection } from "@packages/app-core/studio/documents";
 import { useOperations, accessLost } from "./useOperations";
 import { useAuth } from "../auth/AuthProvider";
 import { dashboardApi } from "../dashboard/common";
@@ -25,7 +27,7 @@ import { useEventClock } from "../data/useEventClock";
 import { offlinePackageStatus } from "../scanner/preparation";
 import { offlineScanner } from "../scanner/runtime";
 import { Text } from "../ui/Text";
-import { Loading } from "../ui/common";
+import { EventImage, Loading } from "../ui/common";
 import { AppModal } from "../ui/AppModal";
 import { FlowScanner } from "./FlowScanner";
 import { FlowEvents } from "./FlowEvents";
@@ -67,15 +69,14 @@ export function StudioFlow(props: FlowProps) {
   const desktop = useStudioDesktop();
   const [start] = useState(() => {
     const route = entry(props.initialSection, props.initialEventId);
-    if (desktop && Platform.OS === "web" && route.detail) {
+    if (Platform.OS === "web" && route.detail && (desktop || route.detail.page === "finance")) {
       const params = new URLSearchParams(window.location.search);
       route.detail.section = params.get(route.detail.page === "finance" ? "view" : "section") || undefined;
       if (route.detail.page === "promotions" && !props.campaignId) {
         route.detail.receipt = params.get("receipt") || undefined;
       }
-      const collection = params.get("collection");
-      if (route.detail.page === "documents" && (collection === "buyer" || collection === "commission" || collection === "promotion")) {
-        route.detail.collection = collection;
+      if (route.detail.page === "documents" || (route.detail.page === "finance" && route.detail.section === "invoices")) {
+        route.detail.collection = invoiceCollection(params.get("collection"));
       }
       const step = params.get("step");
       if (route.detail.page === "edit" && (step === "lineup" || step === "tickets" || step === "details")) {
@@ -152,6 +153,10 @@ function StudioPane({
   const id = featured?.id;
   const isLive = mode === "live";
   const selected = detail?.id ? list.find((item) => item.id === detail.id) : undefined;
+  const switchEvent = (page: "team" | "scans" | "wardrobe") => (next: string) => {
+    pick(next);
+    (replace ?? section)({ page, id: next });
+  };
   const history = (initialSection: "tickets" | "history") => {
     if (!selected || !navigation.isFocused()) return;
     navigation.navigate("ScannerHistory", {
@@ -194,6 +199,7 @@ function StudioPane({
   const account = user?.username || t("account");
   const retry = () => void events.refetch();
   const page = detail?.page;
+  const phoneInvoices = !desktop && detail?.page === "finance" && detail.section === "invoices";
   const railTab: RailTarget = !page ? tab :
     page === "invoicing" ? "invoicing" :
     desktop && page === "purchases" ? "finance" :
@@ -201,7 +207,7 @@ function StudioPane({
     desktop && (page === "new" || page === "edit") ? "events" :
     page === "stripe" || page === "stripe-info" || detail.parent?.page === "stripe-info" || detail.parent?.page === "stripe" ||
       (detail.parent?.page === "finance" && page === "purchases") ? "finance" :
-    page === "documents" ? (detail.parent?.page === "invoicing" ? "invoicing" : detail.parent?.page === "promotions" ? "promotions" : "finance") :
+    page === "documents" ? (detail.parent?.page === "promotions" ? "promotions" : "finance") :
     page === "promotions" || page === "finance" || page === "team" || page === "wardrobe" || page === "scans" ? page :
     page === "event" || page === "manage" || page === "social" ? "events" : "studio";
   return (
@@ -288,17 +294,20 @@ function StudioPane({
                   pick(item.id);
                   showPicker(false);
                 }}
-                style={{ minHeight: 50, justifyContent: "center", gap: 4 }}
+                style={{ minHeight: 62, flexDirection: "row", alignItems: "center", gap: 12 }}
               >
-                <Text style={[s.ink, item.id === id && { color: c.pink }]}>{item.title}</Text>
-                <Text style={{ color: c.muted }}>
-                  {item.locationName} ·{" "}
-                  {new Date(item.startTime).toLocaleTimeString("en-GB", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: "Europe/Bucharest",
-                  })}
-                </Text>
+                <EventImage uri={item.bannerUrl} style={{width:50, height:40, borderRadius:9}} fadeIn={false} />
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={[s.ink, item.id === id && { color: c.pink }]}>{item.title}</Text>
+                  <Text style={{ color: c.muted }}>
+                    {item.locationName} ·{" "}
+                    {new Date(item.startTime).toLocaleTimeString("en-GB", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: "Europe/Bucharest",
+                    })}
+                  </Text>
+                </View>
               </Pressable>
             ))}
           </AppModal>
@@ -346,6 +355,10 @@ function StudioPane({
           <FlowReports
             key={selected.id}
             page={detail.page}
+            eventPicker={desktop && detail.page === "scans" && user ? (
+              <StudioEventPicker event={selected} catalog={{ area: "scans", events: list, ownerId: user.id }}
+                onChange={switchEvent("scans")} />
+            ) : null}
             initialMethod={detail.method}
             history={history}
             event={selected}
@@ -391,7 +404,7 @@ function StudioPane({
           <FlowTeam
             initialSection={detail.section}
             events={desktop ? list : undefined}
-            selectEvent={next => { pick(next); (replace ?? section)({ page: "team", id: next }); }}
+            selectEvent={switchEvent("team")}
             key={selected.id}
             event={selected}
             active={focused}
@@ -410,7 +423,7 @@ function StudioPane({
             exit={pop}
             dock={null}
             active={focused}
-            onDocuments={(collection) => show({ page: "documents", collection })}
+            onDocuments={collection => show({ page: "finance", section: "invoices", collection })}
             open={(page) => {
               if (page === "profile") { setTab("studio"); if (!replace) root(); }
               else if (page === detail.parent?.page) pop();
@@ -429,22 +442,7 @@ function StudioPane({
             events={list}
             eventId={detail.id}
           />
-        ) : detail?.page === "finance" ? (
-          <FlowFinance
-            initialSection={detail.section}
-            onSection={value => replace?.({ ...detail, section: value })}
-            onService={page => push(page)}
-            exit={pop}
-            dock={null}
-            active={focused}
-            events={list}
-            eventId={detail.id}
-            initialPage={detail.parent?.page === "manage" ? "refunds" : undefined}
-            onDocuments={(collection) => show({ page: "documents", collection })}
-            onAccount={(page) => detail.parent?.page === page ? pop() : push(page)}
-            onStripe={() => push("stripe")}
-          />
-        ) : detail?.page === "documents" ? (
+        ) : detail?.page === "documents" || phoneInvoices ? (
           <FlowDocuments
             collection={detail.collection}
             exit={pop}
@@ -457,8 +455,25 @@ function StudioPane({
               else push(page);
             }}
           />
+        ) : detail?.page === "finance" ? (
+          <FlowFinance
+            initialSection={detail.section}
+            initialCollection={detail.collection}
+            onSection={replace ? (section, collection) => replace({ ...detail, section, collection }) : undefined}
+            onService={page => push(page)}
+            exit={pop}
+            dock={null}
+            active={focused}
+            events={list}
+            eventId={detail.id}
+            initialPage={detail.parent?.page === "manage" ? "refunds" : undefined}
+            onDocuments={(collection) => show({ page: "documents", collection })}
+            onAccount={(page) => detail.parent?.page === page ? pop() : push(page)}
+            onStripe={() => push("stripe")}
+          />
         ) : detail?.page === "wardrobe" && detail.id ? (
           <FlowDesk
+            selectEvent={desktop ? switchEvent("wardrobe") : undefined}
             key={detail.id}
             id={detail.id}
             initialSetup={detail.section === "setup"}

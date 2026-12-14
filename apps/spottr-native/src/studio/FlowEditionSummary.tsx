@@ -65,7 +65,7 @@ export function FlowEditionSummary({ event, section, summary, edit }: Props) {
     <View testID={"flow-summary-" + section} style={{ flexGrow: 1 }}>
       {summary.poster && (
         <View style={[s.card, s.cover, { minHeight: section === "overview" ? 228 : 221 }]}>
-          <EventImage style={StyleSheet.absoluteFill} uri={event.bannerUrl} fallback="neutral" fadeIn={false} />
+          <EventImage style={StyleSheet.absoluteFill} uri={event.bannerUrl} fadeIn={false} />
           <LinearGradient style={StyleSheet.absoluteFill} colors={["#07070900", "#07070933", "#070709"]}
             locations={[0, 0.45, 1]} />
           <PosterTitle title={event.title} size={49} />

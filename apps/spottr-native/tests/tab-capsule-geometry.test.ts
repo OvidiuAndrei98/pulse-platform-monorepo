@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { pageGutter } from '../src/ui/pageLayout';
 import { containTabCapsule, getTabCapsuleFrame, getTabCapsuleGeometry, getTabFreeCapsuleFrame, tabCapsuleEdgeMargin, tabPageInsets } from '../src/navigation/tabCapsuleGeometry';
 
 test('consumer and Studio tab pages clear the same safe areas and floating bar', () => {
   assert.deepEqual(tabPageInsets({ top: 0, bottom: 0 }), { paddingTop: 24, paddingBottom: 106 });
-  assert.deepEqual(tabPageInsets({ top: 20, bottom: 16 }), { paddingTop: 24, paddingBottom: 106 });
-  assert.deepEqual(tabPageInsets({ top: 59, bottom: 34 }), { paddingTop: 59, paddingBottom: 120 });
+  assert.deepEqual(tabPageInsets({ top: 20, bottom: 16 }), { paddingTop: 28, paddingBottom: 106 });
+  assert.deepEqual(tabPageInsets({ top: 59, bottom: 34 }), { paddingTop: 67, paddingBottom: 120 });
+});
+
+test('page gutters change only at layout breakpoints and clear either side of a cutout', () => {
+  const safe = { left: 0, right: 0 };
+  assert.deepEqual([320, 759, 760, 1299, 1300, 1920].map(width => pageGutter(width, safe)), [20, 20, 24, 24, 32, 32]);
+  assert.equal(pageGutter(844, { left: 47, right: 0 }), 47);
+  assert.equal(pageGutter(844, { left: 0, right: 47 }), 47);
 });
 
 const close = (actual: number, expected: number, tolerance = 0.000001) => assert.ok(Math.abs(actual - expected) < tolerance, `${actual} != ${expected}`);

@@ -108,9 +108,9 @@
 
 .accountHeader {
   position: sticky; inset-block-start: var(--native-safe-top, 0px); z-index: 3;
-  background: var(--background); padding-block: 4px 12px;
+  background: var(--background); padding-bottom: var(--ui-layout-section-gap);
 }
-.accountHeader :global(.ui-page-header) { align-items: center; flex-wrap: nowrap; gap: 12px; }
+.accountHeader :global(.ui-page-header) { flex-wrap: nowrap; }
 .accountHeader :global(.ui-page-title) { font-size: clamp(1.3rem, 3.5vw, 1.65rem); overflow-wrap: anywhere; }
 .accountHeader :global(.ui-page-actions) { flex-shrink: 0; }
 .accountBack {

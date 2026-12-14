@@ -2,6 +2,7 @@
 
 import { createContext, Suspense, useContext, useEffect, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { BottomNavSurface } from "@/components/BottomNav";
+import { StudioEventImage } from "./StudioEventImage";
 import { scrollClientPageToTop } from "@/components/ClientNavigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -99,8 +100,9 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
   const interval = overviewInterval(events, now);
   const financial = studioFinancialSection(path);
   const stripe = financial === "finance" && (path === stripeGuidePath || params.get("view") === "stripe" || params.has("stripe"));
-  const fromFinance = (financial === "invoicing" || financial === "purchases") && params.get("from") === "finance";
-  const returnLabel = t(fromFinance ? "hub.finance" : "studio");
+  const fromFinance = ((financial === "invoicing" || financial === "purchases") && params.get("from") === "finance")
+    || (financial === "finance" && params.get("view") === "invoices");
+  const returnLabel = fromFinance ? t("studioFlow.hub.finance", { ns: "translation" }) : t("studio");
   const editing = path === "/studio/scan" || path === "/studio/editor" || !!financial || path === "/studio/profile" || path === "/studio/desk";
   useEffect(() => editing ? undefined : startVisiblePolling(retryResult, interval), [retryResult, interval, editing]);
   function savedEvent(event: Event) {
@@ -144,7 +146,7 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
         <div className={s.options}>
           {home.live.map(event => <button key={event.id} type="button" onClick={() => choose(event.id)}
             aria-pressed={event.id === home.featured?.id} data-testid={"studio-select-" + event.id}>
-            {event.bannerUrl && <img src={event.bannerUrl} alt="" width={54} height={54} />}
+            <StudioEventImage src={event.bannerUrl} width={54} height={54} />
             <span>{event.title}<small>{eventLabel(event)}</small></span>
             {event.id === home.featured?.id && <Check aria-hidden size={20} />}
           </button>)}

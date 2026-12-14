@@ -155,7 +155,7 @@ export default function MePage() {
 
   return (
     <div className={`relative min-h-screen w-full bg-black pb-[110px] text-foreground overflow-y-auto ${walletStyle.profileViewport}`}>
-      <div className="app-page-gutter mx-auto max-w-md pt-[max(1.5rem,var(--native-safe-top))] md:max-w-7xl md:pt-8">
+      <div className="app-page-spacing mx-auto max-w-md md:max-w-7xl">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-12 items-start">
           <div className="md:col-span-4 md:sticky md:top-16 space-y-6">
             <header className="flex items-center gap-4">

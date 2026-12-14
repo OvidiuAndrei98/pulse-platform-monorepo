@@ -16,7 +16,7 @@ export function availableSections(state: { internal: boolean; draft: boolean }) 
 }
 
 export type TeamRole = "entry" | "desk";
-export type Assignment = { id: string; name: string; role: TeamRole; supervisor?: boolean };
+export type Assignment = { id: string; name: string; role: TeamRole; supervisor?: boolean; online?: boolean };
 export type TeamFilter = TeamRole | "both" | "all";
 
 export function teamPeople(rows: readonly Assignment[], filter: TeamFilter, query: string) {
@@ -35,6 +35,29 @@ export function teamPeople(rows: readonly Assignment[], filter: TeamFilter, quer
         (filter === "both" ? assignments.length === 2 : assignments.some((item) => item.role === filter))) &&
       (!q || assignments.some((item) => normalizeStudioSearch(item.name).includes(q))),
   );
+}
+
+export function teamInitials(name: string) {
+  const [account] = name.trim().split("@");
+  const parts = (account || name).split(/[.\s_-]+/).filter(Boolean);
+  return (parts.length > 1
+    ? parts.slice(0, 2).map(part => Array.from(part)[0]).join("")
+    : Array.from(account || name).slice(0, 2).join("")).toUpperCase();
+}
+
+// Read the current event's assignments again on every refresh, even if the
+// member was opened from a filtered list showing just one of their roles.
+export function teamMemberAccess(rows: readonly Assignment[], id: string, selected?: Assignment) {
+  const [person] = teamPeople(rows.filter(row => row.id === id), "all", "");
+  if (!person) return;
+  const roles = person.assignments.map(item => ({
+    item,
+    title: item.role === "entry" ? "scans" : "wardrobe",
+    subtitle: item.role === "entry" ? "entryRole" : item.supervisor ? "deskLead" : "deskRole",
+  } as const));
+  const pending = roles.find(({ item }) => item.id === selected?.id && item.role === selected.role &&
+    item.supervisor === selected.supervisor);
+  return { name: person.name, initials: teamInitials(person.name), roles, pending };
 }
 
 export function desktopCopy(ro: boolean) {

@@ -7,7 +7,7 @@ export const groupStyles=StyleSheet.create({
  root:{flex:1,backgroundColor:colors.bg},
  page:{padding:screenPadding,gap:tokens.spacing.xl,maxWidth:760,width:'100%',alignSelf:'center'},
  content:{padding:screenPadding,gap:tokens.spacing.xl,maxWidth:760,width:'100%',alignSelf:'center'},
- header:{flexDirection:'row',alignItems:'center',gap:tokens.spacing.md,paddingHorizontal:screenPadding,paddingVertical:tokens.spacing.md,minHeight:68,width:'100%',maxWidth:760,alignSelf:'center'},
+ header:{flexDirection:'row',alignItems:'center',gap:tokens.spacing.md,paddingHorizontal:screenPadding,paddingBottom:tokens.spacing.md,minHeight:tokens.layout.headerHeight+tokens.spacing.md,width:'100%',maxWidth:760,alignSelf:'center'},
  title:{fontSize:21,lineHeight:28,fontWeight:'600',color:colors.text,letterSpacing:-.5},
  heading:{fontSize:tokens.type.section.size,lineHeight:25,fontWeight:'600',color:colors.text},
  body:{fontSize:tokens.type.body.size,lineHeight:24,color:colors.text},

@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CheckCircle2, ClipboardCheck, Loader2, MapPin, ScanLine, ShieldAlert, Ticket, XCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, Clock3, DoorOpen, Keyboard, MapPin, ScanBarcode, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
+import { gateTime } from "@packages/app-core/studio/gateAccess";
+import { scannerLabels, scannerOutcome } from "@packages/app-core/tickets/scanner";
 import { QrCameraScanner } from "@/components/tickets/QrCameraScanner";
 import { useTranslation } from "react-i18next";
 import { PageLoadingState } from "@/components/ui/loading";
 import { apiRoot } from "@/core/apiRoot";
-import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
-import {TextArea as UITextArea} from '@/components/ui/Field';
+import { ActionButton } from "@/components/ui/ActionButton";
+import { Input } from "@/components/ui/Field";
+import s from "./scan.module.css";
 
 type ScannerSession = {
   sessionToken: string;
@@ -34,7 +37,11 @@ async function readJson(response: Response) {
 }
 
 export default function ScanPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const ro = i18n.language.startsWith("ro");
+  const labels = scannerLabels(ro);
+  const [manual, setManual] = useState(false);
+  const pending = useRef(false);
   const [session, setSession] = useState<ScannerSession>();
   const [loading, setLoading] = useState(true);
   const [validationHash, setValidationHash] = useState("");
@@ -43,7 +50,9 @@ export default function ScanPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const controller = new AbortController();
     async function initializeSession() {
+      if (controller.signal.aborted) return;
       const query = new URLSearchParams(window.location.search);
       const accessToken = query.get("token");
       if (!accessToken) {
@@ -62,27 +71,46 @@ export default function ScanPage() {
       }
 
       try {
+        window.sessionStorage.removeItem(scannerSessionKey);
         const response = await fetch(`${apiRoot}/ticket-validation/quick-access/session`, {
+          signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify({ token: accessToken }),
         });
         const created = await readJson(response) as ScannerSession;
+        if (controller.signal.aborted) return;
+        if (!created.sessionToken || !(Date.parse(created.expiresAt) > Date.now())) throw new Error(t("scanner.invalidLink"));
         window.sessionStorage.setItem(scannerSessionKey, JSON.stringify(created));
         window.history.replaceState({}, "", "/scan");
         setSession(created);
       } catch (err) {
-        setError(err instanceof Error && err.message ? err.message : t("scanner.invalidLink"));
+        if (!controller.signal.aborted) setError(err instanceof Error && err.message ? err.message : t("scanner.invalidLink"));
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
-    void initializeSession();
+    // Only the active mount exchanges the link, including in Strict Mode.
+    queueMicrotask(initializeSession);
+    return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    if (!session) return;
+    const check = () => {
+      if (Date.parse(session.expiresAt) > Date.now()) return;
+      window.sessionStorage.removeItem(scannerSessionKey);
+      setSession(undefined);
+      setError(t("scanner.sessionUnavailableError"));
+    };
+    const timer = setInterval(check, 1000);
+    return () => clearInterval(timer);
+  }, [session, t]);
+
   const submitValidationHash = async (hash: string) => {
-    if (!session || !hash.trim()) return;
+    if (!session || pending.current || !hash.trim() || Date.parse(session.expiresAt) <= Date.now()) return;
+    pending.current = true;
     setValidating(true);
     setError("");
     setResult(undefined);
@@ -96,64 +124,88 @@ export default function ScanPage() {
         },
         body: JSON.stringify({ validationHash: hash.trim() }),
       });
-      const validated = await readJson(response) as TicketValidation;
-      setResult(validated);
-      setValidationHash("");
-    } catch (err) {
-      const message = err instanceof Error && err.message ? err.message : t("scanner.validationFailed");
-      setError(message);
-      if (message.toLowerCase().includes("acces") || message.toLowerCase().includes("sesiun")) {
+      if (response.status === 401 || response.status === 403) {
         window.sessionStorage.removeItem(scannerSessionKey);
         setSession(undefined);
+        setError(t("scanner.sessionUnavailableError"));
+        return;
       }
+      const validated = await readJson(response) as TicketValidation;
+      if (validated.status !== "valid" && validated.status !== "already_validated") {
+        throw new Error(t("scanner.validationFailed"));
+      }
+      setResult(validated);
+      setValidationHash("");
+      setManual(false);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : t("scanner.validationFailed"));
     } finally {
+      pending.current = false;
       setValidating(false);
     }
   };
 
-  const validateTicket = async (event: React.FormEvent) => {
-    event.preventDefault();
-    await submitValidationHash(validationHash);
-  };
+  if (loading) return <PageLoadingState label={t("common.loading")} className="min-h-screen" />;
 
-  if (loading) {
-    return <PageLoadingState label={t("common.loading")} className="min-h-screen" />;
-  }
+  const outcome = result && scannerOutcome(result.status, ro);
+  const ResultIcon = result?.status === "valid" ? CheckCircle2 : TriangleAlert;
+  const clearFeedback = () => { setResult(undefined); setError(""); };
 
-  if (!session) {
-    return (
-      <main className="grid min-h-screen place-items-center bg-background px-4 text-foreground">
-        <section className="w-full max-w-md rounded-xl border border-red-400/25 bg-red-400/[0.04] p-6 text-center">
-          <ShieldAlert className="mx-auto h-7 w-7 text-red-300" />
-          <h1 className="mt-4 text-lg font-bold">{t("scanner.sessionUnavailable")}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{error || t("scanner.openActiveLink")}</p>
+  return <main className={s.page}>
+    <div className={s.content}>
+      <header className={s.brand}>
+        <img src="/spottr-logo-desktop.svg" alt="SPOTTR" width={108} height={18} />
+        <span><ShieldCheck size={15} aria-hidden />{t("studioFlow.gateTemporary")}</span>
+      </header>
+      {!session ? <section role="alert" className={s.unavailable}>
+        <ShieldAlert size={36} aria-hidden />
+        <h1>{t("scanner.sessionUnavailable")}</h1>
+        <p>{error || t("scanner.openActiveLink")}</p>
+      </section> : <>
+        <section>
+          <h1>{session.eventTitle}</h1>
+          {session.locationName && <p className={s.location}><MapPin size={16} aria-hidden />{session.locationName}</p>}
+          <dl className={s.details}>
+            <div>
+              <dt><DoorOpen size={16} aria-hidden />{t("studioFlow.gateStation")}</dt>
+              <dd>{session.label}</dd>
+            </div>
+            <div>
+              <dt><Clock3 size={16} aria-hidden />{t("studioFlow.gateExpires")}</dt>
+              <dd><time dateTime={session.expiresAt}>{gateTime(i18n.language, session.expiresAt)}</time></dd>
+            </div>
+          </dl>
         </section>
-      </main>
-    );
-  }
 
-  return (
-    <main className="min-h-screen bg-background px-4 py-7 text-foreground sm:py-10">
-      <div className="mx-auto w-full max-w-xl space-y-5">
-        <header className="rounded-xl border border-primary/25 bg-primary/[0.05] p-5">
-          <div className="flex items-start gap-3"><div className="grid h-11 w-11 place-items-center rounded-lg bg-primary/15 text-primary"><ScanLine className="h-5 w-5" /></div><div className="min-w-0"><p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">{session.label}</p><h1 className="mt-1 truncate text-xl font-bold">{session.eventTitle}</h1><p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground"><MapPin className="h-3.5 w-3.5" />{session.locationName}</p></div></div>
-        </header>
-
-        <section className="rounded-xl border border-white/10 bg-white/[0.03] p-5 sm:p-6">
-          <div className="flex items-start gap-3"><Ticket className="mt-0.5 h-5 w-5 text-primary" /><div><h2 className="text-base font-semibold">{t("scanner.validateTicket")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("scanner.validationHint")}</p></div></div>
-          <form onSubmit={validateTicket} className="mt-5 space-y-3">
-            <UITextArea aria-label={t("scanner.qrCode")} value={validationHash} onChange={(event) => setValidationHash(event.target.value)} rows={4} placeholder={t("scanner.qrCode")} className="w-full resize-none font-mono placeholder:font-sans placeholder:text-sm" autoFocus />
-            <QrCameraScanner disabled={validating} onScan={(value) => void submitValidationHash(value)} />
-            <UIActionButton type="submit" disabled={!validationHash.trim() || validating} className="inline-flex h-11 w-full items-center justify-center gap-2 px-4 text-sm font-semibold disabled:opacity-50">
-              {validating ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}
+        <section className={s.actions} aria-label={t("scanner.validateTicket")}>
+          <QrCameraScanner fullScreen disabled={validating} eventTitle={session.eventTitle}
+            onStart={() => { clearFeedback(); setManual(false); setValidationHash(""); }}
+            onScan={submitValidationHash} launchLabel={labels.scan} launchIcon={<ScanBarcode size={36} />}
+            className={s.camera} />
+          <ActionButton tone="secondary" size="large" data-testid="scanner-manual-toggle" aria-expanded={manual}
+            disabled={validating} onClick={() => { clearFeedback(); setManual(!manual); setValidationHash(""); }}>
+            <Keyboard size={20} aria-hidden />{t("validation.enterCodeManually")}
+          </ActionButton>
+          {manual && <form className={s.manual} onSubmit={event => {
+            event.preventDefault();
+            void submitValidationHash(validationHash);
+          }}>
+            <label htmlFor="gate-code">{t("scanner.validationHint")}</label>
+            <Input id="gate-code" data-testid="scanner-code-input" autoFocus autoComplete="off" autoCorrect="off"
+              spellCheck={false} autoCapitalize="none" placeholder={t("scanner.qrCode")}
+              value={validationHash} disabled={validating} onChange={event => setValidationHash(event.target.value)} />
+            <ActionButton data-testid="scanner-validate" type="submit" disabled={!validationHash.trim()} busy={validating}>
               {validating ? t("scanner.validating") : t("scanner.validate")}
-            </UIActionButton>
-          </form>
-
-          {result && <div className={`mt-5 flex gap-3 rounded-lg border p-4 ${result.status === "valid" ? "border-primary/30 bg-primary/10" : "border-amber-400/30 bg-amber-400/10"}`}>{result.status === "valid" ? <CheckCircle2 className="mt-0.5 h-5 w-5 text-primary" /> : <XCircle className="mt-0.5 h-5 w-5 text-amber-300" />}<div><p className="text-sm font-semibold">{result.status === "valid" ? t("scanner.validTicket") : t("scanner.usedTicket")}</p><p className="mt-1 text-xs text-muted-foreground">{result.ticketType} - {result.eventTitle}</p></div></div>}
-          {error && <p className="mt-4 text-sm text-red-400">{error}</p>}
+            </ActionButton>
+          </form>}
+          {validating && !manual && <p role="status">{t("scanner.validating")}</p>}
+          {result && outcome && <div className={s.result} data-status={result.status} role="status" data-testid="scanner-result">
+            <ResultIcon size={25} aria-hidden />
+            <div><h2>{outcome.title}</h2><strong>{result.ticketType}</strong><p>{outcome.hint}</p></div>
+          </div>}
+          {error && <div role="alert" className={s.result}><ShieldAlert size={20} aria-hidden />{error}</div>}
         </section>
-      </div>
-    </main>
-  );
+      </>}
+    </div>
+  </main>;
 }

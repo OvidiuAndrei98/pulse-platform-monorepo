@@ -1,6 +1,6 @@
 import React from 'react';
 import {View} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import { usePageInsets } from '../ui/usePageInsets';
 import {useNavigation} from '@react-navigation/native';
 import {ChevronRight,type LucideIcon} from 'lucide-react-native';
 import {GroupBack} from './GroupBack';
@@ -14,8 +14,8 @@ import {groupStyles as g} from './groupStyles';
 export {groupStyles as g} from './groupStyles';
 
 export function GroupPage({groupId,title,testID,children,action}:{groupId:string;title:string;testID:string;children:React.ReactNode;action?:React.ReactNode}){
- const safe=useSafeAreaInsets(),navigation=useNavigation<any>();
- return <View testID={testID} style={[g.root,{paddingTop:safe.top}]}><View style={g.header}><GroupBack testID={testID+'-back'} onPress={()=>navigation.canGoBack()?navigation.goBack():navigation.navigate('FriendGroup',{id:groupId})}/><Text accessibilityRole="header" style={[g.title,{flex:1}]}>{title}</Text>{action}</View>{children}</View>;
+ const page = usePageInsets(),navigation=useNavigation<any>();
+ return <View testID={testID} style={[g.root,{paddingTop:page.top}]}><View style={[g.header,{paddingHorizontal:page.gutter}]}><GroupBack testID={testID+'-back'} onPress={()=>navigation.canGoBack()?navigation.goBack():navigation.navigate('FriendGroup',{id:groupId})}/><Text accessibilityRole="header" style={[g.title,{flex:1}]}>{title}</Text>{action}</View>{children}</View>;
 }
 export function GroupAccess({model,groupId,children}:{model:ReturnType<typeof useGroups>;groupId:string;children:React.ReactNode}){
  const {copy}=usePreferences();

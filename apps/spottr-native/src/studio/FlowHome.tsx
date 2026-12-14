@@ -244,7 +244,7 @@ export function FlowHome(props: Props) {
         {next}
       </View> }} />;
   return <ScrollView {...studioScrollProps} testID={"flow-home-" + mode} showsVerticalScrollIndicator={false}
-    contentContainerStyle={{ paddingHorizontal: desktop ? 36 : pad, paddingTop: top, paddingBottom: bottom }}>
+    contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
     {event ? <EventSummary event={event} data={data} header={header} open={main} /> :
       <View style={[s.line, { minHeight: 44 }]}>{header}</View>}
     {error && <Pressable accessibilityRole="button" style={{ paddingVertical: 14 }} onPress={retry}>

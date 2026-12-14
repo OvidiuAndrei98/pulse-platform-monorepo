@@ -1,3 +1,4 @@
+import { StudioEventPicker } from "./StudioEventPicker";
 import { FlowInventory, type InventoryNavigation } from "./FlowInventory";
 import { PlaceMeter } from "./FlowMetrics";
 import { useStudioDesktop } from "./useStudioDesktop";
@@ -27,13 +28,14 @@ import { Loading, Feedback } from "../ui/common";
 import { FormInput } from "../ui/FormInput";
 import { FormScrollView } from "../ui/KeyboardForms";
 import { Text } from "../ui/Text";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, RoundControl, useFlowText } from "./FlowControls";
 import { StationCover } from "./StationCover";
 
-type Props = { id: string; exit: () => void; initialSetup?: boolean; staff?: boolean; dock?: React.ReactNode; team?: () => void };
+type Props = { id: string; selectEvent?: (id: string) => void; exit: () => void; initialSetup?: boolean; staff?: boolean; dock?: React.ReactNode; team?: () => void };
 export function FlowDesk(props: Props) {
   const [navigation, change] = useState<InventoryNavigation>({});
+  const [zoneId, chooseZone] = useState("");
   const [locked, setLocked] = useState(false);
   const back = useStudioBack(true, () => {
     if (!locked) props.exit();
@@ -51,18 +53,22 @@ export function FlowDesk(props: Props) {
           initialSetup={props.initialSetup}
           onExit={props.exit}
           onWorkspaceBusyChange={setLocked}
-          renderDesk={(args) => <DeskHome {...props} {...args} navigation={navigation} change={change} />}
+          renderDesk={(args) => <DeskHome {...props} {...args} locked={locked} navigation={navigation} change={change}
+            zoneId={zoneId} chooseZone={chooseZone} />}
         />
       </View>
     </StudioBackBoundary>
   );
 }
 
-function Setup({ event, store, state, dock, team }: Props & WardrobeDeskProps) {
+type ZoneDraft = ReturnType<typeof newWardrobeZone>;
+function Setup({ event, store, state, dock, team, zone, edit }: Props & WardrobeDeskProps & {
+  zone: ZoneDraft;
+  edit(value: ZoneDraft): void;
+}) {
   const { t, language } = useFlowText();
   const { wide, bottom, inset } = useFlowLayout();
   const [details, expand] = useState(false);
-  const [zone, edit] = useState(() => ({ ...newWardrobeZone("A"), name: t("coatRoom") }));
   const issues = wardrobeZoneIssues(zone, [zone]);
   const valid = !Object.values(issues).some(Boolean);
   const labels = { coat: "zoneCoat", bag: "zoneBag", any: "zoneType" } as const;
@@ -221,13 +227,16 @@ function Setup({ event, store, state, dock, team }: Props & WardrobeDeskProps) {
 
 function DeskHome(
   props: Props &
-    WardrobeDeskProps & { navigation: InventoryNavigation; change(value: InventoryNavigation): void },
+    WardrobeDeskProps & { locked: boolean; navigation: InventoryNavigation; change(value: InventoryNavigation): void;
+      zoneId: string; chooseZone(id: string): void },
 ) {
   const { id, exit, staff, start, state, store, event } = props;
   const redesigned=useStudioDesktop();
-  const [zoneId,chooseZone]=useState("");
+  const { zoneId, chooseZone } = props;
   const [job, choose] = useState<"receive" | "pickup">();
   const { t, language } = useFlowText();
+  const [initialZone] = useState(() => ({ ...newWardrobeZone("A"), name: t("coatRoom") }));
+  const [draft, edit] = useState(initialZone);
   const { top, inset, pad, wide, desktop, width } = useFlowLayout();
   const data = state.overview?.eventId === id ? state.overview : undefined;
   const view = data && wardrobeInitialView(data);
@@ -445,12 +454,19 @@ function DeskHome(
     </View>
   );
   const zone=zones.find(z=>z.id===zoneId)??zones[0];
+  // The quick setup draft lives in memory until the first zone is created.
+  const editing = view === "setup" && (draft.capacity !== initialZone.capacity || draft.name !== initialZone.name ||
+    draft.prefix !== initialZone.prefix || draft.kind !== initialZone.kind);
+  const eventPicker = redesigned && props.selectEvent && !staff && data?.canManage && (view === "operations" || view === "setup") && !job ? (
+    <StudioEventPicker event={{ id, title: data.title }} catalog={{ area: "wardrobe", events: state.events }}
+      disabled={state.busy || props.locked || editing} onChange={props.selectEvent} />
+  ) : null;
   const title = t(view === "setup" ? "addZone" : "wardrobe");
   return (
-    <View style={{ flex: 1, paddingTop: redesigned?Math.max(22,top-12):top, paddingHorizontal: redesigned?Math.max(width*.025,pad):pad }} testID="flow-desk">
+    <View style={{ flex: 1, paddingTop: top, paddingHorizontal: pad }} testID="flow-desk">
       {redesigned && data && zone && !job && view==="operations" ? <>
         {!!state.syncError&&<Feedback title={wardrobeError(state.syncError, language==="ro")} retry={reload}/>}
-        <DesktopCloakroom data={data} zone={zone} chooseZone={chooseZone} exit={exit} available={available}
+        <DesktopCloakroom eventPicker={eventPicker} data={data} zone={zone} chooseZone={chooseZone} exit={exit} available={available}
           list={list} start={start} operation={choose}/>
       </> : job && (!redesigned || !!state.eventId) ? (
         <DeskOperation
@@ -471,15 +487,13 @@ function DeskHome(
         />
       ) : (
         <>
-          <View style={[s.row, { paddingBottom: 10 }]}>
+          <View style={studioPageHeading}>
             {(!redesigned || staff) && <FlowBack onPress={exit} />}
-            <View style={{ flex: 1, gap: 3 }}>
+            <View style={[{ flex: 1, gap: 3 }, redesigned && eventPicker && { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }]}>
               <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
                 {title}
               </Text>
-              <Text numberOfLines={1} style={s.note}>
-                {event?.title}
-              </Text>
+              {eventPicker ?? <Text numberOfLines={1} style={s.note}>{event?.title}</Text>}
             </View>
             {data?.canManage && view === "operations" && (
               <RoundControl
@@ -502,7 +516,7 @@ function DeskHome(
               <Loading />
             )
           ) : view === "setup" ? (
-            <Setup {...props} />
+            <Setup {...props} zone={draft} edit={edit} />
           ) : view === "not-ready" ? (
             <View
               style={{
@@ -541,7 +555,6 @@ function DeskHome(
             <ScrollView
               contentContainerStyle={{
                 flexGrow: 1,
-                paddingTop: 12,
                 paddingBottom: inset + 6,
                 gap: 24,
                 flexDirection: wide ? "row" : "column",

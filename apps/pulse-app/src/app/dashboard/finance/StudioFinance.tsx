@@ -8,14 +8,14 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { StudioOption, StudioOptions } from "@/features/studio/StudioOptions";
-import { studioAccountLink } from "@/features/studio/studioAccountLink";
+import { studioAccountLink, studioInvoicesLink } from "@/features/studio/studioAccountLink";
 import { useTranslation } from "react-i18next";
 import {
   Files, Megaphone, ShoppingBag, Ticket, CalendarDays, ChevronLeft, ChevronRight, ExternalLink, LineChart, ReceiptText, RotateCcw, Search, Wallet,
 } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
 import { ledgerSection, ledgerSections, studioRevenue, desktopLedger } from "@packages/app-core/studio/finance";
-import { invoiceCollections, documentAmount, filterFinance, financeFilters } from "@packages/app-core/studio/documents";
+import { invoiceCollection, invoiceCollections, documentAmount, filterFinance, financeFilters, type Collection } from "@packages/app-core/studio/documents";
 import { studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
 import type { OrganizerFinanceEvent as Sale } from "@/core/DataProvider";
@@ -117,8 +117,10 @@ export function StudioFinance(props: Props) {
   const params = useSearchParams();
   const [section, navigate] = useState<Exclude<Page, "stripe">>(params.get("view") === "refunds" ? "refunds" : "title");
   const desktop = useStudioDesktop();
-  const page: Page = params.has("stripe") || params.get("view") === "stripe" ? "stripe" :
-    desktop ? ledgerSection(params.get("view")) : section;
+  const view = params.get("view");
+  const page: Page = params.has("stripe") || view === "stripe" ? "stripe" :
+    desktop ? ledgerSection(view) : view === "invoices" ? "invoices" : section;
+  const collection = invoiceCollection(params.get("collection"));
   const [criteria, change] = useState<Partial<Record<Page, { query: string; values: StudioFilterValues }>>>({});
   const { query, values } = criteria[page] ?? { query: "", values: {} };
   const currentRefund = page === "refunds";
@@ -152,11 +154,12 @@ export function StudioFinance(props: Props) {
   </>;
   if (desktop) {
     const labels = desktopLedger(i18n.language);
-    const switchPage = (next: Page) => {
-      if (page === next) return;
+    const switchPage = (next: Page, kind?: Collection) => {
       const url = new URL(location.href);
       url.searchParams.delete("stripe");
       url.searchParams.set("view", next);
+      if (next === "invoices" && kind) url.searchParams.set("collection", kind);
+      else url.searchParams.delete("collection");
       window.history.replaceState(null, "", url);
       window.scrollTo({ top: 0, behavior: "instant" });
     };
@@ -168,11 +171,12 @@ export function StudioFinance(props: Props) {
       </header>
       <nav className={d.tabs} aria-label={t("studioFlow.ledger.title")}>
         {ledgerSections.map(key => <button type="button" key={key} data-testid={"studio-finance-" + key}
-          onClick={() => switchPage(key)} aria-current={page === key ? "page" : undefined}>
+          onClick={() => { if (page !== key) switchPage(key); }} aria-current={page === key ? "page" : undefined}>
           {t("studioFlow." + (key === "invoices" ? "docs.invoices" : key === "refunds" ? "ledger.payments" : "ledger." + key))}
         </button>)}
       </nav>
-      {page === "invoices" ? <StudioDocuments inline /> : page === "stripe" ? props.stripe : payments || feedback ||
+      {page === "invoices" ? <StudioDocuments collection={collection} switchKind={kind => switchPage("invoices", kind)} /> :
+        page === "stripe" ? props.stripe : payments || feedback ||
         <RevenueTable items={sales(values)} period={values.period ? period : labels.events}
           filters={<FinanceFilters query={query} values={values} groups={groups} count={total}
             placeholder={t("studioFlow.filter.search")}
@@ -181,6 +185,9 @@ export function StudioFinance(props: Props) {
           filtered={term} />}
     </main>;
   }
+  if (page === "invoices") return <main className={s.page} data-testid="studio-finance">
+    <StudioDocuments collection={collection} />
+  </main>;
   return <main className={s.page} data-testid="studio-finance">
     <header className={page === "stripe" ? s.stripeHeader : undefined}>
       {page === "stripe" && <Link href={studioAccountLink("finance")} replace data-testid="studio-back-finance"
@@ -208,13 +215,13 @@ export function StudioFinance(props: Props) {
         <div className={s.groups}>
           <section>
             <h2>{t("studioFlow.docs.invoices")}
-              <StudioDocuments trigger={show => <button type="button" onClick={show} aria-haspopup="dialog"
-                data-testid="finance-documents-all" aria-label={t("studioFlow.docs.title")}><Search aria-hidden size={19} /></button>} />
+              <Link href={studioInvoicesLink()} data-testid="finance-documents-all" aria-label={t("studioFlow.docs.title")}>
+                <Search aria-hidden size={19} />
+              </Link>
             </h2>
             <StudioOptions>
-              {invoiceCollections.map(kind => <StudioDocuments key={kind} collection={kind} trigger={show =>
-                <StudioOption icon={invoiceIcons[kind]} label={t("studioFlow.docs." + kind)} data-testid={"studio-finance-" + kind}
-                  aria-haspopup="dialog" target={show} />} />)}
+              {invoiceCollections.map(kind => <StudioOption key={kind} icon={invoiceIcons[kind]}
+                label={t("studioFlow.docs." + kind)} data-testid={"studio-finance-" + kind} target={studioInvoicesLink(kind)} />)}
             </StudioOptions>
           </section>
           <section>

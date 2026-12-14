@@ -1,4 +1,4 @@
-.page { min-height:100dvh; display:flex; padding:max(56px,var(--top)) var(--edge) max(26px,var(--floor)); }
+.page { min-height:100dvh; display:flex; padding:var(--page-top) var(--edge) max(26px,var(--floor)); }
 .page > aside, .wide { display:none; }
 .page > section { display:flex; flex:1; min-width:0; flex-direction:column; gap:18px; }
 .page header, .card, .back, .action, .switch, .switch button, .columns, .page h2, .secondary, .text { display:flex; align-items:center; gap:12px; }
@@ -108,7 +108,7 @@
 .fields[data-tier=true] { gap:8px; }
 .fields[data-tier=true] > label > input { margin-top:5px; height:48px; }
 @media (min-width:950px) {
-  .page { display:grid; grid-template-columns:minmax(0, .86fr) minmax(0, 1fr); gap:22px; padding-block:max(24px,var(--top)) var(--floor); }
+  .page { display:grid; grid-template-columns:minmax(0, .86fr) minmax(0, 1fr); gap:22px; padding-block:var(--page-top) var(--floor); }
   .page > section { background:#101014; padding:22px; border:1px solid #ffffff12; border-radius:26px; }
   .page > aside { display:block; position:relative; }
   .page > aside > .back { position:absolute; top:12px; left:12px; }
@@ -130,7 +130,7 @@
   .fields { gap:22px; }
 }
 @media (min-width:760px) and ((min-height:540px) or (min-width:961px)) {
-  .page[data-editing] { display:grid; grid-template-columns:minmax(0,.92fr) minmax(0,1fr); align-items:start; gap:22px; padding-block:max(24px,var(--top)); }
+  .page[data-editing] { display:grid; grid-template-columns:minmax(0,.92fr) minmax(0,1fr); align-items:start; gap:22px; padding-block:var(--page-top); }
   .page[data-editing] > aside { display:block; position:relative; }
   .page[data-editing] > aside > .back { position:absolute; top:12px; left:12px; }
   .page[data-editing] > aside > .poster { min-height:clamp(236px,36dvh,385px); padding:18px; }

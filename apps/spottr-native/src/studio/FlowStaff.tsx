@@ -15,7 +15,7 @@ import { scannerApi, offlineScanner } from "../scanner/runtime";
 import { isConnectivityError } from "../scanner/data";
 import { Loading, Feedback } from "../ui/common";
 import { Text } from "../ui/Text";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { FlowScanner } from "./FlowScanner";
 import { StudioStack, type StudioScene } from "./StudioStack";
@@ -84,7 +84,7 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
   return (
     <StudioBackBoundary enabled {...back}>
       <View testID="flow-shift" style={{ flex: 1, backgroundColor: c.bg, paddingTop: top }}>
-        <View style={[s.row, { paddingHorizontal: pad, paddingBottom: 16 }]}>
+        <View style={[studioPageHeading, { paddingHorizontal: pad }]}>
           <FlowBack onPress={back.back} />
           <Text accessibilityRole="header" style={s.title}>
             {t("shift")}
@@ -95,7 +95,7 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
         ) : query.isError ? (
           <Feedback title={t("loadError")} retry={() => void query.refetch()} />
         ) : !stations.length ? (
-          <View testID="flow-no-stations" style={{ padding: pad, gap: 12 }}>
+          <View testID="flow-no-stations" style={{ paddingHorizontal: pad, paddingBottom: pad, gap: 12 }}>
             <Text style={s.title}>{t("noShift")}</Text>
             <Feedback title={t("contactOwner")} retry={() => void query.refetch()} />
           </View>

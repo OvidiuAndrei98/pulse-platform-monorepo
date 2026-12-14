@@ -32,21 +32,7 @@ export function invoiceStats(rows: readonly S["BillingInvoiceResponse"][]) {
     ).length,
   };
 }
-export function invitationBatches(
-  rows: readonly S["InvitationTicketResponse"][],
-) {
-  const groups = new Map<string, S["InvitationTicketResponse"][]>();
-  for (const row of rows) {
-    const key = row.batchId || row.id;
-    groups.set(key, [...(groups.get(key) || []), row]);
-  }
-  return Array.from(groups, ([id, items]) => ({
-    id,
-    label: items[0]!.label,
-    ticketType: items[0]!.ticketType,
-    items: items.sort((a, b) => a.batchIndex - b.batchIndex),
-  }));
-}
+export { invitationBatches } from "@packages/app-core/studio/guestLists";
 export const invitationQuantity = (value: string) =>
   Math.min(100, Math.max(1, Number.parseInt(value, 10) || 1));
 export function invitationTickets(

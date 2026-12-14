@@ -32,6 +32,7 @@ export function BottomNavGate() {
 
   if (pathname === "/login" || pathname === "/register") return null;
   if (pathname === "/wardrobe") return null;
+  if (pathname === "/scan" || pathname === "/scan/") return null;
   // Conversation/detail routes use the existing full-screen detail stack;
   // the persistent tab bar itself and its animation remain untouched.
   if (pathname?.startsWith('/groups/')) return null;

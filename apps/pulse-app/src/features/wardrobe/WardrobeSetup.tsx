@@ -15,7 +15,7 @@ import {
 } from "@packages/app-core/wardrobe/setup";
 
 export function WardrobeSetup({ account, eventId, title, metadata, store, onExit, onFinished, studio }: {
-  studio?: WardrobeEvent;
+  studio?: { event: WardrobeEvent; events: readonly WardrobeEvent[]; switchLocked: boolean };
   account: string; eventId: string; title: string; metadata: string; store: WardrobeStore;
   onExit(): void;
   onFinished(kind: "saved" | "existing" | "incomplete"): void;
@@ -92,11 +92,12 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
     }
   };
   const titles = ["zonesTitle", "teamTitle", "reviewTitle"] as const;
-  if (studio && !advanced) return <StudioSetup event={studio} draft={draft} setCapacity={capacity => changeZone(0, {capacity})}
+  if (studio && !advanced) return <StudioSetup event={studio.event} events={studio.events} switchLocked={studio.switchLocked || draftError}
+    draft={draft} setCapacity={capacity => changeZone(0, {capacity})}
     advanced={step => { setAdvanced(true); go(step); }} saving={saving} back={onExit}
     error={error || (draftError ? t("wardrobeSetup.draftError") : "")} save={() => void next(true)} />;
 
-  return <main data-testid="wardrobe-setup-wizard" data-studio-operation="active" data-studio-busy={saving ? "true" : undefined} className="mx-auto w-full max-w-[752px] space-y-6 px-5 pt-6 sm:px-8 sm:pt-8">
+  return <main data-testid="wardrobe-setup-wizard" data-studio-operation="active" data-studio-busy={saving ? "true" : undefined} className="mx-auto w-full max-w-[752px] app-page-spacing space-y-(--ui-layout-section-gap)">
     <header className="space-y-4">
       <h1 className="text-[28px] leading-[34px] font-bold lg:text-[32px] lg:leading-[38px]">{t("wardrobeSetup.title")}</h1>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">

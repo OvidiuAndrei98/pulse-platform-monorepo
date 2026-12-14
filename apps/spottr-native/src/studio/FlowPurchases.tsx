@@ -22,7 +22,7 @@ import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Order = components["schemas"]["UserOrderResponse"];
 type Props = {
@@ -113,7 +113,6 @@ function Workspace({ active = true, dock, exit }: Props) {
     else if (order) selectOrder(undefined);
     else exit();
   }, !!(ticket || order));
-  const offset = wide ? desktop ? top : top - 6 : top + 6;
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const pending = orders.isPending || tickets.isPending;
   const hasFilters = !!Object.keys(values).length;
@@ -134,11 +133,11 @@ function Workspace({ active = true, dock, exit }: Props) {
   };
   return <StudioBackBoundary {...back} enabled={active}>
     <View testID="flow-purchases" style={{ flex: 1, backgroundColor: c.bg }}>
-      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: offset, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
+      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={[s.line, { minHeight: wide ? 96 : 68, gap: 10, alignItems: "flex-start" }]}>
+          <View style={studioHeader}>
             {!wide && <FlowBack onPress={back.back} />}
-            <View style={{ flex: 1, gap: 3, paddingBottom: 8 }}>
+            <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[s.heading, { fontSize: desktop ? 37 : wide ? 33 : 23 }]}>{copy("purchases.title")}</Text>
               <Text style={s.muted}>{copy("purchases.eyebrow")}</Text>
             </View>
@@ -147,13 +146,13 @@ function Workspace({ active = true, dock, exit }: Props) {
             query={query} onQueryChange={term => { search(term); reset(); }} placeholder={t("ledger.search")} />
           {hasFilters && <StudioFilterChips {...filters} />}
           <ScrollView ref={list} style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingTop: wide && !desktop ? 36 : 50, paddingBottom: 16 }}>
+            contentContainerStyle={{ paddingTop: 16, paddingBottom: 16 }}>
             {pending && <ActivityIndicator color={c.pink} />}
             {tickets.offline && <Text style={s.muted}>{copy("tickets.offlineCopy")}</Text>}
             {tickets.storageError && <Text style={s.muted}>{copy("tickets.offlineSaveFailed")}</Text>}
             {tickets.isError && <Feedback compact title={copy("feedback.loadFailed")} retry={() => void tickets.refetch()} />}
             {featured && <>
-              <Text style={[s.heading, { marginBottom: wide ? desktop ? 33 : 25 : 34 }]}>{t("personal.tickets")}</Text>
+              <Text style={[s.heading, { marginBottom: 16 }]}>{t("personal.tickets")}</Text>
               <FeaturedTicket ticket={featured} />
               {result.tickets.map(item => row("purchase-ticket-" + item.id, item.ticketTypeName,
                 item.eventTitle + "   ·   " + copy("purchases." + ticketStatus(item, now)), item.paidTotalBani, () => selectTicket(item.id), true))}

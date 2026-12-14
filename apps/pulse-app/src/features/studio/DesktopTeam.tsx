@@ -1,15 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, Link2, ScanLine, Search, Shirt, UserPlus } from "lucide-react";
-import { desktopCopy, teamPeople, type Assignment, type TeamFilter } from "@packages/app-core/studio/desktopEvent";
-import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { desktopCopy, teamInitials, teamPeople, type Assignment, type TeamFilter } from "@packages/app-core/studio/desktopEvent";
 import type { Event } from "@/core/DataProvider";
-import { eventLabel, useStudio } from "./StudioWorkspace";
-import { entryLink } from "./edition";
-import { StudioChoice } from "./StudioChoice";
+import { OrganizerEventPicker } from "./StudioEventPicker";
 import s from "./desktopEvent.module.css";
 
 type Member = Assignment;
@@ -20,58 +16,26 @@ type Props = {
   gate?: () => void;
   add?: () => void;
   busy: boolean;
-  revoke: (member: Member) => void;
+  inspect(id: string): void;
   feedback: React.ReactNode;
   children?: React.ReactNode;
 };
-export function DesktopTeam({ event, members, gate, add, busy, revoke, feedback, failed, children }: Props) {
+export function DesktopTeam({ event, members, gate, add, busy, inspect, feedback, failed, children }: Props) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
-  const { events, user } = useStudio();
-  const router = useRouter();
   const ui = desktopCopy(i18n.language.startsWith("ro"));
   const [query, search] = useState("");
   const [filter, role] = useState<TeamFilter>("all");
-  const [person, inspect] = useState<string>();
   const people = teamPeople(members ?? [], filter, query);
-  const current = people.find((row) => row.id === person);
-  const options = events
-    .filter(
-      (row) =>
-        row.organizerId === user.properties.id &&
-        (row.id === event.id ||
-          (["published", "scheduled"].includes(row.status) && Date.parse(row.endTime) > Date.now())),
-    )
-    .map((row) => ({
-      value: row.id,
-      label: row.title,
-      subtitle: eventLabel(row),
-      image: row.bannerUrl || undefined,
-    }));
   const labels = { all: ui.roles, entry: t("scans"), desk: t("wardrobe"), both: ui.both };
   const roles: TeamFilter[] = event.externalTicketUrl ? ["all", "desk"] : ["all", "entry", "desk", "both"];
   const station = (row: Member) =>
     t(row.role === "entry" ? "gateCamera" : row.supervisor ? "deskLead" : "deskRole");
-  const close = () => inspect(undefined);
   return (
     <main className={s.page} data-testid="studio-team" data-studio-busy={busy}>
       <header className={s.head}>
         <div className={s.actions} style={{ gap: 24 }}>
           <h1>{ui.team}</h1>
-          {options.length > 1 ? (
-            <StudioChoice
-              eventPicker
-              value={event.id}
-              placeholder={t("choose")}
-              options={options}
-              disabled={busy}
-              testId="team-event-picker"
-              onChange={(id) => {
-                if (id !== event.id) router.replace(entryLink(id, "team"), { scroll: false });
-              }}
-            />
-          ) : (
-            <strong>{event.title}</strong>
-          )}
+          <OrganizerEventPicker area="team" event={event} disabled={busy} />
         </div>
         {gate && (
           <button type="button" className={s.button} disabled={busy} onClick={gate} data-testid="studio-gate">
@@ -123,7 +87,7 @@ export function DesktopTeam({ event, members, gate, add, busy, revoke, feedback,
                     {labels[key]}
                     {assigned.slice(0, 3).map((row) => (
                       <span className={s.avatar} key={row.id}>
-                        {row.name.slice(0, 2).toUpperCase()}
+                        {teamInitials(row.name)}
                       </span>
                     ))}
                   </h2>
@@ -157,10 +121,11 @@ export function DesktopTeam({ event, members, gate, add, busy, revoke, feedback,
                 key={row.id}
                 disabled={busy}
                 data-testid="team-member"
+                aria-haspopup="dialog"
                 onClick={() => inspect(row.id)}
               >
                 <strong>
-                  <b className={s.avatar}>{row.name.slice(0, 2).toUpperCase()}</b>
+                  <b className={s.avatar}>{teamInitials(row.name)}</b>
                   {row.name}
                 </strong>
                 <span>{row.assignments.map((item) => labels[item.role]).join(" + ")}</span>
@@ -174,31 +139,6 @@ export function DesktopTeam({ event, members, gate, add, busy, revoke, feedback,
             {!people.length && !failed.entry && !failed.desk && <p>{ui.noResults}</p>}
           </section>
         </>
-      )}
-      {current && (
-        <ModalFrame open placement="side" onClose={close} label={current.name}>
-          <ModalHeader title={current.name} onClose={close} />
-          <div className={s.detail}>
-            {current.assignments.map((item) => (
-              <div key={item.role} className={s.head}>
-                <div>
-                  <h2>{labels[item.role]}</h2>
-                  <p>{station(item)}</p>
-                </div>
-                <button
-                  type="button"
-                  className={s.button}
-                  onClick={() => {
-                    close();
-                    revoke(item);
-                  }}
-                >
-                  {t("memberRemove")}
-                </button>
-              </div>
-            ))}
-          </div>
-        </ModalFrame>
       )}
       {children}
     </main>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
 import { loadYoga } from 'yoga-layout/load';
+import { pageLayout } from '../src/ui/pageLayout';
 import { glassButtonStyles } from '../src/ui/glassButtonStyles';
 
 test('Studio text capsules size from their label and icon instead of the icon square', () => {
@@ -66,10 +67,15 @@ test('disabled glass dims the icon without fading the native material or moving 
 
 test('Studio switches only the capsule material for reduced transparency', () => {
   for (const reduced of [true, false]) {
-    const { StudioCapsule } = modules({
+    const { StudioCapsule, RoundControl } = modules({
       react: {},
-      'react-native': { StyleSheet: { create: Object, flatten: Object } },
+      'react-native': { Platform: { OS: 'ios' }, StyleSheet: { create: Object, flatten: Object } },
       'expo-linear-gradient': {},
+      'expo-image': {},
+      'react-native-svg': {},
+      '@packages/app-core/navigation/continuousCornerPath': {},
+      '../navigation/TabBar': {},
+      'react-native-safe-area-context': {},
       'lucide-react-native': {},
       '@packages/app-core/studio/flow': {},
       '../usePreferences': {},
@@ -78,9 +84,13 @@ test('Studio switches only the capsule material for reduced transparency', () =>
       '../ui/GlassPressable': { GlassPressable: 'Glass' },
       '../ui/GlassPressableFallback': { GlassPressableFallback: 'Matte' },
       '../ui/useReducedTransparencyPreference': { useReducedTransparencyPreference: () => reduced },
-      './flowTheme': {},
+      '../ui/pageLayout': { pageLayout },
+      './flowTheme': { flowColors: {} },
     }).load(path.resolve(__dirname, '../src/studio/FlowControls.tsx'));
     const hit = () => {};
+    const back = RoundControl({ icon: 'Back', label: 'Back', onPress: hit });
+    assert.equal(back.props.style[1].width, 44);
+    assert.equal(back.props.style[1].height, 44);
     for (const minHeight of [34, 40, 46, 58]) {
       const capsule = StudioCapsule({ style: { minHeight }, onPress: hit, children: 'Find a ticket' });
       assert.equal(capsule.type, reduced ? 'Matte' : 'Glass');

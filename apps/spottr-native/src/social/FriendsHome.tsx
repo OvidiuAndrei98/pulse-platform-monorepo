@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useIsFocused,useNavigation} from '@react-navigation/native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {usePageInsets} from '../ui/usePageInsets';
 import {SquarePen, UsersRound} from 'lucide-react-native';
 import {friendsInboxGroups} from '@packages/app-core/social/groupPresentation';
 import {isFriendsInboxEmpty,shouldOfferFriendsProposal,type FriendsOuting} from '@packages/app-core/social/friendsOutings';
@@ -14,7 +14,7 @@ import {OutingAction as ActionButton} from '../outings/OutingPrimitives';
 import {GlassPressable} from '../ui/GlassPressable';
 import {Text} from '../ui/Text';
 import {Feedback, Loading} from '../ui/common';
-import {colors, screenPadding, tokens} from '../ui/theme';
+import {colors, tokens} from '../ui/theme';
 import {useNavbarScroll} from '../navigation/useNavbarScroll';
 import {iosTabBarBottom, tabBarBottom, tabBarHeight} from '../navigation/tabCapsuleGeometry';
 import {FriendsListSheet} from './components';
@@ -31,7 +31,7 @@ export function FriendsHome() {
 function FriendsContent() {
   const {user, ready} = useAuth('account');
   const {copy} = usePreferences('copy');
-  const safe = useSafeAreaInsets();
+  const page = usePageInsets();
   const {fontScale} = useWindowDimensions();
   const navigation = useNavigation<any>();
   const social = useSocial({includeFeed:false}), plans = useGroups(undefined,undefined,true), scroll = useNavbarScroll();
@@ -69,9 +69,9 @@ function FriendsContent() {
   const finishSheet=()=>{setSheet(null);setClosing(false);const action=pendingNavigation.current;pendingNavigation.current=undefined;action?.()};
   const friendRequests = social.requests.data?.length ?? 0;
   const friendListLabel = [copy('friendsHub.manage'), friendRequests ? copy('friendsHub.requests', {count: friendRequests}) : ''].filter(Boolean).join(', ');
-  const bottom = tabBarHeight + Math.max(safe.bottom, Platform.OS === 'ios' ? iosTabBarBottom(safe.bottom) : tabBarBottom) + tokens.spacing.md;
+  const bottom = tabBarHeight + Math.max(page.bottom, Platform.OS === 'ios' ? iosTabBarBottom(page.bottom) : tabBarBottom) + tokens.spacing.md;
   return <View testID="friends-hub" style={s.root}>
-    <ScrollView testID="friends-scroll" {...scroll} contentContainerStyle={[s.page, inboxEmpty&&s.emptyPage, {paddingTop: Math.max(28, safe.top), paddingBottom: bottom}]} contentInsetAdjustmentBehavior="never">
+    <ScrollView testID="friends-scroll" {...scroll} contentContainerStyle={[s.page, inboxEmpty&&s.emptyPage, {paddingTop: page.top, paddingHorizontal: page.gutter, paddingBottom: bottom}]} contentInsetAdjustmentBehavior="never">
       <View style={s.header}>
         <Text accessibilityRole="header" style={s.title}>{copy('friendsHub.title')}</Text>
         {user && !organizer && <View style={s.headerActions}>
@@ -132,7 +132,7 @@ function SectionPlaceholder() {
 }
 const s = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.bg},
-  page: {paddingHorizontal: screenPadding, gap: 22, maxWidth: 760, width: '100%', alignSelf: 'center'},
+  page: {gap: tokens.layout.sectionGap, maxWidth: 760, width: '100%', alignSelf: 'center'},
   emptyPage: {flexGrow: 1},
   header: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: tokens.spacing.sm},
   headerActions: {flexDirection: 'row', gap: tokens.spacing.sm, marginStart: 'auto'},

@@ -39,7 +39,8 @@ dialog.sheet::backdrop { background:#070709b8; backdrop-filter:blur(5px); }
 @media(max-width:375px) { .when > div > div > button[aria-haspopup] { padding:6px 9px; font-size:.9rem; }  }
 .trigger[data-desktop] { min-height:42px; border-radius:13px; font-size:14px; gap:9px; }
 .trigger[data-picker] { width:fit-content; max-width:100%; min-width:min(185px,100%); background:#18181d; border:0; border-radius:999px; padding:5px 13px 5px 8px; }
-.trigger[data-picker] img { width:30px; height:28px; border-radius:8px; object-fit:cover; }
+.trigger[data-picker] img { width:30px; height:28px; flex:none; border-radius:8px; object-fit:cover; }
+.trigger[data-picker]:not(:has(img)) { padding-left:14px; }
 .trigger[data-picker] span { flex:1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .trigger[data-desktop]:hover { background:#24242b; }
 .trigger[data-desktop]:focus-visible { outline:2px solid #ff3467; }

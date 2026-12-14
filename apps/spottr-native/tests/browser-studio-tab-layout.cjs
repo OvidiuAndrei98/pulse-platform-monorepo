@@ -28,6 +28,19 @@ withBrowser(async (browser) => {
     const overview = await measure("flow-home-live", "flow-overview-header");
     await act("flow-tab-events");
     const events = await measure("flow-events-list", "flow-events-header");
+    const gap = await evaluate(`{
+      const controls = ${el("flow-events-header")};
+      const bounds = controls.getBoundingClientRect();
+      const card = document.querySelector('[data-testid^=flow-event-row-]').getBoundingClientRect();
+      ({ below: controls.parentElement.getBoundingClientRect().bottom - bounds.bottom,
+         first: card.top - bounds.bottom, left: parseFloat(getComputedStyle(controls).paddingLeft) })
+    }`);
+    assert.ok(gap.below >= 12 && gap.left >= 20 && Math.abs(gap.first - 18) < 1, "Mobile events header spacing");
+    if (width === 390) {
+      await evaluate(`${el("flow-events-list")}.scrollTop=74`);
+      await delay(250);
+      await capture("tab-layout-events-scroll");
+    }
     await act("flow-tab-studio");
     const studio = await measure("flow-hub");
     if (width === 390) {

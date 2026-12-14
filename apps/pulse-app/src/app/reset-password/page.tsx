@@ -55,7 +55,7 @@ function ResetPasswordContent() {
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-32 pt-16 text-foreground sm:pt-24">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col app-page-spacing pb-32 text-foreground">
       <div className="flex items-center gap-3">
         <span className="grid h-11 w-11 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-primary"><KeyRound className="h-5 w-5" /></span>
         <div>

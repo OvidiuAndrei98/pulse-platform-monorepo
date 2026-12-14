@@ -1,3 +1,4 @@
+import { pageTop } from '../src/ui/pageLayout';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -84,6 +85,7 @@ async function fixture() {
     __clock: class extends Date { static now() { return now; } },
     'react-native': { Platform: { OS: 'ios' }, View: 'View', ScrollView: 'ScrollView', Pressable: 'Pressable', ActivityIndicator: 'Spinner', StyleSheet: { create: (v: any) => v }, BackHandler: { addEventListener: () => ({remove(){}}) }, AppState: { currentState: 'active', addEventListener: (_: string, fn: (state: string) => void) => { subscriptions.add(fn); return { remove: () => subscriptions.delete(fn) }; } } },
     '@react-navigation/native': { useIsFocused: () => true },
+    '../ui/pageLayout': { pageTop },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 60, bottom: 34 }) },
     'lucide-react-native': { AlertCircle: 'Alert', CheckCircle2: 'Success', Mail: 'Mail', Ticket: 'Ticket', UserRoundPlus: 'Account', ArrowLeft: 'Back', ArrowRight: 'Next', Clock3: 'Clock', RotateCcw: 'Retry', WifiOff: 'Offline' },
     '../auth/AuthProvider': { useAuth: () => ({ ...auth, controller }), accountApi: async (path: string, options: any) => {

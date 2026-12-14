@@ -575,7 +575,7 @@ export function Promotions({
       </View>
     );
   return (
-    <View testID="dashboard-promotions" style={{ gap: 20 }}>
+    <View testID="dashboard-promotions" style={{ gap: 16 }}>
       {back}
       {localHeader && <Text style={p.title}>{labels.create}</Text>}
       <View style={{ gap: 20 }}>

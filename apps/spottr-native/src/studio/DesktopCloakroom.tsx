@@ -52,11 +52,12 @@ export function DesktopRack({overview, zone, choose, open, current}:{
 }
 
 type Props={
+  eventPicker?: React.ReactNode;
   data:Overview; zone:Zone; chooseZone(id:string):void; exit():void;
   available:boolean; list(view:"stored"|"history"):void; start(mode:"setup"|"stored",item?:Deposit):void;
   operation(mode:"receive"|"pickup"):void;
 };
-export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start,operation}:Props) {
+export function DesktopCloakroom({eventPicker,data,zone,chooseZone,exit,available,list,start,operation}:Props) {
   const { t,language }=useFlowText();
   const ro=language==="ro";
   const {width,inset}=useFlowLayout();
@@ -68,9 +69,9 @@ export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start
   const settings=ro?"Setări zone":"Zone settings";
   const openItem=(item:Deposit)=>start("stored",item);
   return <>
-    <View style={[s.row,{paddingBottom:stack?22:38}]}>
+    <View style={[s.row,{flexWrap:"wrap",paddingBottom:stack?22:38}]}>
       <Text accessibilityRole="header" style={[s.head,{fontSize:stack?26:31,letterSpacing:-1.3}]}>{t("wardrobe")}</Text>
-      <Text style={[s.link,{marginRight:"auto",marginLeft:stack?0:20}]} numberOfLines={1}>•  {data.title}</Text>
+      {eventPicker ?? <Text style={[s.link,{marginRight:"auto",marginLeft:stack?0:20}]} numberOfLines={1}>•  {data.title}</Text>}
       <Pressable accessibilityRole="button" onPress={()=>data.canManage?start("setup"):exit()} style={s.control}>
         {data.canManage && <Settings2 color={c.ink} size={17}/>}<Text style={s.text}>{data.canManage?settings:t("events")}</Text>
       </Pressable>

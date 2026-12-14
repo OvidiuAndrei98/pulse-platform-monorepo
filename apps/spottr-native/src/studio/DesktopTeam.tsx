@@ -3,11 +3,10 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ChevronRight, Link2, ScanLine, Shirt, UserPlus } from "lucide-react-native";
 import { StudioSearch } from "./StudioFilters";
 import { DesktopTableRow } from "./DesktopTableRow";
-import { desktopCopy, teamPeople, type Assignment, type TeamFilter } from "@packages/app-core/studio/desktopEvent";
+import { desktopCopy, teamInitials, teamPeople, type Assignment, type TeamFilter } from "@packages/app-core/studio/desktopEvent";
 import { Text } from "../ui/Text";
-import { AppSideMenu } from "../ui/AppModal";
 import type { DashboardEvent } from "../dashboard/data";
-import { StudioPicker } from "./StudioPicker";
+import { StudioEventPicker } from "./StudioEventPicker";
 import { useFlowText } from "./FlowControls";
 import { flowColors as c, useFlowLayout, studioScrollProps } from "./flowTheme";
 import { useRailLock } from "./StudioRail";
@@ -21,7 +20,7 @@ type Props = {
   add?: () => void;
   gate?: () => void;
   busy: boolean;
-  revoke: (member: Assignment) => void;
+  inspect(id: string): void;
   feedback: React.ReactNode;
   children?: React.ReactNode;
 };
@@ -34,7 +33,7 @@ export function DesktopTeam({
   add,
   gate,
   busy,
-  revoke,
+  inspect,
   feedback,
   unavailable,
   children,
@@ -44,39 +43,15 @@ export function DesktopTeam({
   const ui = desktopCopy(language === "ro");
   const [query, search] = useState("");
   const [filter, role] = useState<TeamFilter>("all");
-  const [person, inspect] = useState<string>();
   const people = teamPeople(rows, filter, query);
-  const current = people.find((row) => row.id === person);
-  const options = events
-    .filter(
-      (row) =>
-        row.organizerId === event.organizerId &&
-        (row.id === event.id ||
-          (["published", "scheduled"].includes(row.status) && Date.parse(row.endTime) > Date.now())),
-    )
-    .map((row) => ({
-      value: row.id,
-      label: row.title,
-      subtitle: [
-        row.locationName,
-        new Date(row.startTime).toLocaleDateString(language === "ro" ? "ro-RO" : "en-GB", {
-          month: "short",
-          day: "numeric",
-        }),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      image: row.bannerUrl || undefined,
-    }));
   const labels = { all: ui.roles, entry: t("scans"), desk: t("wardrobe"), both: ui.both };
   const roles: TeamFilter[] = event.externalTicketUrl ? ["all", "desk"] : ["all", "entry", "desk", "both"];
   const station = (row: Assignment) =>
     t(row.role === "entry" ? "gateCamera" : row.supervisor ? "deskLead" : "deskRole");
-  const close = () => inspect(undefined);
   useRailLock(busy);
   const avatar = (row: { id: string; name: string }, stacked = false) => (
     <View key={row.id} style={[s.avatar, stacked && { marginLeft: -6 }]}>
-      <Text style={[s.strong, { fontSize: 11 }]}>{row.name.slice(0, 2).toUpperCase()}</Text>
+      <Text style={[s.strong, { fontSize: 11 }]}>{teamInitials(row.name)}</Text>
     </View>
   );
   return (
@@ -84,8 +59,8 @@ export function DesktopTeam({
       {...studioScrollProps}
       testID="flow-team"
       contentContainerStyle={{
-        paddingHorizontal: width >= 1200 ? Math.round(0.025 * width) : pad,
-        paddingTop: Math.max(24, top - 10),
+        paddingHorizontal: pad,
+        paddingTop: top,
         paddingBottom: inset + 6,
         gap: 20,
       }}
@@ -95,26 +70,8 @@ export function DesktopTeam({
           <Text accessibilityRole="header" style={s.title}>
             {ui.team}
           </Text>
-          {options.length > 1 ? (
-            <View style={{ width: 200 }}>
-              <StudioPicker
-                eventPicker
-                hideLabel
-                label={ui.events}
-                placeholder={ui.events}
-                value={event.id}
-                options={options}
-                testID="team-event-picker"
-                disabled={busy}
-                onChange={(id) => {
-                  if (id !== event.id) selectEvent(id);
-                }}
-                triggerStyle={{ borderRadius: 24, minHeight: 42, paddingHorizontal: 12 }}
-              />
-            </View>
-          ) : (
-            <Text style={s.strong}>{event.title}</Text>
-          )}
+          <StudioEventPicker event={event} catalog={{ area: "team", events, ownerId: event.organizerId }}
+            disabled={busy} onChange={selectEvent} />
         </View>
         {gate && (
           <Pressable
@@ -220,28 +177,6 @@ export function DesktopTeam({
         ))}
         {!people.length && !feedback && <Text style={[s.note,{paddingHorizontal:20}]}>{ui.noResults}</Text>}
       </View>
-      {current && (
-        <AppSideMenu open title={current.name} onClose={close}>
-          {current.assignments.map((item) => (
-            <View key={item.role} style={[s.row, s.record]}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.strong}>{labels[item.role]}</Text>
-                <Text style={s.note}>{station(item)}</Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                style={s.button}
-                onPress={() => {
-                  close();
-                  revoke(item);
-                }}
-              >
-                <Text style={s.strong}>{t("memberRemove")}</Text>
-              </Pressable>
-            </View>
-          ))}
-        </AppSideMenu>
-      )}
       {children}
     </ScrollView>
   );
@@ -258,7 +193,6 @@ const s = StyleSheet.create({
     backgroundColor: "#19191E",
     borderRadius: 24,
   },
-  record: { minHeight: 63, paddingVertical: 9, borderTopColor: c.line, borderTopWidth: 1 },
   title: { fontSize: 30, fontWeight: "700", lineHeight: 38, letterSpacing: -1.35, color: c.ink },
   note: { fontSize: 14, fontWeight: "500", letterSpacing: -0.35, color: "#aaaab6" },
   strong: { fontSize: 14, fontWeight: "600", letterSpacing: -0.28, color: c.ink },

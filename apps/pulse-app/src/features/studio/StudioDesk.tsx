@@ -21,16 +21,18 @@ export type DeskProps = {
   zoneId?: string;
   chooseZone?(id:string): void;
   edition: WardrobeEvent;
+  events: readonly WardrobeEvent[];
+  switchLocked: boolean;
   failed: boolean;
   refresh: () => void;
-  open: (task: WardrobeTask, item?: Deposit) => void;
+  open: (task: WardrobeTask, item?: Deposit, section?: "team") => void;
 };
 
-export function StudioDesk({ overview, edition, back, open, failed, refresh, zoneId, chooseZone }: DeskProps & { back: string }) {
+export function StudioDesk({ overview, edition, events, switchLocked, back, open, failed, refresh, zoneId, chooseZone }: DeskProps & { back: string }) {
   const { t, i18n } = useTranslation("studio");
   const { user } = useDataProvider();
   const desktop = useStudioDesktop();
-  if (desktop) return <DesktopCloakroom {...{overview,edition,back,open,failed,refresh,zoneId,chooseZone}}/>;
+  if (desktop) return <DesktopCloakroom {...{overview,edition,events,switchLocked,back,open,failed,refresh,zoneId,chooseZone}}/>;
   const { zones, canManage } = overview;
   const { capacity, occupied } = occupiedPlaces(zones);
   const availability = wardrobeAvailability(zones, i18n.language.startsWith("ro"));
@@ -86,7 +88,7 @@ export function StudioDesk({ overview, edition, back, open, failed, refresh, zon
   </main>;
 }
 
-export function DeskInventory({ overview, failed, refresh, open, current, blocked, compact }: Omit<DeskProps, "edition"> & {
+export function DeskInventory({ overview, failed, refresh, open, current, blocked, compact }: Pick<DeskProps, "overview" | "failed" | "refresh" | "open"> & {
   current?: string; blocked?: boolean; compact?: boolean;
 }) {
   const { t, i18n } = useTranslation("studio");
@@ -107,7 +109,7 @@ export function DeskInventory({ overview, failed, refresh, open, current, blocke
     <article data-highlight={current}>
       {failed && <RequestError onRetry={refresh} />}
       <h2>{name}
-        {!compact ? <button type="button" onClick={() => open("setup")}>{t("assignedStaff", { count: overview.staff.length })}</button> : <small style={{ color: availability.color }}>{availability.label}</small>}
+        {!compact ? <button type="button" onClick={() => open("setup", undefined, "team")}>{t("assignedStaff", { count: overview.staff.length })}</button> : <small style={{ color: availability.color }}>{availability.label}</small>}
       </h2>
       <div className={s.stats}>
         {meter}

@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Platform,ScrollView,View} from 'react-native';
 import {CalendarDays,Check,ChevronDown,ChevronUp,Plus,RotateCcw,Ticket,Trash2} from 'lucide-react-native';
 import {useNavigation,useIsFocused} from '@react-navigation/native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import { usePageInsets } from '../ui/usePageInsets';
 import {groupTicketAvailability,groupTicketLabel,groupTicketReadiness} from '@packages/app-core/social/groups';
 import {useGroups} from './useGroups';
 import {GroupBack,groupStyles as s} from './GroupsScreen';
@@ -27,7 +27,7 @@ import {CheckoutReservationActions} from '../checkout/CheckoutReservationActions
 import {GroupOutingHistory} from './GroupOutingHistory';
 
 export function GroupOutingScreen({groupId,planId,historyMessageId}:{groupId:string;planId:string;historyMessageId?:string}){
- const model=useGroups(groupId,planId),{copy,language}=usePreferences(),safe=useSafeAreaInsets(),navigation=useNavigation<any>(),focused=useIsFocused(),tickets=useTickets(focused,true),transfers=useOutings('transfers');
+ const model=useGroups(groupId,planId),{copy,language}=usePreferences(),page = usePageInsets(),navigation=useNavigation<any>(),focused=useIsFocused(),tickets=useTickets(focused,true),transfers=useOutings('transfers');
  const group=model.groups.find(g=>g.id===groupId),plan=group?.outings.find(p=>p.id===planId),[panel,setPanel]=useState<'confirm'|null>(null),[choice,setChoice]=useState(''),[choiceRevision,setChoiceRevision]=useState(0),[buying,setBuying]=useState(false),[qr,setQr]=useState('');
  const [editing,setEditing]=useState(false),[proposalLimit,setProposalLimit]=useState(3),[showAlternatives,setShowAlternatives]=useState(false);
  const [panelClosing,setPanelClosing]=useState(false);
@@ -47,9 +47,9 @@ export function GroupOutingScreen({groupId,planId,historyMessageId}:{groupId:str
  const readiness=plan?groupTicketReadiness(plan,model.user?.id):undefined;
  const mutation=(action:string,body:Record<string,unknown>,inline=false)=>model.store.planAction(groupId,planId,action,{...body,...(['availability','date','vote','proposals','choose','remove-proposal'].includes(action)?{revision:body.revision??plan?.revision}:{})},inline?{feedback:'inline'}:undefined);
  useEffect(()=>{if(!model.loading&&!plan&&!model.error)void model.store.loadPlan(groupId,planId)},[model.loading,plan?.id,groupId,planId,model.store]);
- return <View testID="group-outing" style={[s.root,{paddingTop:safe.top}]}>
-  <View style={s.header}><GroupBack testID="group-outing-back" onPress={back}/><Text accessibilityRole="header" style={[s.title,{flex:1}]}>{copy('groups.outingTitleLabel')}</Text>{plan&&owner&&!ended&&!cancelled&&plan.chosenEventId&&<GroupMenu testID="group-outing-menu" label={copy('groups.outingMenu')} items={[{id:'reopen',label:copy('groups.reopen'),icon:RotateCcw,nativeImage:Platform.OS==='ios'?'arrow.counterclockwise':undefined,disabled:model.busy,onPress:()=>void mutation('reopen',{revision:plan.revision,reason:'other'}),testID:'group-menu-reopen'}]}/>}</View>
-  <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page,{paddingTop:0,paddingBottom:safe.bottom+24,gap:16}]}>
+ return <View testID="group-outing" style={[s.root,{paddingTop:page.top}]}>
+  <View style={[s.header,{paddingHorizontal:page.gutter}]}><GroupBack testID="group-outing-back" onPress={back}/><Text accessibilityRole="header" style={[s.title,{flex:1}]}>{copy('groups.outingTitleLabel')}</Text>{plan&&owner&&!ended&&!cancelled&&plan.chosenEventId&&<GroupMenu testID="group-outing-menu" label={copy('groups.outingMenu')} items={[{id:'reopen',label:copy('groups.reopen'),icon:RotateCcw,nativeImage:Platform.OS==='ios'?'arrow.counterclockwise':undefined,disabled:model.busy,onPress:()=>void mutation('reopen',{revision:plan.revision,reason:'other'}),testID:'group-menu-reopen'}]}/>}</View>
+  <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page,{paddingHorizontal:page.gutter,paddingTop:0,paddingBottom:page.bottom+24,gap:16}]}>
    {!plan&&!model.error?<Loading/>:!plan?<Feedback title={copy(model.error??'groups.accessLost')} retry={()=>void model.store.load(groupId)}/>:<>
     <View style={[s.row,{marginBottom:-6}]}><CalendarDays size={17} color={colors.muted}/><View style={{flex:1,minWidth:0}}><Text style={s.muted}>{[groupNightDate(plan.outingDate,language),plan.city].filter(Boolean).join(' · ')}</Text></View>{owner&&!ended&&!cancelled&&<ActionButton testID="group-edit-context" title={copy('groups.change')} tone="ghost" size="compact" onPress={edit}/>}</View>
     {!!history?.outingDate&&<Text testID="group-history-context" style={s.caption}>{copy('groups.historyCurrent',{date:groupNightDate(history.outingDate,language)})}</Text>}
@@ -105,7 +105,7 @@ export function GroupOutingScreen({groupId,planId,historyMessageId}:{groupId:str
     <GroupOutingHistory key={planId} planId={planId} messages={model.messages[groupId]??[]} more={!!model.more?.[groupId]} onMore={()=>model.store.loadMessages(groupId,true)}/>
    </>}
   </ScrollView>
-  {plan&&(!ended&&!cancelled||owned.length>0)&&(plan.chosenEventId||owner&&plan.options.length>0)&&<View testID="group-outing-footer" style={{paddingHorizontal:20,paddingTop:12,paddingBottom:Math.max(20,safe.bottom+8),gap:8,backgroundColor:colors.bg}}>
+  {plan&&(!ended&&!cancelled||owned.length>0)&&(plan.chosenEventId||owner&&plan.options.length>0)&&<View testID="group-outing-footer" style={{paddingHorizontal:20,paddingTop:12,paddingBottom:Math.max(20,page.bottom+8),gap:8,backgroundColor:colors.bg}}>
    {!plan.chosenEventId?owner&&!!plan.options.length?<ActionButton testID="group-choose-destination" title={copy('groups.chooseDestination')} disabled={model.busy} onPress={()=>{setChoice('');setChoiceRevision(plan.revision??0);setPanelClosing(false);setPanel('confirm')}}/>:null:<>
    {receivable?<ActionButton testID="group-accept-ticket" title={copy('outings.v2.acceptTicket')} disabled={transfers.working} accessibilityState={{busy:transfers.working}} onPress={()=>void transfers.store.respondTransfer(incoming!.id,'accepted').then(ok=>{if(ok){void tickets.refetch();void model.store.load(groupId)}})}/>:plan.myPendingPayment?<ActionButton title={copy('outings.v2.checkingPayment')} onPress={()=>navigation.navigate('CheckoutReturn',{eventId:plan.chosenEventId,...(plan.myPendingPayment!.sessionId?{sessionId:plan.myPendingPayment!.sessionId}:{nativeOrderId:plan.myPendingPayment!.orderId})})}/>:plan.myCheckoutReservation?<ActionButton testID="group-resume-checkout" title={copy('groups.resumeCheckout')} disabled={reservation.busy} accessibilityState={{busy:reservation.busy}} onPress={()=>void reservation.resume(plan.myCheckoutReservation!.orderId).finally(()=>model.store.loadPlan(groupId,planId))}/>:null}
    {owned.length>0&&<ActionButton testID="group-my-ticket" title={copy(owned.length>1?'tickets.title':'groups.myTicket')} tone={receivable||plan.myPendingPayment||plan.myCheckoutReservation?'secondary':'primary'} onPress={()=>setQr(owned.find(t=>!t.isValidated)?.id??owned[0]!.id)}/>}

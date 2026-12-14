@@ -51,6 +51,12 @@
 :root {
   --radius: var(--ui-radius-field);
   --native-safe-top: 0px;
+  --page-edge: var(--ui-layout-gutter);
+  --page-gutter: max(var(--page-edge), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  /* The Capacitor body has already reserved its own safe area. */
+  --viewport-top: max(var(--ui-layout-top), calc(env(safe-area-inset-top, 0px) + var(--ui-layout-safe-gap)));
+  --page-top: calc(var(--viewport-top) - var(--native-safe-top));
+  --page-bottom: calc(max(var(--ui-layout-bottom), env(safe-area-inset-bottom, 0px)) - var(--native-safe-bottom));
   --native-safe-bottom: 0px;
   --spottr-bottom-nav-height: 62px;
   --spottr-bottom-nav-offset: 20px;
@@ -161,27 +167,15 @@
   }
 }
 
+@media (min-width: 760px) {
+  :root { --page-edge: var(--ui-layout-tablet-gutter); }
+}
+@media (min-width: 1300px) {
+  :root { --page-edge: var(--ui-layout-desktop-gutter); }
+}
 @layer components {
-  /* Shared spacing for standard app pages. Full-bleed and immersive screens
-     keep their own layout and use this class on their inner content instead. */
-  .app-page-gutter {
-    padding-inline: 1.25rem !important;
-  }
-
-  .app-page-spacing {
-    padding-inline: 1.25rem !important;
-    padding-top: max(1.25rem, calc(var(--native-safe-top) + 2rem)) !important;
-  }
-
-  @media (min-width: 640px) {
-    .app-page-gutter {
-      padding-inline: 2rem !important;
-    }
-
-    .app-page-spacing {
-      padding-inline: 2rem !important;
-    }
-  }
+  .app-page-gutter, .app-page-spacing { padding-inline: var(--page-gutter); }
+  .app-page-spacing, .app-page-top { padding-top: var(--page-top); }
 }
 
 /* Backdrop filters force expensive offscreen rendering on mobile GPUs. */

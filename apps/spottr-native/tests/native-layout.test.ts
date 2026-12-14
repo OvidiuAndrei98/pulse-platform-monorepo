@@ -8,6 +8,8 @@ import { promotionDates } from '@packages/app-core/promotions/promotionDates';
 import * as eventConstants from '@packages/app-core/events/constants';
 import * as dashboardEvents from '@packages/app-core/events/dashboardEvents';
 import * as documentFilters from '@packages/app-core/studio/documents';
+import * as studioPayments from '@packages/app-core/studio/payments';
+import * as editorSections from '@packages/app-core/events/editorSections';
 import * as studioFinance from '@packages/app-core/studio/finance';
 import * as studioFilters from '@packages/app-core/studio/filters';
 import * as studioEditor from '../src/studio/editorDraft';
@@ -63,7 +65,7 @@ function loadUI(relative: string, overrides: Record<string, any> = {}, platform 
     const output = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 } }).outputText;
     runInNewContext(output, { exports, __DEV__: false, require: (name: string) => {
       if (deps[name]) return deps[name];
-      if (name === '../profile/settingsStyles') return load(resolve(file, '..', name + '.ts'));
+      if (name === '../profile/settingsStyles' || name === './settingsStyles') return load(resolve(file, '..', name + '.ts'));
       if (name === './managementUi' || name === './FinancialUi') return load(resolve(file, '..', name + '.tsx'));
       return {};
     }, console });
@@ -85,6 +87,7 @@ function apply(node: any, style: any) {
   if (s.flexBasis !== undefined) s.flexBasis === 'auto' ? node.setFlexBasisAuto() : node.setFlexBasis(s.flexBasis);
   if (s.flex !== undefined) node.setFlex(s.flex);
   if (s.padding !== undefined) node.setPadding(Yoga.EDGE_ALL, s.padding);
+  if (s.paddingVertical !== undefined) node.setPadding(Yoga.EDGE_VERTICAL, s.paddingVertical);
   if (s.gap !== undefined) node.setGap(Yoga.GUTTER_ALL, s.gap);
 }
 
@@ -182,6 +185,8 @@ function studioUI(file: string, extra: Record<string, unknown> = {}) {
   return loadUI('studio/' + file + '.tsx', {
     'expo-linear-gradient': { LinearGradient: 'LinearGradient' },
     '@tanstack/react-query': { useQuery: () => ({}) },
+    '@packages/app-core/studio/payments': studioPayments,
+    '@packages/app-core/events/editorSections': editorSections,
     '@packages/app-core/studio/finance': studioFinance,
     '@packages/app-core/studio/filters': studioFilters,
     '@packages/app-core/studio/documents': documentFilters,
@@ -211,13 +216,19 @@ test('native Studio invoicing provider rows fit their text instead of filling th
   const tree = workspace(studioUI('FlowInvoicing').FlowInvoicing);
   const providers = elements(tree).filter(el => /^flow-billing-(oblio|smartbill)$/.test(el.props.testID));
   assert.equal(providers.length, 2);
+  const { ProfileSettingsRow } = loadUI('profile/ProfileSettingsRow.tsx', {
+    'react-native-reanimated': { useSharedValue: () => ({}), useAnimatedStyle: () => ({}), View: 'Animated' },
+  });
   for (const provider of providers) {
-    const body = elements(provider).find(el => flatten(el.props.style).minHeight === 102);
-    assert.ok(body);
+    assert.equal(provider.type, 'ProfileSettingsRow');
+    const button = elements(ProfileSettingsRow(provider.props)).find(el => el.props.testID === provider.props.testID);
+    assert.ok(button);
+    const row = button.props.style({ pressed: false });
+    const padding = 2 * flatten(row).paddingVertical;
     for (const viewport of [568, 844, 932]) {
-      const height = gridCardHeight(provider.props.style, flatten(body.props.style).minHeight, viewport);
-      assert.ok(height >= 96 && height <= 110, `Provider row became ${height}px on ${viewport}px screen`);
-      assert.equal(gridCardHeight(provider.props.style, 156, viewport), 156, 'A taller provider label must fit');
+      const height = gridCardHeight(row, 84, viewport);
+      assert.ok(height >= 96 && height <= 110, 'Provider row must stay compact on ' + viewport + 'pt screens');
+      assert.equal(gridCardHeight(row, 156, viewport), 156 + padding, 'A taller provider label must fit');
     }
   }
 });
@@ -348,7 +359,7 @@ test('mobile promotion CTR fills its row below the two counts', () => {
 
 test('promotion choices and Studio organizer account sections size to content on native', () => {
   const promo = loadUI('dashboard/Promotions.tsx').Promotions({ initialCreate: true, events: [], profile: { verificationStatus: 'approved' } });
-  const profile = elements(studioUI('FlowProfile').FlowProfile({ account: 'QA', exit() {} }));
+  const profile = elements(studioUI('FlowProfile').FlowProfile({ account: 'QA', tools: true, exit() {} }));
   const sections = profile.filter(el => el.type?.name === 'Rows').map(el => el.type(el.props));
   assert.equal(sections.length, 2);
   assert.deepEqual(sections.map(section => React.Children.count(section.props.children)), [3, 2]);

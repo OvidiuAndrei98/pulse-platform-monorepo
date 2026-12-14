@@ -1,4 +1,4 @@
-.page { min-height:100dvh; padding:max(56px,var(--top)) var(--edge) max(26px,var(--floor)); }
+.page { min-height:100dvh; padding:var(--page-top) var(--edge) max(26px,var(--floor)); }
 .page > aside { display:none; }
 .page > section { display:flex; flex-direction:column; gap:18px; min-width:0; }
 .page section > header, .page > :is(aside,section) > nav, .page > :is(aside,section) > nav > *, .back, .row, .page section > footer, .page section > footer button {
@@ -54,7 +54,7 @@
   .grid button { font-size:.75rem; }
 }
 @media (min-width:950px) {
-  .page { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:22px; padding-block:max(22px,var(--top)) var(--floor); }
+  .page { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:22px; padding-block:var(--page-top) var(--floor); }
   .page:has(> div > footer) { padding-bottom:calc(96px + var(--floor)); }
   .page > section { padding:24px; background:#101014; border:1px solid #ffffff14; border-radius:26px; }
   .page > aside { display:block; position:relative; }

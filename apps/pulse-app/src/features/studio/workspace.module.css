@@ -11,9 +11,8 @@
   --studio-panel: #19191d;
   --studio-pink: #ff0446;
   --studio-green: #63e6b4;
-  --edge: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --edge: var(--page-gutter);
   --floor: max(20px, env(safe-area-inset-bottom));
-  --top: max(0px, env(safe-area-inset-top));
   min-height: 100dvh;
   padding-bottom: 0;
   background-color: var(--studio-dark);
@@ -33,22 +32,20 @@
 .root :is(label, div):has(> svg) > input[type=search]:focus { outline: none; box-shadow: none; }
 .root input[type=search]:focus-visible { outline-offset: -2px; }
 .root svg { flex: none; }
-.workspace { max-width: 1334px; margin-inline: auto; padding-top: calc(12px + var(--top)); }
+.workspace { max-width: 1334px; margin-inline: auto; padding-top: var(--page-top); }
 .workspace > section { min-width: 0; flex: 1; }
 .return { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; margin: 0 var(--edge) 12px; }
 .root:has([data-studio-busy=true]) :is(.return, .rail, .footer *) { pointer-events:none; opacity: .5; }
 @media (max-width: 759px) {
-  .workspace { padding-top:max(56px,var(--top)); }
   .workspace > section { position:relative; }
   .workspace > section:has(main[data-testid] > header) .return {
-    position:absolute; top:2px; left:20px; margin:0; justify-content:center;
-    width:44px; height:44px; border-radius:50%; background:#1b1b20; border:1px solid #ffffff20;
+    position:absolute; top:0; left:var(--edge); margin:0; justify-content:center;
+    width:var(--ui-layout-header-height); height:var(--ui-layout-header-height); border-radius:50%; background:#1b1b20; border:1px solid #ffffff20;
   }
   .workspace > section:has(main[data-testid] > header) .return span { display:none; }
-  .workspace .return ~ main[data-testid] > header { padding-left:56px; min-height:48px; }
+  .workspace .return ~ main[data-testid] > header { padding-left:calc(var(--ui-layout-header-height) + var(--ui-layout-header-gap)); min-height:var(--ui-layout-header-height); }
 }
 @media (min-width: 760px) {
-  .workspace { padding: calc(24px + var(--top)) 4px 0; }
   .root[data-wide-studio][data-studio-section=promotions] .workspace:has([data-testid=studio-campaign-detail]) {
     max-width: none;
     padding-inline: 0;
@@ -113,12 +110,12 @@
 .options small { display: block; color: #aaaab3; font-weight: 500; }
 .options svg { color: #ff4976; }
 @media (min-width: 760px) {
-  .root { --edge: max(24px, env(safe-area-inset-left), env(safe-area-inset-right)); --floor: max(16px, env(safe-area-inset-bottom)); }
+  .root { --floor: max(16px, env(safe-area-inset-bottom)); }
   .root[data-root] { --rail: 190px; padding: 0 0 0 var(--rail); background: #09090b; }
   .footer { display: none; }
   .rail {
     display: flex; flex-direction: column; position: fixed; inset: 0 auto 0 0; width: var(--rail); z-index: 18;
-    padding: 26px 14px; gap: 6px; background: #111115; border-radius: 0 28px 28px 0; overflow-y: auto;
+    padding: var(--viewport-top) 14px max(var(--ui-layout-bottom), env(safe-area-inset-bottom, 0px)); gap: 6px; background: #111115; border-radius: 0 28px 28px 0; overflow-y: auto;
   }
   .rail strong, .rail a { display: flex; align-items: center; gap: 12px; }
   .railLogo { width: 134px; max-width: 100%; height: auto; }
@@ -136,7 +133,7 @@
   .root .live { min-height: 42px; min-width: 165px; justify-content: space-between; padding-inline: 17px; background: #18181d; border: 0; font-size: .875rem; gap: 10px; }
 }
 @media (min-width: 1300px) {
-  .root[data-root] { --rail: 232px; --edge: 36px; }
+  .root[data-root] { --rail: 232px; }
 }
 @media (hover: hover) {
   .root :is(a, button):where(:not(.identity)):hover { filter: brightness(1.13); }
@@ -156,11 +153,10 @@
 
 .root[data-wide-studio] {
   --rail: clamp(178px, 16vw, 236px);
-  --edge: clamp(22px, 2.5vw, 44px);
 }
 .root[data-wide-studio] .rail {
   border-radius: 0;
-  padding: 22px 12px 20px;
+  padding-inline: 12px;
   gap: 5px;
   background: #101015;
 }

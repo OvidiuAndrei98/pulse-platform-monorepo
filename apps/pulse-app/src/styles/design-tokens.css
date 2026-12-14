@@ -32,6 +32,15 @@
   --ui-space-lg: 16px;
   --ui-space-xl: 24px;
   --ui-space-xxl: 32px;
+  --ui-layout-gutter: 20px;
+  --ui-layout-tablet-gutter: 24px;
+  --ui-layout-desktop-gutter: 32px;
+  --ui-layout-top: 24px;
+  --ui-layout-safe-gap: 8px;
+  --ui-layout-bottom: 24px;
+  --ui-layout-header-height: 44px;
+  --ui-layout-header-gap: 12px;
+  --ui-layout-section-gap: 16px;
   --ui-control-compact: 40px;
   --ui-control-regular: 44px;
   --ui-control-large: 52px;

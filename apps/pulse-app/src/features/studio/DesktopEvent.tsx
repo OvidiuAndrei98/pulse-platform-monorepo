@@ -26,6 +26,7 @@ import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { eventLabel, useStudio } from "./StudioWorkspace";
+import { StudioEventImage } from "./StudioEventImage";
 import { useOperations, type Operations } from "./useOperations";
 import { deskLink, editLink, editionOrigin, entryLink, numberText, reportLink } from "./edition";
 import { DesktopTickets } from "./DesktopTickets";
@@ -247,7 +248,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
       </nav>
       {active === "summary" && (
         <div className={s.grid}>
-          <div className={s.poster}>{event.bannerUrl && <img alt="" src={event.bannerUrl} />}</div>
+          <div className={s.poster}><StudioEventImage src={event.bannerUrl} /></div>
           <section className={s.panel}>
             {state.internal ? (
               <>
@@ -345,10 +346,10 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
         />
       )}
       {active === "guests" && (
-        <>
+        <div className={s.guestLists} key={id}>
           <StudioGuests {...part} invitations embedded />
           <StudioGuests {...part} invitations={false} embedded />
-        </>
+        </div>
       )}
       {active === "lineup" && (
         <>

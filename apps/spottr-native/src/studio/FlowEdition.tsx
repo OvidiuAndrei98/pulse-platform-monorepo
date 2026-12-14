@@ -114,10 +114,9 @@ function EditionContent(props: EditionProps) {
   if (state.live && setup && onLive) rows.push({ icon: LayoutGrid, label: "edition.dashboard", run: onLive });
   rows.push({ icon: Settings2, label: "manageEvent", run: () => open("event") });
   const note = state.canPrepare ? "edition.download" : state.archive && state.internal ? "edition.closed" : undefined;
-  const side = wide && desktop ? 36 : pad;
   return <ScrollView {...studioScrollProps} testID={state.archive ? "flow-edition-archive" : "flow-edition"}
     bounces={false} showsVerticalScrollIndicator={false}
-    contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingHorizontal: side, paddingBottom: Math.max(40, inset + 6) }}>
+    contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingHorizontal: pad, paddingBottom: Math.max(40, inset + 6) }}>
     <View style={[s.body, wide && s.wide, desktop && { gap: 22 }]}>
       <View style={wide && s.column}>
         <EventSummary event={event} data={data} onTickets={state.canInspectTickets ? onTickets : undefined}
@@ -126,9 +125,9 @@ function EditionContent(props: EditionProps) {
       <View style={wide ? s.column : s.controls}>
         <View style={profilePanel}>
           {rows.map(({ icon, label, info, run }, index) =>
-            <ProfileSettingsRow key={label} testID={"flow-edition-" + label} separator={index > 0}
+            <ProfileSettingsRow key={label} testID={"flow-edition-" + label} separator={index > 0} compact={narrow}
               icon={icon} tileColor={c.pink} title={t(label)} value={info} onPress={run}
-              trailing={run ? undefined : false} />)}
+              trailing={run ? undefined : <View style={s.chevronSpace} />} />)}
         </View>
         {note && <Text style={[s.note, { marginTop: 16 }]}>{t(note)}</Text>}
         {retry && <MotionPressable accessibilityRole="button" onPress={retry} testID="flow-edition-retry" style={s.retry}>
@@ -200,6 +199,7 @@ const s = StyleSheet.create({
   wide: { flexDirection: "row", alignItems: "flex-start", gap: 16 },
   column: { flex: 1, minWidth: 0 },
   controls: { flexGrow: 1 },
+  chevronSpace: { width: 16 },
   toolbar: { flexDirection: "row", alignItems: "center", flex: 1, minHeight: 44, borderRadius: 24,
     backgroundColor: "#25252B", borderColor: c.line, borderWidth: 1 },
   shortcut: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 42, minWidth: 44, flexGrow: 1,

@@ -2,7 +2,7 @@ import { ActionIcon } from '../ui/ActionIcon';
 import { FormInput as TextInput } from '../ui/FormInput';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePageInsets } from '../ui/usePageInsets';
 import { useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ArrowLeft, UserMinus, UserRoundPlus, UsersRound, Search } from 'lucide-react-native';
@@ -21,12 +21,12 @@ type Navigation = CompositeNavigationProp<NativeStackNavigationProp<FriendsParam
 export {FriendsHome as FriendsScreen} from '../social/FriendsHome';
 export function FriendsManageScreen() {
   const navbarScroll = useNavbarScroll();
-  const { copy } = usePreferences('copy'), { user, ready } = useAuth('account'), safe = useSafeAreaInsets(), social = useSocial();
+  const { copy } = usePreferences('copy'), { user, ready } = useAuth('account'), page = usePageInsets(), social = useSocial();
   const navigation = useNavigation<Navigation>(), [query, setQuery] = useState('');
   useEffect(() => setQuery(''), [user?.id]);
   const friends = social.friends.data ?? [], matches = friends.filter(friend => friend.username.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const back = () => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('FriendsHome');
-  return <ScrollView {...navbarScroll} testID="friends-page" style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: Math.max(32, safe.top), paddingBottom: 128 }}>
+  return <ScrollView {...navbarScroll} testID="friends-page" style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingHorizontal: page.gutter, paddingTop: page.top, paddingBottom: 128 }}>
     <View style={{flexDirection:'row',alignItems:'center',gap:12,marginBottom:24}}><UIActionButton testID="friends-back" accessibilityLabel={copy('common.back')} tone="secondary" icon={<ArrowLeft size={20}/>} onPress={back} style={{width:44,paddingHorizontal:0}}/><View style={{flex:1,gap:4}}><Text accessibilityRole="header" style={s.title}>{copy('friends.title')}</Text><Text style={s.muted}>{copy('friends.count',{count:friends.length})}</Text></View></View>
     {!ready ? <Loading /> : !user ? <UIActionButton accessibilityRole="button" onPress={() => navigation.navigate('Auth', { returnTab: 'Friends' })} style={s.signin}><Text style={{ color: 'white' }}>{copy('social.signIn')}</Text></UIActionButton> : user.role === 'organizer' ? <View style={s.empty}><Text style={s.title}>{copy('friends.organizerProfile')}</Text><Text style={s.muted}>{copy('friends.organizerHint')}</Text></View> : <>
 

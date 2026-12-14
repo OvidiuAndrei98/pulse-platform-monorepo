@@ -414,7 +414,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     (panel === undefined && (step === 0 || step === 2 && external)));
   return <StudioBackBoundary {...boundary} enabled={active}>
     <View testID="flow-editor" style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg, gap: editing ? desktop ? 26 : 22 : pad, paddingHorizontal: pad,
-      paddingTop: wide ? pad : top + 4, paddingBottom: bottomPad }}>
+      paddingTop: top, paddingBottom: bottomPad }}>
       {sidebar}
       <View style={[{ flex: 1, minWidth: 0 }, framed && [e.box, { paddingHorizontal: editing ? 25 : pad - 1, paddingTop: 23, paddingBottom: panelPad,
         borderRadius: editing ? 25 : 29, backgroundColor: editing ? "#101014" : "#111115" }]]}>

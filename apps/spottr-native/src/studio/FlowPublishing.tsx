@@ -17,7 +17,7 @@ import { AppModal } from "../ui/AppModal";
 import { Feedback, Loading, EventImage, useOpenLink } from "../ui/common";
 import type { ManagementPart, Cancellation } from "./FlowManage";
 import { FlowBack, useFlowText, PosterTitle } from "./FlowControls";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioTitleRow, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Update = components["schemas"]["OrganizerEventUpdateResponse"];
 function Control({
@@ -50,7 +50,7 @@ function Control({
 }
 function Header({ title, event, back }: { title: string; event: string; back: () => void }) {
   return (
-    <View style={s.row}>
+    <View style={studioTitleRow}>
       <FlowBack onPress={back} />
       <View style={{ flex: 1, gap: 5 }}>
         <Text style={s.heading}>{title}</Text>

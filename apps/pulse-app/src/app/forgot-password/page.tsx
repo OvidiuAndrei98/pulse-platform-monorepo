@@ -29,7 +29,7 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <main className="min-h-dvh bg-black px-5 pb-10 pt-[max(1.5rem,calc(var(--native-safe-top)+1rem))] text-white sm:px-7">
+    <main className="min-h-dvh bg-black app-page-spacing pb-10 text-white">
       <div className="mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-md flex-col">
         <BackLink href="/login" className="inline-flex h-12 w-fit items-center gap-2 rounded-full bg-white/5 px-4 text-sm font-medium text-white transition hover:bg-white/10">
           <ArrowLeft className="h-4 w-4" /> {t("auth.backToLogin")}

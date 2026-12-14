@@ -1,7 +1,7 @@
 import React,{memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ActivityIndicator,FlatList,Platform,Pressable,ScrollView,View,useWindowDimensions,type FlatListInstance,type ScrollViewProps} from 'react-native';
 import {useNavigation,useIsFocused} from '@react-navigation/native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import { usePageInsets } from '../ui/usePageInsets';
 import {ArrowUp,BellOff,CalendarDays,Check,Images,Plus,UsersRound} from 'lucide-react-native';
 import {GROUP_MEMBER_LIMIT,findMatchingFriendGroup,groupMembershipCounts,type FriendGroup,type GroupMessage,type GroupsStore} from '@packages/app-core/social/groups';
 import {useGroups} from './useGroups';
@@ -34,7 +34,7 @@ import {openAccountPage} from '../navigation/accountNavigation';
 
 export const GroupRow=ConversationRow;
 export function GroupsScreen({eventId,newGroup=false}:{eventId?:string;newGroup?:boolean}){
- const model=useGroups(),{copy}=usePreferences(),safe=useSafeAreaInsets(),navigation=useNavigation<any>();
+ const model=useGroups(),{copy}=usePreferences(),page = usePageInsets(),navigation=useNavigation<any>();
  const [creating,setCreating]=useState(newGroup),[name,setName]=useState(''),[ids,setIds]=useState<string[]>([]),[sentGroups,setSentGroups]=useState<string[]>([]);
  const sentKeys=useRef(new Set<string>()),pendingShare=useRef(false),createdGroup=useRef<{draft:string;id:string}|undefined>(undefined);
  const lastShare=useRef<string|undefined>(undefined);
@@ -65,9 +65,9 @@ export function GroupsScreen({eventId,newGroup=false}:{eventId?:string;newGroup?
  };
  const title=eventId?'groups.sendTo':'groups.title';
  const waitingForList=!model.hasLoadedList&&model.groups.length===0;
- return <View testID="groups-screen" style={[s.root,{paddingTop:safe.top}]}>
-  <View style={s.header}><GroupBack onPress={()=>creating?setCreating(false):navigation.canGoBack()?navigation.goBack():navigation.navigate('Tabs',{screen:'Friends'})}/><Text accessibilityRole="header" style={[s.title,{flex:1}]}>{copy(creating?'groups.create':title)}</Text>{!creating&&model.user&&<ActionButton accessibilityLabel={copy('groups.create')} testID="groups-new" icon={<Plus size={20}/>} style={{width:44,paddingHorizontal:0}} tone="secondary" onPress={beginCreate}/>}</View>
-  <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page,{paddingBottom:safe.bottom+32}]}>
+ return <View testID="groups-screen" style={[s.root,{paddingTop:page.top}]}>
+  <View style={[s.header,{paddingHorizontal:page.gutter}]}><GroupBack onPress={()=>creating?setCreating(false):navigation.canGoBack()?navigation.goBack():navigation.navigate('Tabs',{screen:'Friends'})}/><Text accessibilityRole="header" style={[s.title,{flex:1}]}>{copy(creating?'groups.create':title)}</Text>{!creating&&model.user&&<ActionButton accessibilityLabel={copy('groups.create')} testID="groups-new" icon={<Plus size={20}/>} style={{width:44,paddingHorizontal:0}} tone="secondary" onPress={beginCreate}/>}</View>
+  <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.page,{paddingHorizontal:page.gutter,paddingBottom:page.bottom+32}]}>
    {!model.ready?<Loading/>:!model.user?<><Text style={s.muted}>{copy('groups.sessionEnded')}</Text><ActionButton title={copy('social.signIn')} onPress={()=>navigation.navigate('Auth',{returnTab:'Friends'})}/></>:waitingForList?model.listError?<Feedback title={copy(model.listError)} retry={()=>void model.store.load()}/>:<Loading/>:creating?<>
     <FormInput testID="group-name" accessibilityLabel={copy('groups.name')} placeholder={copy('groups.groupNameOptional')} value={name} onChangeText={setName} maxLength={80}/><Text style={s.heading}>{copy('groups.friends')}</Text>
     {model.friendsLoading?<Loading/>:<View>{model.friends.map(friend=><OutingPressable key={friend.id} testID={'group-friend-'+friend.id} accessibilityRole="checkbox" aria-checked={ids.includes(friend.id)} accessibilityState={{checked:ids.includes(friend.id)}} disabled={model.busy||!ids.includes(friend.id)&&ids.length>=GROUP_MEMBER_LIMIT-1} onPress={()=>setIds(old=>old.includes(friend.id)?old.filter(id=>id!==friend.id):old.length<GROUP_MEMBER_LIMIT-1?[...old,friend.id]:old)} style={[s.row,{minHeight:60}]}><MemberAvatar name={friend.username} uri={friend.avatarUrl} userId={friend.id}/><Text style={[s.body,{flex:1}]}>{friend.username}</Text><View style={[s.selectionMark,ids.includes(friend.id)&&s.selectionMarkOn]}>{ids.includes(friend.id)&&<Check size={14} color={colors.onAction}/>}</View></OutingPressable>)}</View>}
@@ -95,7 +95,7 @@ const Message=memo(function Message({message,mine,showAuthor,onEvent,onOuting,on
  </View>;
 });
 export function FriendGroupScreen({id}:{id:string}){
- const model=useGroups(id),{copy,language}=usePreferences(),navigation=useNavigation<any>(),safe=useSafeAreaInsets(),focused=useIsFocused();
+ const model=useGroups(id),{copy,language}=usePreferences(),navigation=useNavigation<any>(),page = usePageInsets(),focused=useIsFocused();
  const group=model.groups.find(g=>g.id===id),messages=model.messages[id]??[],list=useRef<FlatListInstance>(null),nearBottom=useRef(true),read=useRef(0),[newMessages,setNewMessages]=useState(false);
  const messageError=model.messageErrors[id];
  const [ticketPlanId,setTicketPlanId]=useState<string>(),recipientDraft=useRef<RecipientTaskDraft|null>(null),ticketPlan=group?.outings.find(plan=>plan.id===ticketPlanId);
@@ -114,7 +114,7 @@ export function FriendGroupScreen({id}:{id:string}){
  const {width,height}=useWindowDimensions();
  const maxComposerHeight=Math.max(132,Math.min(220,Math.round(height*.27)));
  useEffect(()=>{setComposerHeight(value=>Math.min(value,maxComposerHeight))},[maxComposerHeight]);
- const composerInset=Math.max(12,safe.bottom);
+ const composerInset=Math.max(12,page.bottom);
  const viewportInset=useRef(Platform.OS==='web'?0:54+composerInset),followLatest=useRef(false),previousLatest=useRef(0);
  const scope=id+':'+model.user?.id+':'+group?.joinedAt+':'+group?.visibleAfterSeq,currentScope=useRef(scope);currentScope.current=scope;
  const [sendingScope,setSendingScope]=useState<string|null>(null),sendingRef=useRef<string|null>(null);
@@ -155,15 +155,15 @@ export function FriendGroupScreen({id}:{id:string}){
  const openOuting=(planId:string,historyMessageId?:string)=>{if(!activeNavigation.current)return;navigation.navigate('GroupOuting',{groupId:id,planId,historyMessageId})};
  const openTickets=(plan:OutingPlan)=>{const own=plan.members.find(member=>member.userId===model.user?.id);if(plan.myPendingPayment||plan.myCheckoutReservation||['valid','used','offered','processing'].includes(own?.ticketState??''))openOuting(plan.id);else setTicketPlanId(plan.id)};
  const back=()=>navigation.canGoBack()?navigation.goBack():navigation.navigate('Tabs',{screen:'Friends'});
- if(!model.ready||!group&&model.loading)return <View style={[s.root,{paddingTop:safe.top}]}><Loading/></View>;
- if(!group||model.revoked.includes(id))return <View style={[s.root,{paddingTop:safe.top}]}><View style={s.header}><GroupBack onPress={back}/><Text style={s.title}>{copy('groups.title')}</Text></View><Feedback title={copy(model.error??'groups.accessLost')} retry={()=>void model.store.load(id)}/></View>;
- return <GroupChatKeyboardProvider bottomInset={composerInset}><View testID="friend-group" style={[s.root,{paddingTop:safe.top}]}>
-  <View style={s.header}><GroupBack onPress={back}/><OutingPressable accessibilityLabel={copy('groups.info')} style={[s.row,{flex:1,minWidth:0,gap:8}]} onPress={()=>navigation.navigate('GroupInfo',{groupId:id})}><GroupAvatar group={group} size={40}/><View style={{flex:1,minWidth:0,gap:2}}><Text accessibilityRole="header" numberOfLines={1} style={s.heading}>{conversationTitle(group,model.user?.id)}</Text><Text numberOfLines={1} style={s.caption}>{copy('groups.members',{count:groupMembershipCounts(group).accepted})}{groupMembershipCounts(group).pending>0?' · '+copy('groups.invitedCount',{count:groupMembershipCounts(group).pending}):''}</Text></View></OutingPressable><GroupMenu testID="group-menu" label={copy('groups.settings')} disabled={group.status!=='accepted'} items={[
+ if(!model.ready||!group&&model.loading)return <View style={[s.root,{paddingTop:page.top}]}><Loading/></View>;
+ if(!group||model.revoked.includes(id))return <View style={[s.root,{paddingTop:page.top}]}><View style={[s.header,{paddingHorizontal:page.gutter}]}><GroupBack onPress={back}/><Text style={s.title}>{copy('groups.title')}</Text></View><Feedback title={copy(model.error??'groups.accessLost')} retry={()=>void model.store.load(id)}/></View>;
+ return <GroupChatKeyboardProvider bottomInset={composerInset}><View testID="friend-group" style={[s.root,{paddingTop:page.top}]}>
+  <View style={[s.header,{paddingHorizontal:page.gutter}]}><GroupBack onPress={back}/><OutingPressable accessibilityLabel={copy('groups.info')} style={[s.row,{flex:1,minWidth:0,gap:8}]} onPress={()=>navigation.navigate('GroupInfo',{groupId:id})}><GroupAvatar group={group} size={40}/><View style={{flex:1,minWidth:0,gap:2}}><Text accessibilityRole="header" numberOfLines={1} style={s.heading}>{conversationTitle(group,model.user?.id)}</Text><Text numberOfLines={1} style={s.caption}>{copy('groups.members',{count:groupMembershipCounts(group).accepted})}{groupMembershipCounts(group).pending>0?' · '+copy('groups.invitedCount',{count:groupMembershipCounts(group).pending}):''}</Text></View></OutingPressable><GroupMenu testID="group-menu" label={copy('groups.settings')} disabled={group.status!=='accepted'} items={[
    {id:'members',label:copy('groups.info'),icon:UsersRound,nativeImage:Platform.OS==='ios'?'person.2':undefined,onPress:()=>navigation.navigate('GroupInfo',{groupId:id}),testID:'group-menu-members'},
    {id:'outings',label:copy('groups.outings'),icon:CalendarDays,nativeImage:Platform.OS==='ios'?'calendar':undefined,onPress:()=>navigation.navigate('GroupOutings',{groupId:id}),testID:'group-menu-outings'},
    {id:'mute',label:copy(group.muted?'groups.unmute':'groups.mute'),icon:BellOff,nativeImage:Platform.OS==='ios'?'bell.slash':undefined,disabled:model.busy,onPress:()=>void model.store.action(id,{action:'mute',muted:!group.muted})}
   ]}/></View>
-  {group.status==='pending'?<ScrollView contentContainerStyle={s.page}><View style={[s.invitePanel,{alignItems:'flex-start'}]}><GroupAvatar group={group} size={64}/><Text style={s.title}>{copy('groups.invited')}</Text><Text style={s.body}>{group.members.map(member=>member.username).join(' · ')}</Text><Text style={s.muted}>{copy('groups.privacy')}</Text>
+  {group.status==='pending'?<ScrollView contentContainerStyle={[s.page,{paddingHorizontal:page.gutter}]}><View style={[s.invitePanel,{alignItems:'flex-start'}]}><GroupAvatar group={group} size={64}/><Text style={s.title}>{copy('groups.invited')}</Text><Text style={s.body}>{group.members.map(member=>member.username).join(' · ')}</Text><Text style={s.muted}>{copy('groups.privacy')}</Text>
     <View style={s.inviteActions}><ActionButton style={s.inviteButton} title={copy('groups.accept')} testID="group-accept" disabled={model.busy} onPress={()=>void model.store.action(id,{action:'accept'})}/><ActionButton style={s.inviteButton} title={copy('groups.decline')} tone="secondary" disabled={model.busy} onPress={()=>void model.store.action(id,{action:'decline'}).then(ok=>{if(ok)back()})}/></View></View></ScrollView>:<>
    {relevant&&<View style={[s.summary,{width:Math.min(720,width-40),alignSelf:'center'}]}><OutingSummary plan={relevant} compact otherCount={Math.max(0,(pinned?.eligibleCount??1)-1)} testID="group-summary" onPress={()=>openOuting(relevant.id)}/></View>}
    {model.readError&&!messageError&&(!model.messages[id]||model.readError!=='groups.groupLoadFailed')&&<View style={{paddingHorizontal:20}}><Feedback compact title={copy(model.readError)} retry={()=>void model.store.load(id)}/></View>}

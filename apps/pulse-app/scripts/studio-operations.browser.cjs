@@ -3,16 +3,23 @@ const assert = require("node:assert/strict");
 const { withBrowser } = require("../../spottr-native/tests/browser-harness.cjs");
 const account = require("./studio-account-fixture.cjs");
 
-function seed(account) {
+function seed(account, switchEvents, settings) {
   if (!["http://127.0.0.1:8083","http://127.0.0.1:8085"].includes(location.origin)) return;
   const station = new URLSearchParams(location.search).get("qaStation") || sessionStorage.qaStation || "";
   sessionStorage.qaStation = station;
   sessionStorage.qaRole = station ? "user" : "organizer";
-  account();
+  account(new URLSearchParams(location.search).get("qaLang")==="ro"?"ro":"en");
   const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12,"0");
   const event = {id:id(2), title:"After Dark", startTime:"2025-11-08T19:00:00Z", endTime:"2099-12-19T02:00:00Z",
     locationName:"Hala Laminor", status:"published", canManage:!station, organizerId:id(1),
     ticketTypes:[{id:id(3),name:"General Access",capacity:400,price:100}]};
+  const second = {...event,id:id(5),title:"Roof Top",locationName:"City Hall",startTime:"2099-12-17T19:00:00Z"};
+  const events = switchEvents ? [event,second] : [event];
+  const empty = {...second,id:id(7),title:"City Beats",locationName:"City Garden",configured:false};
+  if (switchEvents) {
+    event.bannerUrl = "/party-event.webp?custom";
+    empty.bannerUrl = "data:image/webp;base64,AAAA";
+  }
   const seconds = count => new Date(Date.now() - count*1000).toISOString();
   const scans = Array.from({length:6},(_,i)=>({ticketId:id(10+i), ticketType:i%2?"VIP Access":"General Access",
     scannedBy:{name:i%3?"Main gate":"Second shift",kind:"access",scannerAccessId:id(i%3+70)},
@@ -24,6 +31,12 @@ function seed(account) {
     createdAt:seconds(i*120),storedAt:seconds(i*120),returnedAt:null,pickupId:null,pickupItems:null,pickupApproved:false,
   }));
   const qa = window.__desk={station,requests:[],commands:[],fault:0,camera:0};
+  const zones=[{id:id(4),name:"Main cloakroom",prefix:"A",kind:"any",enabled:true,revision:1,capacity:22,occupied:14}];
+  const staff=[];
+  if(settings) {
+    zones.push({id:id(8),name:"Backpacks",prefix:"B",kind:"bag",enabled:false,revision:4,capacity:60,occupied:0});
+    staff.push({id:id(9),name:"Studio QA",role:"operator"});
+  }
   if(navigator.mediaDevices) navigator.mediaDevices.getUserMedia=async()=>{qa.camera++; throw new DOMException("Test camera denied","NotAllowedError");};
   const previous = window.fetch.bind(window);
   window.fetch = async (input,init) => {
@@ -31,11 +44,12 @@ function seed(account) {
     const path=url.pathname.split("/api/v1")[1];
     if(!path) return previous(input,init);
     qa.requests.push(path);
-    if(path==="/dashboard/events")return Response.json(station?[]:[event]);
+    if(path==="/dashboard/events")return Response.json(station?[]:events);
     if(path==="/dashboard/ticket-validation/events") return Response.json(station==="desk"?[]:[event]);
-    if(path==="/dashboard/events/"+event.id) return Response.json(event);
-    if(path.endsWith("/operations")) return Response.json({eventId:event.id,asOf:seconds(0),
-      totalTicketsSold:324,totalRevenueBani:3040000,scans:{totalTickets:324,totalScanned:184,minutes:[1,2,4,2,3,1,2,5,3,2,1,4,6,3,3],staff:2,duplicates:2,refusals:1,recordedSince:event.startTime},
+    const active = path.includes(second.id) ? second : event;
+    if(path==="/dashboard/events/"+active.id) return Response.json(active);
+    if(path.endsWith("/operations")) return Response.json({eventId:active.id,asOf:seconds(0),
+      totalTicketsSold:324,totalRevenueBani:3040000,scans:{totalTickets:324,totalScanned:active===second?123:184,minutes:[1,2,4,2,3,1,2,5,3,2,1,4,6,3,3],staff:2,duplicates:2,refusals:1,recordedSince:active.startTime},
       cloakroom:{zones:1,staff:0,capacity:22,occupied:14,reserved:0,storedItems:18},social:{attributedTickets:2,attributedRevenueBani:20000,shares:4,groups:3,confirmations:2}});
     if(path.endsWith("/tickets/validate-code")) return Response.json({status:"invalid"});
     if(path.endsWith("/scans"))return Response.json({totalScans:6,scans});
@@ -43,14 +57,34 @@ function seed(account) {
     if(path==="/wardrobe/events"){
       await new Promise(resolve=>setTimeout(resolve,570));
       if(qa.fault) return Response.json({error:qa.fault===403?"WARDROBE_FORBIDDEN":"FAILED"},{status:qa.fault});
-      return Response.json(station==="gate"?[]:[{...event,location:event.locationName,configured:true}]);
+      const desks=events.map(row=>({...row,location:row.locationName,configured:true}));
+      if(switchEvents) desks.push({...empty,location:empty.locationName});
+      return Response.json(station==="gate"?[]:desks);
+    }
+    if(path==="/wardrobe/events/"+empty.id) return Response.json({eventId:empty.id,title:empty.title,canManage:true,canRecover:true,accepting:true,eventEnded:false,
+      unclaimedCount:0,unclaimedItems:0,storedItems:0,zones:[],staff:[],deposits:[],nextCursor:"",audit:[]});
+    if(path==="/wardrobe/events/"+second.id) return Response.json({eventId:second.id,title:second.title,canManage:true,canRecover:true,accepting:true,eventEnded:false,
+      unclaimedCount:0,unclaimedItems:0,storedItems:0,zones:[{id:id(6),name:"South cloakroom",prefix:"B",kind:"any",enabled:true,revision:1,capacity:18,occupied:0}],
+      staff:[],deposits:[],nextCursor:"",audit:[]});
+    if(settings && qa.pauseAfterWrite && qa.commands.length && path==="/wardrobe/events/"+event.id) {
+      await new Promise(resolve=>{qa.resumeRead=()=>{qa.pauseAfterWrite=false;resolve();};});
     }
     if(path==="/wardrobe/events/"+event.id) return Response.json({eventId:event.id,title:event.title,canManage:!station,canRecover:true,accepting:true,eventEnded:false,
-      unclaimedCount:0,unclaimedItems:0,storedItems:18,zones:[{id:id(4),name:"Main cloakroom",prefix:"A",kind:"any",enabled:true,revision:1,capacity:22,occupied:14}],
-      staff:[],deposits:stock,nextCursor:"",audit:[]});
+      unclaimedCount:0,unclaimedItems:0,storedItems:18,zones,staff,deposits:stock,nextCursor:"",audit:[]});
     if(path.endsWith("/commands")){
       const body=JSON.parse(init?.body??await input.clone().text());
       qa.commands.push(body.action);
+      if(settings && path==="/wardrobe/events/"+event.id+"/commands") {
+        if(body.action==="zone") {
+          const current=zones.find(z=>z.id===body.zoneId);
+          if(current && current.revision===body.revision) Object.assign(current,body,{revision:current.revision+1});
+          else if(!body.zoneId) zones.push({...body,id:id(50+zones.length),occupied:0,revision:1});
+          else return Response.json({error:"STALE"},{status:409});
+        } else if(body.action==="staff") staff.push({id:id(80),name:"New member",role:body.role});
+        else if(body.action==="remove-staff") staff.splice(staff.findIndex(m=>m.id===body.userId),1);
+        else return Response.json({error:"Unexpected action"},{status:400});
+        return Response.json({});
+      }
       if(body.action==="lookup") return Response.json({deposits:[]});
       if(body.action==="reserve") return Response.json({deposit:{...stock[0],id:id(999),number:"A015",status:"reserved",reservedUntil:seconds(-120)}});
       return Response.json({error:"Unexpected action"},{status:400});
@@ -63,7 +97,7 @@ function seed(account) {
 withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
   await call("Network.enable");
   await call("Network.setBlockedURLs",{urls:["https://*","http://127.0.0.1:8080/*","http://localhost:8080/*"]});
-  await call("Page.addScriptToEvaluateOnNewDocument",{source:"("+seed.toString()+")("+account.toString()+")"});
+  await call("Page.addScriptToEvaluateOnNewDocument",{source:"("+seed.toString()+")("+account.toString()+","+Boolean(process.env.STUDIO_SWITCH)+","+Boolean(process.env.STUDIO_ZONES)+")"});
   const el=id=>"Array.from(document.querySelectorAll('[data-testid="+id+"]')).find(el=>el.offsetWidth>0)";
   const rail=async id=>{await until(el(id));const ready=el(id)+".getAttribute('aria-disabled')!=='true'";await until(ready);await evaluate(el(id)+".click()");};
   const title=label=>"Array.from(document.querySelectorAll('button,a,[role=button]')).find(el=>el.offsetWidth>0 && el.innerText?.trim()==="+JSON.stringify(label)+")";
@@ -119,6 +153,210 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
     }
     await visit(base);
     await until(el(nav("scans")),105000);
+    if(process.env.STUDIO_ZONES){
+      const desk=el(rn?"flow-desk-receive":"studio-drop");
+      const back=async(browser=false)=>{
+        if(browser) await evaluate("history.back()"); else await click("wardrobe-back-operations");
+        await until(desk);
+        await delay(450);
+        assert.ok(await evaluate("document.body.innerText.includes('After Dark') && !"+el("zone-settings")+" && __desk.camera===0"));
+      };
+      const labeled=label=>"document.querySelector('[aria-label=\""+label+"\"]')";
+      const activate=async selector=>{await until(selector);await evaluate(selector+".click()");};
+      const save=async(checkLock=false)=>{
+        await delay(200);
+        if(checkLock) await evaluate("__desk.pauseAfterWrite=true");
+        await click("settings-save");
+        if(checkLock){
+          await until("typeof __desk.resumeRead==='function'");
+          await delay(250);
+          assert.ok(await evaluate(el("settings-save")+".matches(':disabled,[aria-disabled=true]')"));
+          await evaluate("__desk.resumeRead()");
+        }
+        await until("!"+el("settings-save"));
+        await delay(350);
+      };
+      await rail(nav("wardrobe"));
+      await until(el("studio-rack"),45000);
+      await press("Zone settings");
+      await until(el("wardrobe-back-operations"));
+      await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
+      for (const [w,h] of [[1320,766],[820,1000],[390,844],[320,640]]) {
+        await size(w,h);
+        await until(el("settings-zone"));
+        await capture("zones-"+client+"-"+w);
+        assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1 && document.body.innerText.includes('B001')"));
+      }
+      await size(1320,766);
+      await back();
+      assert.ok(await evaluate("__desk.camera===0 && __desk.commands.length===0"));
+      console.log(client,"settings back to desk");
+      if(!rn){
+        await press("Zone settings");
+        await until(el("zone-settings"));
+        await delay(300);
+        await back(true);
+      }
+      await press("Zone settings");
+      await until(el("settings-zone"));
+      const toggle=labeled("New deposits · Main cloakroom");
+      await activate(toggle);
+      await until(toggle+"?.getAttribute('aria-checked')==='false'");
+      await activate(toggle);
+      await until(toggle+"?.getAttribute('aria-checked')==='true'");
+      await activate(labeled("Rename · Main cloakroom"));
+      await until(el("settings-name"));
+      await delay(450);
+      await input("settings-name","Front desk");
+      await save(true);
+      await until("document.body.innerText.includes('Front desk')");
+      console.log(client,"toggle and rename");
+      await click("settings-add");
+      await until(el("settings-name"));
+      await delay(450);
+      await input("settings-name","VIP");
+      await input("settings-capacity","2001");
+      await delay(150);
+      assert.ok(await evaluate(el("settings-save")+".matches(':disabled,[aria-disabled=true]')"));
+      await input("settings-capacity","120");
+      await capture("zones-create-"+client);
+      await save();
+      await until("document.body.innerText.includes('C120')");
+      await click("settings-team");
+      await activate(labeled("Revoke access · Studio QA"));
+      await until(el("settings-save"));
+      await delay(350);
+      await save();
+      await click("settings-add");
+      await until(el("settings-email"));
+      await delay(450);
+      await input("settings-email","desk@example.invalid");
+      await save();
+      await until("document.body.innerText.includes('New member')");
+      await back();
+      assert.deepEqual(await evaluate("__desk.commands"),["zone","zone","zone","zone","remove-staff","staff"]);
+      console.log(client,"add, validation and team");
+      await size(390,844);
+      await visit(base.split("?")[0]+"/desk?eventId=00000000-0000-4000-8000-000000000002&qaRole=organizer");
+      await until(desk,45000);
+      await activate(labeled(rn?"Zone details":"Cloakroom settings"));
+      await until(el("settings-zone"));
+      await delay(400);
+      await click("settings-add");
+      await until(el("settings-name"));
+      await delay(450);
+      await capture("zones-create-phone-"+client);
+      await input("settings-name","Coats");
+      await input("settings-capacity","80");
+      await save();
+      await until("document.body.innerText.includes('C080')");
+      await back();
+      assert.deepEqual(await evaluate("__desk.commands"),["zone"]);
+      console.log("PASS",client,"phone settings");
+      if(!rn){
+        const eventId="00000000-0000-4000-8000-000000000002";
+        const link=base.split("?")[0]+"/desk?eventId="+eventId+"&qaRole=organizer&from=operations&action=setup&qaLang=ro";
+        await visit(link);
+        await until(el("settings-zone"),30000);
+        await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
+        await until("document.body.innerText.includes('Setări zone')");
+        for(const [w,h] of [[390,844],[1320,766]]){
+          await size(w,h);
+          await capture("zones-ro-"+w);
+        }
+        await click("wardrobe-back-operations");
+        await until("location.pathname==='/studio/manage' && location.search.includes('view=operations')");
+        assert.ok(await evaluate("location.search.includes("+JSON.stringify(eventId)+") && __desk.camera===0 && __desk.commands.length===0"));
+        console.log("PASS",client,"management shortcut");
+      }
+      continue;
+    }
+    if(process.env.STUDIO_SWITCH){
+      const first="00000000-0000-4000-8000-000000000002", second="00000000-0000-4000-8000-000000000005";
+      const empty="00000000-0000-4000-8000-000000000007";
+      for (const area of ["scans","wardrobe"]) {
+        const trigger=area+"-event-picker";
+        const path=area==="scans"?"report?view=scans&":"desk?";
+        for(const [w,h] of [[1320,766],[390,844]]){
+          console.log(client,area,w);
+          await size(w,h);
+          await visit(base.split("?")[0]+"/"+path+"eventId="+first+"&qaRole=organizer");
+          if(w<760) {
+            await until(area==="scans"?"document.body.innerText.includes('184')":"document.body.innerText.includes('Main cloakroom')",45000);
+            assert.ok(await evaluate("document.body.innerText.includes('After Dark') && !"+el(trigger)));
+            continue;
+          }
+          await until(el(trigger)+"?.innerText.includes('After Dark')",45000);
+          await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
+          await delay(350);
+          if(w>800) {
+            await size(820,1000);
+            await capture("switch-"+client+"-"+area+"-820");
+            assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1"));
+            await size(w,h);
+          }
+          const select=async(id,title,venue,screenshot)=>{
+            await rail(trigger);
+            const option=`document.querySelector('[role=option][data-value="${id}"]')`;
+            await until(option+"?.innerText.includes("+JSON.stringify(venue)+")");
+            for(const value of area==="scans" ? [first,second] : [first,second,empty]) {
+              const image=`document.querySelector('[role=option][data-value="${value}"] img')`;
+              await until(image+"?.naturalWidth > 0");
+              assert.deepEqual(await evaluate(`[${image}.getAttribute('src'), ${image}.width, ${image}.height]`),
+                [value===first ? "/party-event.webp?custom" : "/party-event.webp", 50, 40]);
+            }
+            await delay(340);
+            if(screenshot) await capture("switch-"+client+"-"+area+"-"+w);
+            await evaluate(option+".click()");
+            await until(el(trigger)+"?.innerText.includes("+JSON.stringify(title)+")",16000);
+            const selectedImage=el(trigger)+".querySelector('img')";
+            // Expo bundles the default asset, so its URL differs from Next's public path.
+            await until(`(() => {
+              const image = ${selectedImage};
+              return image?.naturalWidth > 0 && image.src.includes("?custom") === ${id===first};
+            })()`);
+          };
+          await select(second,"Roof Top","City Hall",true);
+          const request=area==="scans"?"/dashboard/events/"+second+"/operations":"/wardrobe/events/"+second;
+          await until("__desk.requests.includes("+JSON.stringify(request)+")");
+          await until(area==="scans"?"document.body.innerText.includes('123')":"document.body.innerText.includes('South cloakroom')");
+          assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1 && __desk.camera===0 && __desk.commands.length===0"));
+          await capture("switch-"+client+"-"+area+"-"+w+"-changed");
+          if(area==="wardrobe"){
+            await select(empty,"City Beats","City Garden");
+            const capacity=rn?el("flow-capacity"):"document.getElementById('studio-capacity')";
+            await until(capacity);
+            await capture("switch-"+client+"-setup-"+w);
+            await evaluate(capacity+".focus()");
+            await evaluate(capacity+".select()");
+            await call("Input.insertText",{text:"23"});
+            await until(capacity+".value==='23'");
+            if(rn){
+              await until(el(trigger)+".getAttribute('aria-disabled')==='true'");
+              await evaluate(capacity+".select()");
+              await call("Input.dispatchKeyEvent",{type:"keyDown",key:"Backspace",windowsVirtualKeyCode:8});
+              await call("Input.dispatchKeyEvent",{type:"keyUp",key:"Backspace",windowsVirtualKeyCode:8});
+              await until(capacity+".value===''");
+            }
+            await select(first,"After Dark","Hala Laminor");
+            await until("document.body.innerText.includes('Main cloakroom')");
+            if(!rn){
+              await select(empty,"City Beats","City Garden");
+              await until(capacity+"?.value==='23'");
+            }
+            assert.ok(await evaluate("__desk.camera===0 && __desk.commands.length===0"));
+          }
+        }
+      }
+      await visit(base.split("?")[0]+"/events?qaRole=organizer");
+      const card=rn?"flow-event-row-":"poster-";
+      await until(el(card+first)+" && "+el(card+second),45000);
+      await until(el(card+second)+".querySelector('img')?.naturalWidth > 0");
+      assert.ok(await evaluate("!document.querySelector('[data-testid$=event-picker]')"));
+      await capture("switch-"+client+"-cards-390");
+      console.log("PASS",client,"desktop event switching and mobile cards",errors.slice(0,1));
+      continue;
+    }
     const noAccess="document.body.innerText.includes('no longer have access to this event cloakroom')";
     if(process.env.STUDIO_DENIED){
       await evaluate("__desk.fault=403");
@@ -132,6 +370,13 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
     }
     await rail(nav("scans"));
     await until(el("studio-entry-table"),45000);
+    // Even the only eligible event can be opened to check the venue and date.
+    await until(el("scans-event-picker")+"?.innerText.includes('After Dark')");
+    await rail("scans-event-picker");
+    const current = "document.querySelector('[role=option][data-value=\"00000000-0000-4000-8000-000000000002\"]')";
+    await until(current+"?.innerText.includes('Hala Laminor')");
+    await evaluate(current+".click()");
+    await until("!"+current);
     await take("report");
     assert.equal(await evaluate("__desk.camera"),0);
     await press("Entry history");
@@ -157,13 +402,33 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
     }
     await take("camera");
     if(process.env.STUDIO_MANUAL){
-      await input(rn?"flow-manual-code":"scanner-code-input","012345678901");
-      await delay(350);
+      const codeInput = rn ? "flow-manual-code" : "scanner-code-input";
+      const checkFocus = async (suffix) => {
+        await input(codeInput,"012345678901");
+        await delay(350);
+        await capture("operations-"+client+"-manual-focus"+suffix);
+        const focus = await evaluate(`(() => {
+          const field = document.activeElement;
+          const outline = node => getComputedStyle(node).outlineStyle !== "none" && parseFloat(getComputedStyle(node).outlineWidth)>0;
+          let wrapper = field.parentElement;
+          while (wrapper && !outline(wrapper)) wrapper = wrapper.parentElement;
+          return { input: field.tagName, innerOutline: outline(field),
+            roundedFocus: !!wrapper && parseFloat(getComputedStyle(wrapper).borderRadius) >= 20 };
+        })()`);
+        assert.deepEqual(focus,{input:"INPUT",innerOutline:false,roundedFocus:true});
+      };
+      await checkFocus("");
+      assert.equal(await evaluate("__desk.requests.filter(x=>x.endsWith('/tickets/validate-code')).length"),0);
       await click(rn?"flow-verify":"scanner-validate");
       await until(el(rn?"flow-camera-next":"scanner-next"));
       assert.equal(await evaluate("__desk.requests.filter(x=>x.endsWith('/tickets/validate-code')).length"),1);
       await click(rn?"flow-camera-next":"scanner-next");
       await delay(400);
+      await size(390,844);
+      await checkFocus("-phone");
+      await evaluate("document.activeElement?.blur()");
+      assert.equal(await evaluate("__desk.requests.filter(x=>x.endsWith('/tickets/validate-code')).length"),1);
+      await size(1320,766);
       console.log("PASS",client,"manual ticket rejection");
     }
     await click(find);await until(el("studio-admission-lookup"));
@@ -177,6 +442,7 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
     await until("__desk.requests.includes('/wardrobe/events')",45000);
     assert.ok(await evaluate("!"+noAccess+" && !"+el("studio-rack")));
     await until(el("studio-rack"));await take("cloak");
+    assert.ok(await evaluate("!"+el("wardrobe-event-picker")));
     await click(rn?"flow-desk-receive":"studio-drop");
     const manual=rn?"flow-op-manualProfile":"studio-manualProfile";
     await until(el(manual));await delay(200);

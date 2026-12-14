@@ -9,7 +9,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePageInsets } from '../ui/usePageInsets';
 import {
   useNavigation,
   useRoute,
@@ -75,7 +75,7 @@ export function DiscoveryScreen() {
   // Public event queries survive identity changes. This screen does not need
   // to rebuild its glass header when another account signs in or out.
   const { copy } = usePreferences('copy'),
-    insets = useSafeAreaInsets();
+    page = usePageInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
   const route =
     useRoute<BottomTabScreenProps<TabsParamList, "Explore">["route"]>();
@@ -221,17 +221,17 @@ export function DiscoveryScreen() {
       style={{
         flex: 1,
         backgroundColor: colors.bg,
-        paddingTop: overlayToolbar ? 0 : Math.max(24, insets.top),
+        paddingTop: overlayToolbar ? 0 : page.top,
       }}
     >
       <DiscoveryActivity query={query} view={view} shortcut={shortcut} />
       <View
         pointerEvents="box-none"
         style={{
-          paddingHorizontal: 20,
+          paddingHorizontal: page.gutter,
           paddingBottom: 10,
           zIndex: 10,
-          ...(overlayToolbar ? { position: 'absolute', left: 0, right: 0, top: Math.max(24, insets.top) } as const : {}),
+          ...(overlayToolbar ? { position: 'absolute', left: 0, right: 0, top: page.top } as const : {}),
         }}
       >
         <View style={{ height: toolbarHeight }}>
@@ -272,8 +272,8 @@ export function DiscoveryScreen() {
         contentContainerStyle={{
           // The list scrolls beneath the glass. Only its initial content is
           // inset; a padded parent would clip every card below an opaque strip.
-          paddingTop: Platform.OS === 'ios' ? Math.max(24, insets.top) + toolbarHeight + 10 + (shortcut ? 32 : 0) : 0,
-          paddingHorizontal: 20,
+          paddingTop: Platform.OS === 'ios' ? page.top + toolbarHeight + 10 + (shortcut ? 32 : 0) : 0,
+          paddingHorizontal: page.gutter,
           paddingBottom: 110,
           gap: 20,
         }}

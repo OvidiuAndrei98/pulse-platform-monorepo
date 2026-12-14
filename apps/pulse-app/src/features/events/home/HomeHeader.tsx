@@ -15,7 +15,7 @@ export function HomeHeader({ user, loading, events, tonightCount }: { user?: Use
   const { t } = useTranslation();
   const guestName = guestNames[new Date().getDate() % guestNames.length];
   return (
-    <div className="app-page-gutter mx-auto max-w-7xl pt-[max(1.5rem,var(--native-safe-top))] md:pt-8">
+    <div className="app-page-spacing mx-auto max-w-7xl">
       <div className="relative z-40 flex items-center justify-between gap-4 mb-2 md:mb-4">
         <div className="flex items-center gap-2">
           <Image

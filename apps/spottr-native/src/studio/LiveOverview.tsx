@@ -73,7 +73,7 @@ export function NextEditions({ event, upcoming, onEvent, onEvents }: LiveProps) 
     </Pressable>;
   };
   if (only) return row(only.id, 0, <>
-    <EventImage uri={only.bannerUrl} style={[s.thumb, { width: 52, height: 42, borderRadius: 11 }]} fallback="neutral" fadeIn={false} />
+    <EventImage uri={only.bannerUrl} style={[s.thumb, { width: 52, height: 42, borderRadius: 11 }]} fadeIn={false} />
     <View style={{ flex: 1 }}>
       <Text style={s.label} numberOfLines={2}>{only.title}</Text>
       <Text style={s.secondary} numberOfLines={1}>{[t("upNextTitle"), only.locationName || only.city].filter(Boolean).join(" · ")}</Text>
@@ -89,7 +89,7 @@ export function NextEditions({ event, upcoming, onEvent, onEvents }: LiveProps) 
     </View>
     <View style={profilePanel}>
       {rows.map((item, index) => row(item.id, index, <>
-        <EventImage uri={item.bannerUrl} style={s.thumb} fallback="neutral" fadeIn={false} />
+        <EventImage uri={item.bannerUrl} style={s.thumb} fadeIn={false} />
         <View style={{ flex: 1, gap: 5 }}>
           <Text numberOfLines={2} style={s.label}>{item.title}</Text>
           <Caption event={item} />
@@ -135,7 +135,7 @@ export function EventSummary({ event, data, header, open, onTickets }: {
     <View testID="flow-overview-header" style={[s.line, { minHeight: 44, marginBottom: 13, gap: 8 }]}>{header}</View>
     <View testID={open ? undefined : "flow-edition-cover"}>
       <View style={s.photo}>
-        <EventImage uri={event.bannerUrl} fadeIn={false} fallback="neutral" style={StyleSheet.absoluteFill} />
+        <EventImage uri={event.bannerUrl} fadeIn={false} style={StyleSheet.absoluteFill} />
         {openEvent && <Pressable testID="flow-featured" accessibilityRole="button" accessibilityLabel={event.title}
           style={StyleSheet.absoluteFill} onPress={openEvent} />}
         {event.status !== "draft" && !external && (

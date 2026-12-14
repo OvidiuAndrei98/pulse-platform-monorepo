@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Copy, ScanLine, Shirt, UserPlus, Wallet, X } from "lucide-react";
+import { ChevronRight, UserPlus, X } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { changeStudioFilter, studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
@@ -17,16 +17,16 @@ import { editionParent, entryLink, reportLink, returnToEdition } from "./edition
 import { EventTool, OwnedEvent } from "./EventTool";
 import { DesktopTeam } from "./DesktopTeam";
 import { StudioChoice } from "./StudioChoice";
-import { desktopCopy } from "@packages/app-core/studio/desktopEvent";
+import { TeamMemberAccess } from "./TeamMemberAccess";
+import { desktopCopy, teamInitials, type Assignment as Member, type TeamRole as Role } from "@packages/app-core/studio/desktopEvent";
 import { useStudioDesktop } from "./useStudioDesktop";
-import { StudioWhen } from "./StudioWhen";
+import { GateAccess } from "./GateAccess";
+import { ActionButton } from "@/components/ui/ActionButton";
 import { OperationsFilters } from "./OperationsFilters";
 import s from "./tool.module.css";
 import filters from "./events.module.css";
 
-type Role = "entry" | "desk";
-type Member = { id: string; name: string; role: Role; supervisor?: boolean; online?: boolean };
-type Removal = Member | { id: string; name: string; role: "gate" };
+type Gate = { id: string; name: string; role: "gate" };
 type Panel = "team" | "member" | "gate";
 const staffPath = "/dashboard/ticket-validation/events/{id}/staff";
 const linkPath = "/dashboard/ticket-validation/events/{id}/quick-access";
@@ -62,14 +62,14 @@ function Team({ event }: {event: Event}) {
   const [label, name] = useState("");
   const [start, setStart] = useState(toDateTimeLocal(event.startTime));
   const [end, setEnd] = useState(toDateTimeLocal(event.endTime));
-  const [preview, review] = useState(false);
   const [link, reveal] = useState("");
   const [copied, mark] = useState(false);
-  const [remove, confirm] = useState<Removal>();
+  const [dialog, setDialog] = useState<Gate | { role: "member"; id: string }>();
   const [filter, apply] = useState<StudioFilterValues>(section === "entry" ? { role: "entry" } : {});
   const [busy, lock] = useState(false);
   const [error, fail] = useState(false);
   const latch = useRef(false);
+  const copyRevision = useRef(0);
   const mounted = useRef(false);
   const roles: Role[] = external ? ["desk"] : ["entry", "desk"];
   const title = t(panel === "team" ? "edition.team" : panel === "member" ? "addTeammate" : "gateTemporary");
@@ -122,41 +122,41 @@ function Team({ event }: {event: Event}) {
   }, [api, id, external, retry, slot, watchTeam]);
 
   function go(next: Panel) {
+    copyRevision.current++;
     combine(false);
     partialGrant(false);
     show(next);
-    confirm(undefined);
+    setDialog(undefined);
     assign(external || failed.entry ? "desk" : "entry");
     supervise(false);
-    contact(""); name(""); reveal(""); mark(false); fail(false); review(false);
+    contact(""); name(""); reveal(""); mark(false); fail(false);
     setStart(toDateTimeLocal(event.startTime));
     setEnd(toDateTimeLocal(event.endTime));
   }
   function exit() {
     if (busy) return;
-    if (preview && !link) return review(false);
     if (panel !== "team" && section !== "temporary") return go("team");
     const back = editionParent(id, params) ?? (from === "scans" ? reportLink(id, "scans") :
       from === "scan" ? entryLink(id, "scan") : "/studio");
     returnToEdition(router, back);
   }
-  async function act(run: () => Promise<unknown>, done: () => void) {
+  async function act(run: () => Promise<unknown>, done?: () => void) {
     if (latch.current || !members) return;
     latch.current = true;
     lock(true);
     fail(false);
     try {
       await run();
-      if (mounted.current) { done(); refresh(n => n + 1); }
+      if (mounted.current) { done?.(); refresh(n => n + 1); }
     } catch { if (mounted.current) fail(true); }
     finally { latch.current = false; if (mounted.current) lock(false); }
   }
-  function revoke(person: Removal) {
+  function revoke(person: Member | Gate) {
     void act(() => {
       if (person.role === "gate") return api.delete("/dashboard/ticket-validation/events/{id}/quick-access/{accessId}", {params:{path:{id,accessId:person.id}}});
       if (person.role === "entry") return api.delete("/dashboard/ticket-validation/events/{id}/staff/{userId}", {params:{path:{id,userId:person.id}}});
       return api.post(commands, {params:{path:{eventId:id}},body:{action:"remove-staff",userId:person.id}});
-    }, () => { confirm(undefined); reveal(""); mark(false); });
+    }, () => { setDialog(undefined); reveal(""); mark(false); });
   }
   function add() {
     if (!editable || failed[role] || (both && (external || failed.entry || failed.desk))) return;
@@ -178,37 +178,51 @@ function Team({ event }: {event: Event}) {
     }, () => { apply({}); go("team"); });
   }
   function create() {
-    if (!valid || !label.trim() || !editable || failed.entry || !preview) return;
+    if (link || !valid || !label.trim() || !editable || external || failed.entry || failed.gate) return;
     void act(async () => {
       const result = await api.post(linkPath, {params:{path:{id}},body:{label:label.trim(), startsAt, endsAt}});
       if (!result.url) throw new Error("MISSING_LINK");
       if (mounted.current) reveal(result.url);
-    }, () => review(false));
+    });
+  }
+  async function copyLink() {
+    const revision = ++copyRevision.current;
+    fail(false);
+    mark(false);
+    try {
+      await navigator.clipboard.writeText(link);
+      if (mounted.current && revision === copyRevision.current) mark(true);
+    } catch {
+      if (mounted.current && revision === copyRevision.current) fail(true);
+    }
   }
   const action = (label: string, run: () => void, disabled = false) =>
     <button type="button" className={s.action} data-testid={"studio-" + label} onClick={run} disabled={disabled || busy || !members}>
-      {label === "addTeammate" ? <UserPlus size={20}/> : label === "gateCopy" ? <Copy size={18}/> : <ScanLine size={19}/>}{t(label)}
+      <UserPlus size={20}/>{t(label)}
     </button>;
-  const issue = error && <p role="alert">{partial?ui.partial:t("teamFailure")}</p>;
+  const issue = error && <p role="alert">{partial ? ui.partial : panel !== "gate" ? t("teamFailure") :
+    t(dialog ? "gateRemoveError" : link ? "gateClipboard" : "gateFailure")}</p>;
   const footer = panel === "team" ? editable && roles.some(key => !failed[key]) && action("addTeammate", () => go("member")) :
     panel === "member" ? action("addTeammate", add, !editable || failed[role] || !/^\S+@\S+\.\S+$/.test(email.trim())) :
-      link ? action(copied ? "gateCopied" : "gateCopy", () => {
-        if (!navigator.clipboard) { fail(true); return; }
-        void navigator.clipboard.writeText(link).then(() => mark(true), () => fail(true));
-      }) :
-        editable && action(preview ? "gateMake" : "gatePreview", preview ? create : () => review(true), !valid || !label.trim() || failed.entry || failed.gate);
-  const confirmation=remove && <ModalFrame open onClose={() => confirm(undefined)} label={t("memberRemove")} dismissible={!busy} sheet>
-    <ModalHeader title={t("memberRemove")} onClose={() => confirm(undefined)} disabled={busy}/>
-    <div className={s.dialog}><p>{t(remove.role === "gate" ? "gateRevoke" : "memberConfirm", {name:remove.name})}</p>
-      {issue}{action("memberRemove", () => revoke(remove))}</div>
+      null;
+  const inspect = (id: string) => { fail(false); setDialog({ role: "member", id }); };
+  const confirmation = dialog?.role === "member" ? (
+    <TeamMemberAccess id={dialog.id} eventTitle={event.title} rows={members}
+      partial={failed.entry || failed.desk} error={error} busy={busy}
+      onClose={() => { setDialog(undefined); fail(false); }} onRevoke={revoke} />
+  ) : dialog && <ModalFrame open onClose={() => setDialog(undefined)} label={t("memberRemove")} dismissible={!busy} sheet>
+    <ModalHeader title={t("memberRemove")} onClose={() => setDialog(undefined)} disabled={busy}/>
+    <div className={s.dialog}><p>{t("gateRevoke", {name:dialog.name})}</p>
+      {issue}<ActionButton tone="danger" data-testid="studio-memberRemove" busy={busy} onClick={() => revoke(dialog)}>
+        {t("memberRemove")}</ActionButton></div>
   </ModalFrame>;
   const feedback=<>
     {!members && <RequestProgress/>}
     {members && (failed.entry || failed.desk || failed.gate) && <RequestError onRetry={() => refresh(n => n+1)} />}
-    {!remove && issue}
+    {!dialog && issue}
   </>;
   const form=desktop && panel==="team" ? null : <EventTool id="team" title={title} event={event} exit={exit} busy={busy} footer={footer}
-    embedded={desktop} dialog dirty={!!email || (!!label && !link && !preview)}
+    embedded={desktop} dialog dirty={!!email || (!!label && !link)}
     control={panel === "team" && <OperationsFilters id="studio-role-filter" title={title}
       className={s.circle} groups={groups} values={filter} onApply={apply} />}>
     {feedback}
@@ -225,11 +239,11 @@ function Team({ event }: {event: Event}) {
         </h2>
           {people && !people.length && !failed[key] && <p>{t(filter.availability ? "filter.noResults" : "unassigned")}</p>}
           {people?.map(item => <button type="button" key={item.id} className={s.row} disabled={busy}
-            data-testid={"studio-member-" + key} onClick={() => {fail(false);confirm(item);}}>
-            <b>{item.name.slice(0,2)}</b><div>{item.name}<small>{t(key === "entry" ? "gateCamera" : item.supervisor ? "deskLead" : "deskRole")}</small></div>
+            data-testid={"studio-member-" + key} aria-haspopup="dialog" onClick={() => inspect(item.id)}>
+            <b>{teamInitials(item.name)}</b><div>{item.name}<small>{t(key === "entry" ? "gateCamera" : item.supervisor ? "deskLead" : "deskRole")}</small></div>
             <span className={s.presence} data-online={item.online}>
               {typeof item.online === "boolean" ? t(teamStatus(item.online)) : <><span aria-hidden>—</span><span className="sr-only">{t("teamUnknown")}</span></>}
-              <span className="sr-only">{t("memberRemove")}</span><ChevronRight size={14} aria-hidden />
+              <span className="sr-only">{ui.eventAccess}</span><ChevronRight size={14} aria-hidden />
             </span>
           </button>)}
         </section>;
@@ -248,34 +262,21 @@ function Team({ event }: {event: Event}) {
       {role === "desk" && <><div className={s.choices}>{[false,true].map(value =>
         <button type="button" key={String(value)} aria-pressed={lead === value} disabled={busy} onClick={() => supervise(value)}
           data-testid={value ? "studio-lead" : "studio-operator"}>{t(value ? "deskLead" : "deskRole")}</button>)}</div><p>{t("roleHint")}</p></>}
-    </> : <>
-      {link ? <p role="status">{t("gateOnce")}</p> : editable && <>
-        <label>{t("gateLabel")}<input value={label} maxLength={100} data-testid="studio-gate-title"
-          readOnly={preview} disabled={busy} onChange={e => name(e.target.value)} /></label>
-        <StudioWhen id="gateFrom" label={t("gateFrom")} value={start} disabled={busy || preview} onChange={setStart}/>
-        <StudioWhen id="gateUntil" label={t("gateUntil")} value={end} disabled={busy || preview} onChange={setEnd}/>
-        {!valid && <p role="alert">{t("gateTimeError")}</p>}
-      </>}
-      {editable && <><section><h2>{t("gateSummary")}</h2><div className={s.box}>
-        {[ScanLine, Wallet, Shirt].map((Icon,index) => <div key={index} className={s.row}>
-          <Icon /><div>{index === 0 ? t("gateCamera") : index === 1 ? t("gateFinance") : local("cloakroom")}</div>
-          <small>{t(index ? "gateDeny" : "gateAllow")}</small></div>)}
-      </div></section><p>{t("gateHint")}</p></>}
-      {!preview && !!access.length && <div>{access.map(item => {
-        const state = item.revokedAt ? "gateRevoked" : Date.parse(item.endsAt) <= Date.now() ? "gatePast" : undefined;
-        return <button type="button" className={s.row} key={item.id} data-testid="studio-access" disabled={busy || !!state}
-          onClick={() => {fail(false);confirm({role:"gate",id:item.id,name:item.label});}}>
-          <div>{item.label}<small>{new Date(item.startsAt).toLocaleString()} – {new Date(item.endsAt).toLocaleString()}</small></div>
-          <span>{t(state || "memberRemove")}</span></button>;
-      })}</div>}
-    </>}
+    </> : <GateAccess editable={editable} busy={busy} valid={valid}
+      disabled={!members || failed.entry || failed.gate} label={label} start={start} end={end}
+      created={!!link} copied={copied} entries={access}
+      onLabel={name} onStart={setStart} onEnd={setEnd} onCreate={create} onCopy={copyLink}
+      onReset={() => go("gate")} onRevoke={item => {
+        fail(false);
+        setDialog({ role:"gate", id:item.id, name:item.label });
+      }} />}
     {confirmation}
   </EventTool>;
   if(!desktop)return form;
   return <DesktopTeam event={event} members={members} busy={busy} failed={failed} feedback={panel==="team"?feedback:null}
     gate={members&&!external&&!failed.entry?()=>go("gate"):undefined}
     add={members&&editable&&roles.some(key=>!failed[key])?()=>go("member"):undefined}
-    revoke={person=>{fail(false);confirm(person);}}>
+    inspect={inspect}>
     {form}
     {panel==="team" && confirmation}
   </DesktopTeam>;

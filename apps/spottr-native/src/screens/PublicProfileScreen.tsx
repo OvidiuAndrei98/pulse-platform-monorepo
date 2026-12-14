@@ -6,7 +6,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, Share, StyleSheet, 
 import { BadgeCheck, Check, ChevronLeft, ChevronRight, Info, UserMinus, UserPlus, UsersRound } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useQuery } from '@tanstack/react-query';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePageInsets } from '../ui/usePageInsets';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StackActions } from '@react-navigation/native';
 import type { RootParamList } from '../navigation/types';
@@ -34,7 +34,7 @@ import { useNavbarScroll } from '../navigation/useNavbarScroll';
 export function PublicProfileScreen({ route, navigation }: NativeStackScreenProps<RootParamList, 'PublicProfile'>) {
   const navbarScroll = useNavbarScroll();
   const toast = useToast();
-  const id = route.params.id.toLowerCase(), { user } = useAuth('account'), { copy } = usePreferences(), safe = useSafeAreaInsets();
+  const id = route.params.id.toLowerCase(), { user } = useAuth('account'), { copy } = usePreferences(), page = usePageInsets();
   const viewport = useWindowDimensions(), heroFontSize = Math.max(32, Math.min(48, viewport.width * .08));
   const query = usePublicProfile(id), profile = query.data;
   const events = useQuery({ queryKey: ['organizer-events', id, user?.id ?? 'guest'], enabled: profile?.role === 'organizer',
@@ -72,7 +72,7 @@ export function PublicProfileScreen({ route, navigation }: NativeStackScreenProp
   const hero = [...upcomingEvents, ...pastEvents].find(event => event.bannerUrl)?.bannerUrl || profile?.avatarUrl;
   return <View testID="public-profile-screen" style={{ flex: 1, backgroundColor: organizer ? '#050505' : colors.bg }}>
     <ScrollView {...navbarScroll} testID="public-profile-scroll" contentContainerStyle={{ paddingBottom: 128 }}>
-      {!profile ? <View style={{ paddingHorizontal: 20, paddingTop: Math.max(32, safe.top) }}>
+      {!profile ? <View style={{ paddingHorizontal: page.gutter, paddingTop: page.top }}>
         <Back onPress={back} />
         {query.isPending ? <Loading /> : <Feedback title={copy(query.error instanceof ApiError && query.error.status === 404 ? 'publicProfile.unavailable' : 'feedback.loadFailed')}
           retry={query.error instanceof ApiError && query.error.status === 404 ? undefined : () => void query.refetch()} />}
@@ -81,16 +81,16 @@ export function PublicProfileScreen({ route, navigation }: NativeStackScreenProp
           {hero ? <EventImage uri={hero} style={StyleSheet.absoluteFill} /> : <LinearGradient colors={['#3e0818', '#050505']} style={StyleSheet.absoluteFill} />}
           <LinearGradient colors={['#00000040', '#0000001a', '#050505']} style={StyleSheet.absoluteFill} />
           <LinearGradient colors={['transparent', '#05050580', '#050505']} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '67%' }} />
-          <View style={[s.controls, { paddingTop: Math.max(20, safe.top) }]}>
+          <View style={[s.controls, { paddingTop: page.top, paddingHorizontal: page.gutter }]}>
             <GlassPressable fallback={Pressable} testID="public-profile-back" accessibilityRole="button" accessibilityLabel={copy('common.back')} onPress={back} style={s.icon}><ActionIcon name="close" size={16} color={colors.text} strokeWidth={2.2} /></GlassPressable>
             <GlassPressable fallback={Pressable} testID="public-profile-share" accessibilityRole="button" accessibilityLabel={copy('publicProfile.share')} onPress={() => void share()} style={s.icon}><ActionIcon name="share" size={16} color={colors.text} strokeWidth={2.2} /></GlassPressable>
           </View>
-          <View style={{ paddingHorizontal: 20, paddingTop: 96, paddingBottom: 20 }}>
+          <View style={{ paddingHorizontal: page.gutter, paddingTop: 96, paddingBottom: 20 }}>
             <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '700', letterSpacing: 1.98, textTransform: 'uppercase', marginBottom: 8 }}>@{profile.username}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text style={{ flexShrink: 1, color: colors.text, fontSize: heroFontSize, fontWeight: '700', lineHeight: heroFontSize * 1.05, letterSpacing: -0.8 }}>{name}</Text>{profile.organizerVerified && <Verified />}</View>
           </View>
         </View>
-        <View style={{ paddingHorizontal: 20 }}>
+        <View style={{ paddingHorizontal: page.gutter }}>
           <View style={{ flexDirection: 'row', gap: 12, paddingTop: 12 }}>
             <Pressable testID="organizer-info" accessibilityRole="button" onPress={() => setInfoOpen(true)} style={s.info}><Info size={16} color="#ffffffa6" /><Text style={s.buttonText}>{copy('publicProfile.info')}</Text></Pressable>
             {profile.relationship !== 'self' && user?.id !== profile.id && <View style={{ flex: 1 }}><ProfileActions profile={profile} signIn={signIn} large /></View>}
@@ -103,7 +103,7 @@ export function PublicProfileScreen({ route, navigation }: NativeStackScreenProp
             <OrganizerUpdates id={id} kind="organizers" openEvent={eventId => openEvent(eventId, 'page')} />
           </View>
         </View>
-      </> : <View style={{ paddingHorizontal: 20, paddingTop: Math.max(32, safe.top) }}>
+      </> : <View style={{ paddingHorizontal: page.gutter, paddingTop: page.top }}>
         <Back onPress={back} />
         <View style={s.userCard}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16 }}>

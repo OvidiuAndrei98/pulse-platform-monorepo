@@ -14,7 +14,7 @@ import { FlowChart, formatAmount, PlaceMeter } from "./FlowMetrics";
 import { FlowButton, useFlowText } from "./FlowControls";
 import { OverviewProgress, type LiveProps } from "./LiveOverview";
 import { useStudioDesktop } from "./useStudioDesktop";
-import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
+import { studioHeader, flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
 
 function RecentAdmissions({ id, count, active, more }: { id: string; count?: number; active: boolean; more(): void }) {
   const { t } = useFlowText();
@@ -55,7 +55,7 @@ export function WideOverview({ event, upcoming, onEvent, onEvents, data, switche
   preparation?: { mode: "draft" | "upcoming"; action: React.ReactNode; content: React.ReactNode };
 }) {
   const draft = preparation?.mode === "draft";
-  const { desktop, top, width, inset } = useFlowLayout();
+  const { desktop, top, width, inset, pad: edge } = useFlowLayout();
   const { t, language } = useFlowText();
   const { sold, capacity, scanned, eligible, revenue } = studioOverview(event, data);
   const internal = !event.externalTicketUrl?.trim();
@@ -68,7 +68,6 @@ export function WideOverview({ event, upcoming, onEvent, onEvents, data, switche
   const next = opening || (studio && !internal) ? studioUpNext(upcoming,event.id).slice(0,3) : [];
   const gap = studio ? Math.min(22,Math.max(12,width*.0152)) : desktop ? 22 : compact ? 10 : 16;
   const padding = studio ? Math.max(gap,14) : desktop ? 23 : compact ? 12 : 18;
-  const edge = studio ? Math.min(44,Math.max(22,width*.025)) : desktop ? 36 : 24;
   const steps = Math.min(desk?.capacity ?? 0, 22);
   const amount = (n?: number) => formatAmount(n, language);
   const stat = (label: string, value: number | undefined, target: "event" | "social" | "scans", max?: number) =>
@@ -93,8 +92,8 @@ export function WideOverview({ event, upcoming, onEvent, onEvents, data, switche
   const box = studio ? {padding,paddingVertical:14,minHeight:opening?160:201} : { padding, minHeight: desktop ? 250 : 230, paddingBottom: desktop ? 22 : 16 };
   const button = { width: studio ? 150 : desktop ? 165 : 135, minHeight: studio ? 44 : desktop ? 50 : 46, flexGrow: compact ? 1 : 0 };
   return <ScrollView {...studioScrollProps} testID={"flow-home-" + (preparation?.mode ?? "live")} style={s.screen}
-    contentContainerStyle={{ paddingHorizontal: edge, paddingTop: Math.max(top - (desktop ? 11 : 3), 23), paddingBottom: Math.max(edge, inset) }}>
-    <View style={[s.line, { justifyContent: "space-between", marginBottom: studio ? 22 : desktop ? 39 : 24 }]}>
+    contentContainerStyle={{ paddingHorizontal: edge, paddingTop: top, paddingBottom: Math.max(edge, inset) }}>
+    <View style={studioHeader}>
       <Text accessibilityRole="header" style={[s.title, { fontSize: studio ? 30 : desktop ? 34 : 28, paddingBottom: 5 }]}>{t("overviewTitle")}</Text>
       {switcher}
     </View>

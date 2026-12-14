@@ -7,11 +7,15 @@ import { type WardrobeEvent } from "@packages/app-core/wardrobe/model";
 import { type WardrobeSetupDraft, wardrobeSetupCanContinue, wardrobeZoneIssues } from "@packages/app-core/wardrobe/setup";
 import { Poster } from "./StudioShift";
 import { StudioDock } from "./StudioWorkspace";
+import { StudioEventPicker } from "./StudioEventPicker";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { entryLink, manageLink } from "./edition";
 import s from "./setup.module.css";
 
 type SetupProps = {
   event: WardrobeEvent;
+  events: readonly WardrobeEvent[];
+  switchLocked: boolean;
   draft: WardrobeSetupDraft;
   setCapacity(value: string): void;
   advanced(step: 0 | 1): void;
@@ -21,7 +25,8 @@ type SetupProps = {
   back(): void;
 };
 
-export function StudioSetup({event, draft, setCapacity, advanced, saving, error, save, back}: SetupProps) {
+export function StudioSetup({event, events, switchLocked, draft, setCapacity, advanced, saving, error, save, back}: SetupProps) {
+  const desktop = useStudioDesktop();
   const { t } = useTranslation(undefined, {keyPrefix: "studioFlow"});
   const { t: local } = useTranslation("studio");
   const { t: form } = useTranslation(undefined, {keyPrefix: "wardrobeSetup"});
@@ -42,7 +47,11 @@ export function StudioSetup({event, draft, setCapacity, advanced, saving, error,
       <StudioDock />
     </aside>
     <section>
-      <header>{backButton}<div><h1>{t("addZone")}</h1><p>{event.title}</p></div></header>
+      <header>{backButton}<div className={s.title}>
+        <h1>{t("addZone")}</h1>
+        {desktop ? <StudioEventPicker event={event} catalog={{ area: "wardrobe", events }}
+          disabled={saving || switchLocked} /> : <p>{event.title}</p>}
+      </div></header>
       <label htmlFor="studio-capacity">{t("firstCapacity")}</label>
       <p>{t("capacityHint")}</p>
       <div className={s.field}>

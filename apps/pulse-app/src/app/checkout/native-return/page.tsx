@@ -15,7 +15,7 @@ export default function NativeCheckoutReturnPage() {
     if (url) window.location.replace(url);
   }, []);
   return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-black px-6 text-white">
+    <main className="flex min-h-[100dvh] items-center justify-center bg-black app-page-gutter text-white">
       <div className="w-full max-w-sm space-y-6 text-center">
         {/* A plain asset also works when returning from an external payment browser. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}

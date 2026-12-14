@@ -314,6 +314,9 @@ export class WardrobeStore {
   refresh(staff = false, options: { background?: boolean; reuseCatalog?: boolean } = {}): Promise<void> {
     if ((!staff && this.options.personal === false) || this.state.busy || this.disposed)
       return Promise.resolve();
+    return this.startRefresh(staff, options);
+  }
+  private startRefresh(staff: boolean, options: { background?: boolean; reuseCatalog?: boolean }): Promise<void> {
     if (this.reading) {
       // A deliberate refresh joins the live read rather than racing it.
       if (!options.background && !this.readForeground) {
@@ -516,6 +519,7 @@ export class WardrobeStore {
   }
   async command(command: Command) {
     if (this.state.busy || this.disposed || !this.state.eventId) return null;
+    const settings = command.action === "zone" || command.action === "staff" || command.action === "remove-staff";
     const epoch = ++this.epoch,
       event = this.state.eventId;
     this.reading = false;
@@ -548,8 +552,17 @@ export class WardrobeStore {
     } catch (error) {
       if (epoch === this.epoch) this.set({ error });
     } finally {
-      if (epoch === this.epoch) this.set({ busy: false });
+      if (epoch === this.epoch) {
+        // Settings writes return no updated row. Keep the form and event locked
+        // until we have read the new revision (or recorded a sync failure).
+        try {
+          if (settings) await this.startRefresh(true, { background: true });
+        } finally {
+          if (epoch === this.epoch) this.set({ busy: false });
+        }
+      }
     }
+    if (settings) return epoch === this.epoch && !this.disposed && event === this.state.eventId ? result : null;
     const error = this.state.error;
     await this.refresh(true, { background: true });
     if (epoch !== this.epoch || this.disposed || event !== this.state.eventId) return null;

@@ -25,11 +25,11 @@ import { StripeAccountPanel } from "../dashboard/StripeAccountPanel";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { useStudioProfile } from "./FlowProfile";
 import { FlowDocuments } from "./FlowDocuments";
-import { d, LedgerRow, ledgerInset } from "./DesktopLedger";
+import { d, LedgerRow } from "./DesktopLedger";
 import { usePreferences } from "../usePreferences";
 import { FlowBack, RoundControl, useFlowText } from "./FlowControls";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Sales = components["schemas"]["OrganizerFinanceEventResponse"];
 type Page = "revenue" | "refunds";
@@ -38,7 +38,8 @@ type Props = {
   eventId?: string;
   initialPage?: Page;
   initialSection?: string;
-  onSection?(section: string): void;
+  initialCollection?: Collection;
+  onSection?(section: LedgerSection, collection?: Collection): void;
   onService?(page: "company" | "agreement" | "stripe-info"): void;
   active?: boolean;
   dock?: React.ReactNode;
@@ -92,14 +93,14 @@ function Breakdown({ rows, compact }: { rows: Sales[]; compact?: boolean }) {
   </LinearGradient>;
 }
 
-function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSection, onService, active = true, onDocuments, onAccount, onStripe, exit, dock }: Props) {
+function FinanceWorkspace({ events, eventId, initialPage, initialSection, initialCollection, onSection, onService, active = true, onDocuments, onAccount, onStripe, exit, dock }: Props) {
   const { wide, desktop, top, bottom, pad, inset, height, width } = useFlowLayout();
   const { language, t } = useFlowText();
   const { copy } = usePreferences("copy");
   const money = useMoney();
   const expandedLayout = useStudioDesktop();
   const [selectedTab, selectTab] = useState<LedgerSection>(() => ledgerSection(initialSection ?? initialPage));
-  const tab = initialSection ? ledgerSection(initialSection) : selectedTab;
+  const tab = onSection && initialSection ? ledgerSection(initialSection) : selectedTab;
   const [phonePage, changePage] = useState(initialPage);
   const page = expandedLayout ? tab === "refunds" ? "refunds" : "revenue" : phonePage;
   const company = useStudioProfile(expandedLayout && active && tab === "stripe");
@@ -147,7 +148,6 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
     void action.run(() => accountApi<{ url: string }>("/dashboard/stripe/login-link", { method: "POST" }),
       undefined, result => void link.open(result.url));
   };
-  const offset = wide ? desktop ? top : top - 6 : top + 6;
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const title = t("ledger." + (currentRefund ? "payments" : page ?? "title"));
   const period = studioFilterSelection(groups, values).find(item => item.key === "period")?.label ?? t("ledger.anytime");
@@ -261,8 +261,8 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
       <Text style={d.caption}>{note}</Text>
     </View>;
     return <StudioBackBoundary {...boundary} enabled={active}>
-      <View testID="flow-finance" style={{ flex:1, backgroundColor:c.bg, paddingTop:Math.max(23, top - 11), paddingHorizontal:ledgerInset(width,pad) }}>
-        <View style={[d.head, { marginBottom: 20 }]}>
+      <View testID="flow-finance" style={{ flex:1, backgroundColor:c.bg, paddingTop: top, paddingHorizontal: pad }}>
+        <View style={d.head}>
           <Text style={d.title} accessibilityRole="header">{t("ledger.title")}</Text>
           {currentRefund && <View style={[d.line, { flexWrap: "wrap" }]}>
             {(["invoicing", "purchases"] as const).map(key => {
@@ -285,7 +285,8 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
             </Text>
           </Pressable>)}
         </View>
-        {tab === "invoices" ? <FlowDocuments inline events={events} active={active} exit={() => select("revenue")} /> :
+        {tab === "invoices" ? <FlowDocuments inline events={events} active={active} exit={() => select("revenue")}
+          collection={initialCollection} onCollectionChange={onSection ? kind => onSection("invoices", kind) : undefined} /> :
           <ScrollView key={tab} ref={list} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex:1 }}
             contentContainerStyle={{ paddingBottom:bottom + 12 }}>
             {tab === "stripe" ? <StripeAccountPanel loading={company.isPending} error={company.isError}
@@ -339,11 +340,11 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, onSect
   }
   return <StudioBackBoundary {...boundary} enabled={active}>
     <View testID="flow-finance" style={{ flex: 1, backgroundColor: c.bg }}>
-      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: offset, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
+      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={[s.line, { minHeight: wide ? 96 : 68, alignItems: "flex-start", gap: 10 }]}>
+          <View style={studioHeader}>
             {(!wide || page || eventId) && <FlowBack onPress={boundary.back} />}
-            <View style={{ flex: 1, gap: 3, paddingBottom: 8 }}>
+            <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[s.section, { fontSize: desktop ? 37 : wide ? 33 : 23 }]}>{title}</Text>
               {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
             </View>

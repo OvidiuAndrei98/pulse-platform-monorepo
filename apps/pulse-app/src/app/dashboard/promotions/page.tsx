@@ -21,6 +21,8 @@ import {
   User,
 } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
+import { PromotionHeading } from "@/features/studio/PromotionSetup";
+import setup from "@/features/studio/promotionSetup.module.css";
 import { DesktopCampaign } from "@/features/studio/DesktopCampaign";
 import { useStudioDesktop } from "@/features/studio/useStudioDesktop";
 import receiptStyles from "@/features/studio/campaign.module.css";
@@ -756,9 +758,9 @@ function OrganizerPromotions({ receiptOnly }: { receiptOnly: boolean }) {
   if (!creating) return <RequestProgress />;
 
   return (
-    <main data-studio-operation="active" className={financialRoot}>
-      {back}
-      <h1 className="mb-6 mt-2 text-2xl font-bold">{labels.create}</h1>
+    <main data-studio-operation="active" data-testid="studio-promotion-checkout"
+      className={[financialRoot, setup.page, setup.checkout].join(" ")}>
+      <PromotionHeading title={labels.create} back={backToCampaigns} step={2} />
       <section>
         {loading ? (
           <div className="mt-5 h-64 animate-pulse rounded-2xl bg-white/5" />
@@ -913,7 +915,7 @@ function OrganizerPromotions({ receiptOnly }: { receiptOnly: boolean }) {
             </div>
             <div className="border-t border-white/10 pt-5">
               <h2 className={financialTitle + " mb-3"}>
-                03 · {t("promotions.billing")}
+                {!studioOffer && "03 · "}{t("promotions.billing")}
               </h2>
               {!billingLoading &&
                 organizerProfile?.verificationStatus !== "approved" && (
@@ -924,7 +926,7 @@ function OrganizerPromotions({ receiptOnly }: { receiptOnly: boolean }) {
               {!billingLoading &&
                 organizerProfile?.verificationStatus === "approved" && (
                   <p className="mb-1 text-sm font-semibold">
-                    {organizerProfile.companyName} · {organizerProfile.cui}
+                    {[organizerProfile.companyName, organizerProfile.cui].filter(Boolean).join(" · ")}
                   </p>
                 )}
               <p className="text-xs leading-5 text-muted-foreground">

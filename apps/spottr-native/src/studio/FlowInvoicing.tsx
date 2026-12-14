@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Check, Files, FileText, Link2Off, ReceiptText, RefreshCw } from "lucide-react-native";
+import { Check, Files, Link2Off, ReceiptText, RefreshCw } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import {
   invoiceConnection, invoiceDraft, invoiceSelection, invoiceSelectionIssue, studioCopy,
@@ -19,7 +19,7 @@ import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { useRailLock } from "./StudioRail";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Settings = components["schemas"]["InvoicingSettingsResponse"];
 type Options = components["schemas"]["InvoicingProviderOptionsResponse"];
@@ -147,7 +147,6 @@ function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props &
   const pending = settings.isPending || !!provider && company.isPending;
   const failed = settings.isError || !!provider && company.isError;
   const invoices = () => onDocuments("buyer");
-  const offset = wide ? desktop ? top : top - 6 : top + 6;
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const tablet = wide && !desktop;
   const content = <>
@@ -158,7 +157,7 @@ function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props &
       </MotionPressable>
     </View>
     <LinearGradient colors={["#211B25", "#2B1F29", "#60182D"]} start={{ x: 0, y: .2 }} end={{ x: 1, y: .55 }}
-      style={[s.box, { minHeight: tablet ? 148 : 171, marginTop: tablet ? 13 : 23, padding: 19, justifyContent: "space-between", gap: 12 }]}>
+      style={[s.box, { minHeight: tablet ? 148 : 171, marginTop: 16, padding: 19, justifyContent: "space-between", gap: 12 }]}>
       {Array.from({ length: 7 }, (_, i) => <View key={i} style={{ position: "absolute", top: -98 - i * 12,
         right: -40 - i * 12, width: 130 + i * 24, height: 130 + i * 24, borderRadius: 180, borderWidth: 1, borderColor: "#FFFFFF15" }} />)}
       <ReceiptText color={c.pink} size={34} />
@@ -181,11 +180,11 @@ function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props &
   return <StudioBackBoundary {...back} enabled={active}>
     <KeyboardAvoidingView testID="flow-invoicing" style={{ flex: 1, backgroundColor: c.bg }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: offset, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
+      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={[s.line, { minHeight: wide ? 88 : 61, gap: 12, alignItems: "flex-start" }]}>
+          <View style={studioHeader}>
             {(!wide || provider) && <FlowBack onPress={back.back} />}
-            <View style={{ flex: 1, paddingBottom: 8, gap: 4 }}>
+            <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[s.heading, { fontSize: desktop ? 37 : wide ? 33 : 23 }]}>
                 {provider ? name(provider) : copy("invoicing.title")}
               </Text>
@@ -201,8 +200,6 @@ function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props &
                 run={action.run} changed={() => { choose(undefined); void settings.refetch(); }} profile={() => open("profile")} /> : content}
           </ScrollView>
           {action.feedback}
-          {!provider && <Action secondary title={t("billing.view")} icon={FileText} testID="flow-billing-documents"
-            style={{ minHeight: 54, borderRadius: 28, backgroundColor: "#24242A" }} onPress={invoices} />}
         </View>
       </View>
       {wide && dock}

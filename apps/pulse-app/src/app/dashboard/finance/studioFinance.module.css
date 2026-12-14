@@ -6,7 +6,7 @@
   min-height: calc(100dvh - 64px);
   max-width: 1032px;
   margin-inline: auto;
-  padding: 0 20px max(24px, var(--native-safe-bottom, 0px));
+  padding: 0 var(--page-gutter) var(--page-bottom);
   color: #fbfbfc;
   letter-spacing: -.025em;
 }
@@ -17,11 +17,11 @@
 }
 .page > header {
   justify-content: space-between;
-  margin-bottom: 20px;
+  margin-bottom: var(--ui-layout-section-gap);
 }
 .page > header.stripeHeader { justify-content: flex-start; }
 .stripeHeader a { flex: 0 0 44px; }
-.stripeHeader a, .page .groups h2 button {
+.stripeHeader a, .page .groups h2 a {
   width: 44px;
   height: 44px;
   display: grid;
@@ -102,7 +102,7 @@
 }
 .sales svg { flex: none; color: var(--studio-muted); }
 .sales svg:first-child { color: var(--studio-pink); }
-.page .groups h2 button svg { color: var(--studio-muted); }
+.page .groups h2 a svg { color: var(--studio-muted); }
 .sales button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sales button strong { max-width: 32%; font-size: 14px; font-weight: 500; }
 .page .primary, .page .back {
@@ -125,13 +125,12 @@
 .metrics p { flex: 1 1 25%; }
 .metrics strong { display: block; color: white; font-size: 25px; margin-top: 12px; }
 @media (min-width: 1024px) {
-  .page { padding: 34px 32px 64px; min-height: min(100dvh, 888px); }
+  .page { padding-bottom: 64px; min-height: min(100dvh, 888px); }
   .page > header h1 { font-size: 37px; }
   .sales img { width: 120px; height: 99px; }
   .metrics strong { font-size: 33px; }
 }
 @media (min-width: 1024px) and (max-width: 1280px) {
-  .page { padding-top: 24px; }
   .page > h2 { margin-block: 18px 12px; }
   .money { min-height: 228px; gap: 3px; }
   .sales img { height: 84px; }

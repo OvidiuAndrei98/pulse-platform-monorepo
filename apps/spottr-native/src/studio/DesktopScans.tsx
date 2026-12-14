@@ -21,6 +21,7 @@ import { DesktopTickets } from "./DesktopTickets";
 type Pane = "history" | "tickets";
 type EventInfo = {id:string; title:string};
 type Report = {
+  eventPicker?: React.ReactNode;
   data: StudioOperations;
   canScan:boolean;
   offline:boolean;
@@ -46,18 +47,18 @@ export function DesktopScans(props:Props) {
       <Text style={[s.note, pane===key && s.text, key==="tickets" && !props.lookup && s.link]}>{name}</Text>
     </Pressable>;
   }
-  return <View style={{flex:1,paddingHorizontal:Math.max(pad,width*.025),paddingTop: Math.max(top-12,22),paddingBottom:bottom,gap:24}}
+  return <View style={{flex:1,paddingHorizontal: pad,paddingTop: top,paddingBottom:bottom,gap:24}}
     testID={props.lookup?"studio-admission-lookup":"flow-report-scans"}>
     <View style={[s.row,{flexWrap:"wrap"}]}>
       <Text accessibilityRole="header" style={[s.heading,{fontSize:width<1010?26:31}]}>{t(props.lookup?"scan":"scans")}</Text>
-      <Text numberOfLines={1} style={[s.note, s.link,{marginRight:"auto",marginLeft:width>1000?20:0,maxWidth:"33%"}]}>•  {event.title}</Text>
+      {!props.lookup && props.eventPicker ? props.eventPicker : <Text numberOfLines={1} style={[s.note, s.link,{marginRight:"auto",marginLeft:width>1000?20:0,maxWidth:"33%"}]}>•  {event.title}</Text>}
       {props.lookup ? <Pressable accessibilityRole="button" accessibilityLabel={t("goBack")} onPress={props.close}
-        style={[s.pill,{width:44,paddingHorizontal:0}]}><X size={20} color={c.ink}/></Pressable> : <>
+        style={[s.pill,{width:44,paddingHorizontal:0}]}><X size={20} color={c.ink}/></Pressable> : <View style={s.row}>
         {props.offline && <Pressable testID="flow-report-offline" accessibilityRole="button" onPress={()=>props.open("offline")} style={s.pill}>
           <CloudDownload size={17} color={c.ink}/><Text style={s.text}>{t("offline")}</Text>
         </Pressable>}
         {props.canScan && <FlowButton squircle id="flow-report-scan" label={t("scan")} icon={ScanLine} compactStyle={{minHeight:42,paddingHorizontal:21}} onPress={()=>props.open("scanner")}/>}
-      </>}
+      </View>}
     </View>
     <View style={[s.row,{gap:28,borderBottomWidth:1,borderColor:c.line}]}>
       {props.lookup ? tab("tickets",t("find")) : tab("live",ro?"Activitate live":"Live activity")}

@@ -203,7 +203,7 @@ function EventsPageContent() {
     <div className="relative h-dvh overflow-hidden overscroll-none text-foreground">
       <div className="relative flex h-full flex-col">
         {/* Keep the toolbar in the same page flow, including native safe-area spacing. */}
-        <div className="app-page-gutter pointer-events-none relative z-30 mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-start justify-between gap-3 pt-[max(1.5rem,var(--native-safe-top))] sm:items-center md:pt-8">
+        <div className="app-page-spacing pointer-events-none relative z-30 mx-auto flex w-full max-w-7xl shrink-0 flex-wrap items-start justify-between gap-3 sm:items-center">
           <div data-map-obstacle className="pointer-events-auto w-full min-w-0">
             <DiscoveryToolbar filters={filters} onChange={setFilters} view={view} onViewChange={setView} distanceReady={!!userLocation} center={radiusCenter}/>
             {shortcut && <button type="button" className="mt-2 rounded-full bg-[#242126] px-4 py-2 text-sm" onClick={clearShortcut}

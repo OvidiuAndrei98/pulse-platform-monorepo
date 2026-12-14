@@ -54,7 +54,9 @@ export default function InvoicingPage() {
 
 function InvoicingRoute() {
   const { user } = useDataProvider();
-  return <InvoicingAccount key={JSON.stringify([user?.properties.id, user?.properties.role])} />;
+  const account = user?.properties;
+  if (!account || (account.role !== "organizer" && account.role !== "admin")) return null;
+  return <InvoicingAccount key={JSON.stringify([account.id, account.role])} />;
 }
 
 function InvoicingAccount() {

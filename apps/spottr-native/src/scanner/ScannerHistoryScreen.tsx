@@ -13,7 +13,7 @@ import { ActivityIndicator, AppState, FlatList, StyleSheet, View, type ViewInsta
 import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePageInsets } from '../ui/usePageInsets';
 import { FormInput } from "../ui/FormInput";
 import { hasCameraReturn, requestCameraReturn } from "./scannerCameraReturn";
 import { Check, History, RefreshCw, ScanLine, Search, SlidersHorizontal, WifiOff } from "lucide-react-native";
@@ -90,7 +90,7 @@ export function ScannerHistoryScreen({
   const totals = rosterTotals === null ? undefined :
     rosterTotals ?? client.getQueryData<typeof route.params.totals>(scannerTotalsKey(user?.id, eventId)) ?? route.params.totals;
   const token = controller.getToken(),
-    insets = useSafeAreaInsets(),
+    page = usePageInsets(),
     focused = useIsFocused();
   const [criteria, setCriteria] = useState(() => studioHistoryCriteria({}));
   const { scope, values, range } = criteria;
@@ -163,9 +163,9 @@ export function ScannerHistoryScreen({
       history={() => setSection("history")} scan={route.params.fromCamera ? back : undefined} onTotals={setRosterTotals}/>;
   }
   return (
-    <View testID="scanner-history-screen" style={[s.screen, { paddingTop: insets.top }]}>
+    <View testID="scanner-history-screen" style={[s.screen, { paddingTop: page.top }]}>
       <View style={s.body}>
-        <View style={s.header}>
+        <View style={[s.header, { paddingHorizontal: page.gutter }]}>
           <View style={s.row}>
             <GlassPressable
               fallback={Pressable}
@@ -343,7 +343,7 @@ export function ScannerHistoryScreen({
               style={{ flex: 1 }}
               contentContainerStyle={{
                 paddingHorizontal: 20,
-                paddingBottom: Math.max(24, insets.bottom + 16),
+                paddingBottom: Math.max(24, page.bottom + 16),
               }}
               showsVerticalScrollIndicator={false}
               initialNumToRender={12}
@@ -401,7 +401,7 @@ export function ScannerHistoryScreen({
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   body: { flex: 1, width: "100%", maxWidth: 680, alignSelf: "center" },
-  header: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 10, gap: 12 },
+  header: { paddingHorizontal: 20, paddingBottom: 16, gap: 12 },
   switch: {
     marginTop: 8,
     flexDirection: "row",

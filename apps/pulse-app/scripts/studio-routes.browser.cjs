@@ -75,6 +75,18 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
       await call("Emulation.setDeviceMetricsOverride",{width,height:844,mobile:width<600,deviceScaleFactor:1});
       await delay(110);
       assert.ok(await evaluate("document.body.scrollWidth<="+width),path+" at "+width);
+      // Some pages put the inset inside a sticky header, others on its parent.
+      // Measure where header content starts, including both arrangements.
+      if (width < 760 || ["studio-purchases", "studio-invoicing", "studio-finance", "validation-event-list"].includes(element)) {
+        const [left, top] = await evaluate(`(() => {
+          const header = [...document.querySelectorAll("main header")].find(node => node.offsetWidth);
+          const rect = header.getBoundingClientRect();
+          const style = getComputedStyle(header);
+          return [rect.left, rect.top + parseFloat(style.paddingTop)].map(Math.round);
+        })()`);
+        assert.equal(top, 24, element + " top inset at " + width);
+        if (width < 760) assert.equal(left, 20, element + " side inset at " + width);
+      }
       if (element === "studio-live" || (element === "studio-edition" && width < 760)) {
         assert.ok(await evaluate(`{
           const hero = ${test(element)}.querySelector('h1').closest('section');
@@ -208,8 +220,20 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
   await click("studio-edition-details");
   await click("studio-summary-more");
   await until(test("studio-edition-sheet"));
+  const detailsDialog = test("studio-edition-sheet");
+  assert.ok(await evaluate(`{
+    const dialog = ${detailsDialog};
+    dialog.scrollWidth <= dialog.clientWidth &&
+      dialog.innerText.includes("General Access") && dialog.innerText.includes("Local artist") &&
+      dialog.querySelector("progress")?.value === 7 && dialog.querySelector("progress").max === 40;
+  }`), "Event details fit the screen and include ticket inventory and lineup");
   await evaluate(test("studio-delete-event")+".click()");
   await until("document.querySelector('dialog[open]') && !"+test("studio-delete-event"));
+  await until("document.activeElement?.textContent === 'Cancel'");
+  await call("Input.dispatchKeyEvent", {type:"keyDown", key:"Escape", code:"Escape", windowsVirtualKeyCode:27});
+  await until("document.activeElement === "+test("studio-delete-event"));
+  await evaluate(detailsDialog+".querySelector('footer button:last-child').click()");
+  await until("!"+detailsDialog);
   assert.equal(await evaluate("window.qa.deletes"),0);
   await navigate("/dashboard/events/new","/studio/editor","studio-editor-details");
   const capture = async name => {
@@ -238,15 +262,30 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
   }
   await click("studio-open-lineup");
   await click("studio-add-artist");
+  const artistSearch = "document.querySelector('dialog[open] input[type=search]')";
+  await evaluate(artistSearch+".focus()");
+  assert.ok(await evaluate(`{
+    const input = ${artistSearch}, bar = input.parentElement;
+    document.activeElement === input && bar.querySelector("svg") &&
+      getComputedStyle(input).outlineStyle === "none" &&
+      getComputedStyle(bar).outlineWidth === "2px" &&
+      input.offsetHeight <= bar.clientHeight;
+  }`), "Spotify focus encloses the icon and the input in one outline");
+  await capture("artist-search");
   await click("studio-manual-artist");
   await type(test("studio-artist-name"),"Night Train");
   await evaluate("document.querySelector('dialog[open] [role=switch]').click()");
   await capture("artist-manual");
   await click("studio-artist-save");
   await click("studio-add-artist");
-  await type("document.querySelector('dialog[open] input[type=search]')","test");
+  await type(artistSearch,"test");
   await until(test("studio-artist-result"));
   await capture("artist-spotify");
+  await evaluate(test("studio-artist-clear")+".focus()");
+  await click("studio-artist-clear");
+  await until(artistSearch+".value === '' && document.activeElement === "+artistSearch+" && !"+test("studio-artist-result"));
+  await type(artistSearch,"test");
+  await until(test("studio-artist-result"));
   await click("studio-artist-result");
   await click("studio-artist-save");
   await capture("lineup");
@@ -287,9 +326,8 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
   await evaluate("document.querySelector('dialog[open] [data-day][aria-pressed=true]').click()");
   await until("!document.querySelector('dialog[open]')");
   await type(test("studio-gate-title"),"Room 2");
-  await click("studio-gatePreview");
-  await until(test("studio-gateMake"));
-  assert.equal(await evaluate(test("studio-when-gateFrom")+".querySelector('button').matches(':disabled')"),true);
+  await until(test("studio-gateMake")+".matches(':enabled')");
+  assert.equal(await evaluate(test("studio-when-gateFrom")+".querySelector('button').matches(':disabled')"),false);
   await navigate("/dashboard/profile","/studio/account","studio-account");
   for (const page of ["purchases","invoicing","finance"]) {
     await navigate("/dashboard/"+page,"/dashboard/"+page,"studio-"+page);

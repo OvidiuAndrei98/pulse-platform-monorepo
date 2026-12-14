@@ -1,5 +1,5 @@
 .report {
-  padding: max(56px,var(--top)) var(--edge) max(24px,var(--floor));
+  padding: var(--page-top) var(--edge) max(24px,var(--floor));
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -79,7 +79,7 @@
 .actions button + button { background: var(--studio-pink); }
 @media (min-width: 760px) {
   .report { display: grid; grid-template-columns: minmax(0,1.22fr) minmax(0,1fr); grid-template-rows: auto minmax(330px,1.74fr) minmax(190px,1fr);
-    gap: 20px 24px; padding-block: max(36px,var(--top)) 6px; min-height: calc(100dvh - 110px); }
+    gap: 20px 24px; padding-block: var(--page-top) 6px; min-height: calc(100dvh - 110px); }
   .report > header { grid-column: 1/-1; margin-bottom: 12px; }
   .report > header > div { display: flex; justify-content: space-between; align-items: center; }
   .report > header p { font-size: 1rem; }
@@ -139,7 +139,7 @@
   .actions button, .actions button + button { background: #26262d; }
 }
 @media (min-width: 1300px) {
-  .report { padding-block: max(44px,var(--top)) 20px; gap: 24px 30px; min-height: calc(100dvh - 112px); }
+  .report { padding-block: var(--page-top) 20px; gap: 24px 30px; min-height: calc(100dvh - 112px); }
   .contacts .rows > div { min-height: 140px; }
   .cover { min-height: 380px; }
   .method { padding: 94px 26px 24px; }

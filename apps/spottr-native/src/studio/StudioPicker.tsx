@@ -6,6 +6,7 @@ import { useStudioDesktop } from "./useStudioDesktop";
 import { usePreferences } from "../usePreferences";
 import { AppModal } from "../ui/AppModal";
 import { Text } from "../ui/Text";
+import { EventImage } from "../ui/common";
 import { flowColors as c } from "./flowTheme";
 import { e } from "./editorStyles";
 import { StudioSearch } from "./StudioFilters";
@@ -28,7 +29,7 @@ type Props = {
 const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 export function StudioPickerTrigger({
-  anchor, image, testID, label, value, placeholder, open, onPress, disabled, error, icon: Icon, triggerStyle,
+  anchor, image, eventPicker, testID, label, value, placeholder, open, onPress, disabled, error, icon: Icon, triggerStyle,
 }: Omit<Props, "onChange" | "options" | "hideLabel"> & { image?: string; anchor?: React.RefObject<ViewInstance | null>; open: boolean; onPress(): void }) {
   const title = value || placeholder;
   return <>
@@ -36,9 +37,10 @@ export function StudioPickerTrigger({
       accessibilityValue={{ text: title }} accessibilityState={{ expanded: open, disabled: !!disabled }}
       disabled={disabled} onPress={() => { Keyboard.dismiss(); onPress(); }}
       style={({ pressed }) => [e.control, s.trigger, triggerStyle, error ? s.error : null, { opacity: disabled ? .5 : pressed ? .76 : 1 }]}>
-      {image && <Image source={{ uri: image }} style={{ width: 30, height: 28, borderRadius: 8 }} />}
+      {eventPicker && value ? <EventImage uri={image?.trim()} fadeIn={false} style={s.cover} /> :
+        image && <Image source={{ uri: image }} style={s.cover} />}
       {Icon && <Icon size={18} color={c.muted} />}
-      <Text style={[s.value, !value && s.placeholder]}>{title}</Text>
+      <Text numberOfLines={eventPicker ? 1 : undefined} style={[s.value, !value && s.placeholder]}>{title}</Text>
       <ChevronDown size={17} color={c.muted} />
     </Pressable>
     {!!error && <Text accessibilityLiveRegion="polite" style={[s.label, { color: "#FF668E" }]}>{error}</Text>}
@@ -92,7 +94,7 @@ export function StudioPicker({
   const close = () => { show(false); search(""); };
   return <View style={{ gap: 7 }}>
     {!hideLabel && <Text style={s.label}>{label}</Text>}
-    <StudioPickerTrigger anchor={anchor} image={wide && eventPicker ? choice?.image : undefined} testID={testID} label={label} value={choice?.label ?? ""} placeholder={placeholder}
+    <StudioPickerTrigger anchor={anchor} eventPicker={wide && eventPicker} image={wide && eventPicker ? choice?.image : undefined} testID={testID} label={label} value={choice?.label ?? ""} placeholder={placeholder}
       icon={Icon} triggerStyle={[wide && { minHeight: 42, borderRadius: eventPicker ? 24 : 13, paddingVertical: 5 }, triggerStyle]} disabled={disabled || (wide && !options.length)} open={open} onPress={() => show(true)} error={error} />
     {wide && open && Platform.OS !== "web" && position && <AppModal open onClose={close} title={label} popover={{
       focus, transparent: true, style: [s.popover, position],
@@ -104,7 +106,8 @@ export function StudioPicker({
           accessibilityRole="radio" accessibilityState={{checked: row.value === value}}
           style={[s.option, eventPicker && {minHeight: 62}, row.value === value && {backgroundColor:"#ffffff0d"}]}
           onPress={() => { close(); if (row.value !== value) onChange(row.value); }}>
-          {row.image && <Image source={{uri:row.image}} style={{width:50,height:40,borderRadius:8}}/>}
+          {eventPicker ? <EventImage uri={row.image?.trim()} fadeIn={false} style={s.thumbnail} /> :
+            row.image && <Image source={{uri:row.image}} style={s.thumbnail}/>}
           <View style={{flex:1}}><Text style={{color:c.ink,fontSize:14}}>{row.label}</Text>
             {row.subtitle && <Text style={s.label}>{row.subtitle}</Text>}</View>
           {value === row.value && <Check color={c.pink} size={18}/>}
@@ -139,6 +142,8 @@ const s = StyleSheet.create({
   popover: { position:"absolute", backgroundColor:"#1d1d23", borderRadius:16, padding:6, borderWidth:1, borderColor:"#ffffff1f" },
   option: { minHeight:42, paddingHorizontal:10, flexDirection:"row", gap:10, alignItems:"center", borderRadius:11 },
   trigger: { flexDirection: "row", alignItems: "center", gap: 10 },
+  cover: { width: 30, height: 28, borderRadius: 8 },
+  thumbnail: { width: 50, height: 40, borderRadius: 9 },
   label: { fontSize: 13, lineHeight: 17, color: c.muted },
   value: { flex: 1, color: c.ink, fontSize: 16, lineHeight: 21, letterSpacing: -.34 },
   placeholder: { color: c.muted },

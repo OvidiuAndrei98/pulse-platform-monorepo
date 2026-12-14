@@ -137,11 +137,15 @@ test('iOS uses the existing Profile tab for role workspaces without preloading a
       { name: 'Profile', key: 'profile', state: { index: 0, routes: [{ name: target }] } },
     ] };
     const commands: any[] = [];
-    ui.render('Tabs', target).bridge.current = { navigation: { getState: () => state, emit: () => ({defaultPrevented:false}),
+    // The participant bar is visible on Home. Match the navigator's actual tab index.
+    ui.render('Tabs', target, undefined, state.index).bridge.current = { navigation: { getState: () => state, emit: () => ({defaultPrevented:false}),
       navigate: (...args: any[]) => commands.push(args) } };
-    for (let i = 0; i < 10; i++) ui.render('Tabs', target).select('Profile');
+    for (let i = 0; i < 10; i++) ui.render('Tabs', target, undefined, state.index).select('Profile');
     assert.equal(commands.length, 10, 'Rapid role-profile presses use the real tab event path');
     assert.ok(commands.every(args => args[0] === 'Profile'));
+    state.index = 1;
+    assert.equal(ui.render('Tabs', target).select('Home'), false, 'A covered participant bar ignores late taps');
+    assert.equal(commands.length, 10);
     assert.equal(ui.resets.length, 0, 'No native-stack replacement or preload is involved');
   }
 });

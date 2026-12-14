@@ -10,6 +10,7 @@ import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import { LivePicker, StudioBrand, useStudio } from "./StudioWorkspace";
+import { StudioEventImage } from "./StudioEventImage";
 import { deskLink, editLink, type EditionOrigin, entryLink, manageLink, numberText, reportLink } from "./edition";
 import { StudioOption, StudioOptions } from "./StudioOptions";
 import { ScanChart, Occupancy } from "./LiveCards";
@@ -71,7 +72,7 @@ export function Upcoming({ event }: { event: Event }) {
     {rows.slice(0,3).map(item => {
       const {day, month, time} = studioDateParts(item.startTime, i18n.language);
       return <Link key={item.id} href={manageLink(item.id)}>
-        {item.bannerUrl ? <img src={item.bannerUrl} alt=""/> : <span/>}
+        <StudioEventImage src={item.bannerUrl} />
         <strong>{item.title}</strong><span>{item.locationName || item.city}</span>
         <time dateTime={item.startTime}>{day} {month}{time && <> · {time}</>}</time><ChevronRight size={16} aria-hidden />
       </Link>;
@@ -80,7 +81,7 @@ export function Upcoming({ event }: { event: Event }) {
   const only = rows.length === 1 ? rows[0] : undefined;
   if (only) return <section className={s.upcoming} data-single><div>
     <Link href={manageLink(only.id)}>
-      {only.bannerUrl ? <img src={only.bannerUrl} width={52} height={42} alt="" /> : <span className={s.blank} />}
+      <StudioEventImage src={only.bannerUrl} width={52} height={42} />
       <div className={s.caption}><strong>{only.title}</strong>
         <p>{[t("upNextTitle"), only.locationName || only.city].filter(Boolean).join(" · ")}</p></div>
       <EditionDate start={only.startTime} {...studioDateParts(only.startTime, i18n.language)} />
@@ -89,7 +90,7 @@ export function Upcoming({ event }: { event: Event }) {
   return <section className={s.upcoming}>
     <header><h2>{t("upNextTitle")}</h2><Link data-studio-drilldown="" href="/studio/events">{t("allEvents")}</Link></header>
     <StudioOptions>{rows.map(item => <Link key={item.id} href={manageLink(item.id)}>
-      {item.bannerUrl ? <img src={item.bannerUrl} width={60} height={60} alt="" /> : <span className={s.blank} />}
+      <StudioEventImage src={item.bannerUrl} width={60} height={60} />
       <EditionInfo event={item} />
     </Link>)}</StudioOptions>
   </section>;
@@ -109,7 +110,7 @@ export function StudioEventHeader({ event, data, tickets, origin }: {
   const detail = !!origin;
   const report = (view: "scans" | "social") => reportLink(id, view, detail) + (origin ? "&origin=" + origin : "");
   const feature = <>
-        {event.bannerUrl ? <img src={event.bannerUrl} className={s.photo} alt="" fetchPriority="high" /> : <span className={s.photo} />}
+        <StudioEventImage src={event.bannerUrl} className={s.photo} fetchPriority="high" />
         <EditionInfo main event={event} live={wide && state.live ? t("live") : undefined} />
   </>;
   return (

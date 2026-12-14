@@ -162,7 +162,7 @@ export function ScannerPanel({
   return (
     <View
       testID="scanner-panel"
-      style={onHistory ? {flexGrow:1} : [s.panel, { padding: width >= 640 ? 24 : 20 }]}
+      style={onHistory ? {flexGrow:1} : gateStatus?.quick ? undefined : [s.panel, { padding: width >= 640 ? 24 : 20 }]}
     >
       <View style={[{flexGrow:1},wide && !resultPage && {flexDirection:"row",gap:40}]}>
       <View style={resultPage ? {flexGrow:1} : wide ? {flex:1.15} : undefined}>
@@ -197,7 +197,7 @@ export function ScannerPanel({
         <Action secondary title={labels.reconnect} disabled={busy || offlineSummary.checking}
           onPress={() => { void offlineSummary.onReconnect(); }}/>
       </View>}
-      {!onHistory && <Text style={[s.heading,{marginBottom:16}]}>{eventTitle || copy("validation.verifyTicket")}</Text>}
+      {!onHistory && !gateStatus?.quick && <Text style={[s.heading,{marginBottom:16}]}>{eventTitle || copy("validation.verifyTicket")}</Text>}
       <Pressable testID="scanner-open-camera" accessibilityRole="button" disabled={!active || busy}
           onPress={openCamera} style={({pressed})=>({minHeight:wide ? 174 : 128,borderRadius:22,gap:12,alignItems:"center",justifyContent:"center",backgroundColor:colors.accent,opacity:!active||busy?0.5:pressed?0.8:1})}>
         <ScanBarcode size={34} color="#fff"/>

@@ -1,3 +1,4 @@
+import { pageTop } from "../ui/pageLayout";
 import { CancellationReviewPanel } from "./presentation/CancellationReviewPanel";
 import { RefundReviewPanel } from "./presentation/RefundReviewPanel";
 import { PromotionInvoiceReviewPanel } from "./presentation/PromotionInvoiceReviewPanel";
@@ -111,7 +112,7 @@ function AdminOperationsScreen(
           flex: 1,
           backgroundColor: colors.bg,
           padding: 20,
-          paddingTop: insets.top + 20,
+          paddingTop: pageTop(insets.top),
         }}
       >
         <IconButton label={copy("common.back")} onPress={back}>

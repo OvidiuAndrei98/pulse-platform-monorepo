@@ -49,7 +49,7 @@ export function OrganizerProfile({ profile, returnTo, upcomingEvents, pastEvents
         <div className="absolute inset-0 -z-10 bg-gradient-to-b from-black/25 via-black/10 to-[#050505]" />
         <div className="absolute inset-x-0 bottom-0 -z-10 h-2/3 bg-gradient-to-t from-[#050505] via-[#050505]/50 to-transparent" />
 
-        <div className="app-page-gutter mx-auto flex w-full max-w-6xl items-center justify-between pt-[max(1.25rem,var(--native-safe-top))] md:pt-8">
+        <div className="app-page-spacing mx-auto flex w-full max-w-6xl items-center justify-between">
           <BackLink href={returnTo} aria-label={t("common.back")} className="relative grid h-10 w-10 place-items-center overflow-hidden rounded-full border border-white/15 bg-white/[0.06] text-foreground transform-gpu focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
             <X className="h-4 w-4" strokeWidth={2.2} />
           </BackLink>

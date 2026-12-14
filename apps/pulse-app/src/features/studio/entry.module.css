@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: max(58px, var(--top)) var(--edge) max(26px, var(--floor));
+  padding: var(--page-top) var(--edge) max(26px, var(--floor));
 }
 .header, .staffHead, .badge, .status, .phone, .circle, .find, .code, .code button, .summary div, .summary article, .person h3, .person a {
   display: flex;
@@ -90,7 +90,7 @@
     grid-template-columns: minmax(0, 644fr) minmax(0, 480fr);
     grid-template-rows: auto minmax(0, 1fr);
     gap: 14px 22px;
-    padding-block: max(36px, var(--top)) max(32px, var(--floor));
+    padding-block: var(--page-top) max(32px, var(--floor));
   }
   .header { grid-column: 1/-1; gap: 16px; position: relative; }
   .circle { width: 48px; min-height: 48px; }
@@ -138,7 +138,7 @@
   .entry[data-staff=true] .camera { width: min(37vw,37dvh,313px,100%); }
 }
 @media (min-width: 1300px) {
-  .entry { gap: 22px 30px; padding-block: max(46px,var(--top)) max(48px,var(--floor)); }
+  .entry { gap: 22px 30px; padding-block: var(--page-top) max(48px,var(--floor)); }
   .camera { width: min(40dvh,362px); }
   .summary div { margin-top: 70px; }
   .focus { padding-block: 18px 70px; gap: 60px; }
@@ -149,10 +149,10 @@
   .code { margin-inline: 0; }
 }
 @media (max-height: 680px) {
-  .entry { padding-block: max(14px,var(--top)) max(14px,var(--floor)); }
+  .entry { padding-block: var(--page-top) max(14px,var(--floor)); }
   .focus { padding-block: 16px; gap: 18px; }
 }
-.entry[data-entry-desktop] { padding: max(22px, var(--top)) clamp(20px,2.5vw,48px) max(24px,var(--floor)); gap:20px; }
+.entry[data-entry-desktop] { padding: var(--page-top) var(--edge) max(24px,var(--floor)); gap:20px; }
 .entry[data-entry-desktop] :is(.viewport,.summary) { border-radius:18px; }
 .entry[data-entry-desktop] .focus { padding-block: 0 24px; gap:16px; }
 .entry[data-entry-desktop] .summary div { margin-block:18px 8px; }

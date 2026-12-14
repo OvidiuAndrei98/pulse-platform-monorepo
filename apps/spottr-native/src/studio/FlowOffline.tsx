@@ -23,7 +23,7 @@ import { EventImage, Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { Meter } from "./FlowHome";
-import { flowColors as c, useFlowLayout } from "./flowTheme";
+import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { accessLost } from "./useOperations";
 
 const phase = { camera: "cameraCheck", access: "accessCheck", sync: "resync", package: "saveCheck" } as const;
@@ -161,7 +161,7 @@ export function FlowOffline({ id, exit }: { id: string; exit: () => void }) {
   return (
     <StudioBackBoundary enabled {...back}>
       <View testID="flow-offline-page" style={{ flex: 1, backgroundColor: c.bg, paddingTop: top }}>
-        <View style={[s.row, { paddingHorizontal: pad, paddingBottom: wide ? 18 : 12 }]}>
+        <View style={[studioPageHeading, { paddingHorizontal: pad }]}>
           <FlowBack onPress={back.back} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
@@ -190,7 +190,6 @@ export function FlowOffline({ id, exit }: { id: string; exit: () => void }) {
           <ScrollView
             contentContainerStyle={{
               flexGrow: 1,
-              paddingTop: 12,
               paddingHorizontal: pad,
               paddingBottom: inset + 6,
               gap: wide ? 24 : 26,

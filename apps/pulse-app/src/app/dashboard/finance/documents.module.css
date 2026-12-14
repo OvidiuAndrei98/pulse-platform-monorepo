@@ -14,18 +14,15 @@
   font-weight: 600;
 }
 dialog.drawer[open] {
-  width: min(840px, 100vw);
+  width: min(480px, 100vw);
   overflow: hidden;
   color: #fbfbfc;
   background: #08080b;
   letter-spacing: -.025em;
 }
-.controls {
-  --studio-muted: #b1b1bd;
-  --studio-pink: #ff0045;
-  padding: 16px max(20px, var(--ui-safe-right)) 0 max(20px, var(--ui-safe-left));
-  flex: none;
-}
+.mobile h1 { margin: 0; font-size: 23px; font-weight: 700; letter-spacing: -.045em; }
+.mobile > p { margin: 4px 0 0; color: var(--studio-muted); font-size: .875rem; }
+.controls { margin-top: 16px; }
 .searchBar > div { flex: 1; min-width: 0; }
 .panel .optionSearch {
   display: flex;
@@ -65,13 +62,6 @@ dialog.panel:focus { outline:none; }
 }
 .searchBar > button:has(span) { background: #410c1d; border-color: #ff4278; }
 .searchBar > div > button { margin-right: -12px; }
-.list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 0 20px 32px;
-}
 .list p { margin: 16px 0; color: #bcbcc7; }
 .heading { margin-top: 26px; justify-content: space-between; }
 .heading h3 { font-weight: 650; font-size: 1.18rem; }
@@ -96,9 +86,9 @@ dialog.panel:focus { outline:none; }
 .row > span:nth-child(2) { flex: 1; }
 .row small { display: block; color: #b1b1bd; font-size: .82rem; font-weight: 500; margin-top: 5px; }
 .row > small { margin: 0; font-weight: 600; max-width: 25%; }
-.row [data-state=issued] { color: #42ecc4; }
-.row [data-state=pending] { color: #ffbb70; }
-.row [data-state=review] { color: #ff4774; }
+:is(.row, .drawer) [data-state=issued] { color: #42ecc4; }
+:is(.row, .drawer) [data-state=pending] { color: #ffbb70; }
+:is(.row, .drawer) [data-state=review] { color: #ff4774; }
 .row > svg { color: #91919b; }
 .recent { min-height: 56px; padding-block: 6px; }
 .recent svg { color: #ff2660; flex: none; }
