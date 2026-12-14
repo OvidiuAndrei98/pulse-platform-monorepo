@@ -12,6 +12,18 @@ const row: StudioPayment = {
 };
 const page = { items: [row], nextCursor: "A", total: 100000 };
 
+test("reschedule requests require approval, and completed refunds may still need a fee review", () => {
+  const request = paymentFields({ ...row, status: "review", operationStatus: "requested" }, "ro");
+  assert.equal(request.status, "Reprogramare");
+  assert.equal(request.reviewNotice, "refundAttention.rescheduleRequest");
+  assert.equal(request.canReconcile, false);
+  assert.equal(request.refund, false);
+  const fees = paymentFields({ ...row, status: "review", stripeRefundStatus: "succeeded", refundedAmountBani: row.customerTotalBani }, "en");
+  assert.equal(fees.reviewNotice, "refundAttention.fullReview");
+  assert.equal(fees.canReconcile, true);
+  assert.equal(paymentFields(row, "en").canReconcile, false);
+});
+
 test("server pages replace the current rows, back uses the correct boundary, scope always wins", async () => {
   const calls: (string | undefined)[] = [];
   const feed = new PaymentFeed(async body => {

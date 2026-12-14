@@ -33,6 +33,8 @@ type inlineImage struct {
 	data      []byte
 }
 
+var ErrDeliveryUncertain = fmt.Errorf("delivery not acknowledged")
+
 type Mailer struct {
 	smtpHost          string
 	smtpPort          string
@@ -238,7 +240,7 @@ func sendSMTP(ctx context.Context, host, port string, auth smtp.Auth, from, to s
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrDeliveryUncertain, err)
 	}
 	// DATA was acknowledged. A failure to QUIT does not undo delivery.
 	_ = client.Quit()
@@ -345,4 +347,16 @@ func emailLayout(preheader, title, content string) string {
 
 func sanitizeHeader(value string) string {
 	return strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(value))
+}
+
+// Admin routing never uses the buyer recipient override.
+func (m *Mailer) CanNotifyAdmin() bool {
+	u, err := url.Parse(m.publicAppURL)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && m.recipientOverride == "" && m.from != "" && m.smtpHost != "" && m.smtpPort != "" && m.password != ""
+}
+func (m *Mailer) NotifyAdmin(ctx context.Context, to, path string) error {
+	if !m.CanNotifyAdmin() || !strings.HasPrefix(path, "/admin/") {
+		return fmt.Errorf("admin channel disabled")
+	}
+	return m.sendHTML(ctx, to, "Spottr Admin", "Verifică panoul de administrare.", "Spottr Admin", `<a href="`+html.EscapeString(strings.TrimRight(m.publicAppURL, "/")+path)+`">Deschide în Spottr Admin</a>`)
 }

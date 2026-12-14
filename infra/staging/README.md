@@ -272,6 +272,12 @@ pairs. Keep these values out of Git, shell scripts, tickets and chat.
 - `STRIPE_CONNECT_V2_WEBHOOK_SECRET` for the platform Accounts v2 Thin destination
 - `INVOICING_ENCRYPTION_KEY` for a separate base64-encoded 32-byte key
 - `SMTP_PASSWORD` for a dedicated Resend API key for staging
+- `GOOGLE_MAPS_API_KEY` for server-side venue autocomplete and details (optional)
+
+After saving the Maps key alongside the existing values, enable its ECS reference
+once with `./infra/staging/Deploy-SpottrStagingApi.ps1 -GoogleMapsKeyConfigured true`
+from a clean staging checkout. Later deployments preserve the setting. To remove
+the reference, deploy with `-GoogleMapsKeyConfigured false` before deleting the key.
 
 Create a separate sending-only API key in Resend, then store it without putting
 the value in command history:

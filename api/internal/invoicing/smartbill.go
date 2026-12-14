@@ -153,6 +153,11 @@ func (p *smartBillProvider) Issue(ctx context.Context, invoice InvoiceRequest) (
 		"observations": invoiceInternalNote(invoice),
 		"mentions":     invoicePaymentReference(invoice),
 	}
+	if invoice.CreditReference != "" {
+		delete(payload, "payment")
+		delete(payload, "paymentDate")
+		payload["mentions"] = invoice.CreditReference
+	}
 
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -190,11 +195,9 @@ func (p *smartBillProvider) Issue(ctx context.Context, invoice InvoiceRequest) (
 }
 
 func (p *smartBillProvider) Refund(_ context.Context, _ InvoiceRefundRequest) (InvoiceResult, error) {
-	// SmartBill's public API does not document a linked full-storno endpoint.
-	// Creating a normal invoice with negative lines would not be recorded as a
-	// proper storno of the original document, so require accounting review.
+	// This adapter only automates line-level credits through Issue.
 	return InvoiceResult{}, &providerFailure{
-		err:         errors.New("Factura SmartBill trebuie stornata din SmartBill; API-ul public nu documenteaza stornarea legata de factura originala"),
+		err:         errors.New("Verifică și efectuează stornarea integrală în SmartBill"),
 		needsReview: true,
 	}
 }

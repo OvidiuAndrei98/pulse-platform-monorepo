@@ -8,7 +8,9 @@ WITH actor AS MATERIALIZED (
     SELECT i.id, i.order_id, i.organizer_id, i.provider, i.status,
            i.external_series, i.external_number, i.document_url, i.created_at, i.issued_at,
            e.id AS event_id, e.title AS event_title,
-           o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani AS amount_bani
+           o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani AS amount_bani,
+           CASE WHEN o.buyer_refund_policy IS NOT NULL AND o.stripe_amount_refunded_bani > 0
+                THEN o.stripe_amount_refunded_bani END AS refunded_bani
     FROM actor a JOIN billing_invoices i ON i.organizer_id=a.id
     JOIN orders o ON o.id=i.order_id JOIN events e ON e.id=o.event_id AND e.organizer_id=a.id
     WHERE sqlc.arg(collection)::text IN ('','buyer')
@@ -22,10 +24,12 @@ WITH actor AS MATERIALIZED (
     FROM buyer i
     UNION ALL
     SELECT r.id, 'buyer', 'credit_note', r.provider, r.status, r.created_at, r.issued_at,
-           r.external_series, r.external_number, r.document_url, -i.amount_bani, i.order_id, i.event_id, i.event_title,
+           r.external_series, r.external_number, r.document_url,
+           -coalesce(src.credited_bani, i.refunded_bani, i.amount_bani), i.order_id, i.event_id, i.event_title,
            i.id, i.external_series, i.external_number, i.document_url, NULL, NULL, NULL, NULL, NULL
     FROM buyer i JOIN billing_invoice_refunds r
         ON r.billing_invoice_id=i.id AND r.order_id=i.order_id AND r.organizer_id=i.organizer_id
+    LEFT JOIN billing_invoice_credit_sources src ON src.invoice_id=i.id
     UNION ALL
     SELECT c.id, 'commission', 'invoice', c.provider, c.status, c.created_at, c.issued_at,
            c.external_series, c.external_number, c.document_url, c.total_fee_bani, NULL, NULL, NULL,
@@ -82,9 +86,12 @@ SELECT (SELECT count(*) FROM documents)::bigint AS unfiltered_total,
             'campaignId', p.campaign_id, 'campaignPlan', p.campaign_plan, 'periodStart', p.period_start,
             'periodEnd', p.period_end, 'transactionCount', p.transaction_count,
             'canRetry', p.collection='buyer' AND p.status IN ('failed','needs_review') AND
-                (p.kind='credit_note' OR NOT EXISTS (
+                CASE WHEN p.kind='credit_note' THEN EXISTS (
+                    SELECT FROM billing_invoice_refund_candidates c
+                    WHERE c.invoice_id=p.invoice_id AND c.kind IN ('tickets','full')
+                ) ELSE NOT EXISTS (
                     SELECT 1 FROM invoice_service_usage u
                     WHERE u.invoice_id=p.invoice_id AND u.state IN ('dispatching','needs_review','issued')
-                ))
+                ) END
         )) ORDER BY p.sort_time DESC,p.id DESC,p.collection DESC,p.kind DESC),'[]'::jsonb) FROM page p)::jsonb AS items
 FROM actor;

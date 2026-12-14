@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	db "pulse-api/db/generated"
+	"pulse-api/internal/adminops"
 	"pulse-api/internal/auth"
 	"pulse-api/internal/common"
 	"pulse-api/internal/router"
@@ -71,6 +72,7 @@ type RefundAttentionResponse struct {
 	OperationStatus     string `json:"operationStatus"`
 	ErrorMessage        string `json:"errorMessage,omitempty"`
 	TicketCount         int64  `json:"ticketCount"`
+	StripeEnvironment   string `json:"stripeEnvironment"`
 	StripeLivemode      bool   `json:"stripeLivemode"`
 	PurchasedAt         string `json:"purchasedAt"`
 	UpdatedAt           string `json:"updatedAt"`
@@ -190,7 +192,7 @@ func (h *CheckoutHandler) HandleListOrganizerRefundsRequiringAttention(w http.Re
 			RemainingAmountBani: row.RemainingAmountBani, PlatformFeeBani: row.PlatformFeeBani,
 			PlatformFeeStatus: row.PlatformFeeStatus, StripeRefundStatus: row.StripeRefundStatus,
 			RefundOrigin: row.RefundOrigin, OperationStatus: row.OperationStatus, ErrorMessage: row.ErrorMessage.String,
-			TicketCount: row.TicketCount, StripeLivemode: row.StripeLivemode,
+			TicketCount: row.TicketCount, StripeLivemode: row.StripeLivemode, StripeEnvironment: row.StripeEnvironment,
 			PurchasedAt: common.TimestampToString(row.PurchasedAt), UpdatedAt: common.TimestampToString(row.UpdatedAt),
 		})
 	}
@@ -214,7 +216,7 @@ func (h *CheckoutHandler) HandleAdminListRefundsRequiringAttention(w http.Respon
 			RemainingAmountBani: row.RemainingAmountBani, PlatformFeeBani: row.PlatformFeeBani,
 			PlatformFeeStatus: row.PlatformFeeStatus, StripeRefundStatus: row.StripeRefundStatus,
 			RefundOrigin: row.RefundOrigin, OperationStatus: row.OperationStatus, ErrorMessage: row.ErrorMessage.String,
-			TicketCount: row.TicketCount, StripeLivemode: row.StripeLivemode,
+			TicketCount: row.TicketCount, StripeLivemode: row.StripeLivemode, StripeEnvironment: row.StripeEnvironment,
 			PurchasedAt: common.TimestampToString(row.PurchasedAt), UpdatedAt: common.TimestampToString(row.UpdatedAt),
 		})
 	}
@@ -374,13 +376,17 @@ func (h *CheckoutHandler) HandleAdminApproveEventCancellation(w http.ResponseWri
 		router.RespondWithError(w, http.StatusBadRequest, "Datele aprobarii sunt invalide")
 		return
 	}
-	if request.FeePolicy != "retain" && request.FeePolicy != "refund" {
-		router.RespondWithError(w, http.StatusBadRequest, "Politica taxei trebuie sa fie retain sau refund")
+	if request.FeePolicy != "retain" {
+		router.RespondWithError(w, http.StatusBadRequest, "Politica taxei trebuie sa fie retain")
 		return
 	}
-	_, err := h.queries.ApproveEventCancellation(r.Context(), db.ApproveEventCancellationParams{IsLive: h.expectedLiveMode,
+	err := adminops.Approve(r.Context(), h.db, db.ApproveEventCancellationParams{IsLive: h.expectedLiveMode,
 		ID: requestID, ReviewedBy: adminID, FeePolicy: optionalText(request.FeePolicy), AdminNote: optionalText(strings.TrimSpace(request.AdminNote)),
 	})
+	if errors.Is(err, adminops.PendingApproval) {
+		router.RespondWithError(w, 428, "SECOND_APPROVAL_REQUIRED")
+		return
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		router.RespondWithError(w, http.StatusConflict, "Cererea nu mai este in asteptare")
 		return
@@ -503,12 +509,16 @@ func (h *CheckoutHandler) processRefundOperation(ctx context.Context, operationI
 	if data.ProcessingModel == expressModel {
 		err = h.syncExpressRefund(ctx, data.OrderID, true)
 		if err != nil {
+			// A cancellation can advance the buyer refund's Stripe key within this
+			// claim. Only that same approved cancellation may retry the new balance.
 			_, writeErr := h.db.Exec(ctx, `WITH failed AS (
  UPDATE order_refund_operations SET status=CASE WHEN attempt_count>=10 THEN 'needs_review' ELSE 'failed' END,
  error_message='Reconciliation pending',updated_at=now(),next_attempt_at=now()+interval '5 minutes'
- WHERE id=$1 AND status='processing' AND attempt_count=$2 AND decision_revision=$3 RETURNING *)
+ WHERE id=$1 AND status='processing' AND attempt_count=$2
+ AND (decision_revision=$3 OR ($4::text='buyer' AND refund_kind='standard' AND source='event_cancellation'
+      AND cancellation_request_id=$5 AND decision_revision=$3+1)) RETURNING *)
  , flagged AS (UPDATE orders o SET stripe_refund_needs_attention=true FROM failed f WHERE o.id=f.order_id AND f.status='needs_review')
- UPDATE event_cancellation_requests c SET status='failed' FROM failed f WHERE c.id=f.cancellation_request_id AND f.status='needs_review' AND c.status='refunding'`, data.ID, data.AttemptCount, data.DecisionRevision)
+ UPDATE event_cancellation_requests c SET status='failed' FROM failed f WHERE c.id=f.cancellation_request_id AND f.status='needs_review' AND c.status='refunding'`, data.ID, data.AttemptCount, data.DecisionRevision, data.RefundKind, data.CancellationRequestID)
 			return errors.Join(err, writeErr)
 		}
 		return nil

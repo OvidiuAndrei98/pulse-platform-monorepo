@@ -13,16 +13,13 @@ import (
 
 const backfillBillingInvoiceRefunds = `-- name: BackfillBillingInvoiceRefunds :execrows
 INSERT INTO billing_invoice_refunds (
-    billing_invoice_id, order_id, organizer_id, provider
+    billing_invoice_id, order_id, organizer_id, provider, status, error_message
 )
-SELECT invoice.id, invoice.order_id, invoice.organizer_id, invoice.provider
-FROM billing_invoices invoice
-JOIN orders ON orders.id = invoice.order_id
-LEFT JOIN billing_invoice_refunds refund ON refund.order_id = invoice.order_id
-WHERE invoice.status = 'issued'
-  AND orders.status = 'refunded'
-  AND orders.automatic_invoice_refund_enabled = TRUE
-  AND refund.id IS NULL
+SELECT c.invoice_id, c.order_id, c.organizer_id, c.provider,
+       CASE WHEN c.kind = 'review' THEN 'needs_review' ELSE 'pending' END,
+       CASE WHEN c.kind = 'review' THEN 'Verifică manual corecția facturii înainte de orice stornare.' END
+FROM billing_invoice_refund_candidates c
+WHERE NOT EXISTS (SELECT FROM billing_invoice_refunds r WHERE r.order_id = c.order_id)
 ON CONFLICT (order_id) DO NOTHING
 `
 
@@ -41,7 +38,9 @@ FROM orders o
 JOIN events e ON e.id = o.event_id
 JOIN organizer_invoicing_settings settings ON settings.organizer_id = e.organizer_id
 LEFT JOIN billing_invoices invoice ON invoice.order_id = o.id
-WHERE o.status = 'completed'
+WHERE (o.status = 'completed' OR EXISTS (
+      SELECT FROM confirmed_ticket_returns t WHERE t.order_id = o.id AND t.organizer_id = e.organizer_id
+  ))
   AND o.stripe_livemode IS TRUE
   AND settings.enabled = TRUE
   AND invoice.id IS NULL
@@ -56,11 +55,51 @@ func (q *Queries) BackfillBillingInvoices(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const beginPartialInvoiceCredit = `-- name: BeginPartialInvoiceCredit :execrows
+WITH claimed AS (
+    SELECT job.id, job.billing_invoice_id, job.order_id, job.organizer_id, job.provider
+    FROM billing_invoice_refunds job
+    WHERE job.id = $3 AND job.status = 'processing' AND job.updated_at = $4
+      AND job.updated_at >= clock_timestamp() - interval '10 minutes'
+    FOR UPDATE
+)
+UPDATE billing_invoice_credit_sources src
+SET dispatch_started_at = clock_timestamp(), credited_bani = t.amount_bani
+FROM claimed r
+JOIN confirmed_ticket_returns t ON t.order_id = r.order_id AND t.organizer_id = r.organizer_id
+JOIN organizer_invoicing_settings settings ON settings.organizer_id = r.organizer_id AND settings.provider = r.provider
+WHERE src.invoice_id = r.billing_invoice_id AND src.dispatch_started_at IS NULL
+  AND t.amount_bani = $1 AND settings.enabled
+  AND settings.company_vat_code = $2
+`
+
+type BeginPartialInvoiceCreditParams struct {
+	AmountBani     int64              `json:"amount_bani"`
+	CompanyVatCode string             `json:"company_vat_code"`
+	RefundID       pgtype.UUID        `json:"refund_id"`
+	ClaimedAt      pgtype.Timestamptz `json:"claimed_at"`
+}
+
+func (q *Queries) BeginPartialInvoiceCredit(ctx context.Context, arg BeginPartialInvoiceCreditParams) (int64, error) {
+	result, err := q.db.Exec(ctx, beginPartialInvoiceCredit,
+		arg.AmountBani,
+		arg.CompanyVatCode,
+		arg.RefundID,
+		arg.ClaimedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimBillingInvoiceRefunds = `-- name: ClaimBillingInvoiceRefunds :many
 WITH claimable AS (
     SELECT id
     FROM billing_invoice_refunds
     WHERE attempt_count < 8
+      AND NOT EXISTS (SELECT FROM billing_invoice_credit_sources src
+                      WHERE src.invoice_id = billing_invoice_refunds.billing_invoice_id AND src.dispatch_started_at IS NOT NULL)
       AND (
         (status IN ('pending', 'failed') AND next_attempt_at <= CURRENT_TIMESTAMP)
         OR (status = 'processing' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes')
@@ -186,7 +225,9 @@ FROM orders o
 JOIN events e ON e.id = o.event_id
 JOIN organizer_invoicing_settings settings ON settings.organizer_id = e.organizer_id
 WHERE o.id = $1
-  AND o.status = 'completed'
+  AND (o.status = 'completed' OR EXISTS (
+      SELECT FROM confirmed_ticket_returns t WHERE t.order_id = o.id AND t.organizer_id = e.organizer_id
+  ))
   AND o.stripe_livemode IS TRUE
   AND settings.enabled = TRUE
 ON CONFLICT (order_id) DO UPDATE
@@ -220,15 +261,13 @@ func (q *Queries) CreateBillingInvoiceForOrder(ctx context.Context, id pgtype.UU
 
 const createBillingInvoiceRefundForOrder = `-- name: CreateBillingInvoiceRefundForOrder :one
 INSERT INTO billing_invoice_refunds (
-    billing_invoice_id, order_id, organizer_id, provider
+    billing_invoice_id, order_id, organizer_id, provider, status, error_message
 )
-SELECT invoice.id, invoice.order_id, invoice.organizer_id, invoice.provider
-FROM billing_invoices invoice
-JOIN orders ON orders.id = invoice.order_id
-WHERE invoice.order_id = $1
-  AND invoice.status = 'issued'
-  AND orders.status = 'refunded'
-  AND orders.automatic_invoice_refund_enabled = TRUE
+SELECT c.invoice_id, c.order_id, c.organizer_id, c.provider,
+       CASE WHEN c.kind = 'review' THEN 'needs_review' ELSE 'pending' END,
+       CASE WHEN c.kind = 'review' THEN 'Verifică manual corecția facturii înainte de orice stornare.' END
+FROM billing_invoice_refund_candidates c
+WHERE c.order_id = $1
 ON CONFLICT (order_id) DO UPDATE
 SET updated_at = billing_invoice_refunds.updated_at
 RETURNING id, billing_invoice_id, order_id, organizer_id, provider, status, attempt_count, next_attempt_at, external_series, external_number, external_document_id, document_url, error_message, issued_at, created_at, updated_at
@@ -287,6 +326,7 @@ func (q *Queries) DeleteOrganizerInvoicingSettings(ctx context.Context, organize
 const deleteUnissuedBillingInvoiceForRefund = `-- name: DeleteUnissuedBillingInvoiceForRefund :execrows
 DELETE FROM billing_invoices
 WHERE order_id = $1
+  AND NOT EXISTS (SELECT FROM orders o WHERE o.id=billing_invoices.order_id AND o.buyer_refund_policy IS NOT NULL AND o.stripe_amount_refunded_bani < o.total_amount::bigint*100 + o.customer_ticketing_fee_bani)
   AND status IN ('pending', 'failed', 'needs_review')
   AND NOT EXISTS (SELECT 1 FROM invoice_service_usage usage WHERE usage.invoice_id=billing_invoices.id AND usage.state IN ('dispatching','needs_review','issued'))
 `
@@ -304,6 +344,7 @@ DELETE FROM billing_invoices invoice
 USING orders
 WHERE orders.id = invoice.order_id
   AND orders.status = 'refunded'
+  AND (orders.buyer_refund_policy IS NULL OR orders.stripe_amount_refunded_bani = orders.total_amount::bigint*100 + orders.customer_ticketing_fee_bani)
   AND invoice.status IN ('pending', 'failed', 'needs_review')
   AND NOT EXISTS (SELECT 1 FROM invoice_service_usage usage WHERE usage.invoice_id=invoice.id AND usage.state IN ('dispatching','needs_review','issued'))
 `
@@ -325,6 +366,9 @@ SELECT invoice.id AS invoice_id,
        orders.email,
        orders.total_amount,
        orders.customer_ticketing_fee_bani,
+       (orders.buyer_refund_policy IS NOT NULL AND orders.customer_ticketing_fee_bani > 0)::boolean AS retain_credit_source,
+       EXISTS (SELECT FROM confirmed_ticket_returns t WHERE t.order_id = orders.id AND t.organizer_id = invoice.organizer_id) AS confirmed_ticket_return,
+       (orders.buyer_refund_policy IS NOT NULL AND orders.stripe_amount_refunded_bani < orders.total_amount::bigint*100 + orders.customer_ticketing_fee_bani)::boolean AS partial_return,
        orders.stripe_livemode,
        orders.stripe_payment_intent_id,
        orders.status AS order_status,
@@ -369,6 +413,9 @@ type GetBillingInvoiceIssueDataRow struct {
 	Email                     string             `json:"email"`
 	TotalAmount               int32              `json:"total_amount"`
 	CustomerTicketingFeeBani  int32              `json:"customer_ticketing_fee_bani"`
+	RetainCreditSource        bool               `json:"retain_credit_source"`
+	ConfirmedTicketReturn     bool               `json:"confirmed_ticket_return"`
+	PartialReturn             bool               `json:"partial_return"`
 	StripeLivemode            pgtype.Bool        `json:"stripe_livemode"`
 	StripePaymentIntentID     pgtype.Text        `json:"stripe_payment_intent_id"`
 	OrderStatus               OrderStatus        `json:"order_status"`
@@ -409,6 +456,9 @@ func (q *Queries) GetBillingInvoiceIssueData(ctx context.Context, id pgtype.UUID
 		&i.Email,
 		&i.TotalAmount,
 		&i.CustomerTicketingFeeBani,
+		&i.RetainCreditSource,
+		&i.ConfirmedTicketReturn,
+		&i.PartialReturn,
 		&i.StripeLivemode,
 		&i.StripePaymentIntentID,
 		&i.OrderStatus,
@@ -441,6 +491,8 @@ func (q *Queries) GetBillingInvoiceIssueData(ctx context.Context, id pgtype.UUID
 
 const getBillingInvoiceRefundIssueData = `-- name: GetBillingInvoiceRefundIssueData :one
 SELECT refund.id,
+       c.kind,
+       src.snapshot,
        refund.order_id,
        refund.organizer_id,
        refund.provider,
@@ -454,15 +506,23 @@ SELECT refund.id,
        settings.enabled AS integration_enabled,
        settings.provider AS configured_provider
 FROM billing_invoice_refunds refund
+JOIN billing_invoice_refund_candidates c ON c.invoice_id = refund.billing_invoice_id AND c.order_id = refund.order_id
+    AND c.provider = refund.provider AND c.organizer_id = refund.organizer_id
 JOIN billing_invoices invoice ON invoice.id = refund.billing_invoice_id
 JOIN organizer_invoicing_settings settings ON settings.organizer_id = refund.organizer_id
-JOIN orders ON orders.id = refund.order_id
-WHERE refund.id = $1
-  AND orders.status = 'refunded'
+LEFT JOIN billing_invoice_credit_sources src ON src.invoice_id = invoice.id
+WHERE refund.id = $1 AND refund.status = 'processing' AND refund.updated_at = $2
 `
+
+type GetBillingInvoiceRefundIssueDataParams struct {
+	ID        pgtype.UUID        `json:"id"`
+	ClaimedAt pgtype.Timestamptz `json:"claimed_at"`
+}
 
 type GetBillingInvoiceRefundIssueDataRow struct {
 	ID                   pgtype.UUID `json:"id"`
+	Kind                 string      `json:"kind"`
+	Snapshot             []byte      `json:"snapshot"`
 	OrderID              pgtype.UUID `json:"order_id"`
 	OrganizerID          pgtype.UUID `json:"organizer_id"`
 	Provider             string      `json:"provider"`
@@ -477,11 +537,13 @@ type GetBillingInvoiceRefundIssueDataRow struct {
 	ConfiguredProvider   string      `json:"configured_provider"`
 }
 
-func (q *Queries) GetBillingInvoiceRefundIssueData(ctx context.Context, id pgtype.UUID) (GetBillingInvoiceRefundIssueDataRow, error) {
-	row := q.db.QueryRow(ctx, getBillingInvoiceRefundIssueData, id)
+func (q *Queries) GetBillingInvoiceRefundIssueData(ctx context.Context, arg GetBillingInvoiceRefundIssueDataParams) (GetBillingInvoiceRefundIssueDataRow, error) {
+	row := q.db.QueryRow(ctx, getBillingInvoiceRefundIssueData, arg.ID, arg.ClaimedAt)
 	var i GetBillingInvoiceRefundIssueDataRow
 	err := row.Scan(
 		&i.ID,
+		&i.Kind,
+		&i.Snapshot,
 		&i.OrderID,
 		&i.OrganizerID,
 		&i.Provider,
@@ -533,7 +595,7 @@ SELECT items.ticket_type_id,
 FROM order_items items
 JOIN ticket_types ON ticket_types.id = items.ticket_type_id
 WHERE items.order_id = $1
-ORDER BY items.created_at ASC
+ORDER BY items.created_at ASC, items.ticket_type_id ASC
 `
 
 type ListBillingInvoiceItemsRow struct {
@@ -766,15 +828,21 @@ SET status = CASE WHEN $1::BOOLEAN THEN 'needs_review' ELSE 'failed' END,
     error_message = $2,
     next_attempt_at = CURRENT_TIMESTAMP + make_interval(secs => $3::INT),
     updated_at = CURRENT_TIMESTAMP
-WHERE id = $4
+WHERE id = $4 AND status = 'processing' AND updated_at = $5
+  AND ($6::boolean OR NOT EXISTS (
+      SELECT FROM billing_invoice_credit_sources src
+      WHERE src.invoice_id = billing_invoice_refunds.billing_invoice_id AND src.dispatch_started_at IS NOT NULL
+  ))
 RETURNING id, billing_invoice_id, order_id, organizer_id, provider, status, attempt_count, next_attempt_at, external_series, external_number, external_document_id, document_url, error_message, issued_at, created_at, updated_at
 `
 
 type MarkBillingInvoiceRefundFailedParams struct {
-	NeedsReview  bool        `json:"needs_review"`
-	ErrorMessage pgtype.Text `json:"error_message"`
-	RetrySeconds int32       `json:"retry_seconds"`
-	ID           pgtype.UUID `json:"id"`
+	NeedsReview   bool               `json:"needs_review"`
+	ErrorMessage  pgtype.Text        `json:"error_message"`
+	RetrySeconds  int32              `json:"retry_seconds"`
+	ID            pgtype.UUID        `json:"id"`
+	ClaimedAt     pgtype.Timestamptz `json:"claimed_at"`
+	AfterDispatch bool               `json:"after_dispatch"`
 }
 
 func (q *Queries) MarkBillingInvoiceRefundFailed(ctx context.Context, arg MarkBillingInvoiceRefundFailedParams) (BillingInvoiceRefunds, error) {
@@ -783,6 +851,8 @@ func (q *Queries) MarkBillingInvoiceRefundFailed(ctx context.Context, arg MarkBi
 		arg.ErrorMessage,
 		arg.RetrySeconds,
 		arg.ID,
+		arg.ClaimedAt,
+		arg.AfterDispatch,
 	)
 	var i BillingInvoiceRefunds
 	err := row.Scan(
@@ -816,16 +886,17 @@ SET status = 'issued',
     error_message = NULL,
     issued_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
-WHERE id = $1
+WHERE id = $1 AND status = 'processing' AND updated_at = $6
 RETURNING id, billing_invoice_id, order_id, organizer_id, provider, status, attempt_count, next_attempt_at, external_series, external_number, external_document_id, document_url, error_message, issued_at, created_at, updated_at
 `
 
 type MarkBillingInvoiceRefundIssuedParams struct {
-	ID                 pgtype.UUID `json:"id"`
-	ExternalSeries     pgtype.Text `json:"external_series"`
-	ExternalNumber     pgtype.Text `json:"external_number"`
-	ExternalDocumentID pgtype.Text `json:"external_document_id"`
-	DocumentUrl        pgtype.Text `json:"document_url"`
+	ID                 pgtype.UUID        `json:"id"`
+	ExternalSeries     pgtype.Text        `json:"external_series"`
+	ExternalNumber     pgtype.Text        `json:"external_number"`
+	ExternalDocumentID pgtype.Text        `json:"external_document_id"`
+	DocumentUrl        pgtype.Text        `json:"document_url"`
+	ClaimedAt          pgtype.Timestamptz `json:"claimed_at"`
 }
 
 func (q *Queries) MarkBillingInvoiceRefundIssued(ctx context.Context, arg MarkBillingInvoiceRefundIssuedParams) (BillingInvoiceRefunds, error) {
@@ -835,6 +906,7 @@ func (q *Queries) MarkBillingInvoiceRefundIssued(ctx context.Context, arg MarkBi
 		arg.ExternalNumber,
 		arg.ExternalDocumentID,
 		arg.DocumentUrl,
+		arg.ClaimedAt,
 	)
 	var i BillingInvoiceRefunds
 	err := row.Scan(
@@ -856,6 +928,25 @@ func (q *Queries) MarkBillingInvoiceRefundIssued(ctx context.Context, arg MarkBi
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const reconcilePartialInvoiceCredits = `-- name: ReconcilePartialInvoiceCredits :execrows
+UPDATE billing_invoice_refunds r
+SET status = 'needs_review', updated_at = clock_timestamp(),
+    error_message = CASE WHEN r.status = 'issued' THEN 'Suma rambursată s-a schimbat după stornarea biletelor. Verifică doar diferența.'
+                         ELSE 'Verifică stornarea parțială la furnizor. Emiterea nu a putut fi confirmată.' END
+FROM billing_invoice_credit_sources src, orders o
+WHERE src.invoice_id = r.billing_invoice_id AND src.dispatch_started_at IS NOT NULL AND o.id = r.order_id
+  AND ((r.status = 'issued' AND src.credited_bani <> o.stripe_amount_refunded_bani)
+    OR (r.status = 'processing' AND r.updated_at < clock_timestamp() - interval '10 minutes'))
+`
+
+func (q *Queries) ReconcilePartialInvoiceCredits(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, reconcilePartialInvoiceCredits)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const retryBillingInvoice = `-- name: RetryBillingInvoice :one
@@ -909,8 +1000,9 @@ SET status = 'pending',
     next_attempt_at = CURRENT_TIMESTAMP,
     error_message = NULL,
     updated_at = CURRENT_TIMESTAMP
-WHERE billing_invoice_id = $1
-  AND organizer_id = $2
+WHERE billing_invoice_refunds.billing_invoice_id = $1
+  AND EXISTS (SELECT FROM billing_invoice_refund_candidates c WHERE c.invoice_id = billing_invoice_refunds.billing_invoice_id AND c.kind IN ('tickets','full'))
+  AND billing_invoice_refunds.organizer_id = $2
   AND status IN ('failed', 'needs_review')
 RETURNING id, billing_invoice_id, order_id, organizer_id, provider, status, attempt_count, next_attempt_at, external_series, external_number, external_document_id, document_url, error_message, issued_at, created_at, updated_at
 `

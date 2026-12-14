@@ -9,7 +9,7 @@ import { Text } from "../ui/Text";
 import { FormInput } from "../ui/FormInput";
 import { colors } from "../ui/theme";
 import {
-  commissionFormula,
+  preview,commissionFormula,
   commissionText,
   parseCommissionInputs,
   parseCommissionSettings,
@@ -254,8 +254,8 @@ function Editor({
         },
       );
       if (token === controller.getToken()) saved();
-    } catch {
-      if (token === controller.getToken()) setError(t.failed);
+    } catch (err) {
+      if (token === controller.getToken()) setError((err as {status:number}).status===409?t.conflict:t.failed);
     } finally {
       lock.current = false;
       setBusy(false);
@@ -312,6 +312,7 @@ function Editor({
           />
         </>
       )}
+      <Text style={s.hint}>{preview(original,inherit?data.standard:parseCommissionInputs(rate,fixed,perOrder),ro)}</Text>
       <Text style={s.hint}>{t.future}</Text>
       {error ? (
         <Text accessibilityLiveRegion="assertive" style={s.error}>

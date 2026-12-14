@@ -130,7 +130,10 @@ SELECT
         FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS gross_collected_bani,
     coalesce(sum(o.stripe_amount_refunded_bani) FILTER (WHERE o.status IN ('completed','refunded')), 0)::bigint AS refunded_bani,
     (NOT coalesce(bool_or(o.status='refunded' AND
-        o.stripe_amount_refunded_bani <> o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani), false))::boolean AS refunds_known,
+        o.stripe_amount_refunded_bani <> o.total_amount::bigint * 100 + o.customer_ticketing_fee_bani
+        AND NOT (o.buyer_refund_policy IS NOT DISTINCT FROM 'ticket-only-v1'
+                 AND o.stripe_refund_status='partial' AND NOT o.stripe_refund_needs_attention
+                 AND o.stripe_amount_refunded_bani=o.total_amount::bigint*100)), false))::boolean AS refunds_known,
     coalesce(sum(o.total_amount) FILTER (WHERE o.status='completed'), 0)::bigint AS gross_revenue_ron,
     coalesce(sum(o.customer_ticketing_fee_bani) FILTER (WHERE o.status='completed'), 0)::bigint AS customer_ticketing_fee_bani,
     coalesce(sum(o.platform_fee_bani - o.platform_fee_refunded_bani)
@@ -538,6 +541,8 @@ ORDER BY t.created_at DESC;
 
 -- name: ListUserOrders :many
 SELECT o.id, o.status, o.total_amount,
+       CASE WHEN reschedule.requested_at IS NOT NULL THEN 'requested'
+            WHEN reschedule.order_id IS NOT NULL THEN 'available' ELSE '' END::text AS reschedule_refund,
        attempt.attempted_at AS payment_attempted_at,
        ((o.total_amount::BIGINT * 100) + o.customer_ticketing_fee_bani)::BIGINT AS paid_total_bani,
        o.stripe_amount_refunded_bani AS refunded_amount_bani,
@@ -559,6 +564,7 @@ JOIN events e ON e.id = o.event_id
 LEFT JOIN billing_invoices invoice ON invoice.order_id = o.id
 LEFT JOIN billing_invoice_refunds invoice_refund ON invoice_refund.order_id = o.id
 LEFT JOIN checkout_payment_attempts attempt ON attempt.order_id = o.id
+LEFT JOIN available_reschedule_refunds reschedule ON reschedule.order_id = o.id
 WHERE o.user_id = $1
   AND (attempt.order_id IS NOT NULL OR o.status IN ('completed', 'refunded'))
 ORDER BY o.created_at DESC;

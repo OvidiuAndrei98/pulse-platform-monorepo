@@ -14,6 +14,7 @@ import (
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/abuse"
+	"pulse-api/internal/adminops"
 	"pulse-api/internal/auth"
 	"pulse-api/internal/diagnostics"
 	"pulse-api/internal/email"
@@ -38,6 +39,7 @@ import (
 )
 
 type Application struct {
+	Admin     *adminops.Handler
 	Queries   *db.Queries
 	Pool      *pgxpool.Pool
 	Invoicing *invoicing.Service
@@ -243,7 +245,16 @@ func (app *Application) BuildRouter() http.Handler {
 	placesHandler := places.NewHandler(os.Getenv("GOOGLE_MAPS_API_KEY"))
 
 	// 2. Mapăm funcțiile în noua structură de configurare din router
+	adminConsole := adminops.New(app.Pool)
+	app.Admin = adminConsole
+	if os.Getenv("SPOTTR_ADMIN_OBSERVE") == "true" && mailerService.CanNotifyAdmin() {
+		adminConsole.SendTickets = stripeCheckoutHandler.ResendExistingTickets
+	}
+	if os.Getenv("SPOTTR_ADMIN_EMAIL") == "true" && os.Getenv("SPOTTR_ADMIN_OBSERVE") == "true" && mailerService.CanNotifyAdmin() {
+		adminConsole.Mail = mailerService.NotifyAdmin
+	}
 	cfg := router.HandlersConfig{
+		AdminGuard: adminConsole.Guard, AdminRoutes: adminConsole.Routes,
 		HealthCheck: app.Pool.Ping,
 		Wardrobe:    (&wardrobe.Handler{Pool: app.Pool}).Routes(),
 		Outings:     (&outings.Handler{Pool: app.Pool, Abuse: app.Abuse}).Routes(),
@@ -305,6 +316,7 @@ func (app *Application) BuildRouter() http.Handler {
 		UploadUserAvatar:            usersHandler.HandleUploadAvatar,
 		GetUserTickets:              ticketingHandler.HandleGetUserTickets,
 		GetUserOrders:               ticketingHandler.HandleGetUserOrders,
+		RequestRescheduleRefund:     stripeCheckoutHandler.HandleRequestRescheduleRefund,
 		GetSavedEvents:              eventsHandler.HandleListSavedEvents,
 		ListNotifications:           notificationsHandler.HandleList,
 		GetNotification:             app.Push.HandleNotification,

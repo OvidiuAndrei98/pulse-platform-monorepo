@@ -132,4 +132,26 @@ func TestStudioPaymentPages(t *testing.T) {
 			t.Fatal("incorrect preview")
 		}
 	}
+
+	// A date-change request is visible before a Stripe operation exists. The
+	// same eligibility rules as the refund queue must apply after a check-in.
+	insert(`UPDATE orders SET completed_at=created_at, processing_model='express_v1',
+  stripe_connected_account_id='acct_test', stripe_charge_type='direct', stripe_payment_intent_id=gen_random_uuid()::text,
+  refund_policy_version='2026-12-14', policy_accepted_at=created_at, policy_organizer_id=$2 WHERE id=$1`, normal, actor)
+	kind := insert(`INSERT INTO ticket_types(event_id,name,price_ron,capacity,start_sales,end_sales)
+  VALUES($1,'General',44,5,now()-interval '1 day',now())`, event)
+	ticket := insert(`INSERT INTO tickets(order_id,ticket_type_id,validation_hash) VALUES($1,$2,gen_random_uuid()::text)`, normal, kind)
+	if _, err := tx.Exec(ctx, `INSERT INTO order_reschedules(order_id,original_start_time,changed_at,requested_at)
+  VALUES($1,'2026-12-10','2026-12-04','2026-12-05')`, normal); err != nil {
+		t.Fatal(err)
+	}
+	query := fmt.Sprintf(`{"state":"attention","query":%q,"from":"2026-12-05"}`, normal)
+	request := read(query)
+	if len(request.Items) != 1 || *request.Total != 1 || !strings.Contains(string(request.Items[0]), `"requested"`) {
+		t.Fatal("missing reschedule request")
+	}
+	insert(`UPDATE tickets SET is_validated=true WHERE id=$1`, ticket)
+	if *read(query).Total != 0 {
+		t.Fatal("ineligible reschedule request after admission")
+	}
 }

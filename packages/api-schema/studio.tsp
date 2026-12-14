@@ -110,7 +110,9 @@ model StudioPayment {
   platformFeeBani: int64;
   refundedAmountBani: int64;
   status: "paid" | "refunded" | "partial" | "processing" | "review";
-  stripeRefundStatus: string;
+  stripeRefundStatus: RefundAttentionResponse.stripeRefundStatus;
+  @doc("Only on orders under review. A request after rescheduling is not a Stripe refund.")
+  operationStatus?: RefundAttentionResponse.operationStatus;
   stripeLivemode?: boolean;
   @doc("Available for orders requiring refund review only.")
   buyerEmail?: string;

@@ -30,7 +30,8 @@ function fixture(seed, lang) {
         return { orderId: (3761485153 - n).toString(16) + "-0000-4000-8000-000000000044", eventId,
           eventTitle: titles[n % titles.length], status, purchasedAt: date, updatedAt: date, ticketCount: 2,
           customerTotalBani: 10650, platformFeeBani: 500, refundedAmountBani: status === "refunded" ? 10650 : status === "paid" ? 0 : 5000,
-          stripeRefundStatus: status === "review" ? "failed" : "succeeded", stripeLivemode: false };
+          stripeRefundStatus: status === "review" ? "failed" : "succeeded", stripeLivemode: false,
+          ...(body.state === "attention" ? { operationStatus: "requested", stripeRefundStatus: "none", refundedAmountBani: 0 } : {}) };
       });
       return Response.json({ items, total: offset ? undefined : total,
         nextCursor: offset + items.length < total ? String(offset + items.length) : undefined });
@@ -87,6 +88,8 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay }) => {
       await until(el(row(0)) + " && !" + el(row(25)));
       await click(row(0));
       await until(el("payment-details"));
+      const checkStripe = el(native ? "flow-check-refund" : "payment-check");
+      assert.ok(await evaluate("!!" + checkStripe));
       await shot("details");
       for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key:"Escape", code:"Escape", windowsVirtualKeyCode:27 });
       await until("!" + el("payment-details"));
@@ -94,6 +97,15 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay }) => {
       await click("payments-attention");
       await until("window.ledger.requests.at(-1)?.state === 'attention' && !" + el(row(1)));
       await shot("review");
+      await click(row(0));
+      await until(el("payment-details"));
+      await until("document.body.innerText.includes(" + JSON.stringify(language === "ro" ? "Cumpărătorul a cerut" : "The buyer requested") + ")");
+      assert.ok(await evaluate("document.body.innerText.includes(" + JSON.stringify(language === "ro" ? "Detalii rambursare" : "Refund details") + ")"));
+      assert.equal(await evaluate("!!" + checkStripe), false, "approval does not reconcile a refund");
+      await shot("date-change");
+      for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key:"Escape", code:"Escape", windowsVirtualKeyCode:27 });
+      await until("!" + el("payment-details"));
+      await delay(500);
       await click("payments-all");
       await until(el(row(1)));
       const search = native ? "studio-search" : "finance-search";

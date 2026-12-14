@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
+import { refundNotice } from "@packages/app-core/studio/finance";
 
 import { useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
@@ -122,7 +123,8 @@ export function useAdminController({ section }: { section: AdminSection }) {
       controller.getSnapshot().user?.role === "admin";
     try {
       await work(current);
-    } catch {
+    } catch (err) {
+      if(current()&&(err as {status?:number}).status===428){setTarget(undefined);setNote("");setNotice(language==="ro"?"Prima aprobare a fost salvată. Al doilea administrator are 20 de minute pentru confirmare.":"First approval recorded. A second administrator must confirm within 20 minutes.");return}
       if (current()) setError(copy(failure));
     } finally {
       if (current()) {
@@ -188,13 +190,7 @@ export function useAdminController({ section }: { section: AdminSection }) {
       setReconciling(orderId);
       const result = await api.reconcile(orderId);
       if (!current()) return;
-      setNotice(
-        copy(
-          result.requiresAttention
-            ? "refundAttention.stillPartial"
-            : "refundAttention.fullyRefunded",
-        ),
-      );
+      setNotice(copy(refundNotice(result)));
       await Promise.all([refunds.refetch(), cancellations.refetch()]);
     }, "refundAttention.checkFailed");
   };

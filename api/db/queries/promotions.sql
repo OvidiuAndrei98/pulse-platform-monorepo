@@ -564,6 +564,7 @@ WITH ranked_campaigns AS (
     FROM promotion_campaigns campaign
     JOIN events event ON event.id = campaign.event_id
     WHERE campaign.status = 'active'
+      AND spottr_pause(sqlc.arg(control_environment)::text, 'promotion', event.id, event.organizer_id, campaign.id) IS NULL
       AND campaign.starts_at <= CURRENT_TIMESTAMP
       AND campaign.ends_at > CURRENT_TIMESTAMP
       AND event.status = 'published'

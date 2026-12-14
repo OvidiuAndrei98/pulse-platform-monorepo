@@ -11,29 +11,36 @@ func testQuote(t *testing.T, h *CheckoutHandler, ctx context.Context, f freeBook
 	if err != nil {
 		t.Fatal(err)
 	}
-	return context.WithValue(context.WithValue(ctx, verifiedSaleKey{}, verifiedSale{p.StripeAccountID.String, fee}), expectedCheckoutTotalKey{}, total)
+	return context.WithValue(context.WithValue(ctx, verifiedSaleKey{}, verifiedSale{account: p.StripeAccountID.String, fee: fee}), expectedCheckoutTotalKey{}, total)
 }
 func TestSettlementConservation(t *testing.T) {
-	for _, v := range []struct {
-		p, f, c, already, target, delta, organization, platform, short int64
-		who                                                            string
+	// All values in bani, for a 10 RON ticket and a 2.05 RON buyer fee.
+	for _, tc := range []struct {
+		kind, payer        string
+		debit, credit, net int64
 	}{
-		{10700, 700, 261, 0, 439, 439, -261, 0, 0, "organizer"},
-		{10700, 700, 261, 100, 439, 339, -261, 0, 0, "organizer"},
-		{10700, 700, 261, 439, 439, 0, -261, 0, 0, "organizer"},
-		{10700, 700, 261, 439, 700, 261, 0, -261, 0, "spottr"},
-		{10000, 700, 250, 0, 450, 450, -250, 0, 0, "organizer"},
-		{10700, 700, 0, 0, 700, 700, 0, 0, 0, "organizer"},
-		{10700, 700, 800, 0, 0, 0, -700, -100, 100, "organizer"},
-		{10700, 700, 261, 700, 439, 0, 0, -261, 261, "organizer"},
+		{"buyer", "organizer", 1000, 0, 0},
+		{"standard", "organizer", 1205, 0, -205},
+		{"rescheduled", "organizer", 1205, 0, -205},
+		{"technical", "spottr", 1205, 205, 0},
 	} {
-		a := feeAdjustment(v.f, v.already, &v.c, v.who, true)
-		returned := v.already + a.delta
-		if a.target != v.target || a.delta != v.delta || a.shortfall != v.short || v.p-v.f-(v.p-returned) != v.organization || v.f-returned-v.c != v.platform {
-			t.Fatal(v, a)
+		a := refundAdjustment(tc.kind, 205, 0, tc.payer, true)
+		if a.delta != tc.credit || 1205-205-tc.debit+a.delta != tc.net || a.state == "review" {
+			t.Fatal(tc, a)
+		}
+		done := refundAdjustment(tc.kind, 205, tc.credit, tc.payer, true)
+		if done.delta != 0 || done.state != "settled" {
+			t.Fatal(tc, done)
 		}
 	}
-	if feeAdjustment(700, 0, nil, "organizer", true).state != "pending_cost" || feeAdjustment(700, 0, nil, "spottr", false).state != "review" {
-		t.Fatal("unconfirmed cost")
+	for _, a := range []adjustment{
+		refundAdjustment("standard", 205, 0, "spottr", true),
+		refundAdjustment("rescheduled", 205, 25, "organizer", true),
+		refundAdjustment("technical", 205, 0, "spottr", false),
+		refundAdjustment("technical", 205, 0, "organizer", true),
+	} {
+		if a.delta != 0 || a.state != "review" {
+			t.Fatal(a)
+		}
 	}
 }

@@ -455,6 +455,7 @@ export function useTicketCheckout({
     try {
       const body = {
         ...(outing?{outing}:{}),
+        buyerRefundPolicy: "ticket-only-v1" as const,
         expectedPlatformFeeBani: Math.round(calculateServiceFeeRon(ticketSubtotal - discountAmount, ticketCount, event) * 100),
           expectedTotalBani: Math.round(total * 100),
         email,

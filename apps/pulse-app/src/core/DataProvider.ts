@@ -296,7 +296,7 @@ export class User {
 
   async approveEventCancellation(
     id: string,
-    feePolicy: "retain" | "refund",
+    feePolicy: "retain",
     adminNote?: string,
   ): Promise<void> {
     await ApiClient.instance.post("/admin/event-cancellations/{id}/approve", {

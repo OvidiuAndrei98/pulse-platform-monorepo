@@ -76,6 +76,7 @@
 .facts .identifier { display:grid; }
 .identifier dd { margin:0; font-size:.825rem; font-variant-numeric:tabular-nums; }
 .review { margin:22px 0 16px; }
+.notice { margin:16px 0; color:#d5d5db; font-size:.875rem; line-height:1.55; }
 .review button { min-height:48px; background:#fafafa; color:#101014; gap:8px; border-radius:999px; width:100%; justify-content:center; font-weight:600; }
 .review p, .error { margin-top:10px; font-size:.8125rem; line-height:1.55; }
 .error { color:#ff95a6; overflow-wrap:anywhere; }

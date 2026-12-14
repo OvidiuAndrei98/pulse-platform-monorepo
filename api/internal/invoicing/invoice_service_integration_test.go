@@ -81,7 +81,7 @@ func TestAutomaticInvoicingContinuesBeyondTwentyWithoutConsent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			started, err := s.beginInvoiceDispatch(ctx, job)
+			started, err := s.beginInvoiceDispatch(ctx, job, nil)
 			if err == nil && !started {
 				err = fmt.Errorf("invoice blocked by retired quota")
 			}
@@ -122,7 +122,7 @@ func TestFreeInvoiceDispatchStillPreventsDuplicatesAndAmbiguousRetries(t *testin
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			started, err := s.beginInvoiceDispatch(ctx, job)
+			started, err := s.beginInvoiceDispatch(ctx, job, nil)
 			results <- started
 			errs <- err
 		}()
@@ -184,7 +184,7 @@ func TestFreeInvoicingRequiresConfirmedLivePaymentAndRespectsDisable(t *testing.
 			if _, err := pool.Exec(ctx, `UPDATE organizer_invoicing_settings SET enabled=$2 WHERE organizer_id=$1`, org, tc.enabled); err != nil {
 				t.Fatal(err)
 			}
-			if started, _ := s.beginInvoiceDispatch(ctx, job); started {
+			if started, _ := s.beginInvoiceDispatch(ctx, job, nil); started {
 				t.Fatal("ineligible order dispatched")
 			}
 		})

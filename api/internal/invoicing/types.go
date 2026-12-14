@@ -98,6 +98,8 @@ type InvoiceRequest struct {
 	PaymentType       string
 	PaymentReference  string
 	InternalNote      string
+	// Set only for a line-level correction. No new payment is recorded.
+	CreditReference string
 }
 
 type InvoiceResult struct {

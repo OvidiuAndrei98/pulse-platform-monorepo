@@ -13,7 +13,7 @@ import (
 // retained as a durable dispatch journal and historical audit, not a quota.
 // Persisting dispatch before the provider call prevents duplicate invoices
 // when a worker crashes after the provider has already issued the document.
-func (s *Service) beginInvoiceDispatch(ctx context.Context, job db.BillingInvoices) (bool, error) {
+func (s *Service) beginInvoiceDispatch(ctx context.Context, job db.BillingInvoices, creditSource []byte) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -37,7 +37,16 @@ func (s *Service) beginInvoiceDispatch(ctx context.Context, job db.BillingInvoic
 	if err != nil {
 		return false, err
 	}
-	if orderStatus != "completed" || !live {
+	// A ticket-only return can win the race with the original invoice.
+	// Issue both documents in order, and only while the fee remains payable.
+	var ticketReturn bool
+	if orderStatus == "refunded" && creditSource != nil {
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM confirmed_ticket_returns WHERE order_id=$1 AND organizer_id=$2)`, job.OrderID, job.OrganizerID).Scan(&ticketReturn)
+		if err != nil {
+			return false, err
+		}
+	}
+	if (orderStatus != "completed" && !ticketReturn) || !live {
 		return false, errors.New("Factura necesita o plata live confirmata")
 	}
 	var enabled bool
@@ -63,6 +72,22 @@ func (s *Service) beginInvoiceDispatch(ctx context.Context, job db.BillingInvoic
 	if usageState == "" {
 		if _, err = tx.Exec(ctx, `INSERT INTO invoice_service_usage(invoice_id,organizer_id,is_free,fee_bani) VALUES($1,$2,TRUE,0)`, job.ID, job.OrganizerID); err != nil {
 			return false, err
+		}
+	}
+	if creditSource != nil {
+		// Keep the first request stable across retries of the original invoice.
+		_, err = tx.Exec(ctx, `INSERT INTO billing_invoice_credit_sources(invoice_id,snapshot)
+			VALUES ($1,$2) ON CONFLICT (invoice_id) DO NOTHING`, job.ID, creditSource)
+		if err != nil {
+			return false, err
+		}
+		var matches bool
+		err = tx.QueryRow(ctx, `SELECT snapshot=$2::jsonb FROM billing_invoice_credit_sources WHERE invoice_id=$1`, job.ID, creditSource).Scan(&matches)
+		if err != nil {
+			return false, err
+		}
+		if !matches {
+			return false, errors.New("Pozițiile facturii s-au schimbat după prima încercare de emitere")
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE invoice_service_usage SET state='dispatching',updated_at=clock_timestamp() WHERE invoice_id=$1`, job.ID); err != nil {

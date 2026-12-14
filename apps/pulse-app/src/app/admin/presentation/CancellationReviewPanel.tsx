@@ -39,10 +39,9 @@ export function CancellationReviewPanel({model}: {model: Pick<AdminOperationsPag
               {request.failedRefunds ? <p className="mt-3 text-xs font-semibold text-red-300">{t("adminCancellations.failedCount", { count: request.failedRefunds })}</p> : null}
               {request.failedRefunds ? <button type="button" disabled={busy} onClick={()=>{void retryCancellation(request.id);}} className="mt-3 h-10 rounded-lg border border-red-400/25 px-4 text-xs font-semibold text-red-300 disabled:opacity-50">{t("adminCancellations.retry")}</button> : null}
               {request.status === "pending" && (
-                <div className="mt-5 grid gap-2 sm:grid-cols-3">
+                <div className="mt-5 grid gap-2 sm:grid-cols-2">
                   <button type="button" disabled={busy} onClick={() => setCancellationTarget({ request, action: "reject" })} className="h-10 rounded-lg border border-white/10 text-xs font-semibold">{t("adminCancellations.reject")}</button>
-{(!request.expressOrders || request.expressOrders !== request.orderCount) && (                  <button type="button" disabled={busy} onClick={() => setCancellationTarget({ request, action: "refund" })} className="h-10 rounded-lg border border-amber-300/20 bg-amber-300/10 text-xs font-semibold text-amber-200">{t("adminCancellations.approveRefundFee")}</button>)}
-                  <UIActionButton type="button" disabled={busy} onClick={() => setCancellationTarget({ request, action: "retain" })} className="h-10 text-xs font-semibold">{t(request.expressOrders && request.orderCount===request.expressOrders ? "adminCancellations.approveExpress" : "adminCancellations.approveRetainFee")}</UIActionButton>
+                  <UIActionButton type="button" disabled={busy} onClick={() => setCancellationTarget({ request, action: "retain" })} className="h-10 text-xs font-semibold">{t("adminCancellations.approveExpress")}</UIActionButton>
                 </div>
               )}
             </article>

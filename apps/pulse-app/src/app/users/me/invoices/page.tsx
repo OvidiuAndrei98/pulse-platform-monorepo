@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Copy,ExternalLink,Receipt} from 'lucide-react';
 import {ApiClient,type ReadableSchema} from '@packages/api-client/client';
@@ -8,7 +8,7 @@ import {useDataProvider} from '@/core/DataProviderContext';
 import {useClientQuery} from '@/lib/useClientQuery';
 import {formatEventDate} from '@/features/events/dateFormat';
 import {formatRon} from '@packages/app-core/events/serviceFee';
-import {isVisibleTransaction,isInvoiceOrder,invoiceStatusKey,orderStatusKey,orderTotalBani} from '@packages/app-core/checkout/orderHistory';
+import {isVisibleTransaction,isInvoiceOrder,invoiceStatusKey,orderStatusKey,orderTotalBani,rescheduledDate} from '@packages/app-core/checkout/orderHistory';
 import {useTranslation} from 'react-i18next';
 import {AccountHeader} from '@/components/profile/AccountHeader';
 import {IconButton} from '@/components/ui/ActionButton';
@@ -40,7 +40,7 @@ export default function OrdersPage(){
         !orders.length?<div className={s.emptyOrders}><Receipt size={22} aria-hidden/><strong>{t('orders.transactionsEmpty')}</strong><p>{t('orders.transactionsEmptyHint')}</p></div>:
         <div className={s.group+' '+s.ordersGroup}>{orders.map(order=>{
           const hasInvoice=isInvoiceOrder(order),refunded=order.status==='refunded'||Number(order.refundedAmountBani)>0;
-          const payment=orderStatusKey(order.status);
+          const payment=orderStatusKey(order.status, order.stripeRefundStatus);
           const copyState=copy?.id===order.id&&copy.owner===owner?copy:null;
           return <article key={order.id} data-testid={'invoice-'+order.id} className={s.order}>
             <div className={s.orderHead}>
@@ -52,6 +52,7 @@ export default function OrdersPage(){
               <div className={s.orderTotal}><strong>{formatRon(orderTotalBani(order)/100)}</strong><p>{t(payment)}</p></div>
             </div>
             <div className={s.orderMeta+' '+s.orderCopy}>
+                {order.rescheduleRefund && <RescheduleRequest key={owner+order.id+order.startTime} order={order} reload={retry}/>}
                 {order.ticketRecipients?.map((recipient,i)=><p key={i}>{t('outings.v2.'+(recipient.status==='self'?'self':recipient.status==='pending'?'pendingTicket':recipient.status==='accepted'?'acceptedTicket':recipient.status==='processing'?'processing':'returnedTicket'),{name:recipient.name})}</p>)}
                 {Number(order.refundedAmountBani)>0&&<p>{t('orders.refundedAmount',{amount:formatRon(Number(order.refundedAmountBani)/100)})}</p>}
                 {hasInvoice&&(order.invoiceDocumentUrl?
@@ -73,6 +74,44 @@ export default function OrdersPage(){
         })}</div>}
     </div>
   </main>;
+}
+
+function RescheduleRequest({order, reload}: {order: UserOrder; reload: () => void}) {
+  const {t, i18n} = useTranslation();
+  const [state, setState] = useState<'idle'|'confirm'|'sending'|'sent'|'error'>('idle');
+  const lock = useRef(false);
+  const sending = state === 'sending';
+  const sent = state === 'sent' || order.rescheduleRefund === 'requested';
+  async function send() {
+    if (lock.current || state !== 'confirm' || sent) return;
+    lock.current = true;
+    setState('sending');
+    try {
+      const response = await ApiClient.instance.post('/users/me/orders/{id}/reschedule-refund', {
+        params: {path: {id: order.id}}, body: {confirmed: true, startTime: order.startTime},
+      });
+      setState(response.requested ? 'sent' : 'error');
+    } catch {
+      setState('error');
+    } finally {
+      lock.current = false;
+    }
+  }
+  return <div className="my-2 space-y-1" aria-live="polite">
+    <p>{t('orders.moved', {date: rescheduledDate(order.startTime, i18n.language)})}</p>
+    {sent ? <p>{t('orders.requestSent')}</p> : state === 'error' ? <>
+      <p>{t('orders.requestError')}</p>
+      <button type="button" className={s.documentAction} onClick={reload}>{t('orders.refreshOrders')}</button>
+    </> :
+      state === 'idle' ? <button type="button" className={s.documentAction} onClick={() => setState('confirm')}>{t('orders.requestRefund')}</button> :
+        <>
+          <p>{t('orders.confirmRefund')}</p>
+          <div className="flex flex-wrap gap-4">
+            <button type="button" disabled={sending} className={s.documentAction} onClick={() => void send()}>{t(sending ? 'common.loading' : 'orders.sendRequest')}</button>
+            <button type="button" disabled={sending} onClick={() => setState('idle')}>{t('common.cancel')}</button>
+          </div>
+        </>}
+  </div>;
 }
 
 function DocumentAction({href,label}:{href:string;label:string}){

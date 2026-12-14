@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createScopedActionGate } from '@packages/app-core/async/actionGate';
+import { refundNotice } from "@packages/app-core/studio/finance";
 
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
@@ -49,7 +50,7 @@ export function useAdminOperations({ section }: { section: AdminSection }) {
   const [reviewing, setReviewing] = useState(false);
   const [cancellations, setCancellations] = useState<EventCancellationRequest[]>([]);
   const [cancellationsLoading, setCancellationsLoading] = useState(true);
-  const [cancellationTarget, setCancellationTarget] = useState<{ request: EventCancellationRequest; action: "retain" | "refund" | "reject" }>();
+  const [cancellationTarget, setCancellationTarget] = useState<{ request: EventCancellationRequest; action: "retain" | "reject" }>();
   const [adminNote, setAdminNote] = useState("");
   const [refunds, setRefunds] = useState<RefundAttentionItem[]>([]);
   const [refundsLoading, setRefundsLoading] = useState(true);
@@ -123,26 +124,27 @@ export function useAdminOperations({ section }: { section: AdminSection }) {
     void loadPromotionInvoiceAttention();
   }, [loadPromotionInvoiceAttention]);
 
+  const operationLock=useRef(false);
   const reconcileRefund = async (orderId: string) => {
-    if (!user || reconcilingOrderId) return;
+    if (!user || reconcilingOrderId || operationLock.current) return;
+    operationLock.current=true;
     setReconcilingOrderId(orderId);
     try {
       const result = await user.reconcileAdminRefund(orderId);
-      if (result.requiresAttention) {
-        toast.info(t("refundAttention.stillPartial"));
-      } else {
-        toast.success(t("refundAttention.fullyRefunded"));
-      }
+      const notice = refundNotice(result);
+      toast[notice === "refundAttention.fullyRefunded" ? "success" : "info"](t(notice));
       await Promise.all([loadRefunds(), loadCancellations()]);
     } catch {
       toast.error(t("refundAttention.checkFailed"));
     } finally {
+      operationLock.current=false;
       setReconcilingOrderId(undefined);
     }
   };
 
   const confirmCancellation = async () => {
-    if (!user || !cancellationTarget) return;
+    if (!user || !cancellationTarget || operationLock.current) return;
+    operationLock.current=true;
     setReviewing(true);
     try {
       if (cancellationTarget.action === "reject") {
@@ -154,9 +156,11 @@ export function useAdminOperations({ section }: { section: AdminSection }) {
       setCancellationTarget(undefined);
       setAdminNote("");
       await loadCancellations();
-    } catch {
+    } catch (error) {
+      if((error as {status?:number}).status===428){toast.info(i18n.language.startsWith("ro")?"Prima aprobare a fost salvată. Al doilea administrator are 20 de minute pentru confirmare.":"First approval recorded. A second administrator must confirm within 20 minutes.");setCancellationTarget(undefined);setAdminNote("");await loadCancellations();return}
       toast.error(t("adminCancellations.saveFailed"));
     } finally {
+      operationLock.current=false;
       setReviewing(false);
     }
   };
@@ -192,7 +196,8 @@ export function useAdminOperations({ section }: { section: AdminSection }) {
   );
 
   const confirmReview = async () => {
-    if (!user || !reviewTarget) return;
+    if (!user || !reviewTarget || operationLock.current) return;
+    operationLock.current=true;
     setReviewing(true);
     try {
       const profile = await user.reviewOrganizerVerification(
@@ -223,6 +228,7 @@ export function useAdminOperations({ section }: { section: AdminSection }) {
     } catch {
       toast.error(t("admin.reviewFailed"));
     } finally {
+      operationLock.current=false;
       setReviewing(false);
     }
   };

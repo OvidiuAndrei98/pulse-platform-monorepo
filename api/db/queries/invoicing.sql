@@ -34,7 +34,9 @@ FROM orders o
 JOIN events e ON e.id = o.event_id
 JOIN organizer_invoicing_settings settings ON settings.organizer_id = e.organizer_id
 WHERE o.id = $1
-  AND o.status = 'completed'
+  AND (o.status = 'completed' OR EXISTS (
+      SELECT FROM confirmed_ticket_returns t WHERE t.order_id = o.id AND t.organizer_id = e.organizer_id
+  ))
   AND o.stripe_livemode IS TRUE
   AND settings.enabled = TRUE
 ON CONFLICT (order_id) DO UPDATE
@@ -48,7 +50,9 @@ FROM orders o
 JOIN events e ON e.id = o.event_id
 JOIN organizer_invoicing_settings settings ON settings.organizer_id = e.organizer_id
 LEFT JOIN billing_invoices invoice ON invoice.order_id = o.id
-WHERE o.status = 'completed'
+WHERE (o.status = 'completed' OR EXISTS (
+      SELECT FROM confirmed_ticket_returns t WHERE t.order_id = o.id AND t.organizer_id = e.organizer_id
+  ))
   AND o.stripe_livemode IS TRUE
   AND settings.enabled = TRUE
   AND invoice.id IS NULL
@@ -56,16 +60,13 @@ ON CONFLICT (order_id) DO NOTHING;
 
 -- name: BackfillBillingInvoiceRefunds :execrows
 INSERT INTO billing_invoice_refunds (
-    billing_invoice_id, order_id, organizer_id, provider
+    billing_invoice_id, order_id, organizer_id, provider, status, error_message
 )
-SELECT invoice.id, invoice.order_id, invoice.organizer_id, invoice.provider
-FROM billing_invoices invoice
-JOIN orders ON orders.id = invoice.order_id
-LEFT JOIN billing_invoice_refunds refund ON refund.order_id = invoice.order_id
-WHERE invoice.status = 'issued'
-  AND orders.status = 'refunded'
-  AND orders.automatic_invoice_refund_enabled = TRUE
-  AND refund.id IS NULL
+SELECT c.invoice_id, c.order_id, c.organizer_id, c.provider,
+       CASE WHEN c.kind = 'review' THEN 'needs_review' ELSE 'pending' END,
+       CASE WHEN c.kind = 'review' THEN 'Verifică manual corecția facturii înainte de orice stornare.' END
+FROM billing_invoice_refund_candidates c
+WHERE NOT EXISTS (SELECT FROM billing_invoice_refunds r WHERE r.order_id = c.order_id)
 ON CONFLICT (order_id) DO NOTHING;
 
 -- name: DeleteUnissuedBillingInvoicesForRefundedOrders :execrows
@@ -73,6 +74,7 @@ DELETE FROM billing_invoices invoice
 USING orders
 WHERE orders.id = invoice.order_id
   AND orders.status = 'refunded'
+  AND (orders.buyer_refund_policy IS NULL OR orders.stripe_amount_refunded_bani = orders.total_amount::bigint*100 + orders.customer_ticketing_fee_bani)
   AND invoice.status IN ('pending', 'failed', 'needs_review')
   AND NOT EXISTS (SELECT 1 FROM invoice_service_usage usage WHERE usage.invoice_id=invoice.id AND usage.state IN ('dispatching','needs_review','issued'));
 
@@ -110,6 +112,9 @@ SELECT invoice.id AS invoice_id,
        orders.email,
        orders.total_amount,
        orders.customer_ticketing_fee_bani,
+       (orders.buyer_refund_policy IS NOT NULL AND orders.customer_ticketing_fee_bani > 0)::boolean AS retain_credit_source,
+       EXISTS (SELECT FROM confirmed_ticket_returns t WHERE t.order_id = orders.id AND t.organizer_id = invoice.organizer_id) AS confirmed_ticket_return,
+       (orders.buyer_refund_policy IS NOT NULL AND orders.stripe_amount_refunded_bani < orders.total_amount::bigint*100 + orders.customer_ticketing_fee_bani)::boolean AS partial_return,
        orders.stripe_livemode,
        orders.stripe_payment_intent_id,
        orders.status AS order_status,
@@ -147,6 +152,7 @@ WHERE invoice.id = $1;
 -- name: DeleteUnissuedBillingInvoiceForRefund :execrows
 DELETE FROM billing_invoices
 WHERE order_id = $1
+  AND NOT EXISTS (SELECT FROM orders o WHERE o.id=billing_invoices.order_id AND o.buyer_refund_policy IS NOT NULL AND o.stripe_amount_refunded_bani < o.total_amount::bigint*100 + o.customer_ticketing_fee_bani)
   AND status IN ('pending', 'failed', 'needs_review')
   AND NOT EXISTS (SELECT 1 FROM invoice_service_usage usage WHERE usage.invoice_id=billing_invoices.id AND usage.state IN ('dispatching','needs_review','issued'));
 
@@ -168,7 +174,7 @@ SELECT items.ticket_type_id,
 FROM order_items items
 JOIN ticket_types ON ticket_types.id = items.ticket_type_id
 WHERE items.order_id = $1
-ORDER BY items.created_at ASC;
+ORDER BY items.created_at ASC, items.ticket_type_id ASC;
 
 -- name: MarkBillingInvoiceIssued :one
 UPDATE billing_invoices
@@ -237,15 +243,13 @@ RETURNING *;
 
 -- name: CreateBillingInvoiceRefundForOrder :one
 INSERT INTO billing_invoice_refunds (
-    billing_invoice_id, order_id, organizer_id, provider
+    billing_invoice_id, order_id, organizer_id, provider, status, error_message
 )
-SELECT invoice.id, invoice.order_id, invoice.organizer_id, invoice.provider
-FROM billing_invoices invoice
-JOIN orders ON orders.id = invoice.order_id
-WHERE invoice.order_id = $1
-  AND invoice.status = 'issued'
-  AND orders.status = 'refunded'
-  AND orders.automatic_invoice_refund_enabled = TRUE
+SELECT c.invoice_id, c.order_id, c.organizer_id, c.provider,
+       CASE WHEN c.kind = 'review' THEN 'needs_review' ELSE 'pending' END,
+       CASE WHEN c.kind = 'review' THEN 'Verifică manual corecția facturii înainte de orice stornare.' END
+FROM billing_invoice_refund_candidates c
+WHERE c.order_id = $1
 ON CONFLICT (order_id) DO UPDATE
 SET updated_at = billing_invoice_refunds.updated_at
 RETURNING *;
@@ -255,6 +259,8 @@ WITH claimable AS (
     SELECT id
     FROM billing_invoice_refunds
     WHERE attempt_count < 8
+      AND NOT EXISTS (SELECT FROM billing_invoice_credit_sources src
+                      WHERE src.invoice_id = billing_invoice_refunds.billing_invoice_id AND src.dispatch_started_at IS NOT NULL)
       AND (
         (status IN ('pending', 'failed') AND next_attempt_at <= CURRENT_TIMESTAMP)
         OR (status = 'processing' AND updated_at < CURRENT_TIMESTAMP - INTERVAL '10 minutes')
@@ -274,6 +280,8 @@ RETURNING refund.*;
 
 -- name: GetBillingInvoiceRefundIssueData :one
 SELECT refund.id,
+       c.kind,
+       src.snapshot,
        refund.order_id,
        refund.organizer_id,
        refund.provider,
@@ -287,11 +295,39 @@ SELECT refund.id,
        settings.enabled AS integration_enabled,
        settings.provider AS configured_provider
 FROM billing_invoice_refunds refund
+JOIN billing_invoice_refund_candidates c ON c.invoice_id = refund.billing_invoice_id AND c.order_id = refund.order_id
+    AND c.provider = refund.provider AND c.organizer_id = refund.organizer_id
 JOIN billing_invoices invoice ON invoice.id = refund.billing_invoice_id
 JOIN organizer_invoicing_settings settings ON settings.organizer_id = refund.organizer_id
-JOIN orders ON orders.id = refund.order_id
-WHERE refund.id = $1
-  AND orders.status = 'refunded';
+LEFT JOIN billing_invoice_credit_sources src ON src.invoice_id = invoice.id
+WHERE refund.id = $1 AND refund.status = 'processing' AND refund.updated_at = sqlc.arg(claimed_at);
+
+-- name: BeginPartialInvoiceCredit :execrows
+WITH claimed AS (
+    SELECT job.id, job.billing_invoice_id, job.order_id, job.organizer_id, job.provider
+    FROM billing_invoice_refunds job
+    WHERE job.id = sqlc.arg(refund_id) AND job.status = 'processing' AND job.updated_at = sqlc.arg(claimed_at)
+      AND job.updated_at >= clock_timestamp() - interval '10 minutes'
+    FOR UPDATE
+)
+UPDATE billing_invoice_credit_sources src
+SET dispatch_started_at = clock_timestamp(), credited_bani = t.amount_bani
+FROM claimed r
+JOIN confirmed_ticket_returns t ON t.order_id = r.order_id AND t.organizer_id = r.organizer_id
+JOIN organizer_invoicing_settings settings ON settings.organizer_id = r.organizer_id AND settings.provider = r.provider
+WHERE src.invoice_id = r.billing_invoice_id AND src.dispatch_started_at IS NULL
+  AND t.amount_bani = sqlc.arg(amount_bani) AND settings.enabled
+  AND settings.company_vat_code = sqlc.arg(company_vat_code);
+
+-- name: ReconcilePartialInvoiceCredits :execrows
+UPDATE billing_invoice_refunds r
+SET status = 'needs_review', updated_at = clock_timestamp(),
+    error_message = CASE WHEN r.status = 'issued' THEN 'Suma rambursată s-a schimbat după stornarea biletelor. Verifică doar diferența.'
+                         ELSE 'Verifică stornarea parțială la furnizor. Emiterea nu a putut fi confirmată.' END
+FROM billing_invoice_credit_sources src, orders o
+WHERE src.invoice_id = r.billing_invoice_id AND src.dispatch_started_at IS NOT NULL AND o.id = r.order_id
+  AND ((r.status = 'issued' AND src.credited_bani <> o.stripe_amount_refunded_bani)
+    OR (r.status = 'processing' AND r.updated_at < clock_timestamp() - interval '10 minutes'));
 
 -- name: MarkBillingInvoiceRefundIssued :one
 UPDATE billing_invoice_refunds
@@ -303,7 +339,7 @@ SET status = 'issued',
     error_message = NULL,
     issued_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
-WHERE id = $1
+WHERE id = $1 AND status = 'processing' AND updated_at = sqlc.arg(claimed_at)
 RETURNING *;
 
 -- name: MarkBillingInvoiceRefundFailed :one
@@ -312,7 +348,11 @@ SET status = CASE WHEN sqlc.arg(needs_review)::BOOLEAN THEN 'needs_review' ELSE 
     error_message = sqlc.arg(error_message),
     next_attempt_at = CURRENT_TIMESTAMP + make_interval(secs => sqlc.arg(retry_seconds)::INT),
     updated_at = CURRENT_TIMESTAMP
-WHERE id = sqlc.arg(id)
+WHERE id = sqlc.arg(id) AND status = 'processing' AND updated_at = sqlc.arg(claimed_at)
+  AND (sqlc.arg(after_dispatch)::boolean OR NOT EXISTS (
+      SELECT FROM billing_invoice_credit_sources src
+      WHERE src.invoice_id = billing_invoice_refunds.billing_invoice_id AND src.dispatch_started_at IS NOT NULL
+  ))
 RETURNING *;
 
 -- name: RetryBillingInvoiceRefund :one
@@ -322,7 +362,8 @@ SET status = 'pending',
     next_attempt_at = CURRENT_TIMESTAMP,
     error_message = NULL,
     updated_at = CURRENT_TIMESTAMP
-WHERE billing_invoice_id = sqlc.arg(billing_invoice_id)
-  AND organizer_id = sqlc.arg(organizer_id)
+WHERE billing_invoice_refunds.billing_invoice_id = sqlc.arg(billing_invoice_id)
+  AND EXISTS (SELECT FROM billing_invoice_refund_candidates c WHERE c.invoice_id = billing_invoice_refunds.billing_invoice_id AND c.kind IN ('tickets','full'))
+  AND billing_invoice_refunds.organizer_id = sqlc.arg(organizer_id)
   AND status IN ('failed', 'needs_review')
 RETURNING *;

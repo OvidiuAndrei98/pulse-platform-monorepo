@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const AgreementVersion = "2026-12-13"
+const AgreementVersion = "2026-12-14"
 
 type Handler struct {
 	Queries *db.Queries

@@ -118,6 +118,7 @@ type UserTicketResponse struct {
 }
 
 type UserOrderResponse struct {
+	RescheduleRefund         string                 `json:"rescheduleRefund,omitempty"`
 	TicketRecipients         []OrderTicketRecipient `json:"ticketRecipients,omitempty"`
 	PaymentAttemptedAt       string                 `json:"paymentAttemptedAt,omitempty"`
 	ID                       string                 `json:"id"`
@@ -286,6 +287,7 @@ func MapUserTicket(ticket db.GetUserTicketsRow) UserTicketResponse {
 
 func MapUserOrder(order db.ListUserOrdersRow) UserOrderResponse {
 	return UserOrderResponse{
+		RescheduleRefund:   order.RescheduleRefund,
 		PaymentAttemptedAt: common.TimestampToString(order.PaymentAttemptedAt),
 		ID:                 common.UUIDToString(order.ID),
 		Status:             string(order.Status),

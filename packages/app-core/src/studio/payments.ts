@@ -1,6 +1,8 @@
 import type { components, paths } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "../events/discoveryFilters";
+import { translate } from "../i18n/translate";
 import { financeFilters, studioPeriod, type DocumentCount } from "./documents";
+import { refundReviewNotice } from "./finance";
 import type { StudioFilterValues } from "./filters";
 
 export const STUDIO_PAYMENTS_PATH = "/dashboard/finance/payments/search" satisfies keyof paths;
@@ -58,18 +60,23 @@ export function paymentFields(item: StudioPayment, language: string) {
   const money = (value: number) => (value / 100).toLocaleString(language.startsWith("ro") ? "ro-RO" : "en-GB",
     { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " RON";
   const known = item.status !== "refunded" || item.refundedAmountBani === item.customerTotalBani;
-  const refund = item.status !== "paid";
+  const requested = item.operationStatus === "requested";
+  const review = needsReview(item.status);
+  const refund = item.status !== "paid" && !requested;
   const facts = [
     [copy.date, paymentDate(item.purchasedAt, language)],
     [copy.tickets, String(item.ticketCount)],
     ...(item.buyerEmail ? [[copy.buyer, item.buyerEmail]] : []),
     [copy.fee, money(item.platformFeeBani)],
   ];
-  if (refund) facts.push([copy.updated, paymentDate(item.updatedAt, language)],
+  if (refund || requested) facts.push([copy.updated, paymentDate(item.updatedAt, language)]);
+  if (refund) facts.push(
     [copy.refundedAmount, known ? money(item.refundedAmountBani) : copy.unknown],
     [copy.balance, known ? money(Math.max(0, item.customerTotalBani - item.refundedAmountBani)) : copy.unknown]);
   return { facts, refund, amount: money(item.customerTotalBani), shortId: item.orderId.slice(0, 8).toUpperCase(),
-    status: copy[item.status], color: item.status === "paid" ? "#55E4BE" : needsReview(item.status) ? "#FFC384" : "#B9B9C4" };
+    canReconcile: review && !requested, reviewNotice: review ? refundReviewNotice(item) : undefined,
+    status: requested ? translate(language.startsWith("ro") ? "ro" : "en", "refundAttention.rescheduled") : copy[item.status],
+    color: item.status === "paid" ? "#55E4BE" : review ? "#FFC384" : "#B9B9C4" };
 }
 
 type Snapshot = {

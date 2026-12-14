@@ -229,6 +229,208 @@ func (ns NullVerificationStatusType) Value() (driver.Value, error) {
 	return string(ns.VerificationStatusType), nil
 }
 
+type AdminAudit struct {
+	ID            pgtype.UUID        `json:"id"`
+	Actor         pgtype.UUID        `json:"actor"`
+	Operation     string             `json:"operation"`
+	ObjectID      pgtype.UUID        `json:"object_id"`
+	Result        string             `json:"result"`
+	Reason        string             `json:"reason"`
+	ChangeSummary string             `json:"change_summary"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type AdminCancelVotes struct {
+	RequestID pgtype.UUID        `json:"request_id"`
+	Actor     pgtype.UUID        `json:"actor"`
+	Policy    string             `json:"policy"`
+	Snapshot  string             `json:"snapshot"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type AdminCaseHistory struct {
+	Seq       int64              `json:"seq"`
+	CaseID    pgtype.UUID        `json:"case_id"`
+	Actor     pgtype.UUID        `json:"actor"`
+	Operation string             `json:"operation"`
+	Note      string             `json:"note"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type AdminCaseOrders struct {
+	CaseID     pgtype.UUID        `json:"case_id"`
+	OrderID    pgtype.UUID        `json:"order_id"`
+	ObservedAt pgtype.Timestamptz `json:"observed_at"`
+}
+
+type AdminCases struct {
+	ID          pgtype.UUID        `json:"id"`
+	Environment string             `json:"environment"`
+	Rule        string             `json:"rule"`
+	EventID     pgtype.UUID        `json:"event_id"`
+	ObjectID    pgtype.UUID        `json:"object_id"`
+	Severity    string             `json:"severity"`
+	State       string             `json:"state"`
+	Assignee    pgtype.UUID        `json:"assignee"`
+	Revision    int32              `json:"revision"`
+	Generation  int32              `json:"generation"`
+	FirstAt     pgtype.Timestamptz `json:"first_at"`
+	SeenAt      pgtype.Timestamptz `json:"seen_at"`
+	RaisedAt    pgtype.Timestamptz `json:"raised_at"`
+	WakeAt      pgtype.Timestamptz `json:"wake_at"`
+	ClearedAt   pgtype.Timestamptz `json:"cleared_at"`
+	Impact      int32              `json:"impact"`
+	Evidence    string             `json:"evidence"`
+	SignalKey   string             `json:"signal_key"`
+}
+
+type AdminControlNotices struct {
+	Recipient pgtype.UUID `json:"recipient"`
+	ControlID pgtype.UUID `json:"control_id"`
+}
+
+type AdminControls struct {
+	ID           pgtype.UUID        `json:"id"`
+	Environment  string             `json:"environment"`
+	Revision     int32              `json:"revision"`
+	Mode         string             `json:"mode"`
+	Module       string             `json:"module"`
+	Audience     string             `json:"audience"`
+	Subject      pgtype.UUID        `json:"subject"`
+	Enabled      bool               `json:"enabled"`
+	Percentage   int32              `json:"percentage"`
+	StartsAt     pgtype.Timestamptz `json:"starts_at"`
+	EndsAt       pgtype.Timestamptz `json:"ends_at"`
+	MessageRo    string             `json:"message_ro"`
+	MessageEn    string             `json:"message_en"`
+	Actor        pgtype.UUID        `json:"actor"`
+	Reason       string             `json:"reason"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	SupersededAt pgtype.Timestamptz `json:"superseded_at"`
+}
+
+type AdminDailySettings struct {
+	Recipient pgtype.UUID `json:"recipient"`
+	SendHour  int32       `json:"send_hour"`
+	Channel   string      `json:"channel"`
+	Domain    string      `json:"domain"`
+}
+
+type AdminDeliveries struct {
+	ID         pgtype.UUID        `json:"id"`
+	CaseID     pgtype.UUID        `json:"case_id"`
+	Generation int32              `json:"generation"`
+	Severity   string             `json:"severity"`
+	Recipient  pgtype.UUID        `json:"recipient"`
+	Channel    string             `json:"channel"`
+	State      string             `json:"state"`
+	Attempts   int32              `json:"attempts"`
+	DueAt      pgtype.Timestamptz `json:"due_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AdminDirectCosts struct {
+	OrderID        pgtype.UUID        `json:"order_id"`
+	Currency       string             `json:"currency"`
+	ProcessingBani int64              `json:"processing_bani"`
+	ConnectBani    int64              `json:"connect_bani"`
+	PayoutBani     int64              `json:"payout_bani"`
+	DisputeBani    int64              `json:"dispute_bani"`
+	RecoveredBani  int64              `json:"recovered_bani"`
+	EvidenceID     pgtype.UUID        `json:"evidence_id"`
+	ConfirmedAt    pgtype.Timestamptz `json:"confirmed_at"`
+}
+
+type AdminEditions struct {
+	ID          pgtype.UUID        `json:"id"`
+	Recipient   pgtype.UUID        `json:"recipient"`
+	Environment string             `json:"environment"`
+	Day         pgtype.Date        `json:"day"`
+	Domain      string             `json:"domain"`
+	Channel     string             `json:"channel"`
+	Content     []byte             `json:"content"`
+	State       string             `json:"state"`
+	Attempts    int32              `json:"attempts"`
+	DueAt       pgtype.Timestamptz `json:"due_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AdminMembers struct {
+	UserID    pgtype.UUID        `json:"user_id"`
+	Role      string             `json:"role"`
+	Revision  int32              `json:"revision"`
+	LastStep  int64              `json:"last_step"`
+	ChangedAt pgtype.Timestamptz `json:"changed_at"`
+}
+
+type AdminMonitor struct {
+	Environment       string             `json:"environment"`
+	CheckedAt         pgtype.Timestamptz `json:"checked_at"`
+	CursorID          pgtype.UUID        `json:"cursor_id"`
+	CycleAt           pgtype.Timestamptz `json:"cycle_at"`
+	Revision          int32              `json:"revision"`
+	InvitationBase    int32              `json:"invitation_base"`
+	InvitationPercent int32              `json:"invitation_percent"`
+	GraceSeconds      int32              `json:"grace_seconds"`
+	RefusalLimit      int32              `json:"refusal_limit"`
+	WardrobePercent   int32              `json:"wardrobe_percent"`
+}
+
+type AdminPreviews struct {
+	ID          pgtype.UUID        `json:"id"`
+	Actor       pgtype.UUID        `json:"actor"`
+	Environment string             `json:"environment"`
+	Digest      []byte             `json:"digest"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+type AdminRecipients struct {
+	UserID    pgtype.UUID `json:"user_id"`
+	Inbox     bool        `json:"inbox"`
+	Email     bool        `json:"email"`
+	Backup    bool        `json:"backup"`
+	QuietFrom int32       `json:"quiet_from"`
+	QuietTo   int32       `json:"quiet_to"`
+	Revision  int32       `json:"revision"`
+}
+
+type AdminResends struct {
+	ID        pgtype.UUID        `json:"id"`
+	Actor     pgtype.UUID        `json:"actor"`
+	OrderID   pgtype.UUID        `json:"order_id"`
+	State     string             `json:"state"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AdminSessions struct {
+	UserID      pgtype.UUID        `json:"user_id"`
+	SessionHash []byte             `json:"session_hash"`
+	VerifiedAt  pgtype.Timestamptz `json:"verified_at"`
+}
+
+type AvailableRescheduleRefunds struct {
+	OrderID     pgtype.UUID        `json:"order_id"`
+	RequestedAt pgtype.Timestamptz `json:"requested_at"`
+}
+
+type BillingInvoiceCreditSources struct {
+	InvoiceID         pgtype.UUID        `json:"invoice_id"`
+	Snapshot          []byte             `json:"snapshot"`
+	DispatchStartedAt pgtype.Timestamptz `json:"dispatch_started_at"`
+	CreditedBani      pgtype.Int8        `json:"credited_bani"`
+}
+
+type BillingInvoiceRefundCandidates struct {
+	InvoiceID   pgtype.UUID `json:"invoice_id"`
+	OrderID     pgtype.UUID `json:"order_id"`
+	OrganizerID pgtype.UUID `json:"organizer_id"`
+	Provider    string      `json:"provider"`
+	Kind        string      `json:"kind"`
+}
+
 type BillingInvoiceRefunds struct {
 	ID                 pgtype.UUID        `json:"id"`
 	BillingInvoiceID   pgtype.UUID        `json:"billing_invoice_id"`
@@ -325,6 +527,12 @@ type CommissionChangeLog struct {
 	ChangedAt      pgtype.Timestamptz `json:"changed_at"`
 	PreviousValues []byte             `json:"previous_values"`
 	NewValues      []byte             `json:"new_values"`
+}
+
+type ConfirmedTicketReturns struct {
+	OrderID     pgtype.UUID `json:"order_id"`
+	OrganizerID pgtype.UUID `json:"organizer_id"`
+	AmountBani  int64       `json:"amount_bani"`
 }
 
 type ConnectCreationAttempts struct {
@@ -742,6 +950,14 @@ type OrderRefundOperations struct {
 	FeeState                   string             `json:"fee_state"`
 	RequestedBani              pgtype.Int8        `json:"requested_bani"`
 	DecisionRevision           int64              `json:"decision_revision"`
+	RefundKind                 string             `json:"refund_kind"`
+}
+
+type OrderReschedules struct {
+	OrderID           pgtype.UUID        `json:"order_id"`
+	OriginalStartTime pgtype.Timestamptz `json:"original_start_time"`
+	ChangedAt         pgtype.Timestamptz `json:"changed_at"`
+	RequestedAt       pgtype.Timestamptz `json:"requested_at"`
 }
 
 type Orders struct {
@@ -807,6 +1023,7 @@ type Orders struct {
 	PolicyAcceptedAt               pgtype.Timestamptz `json:"policy_accepted_at"`
 	PolicyOrganizerID              pgtype.UUID        `json:"policy_organizer_id"`
 	RefundCheckedAt                pgtype.Timestamptz `json:"refund_checked_at"`
+	BuyerRefundPolicy              pgtype.Text        `json:"buyer_refund_policy"`
 }
 
 type OrganizerCommissionOverrides struct {

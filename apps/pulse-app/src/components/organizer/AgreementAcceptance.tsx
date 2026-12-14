@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
 import {ActionLink as UIActionLink} from '@/components/ui/ActionButton';
 
-const AGREEMENT_VERSION = "2026-12-13";
+const AGREEMENT_VERSION = "2026-12-14";
 
 type StudioAgreement = {
   hasProfile: boolean;

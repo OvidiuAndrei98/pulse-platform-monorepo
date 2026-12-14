@@ -170,6 +170,14 @@ func (p *oblioProvider) Issue(ctx context.Context, invoice InvoiceRequest) (Invo
 		"internalNote":   invoiceInternalNote(invoice),
 		"idempotencyKey": "spottr-order-" + invoice.OrderID,
 	}
+	if invoice.CreditReference != "" {
+		// referenceDocument.refund=1 would reverse the entire original.
+		delete(payload, "collect")
+		delete(payload, "collectDate")
+		delete(payload, "orderNumber")
+		payload["mentions"] = invoice.CreditReference
+		payload["idempotencyKey"] = "spottr-credit-tickets-" + invoice.OrderID
+	}
 
 	body, err := json.Marshal(payload)
 	if err != nil {

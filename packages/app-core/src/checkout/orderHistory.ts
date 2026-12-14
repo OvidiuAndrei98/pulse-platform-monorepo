@@ -1,5 +1,11 @@
 type OrderSummary = { status: string; invoiceRequested: boolean; orderTotalBani?: number; paidTotalBani: number };
 
+export function rescheduledDate(value: string, language: string) {
+  return new Date(value).toLocaleDateString(language.startsWith("ro") ? "ro-RO" : "en-GB", {
+    timeZone: "Europe/Bucharest", day: "numeric", month: "short", year: "numeric",
+  });
+}
+
 export function isVisibleTransaction(order: { status: string; paymentAttemptedAt?: string }) {
   return isConfirmedPurchase(order) || (typeof order.paymentAttemptedAt === 'string' && Number.isFinite(Date.parse(order.paymentAttemptedAt)));
 }
@@ -20,7 +26,8 @@ export function orderTotalBani(order: Pick<OrderSummary, 'orderTotalBani' | 'pai
   return order.orderTotalBani ?? order.paidTotalBani;
 }
 
-export function orderStatusKey(status: string) {
+export function orderStatusKey(status: string, stripeRefundStatus?: string) {
+  if (status === 'completed' && stripeRefundStatus === 'pending') return 'orders.refundPending';
   switch (status) {
     case 'completed': return 'orders.completed';
     case 'refunded': return 'orders.refunded';

@@ -166,6 +166,7 @@ export function useCheckoutController({ route, navigation }: Props) {
         if (simulatorPaymentOrigin) await verifySimulatorPaymentEnvironment();
         const body: WritableSchema<'CreateCheckoutSessionPayload'> = {
           ...(route.params.outing ? { outing: route.params.outing } : {}),
+          buyerRefundPolicy: 'ticket-only-v1',
           expectedPlatformFeeBani: Math.round(calculateServiceFeeRon(totals.subtotal - totals.discount, totals.count, event) * 100),
           expectedTotalBani: Math.round(totals.total * 100),
           email: email.trim(),

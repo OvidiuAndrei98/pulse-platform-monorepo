@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
 import {
-  PaymentFeed, PAYMENT_PAGE_SIZE, STUDIO_PAYMENTS_PATH, needsReview, paymentCopy, paymentDate,
+  PaymentFeed, PAYMENT_PAGE_SIZE, STUDIO_PAYMENTS_PATH, paymentCopy, paymentDate,
   paymentFields, paymentFilters, type StudioPayment,
 } from "@packages/app-core/studio/payments";
 import { validOrderId } from "@packages/app-core/studio/finance";
@@ -29,7 +29,6 @@ function PaymentDetails({ item, close, checking, check, changed }: Pick<Props, "
   const { t, i18n } = useTranslation();
   const copy = paymentCopy(i18n.language);
   const fields = paymentFields(item, i18n.language);
-  const review = needsReview(item.status);
   return <ModalFrame open onClose={close} label={copy.details} placement="side" sheet testId="payment-details"
     dismissible={!checking} preservePageScroll>
     <ModalHeader title={copy.details} onClose={close} disabled={!!checking} />
@@ -46,7 +45,8 @@ function PaymentDetails({ item, close, checking, check, changed }: Pick<Props, "
         {fields.refund && <div><dt>{copy.refund}</dt><dd>{t("refundAttention.status." + item.stripeRefundStatus)}</dd></div>}
       </dl>
       {item.errorMessage && <p className={s.error}>{t("refundAttention.operationError", { message: item.errorMessage })}</p>}
-      {review && <div className={s.review}>
+      {fields.reviewNotice && <p className={s.notice}>{t(fields.reviewNotice)}</p>}
+      {fields.canReconcile && <div className={s.review}>
         <button type="button" disabled={!!checking} data-testid="payment-check" onClick={async () => {
           if (await check(item.orderId)) { changed(); close(); }
         }}>

@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react-native";
 import {
-  PaymentFeed, PAYMENT_PAGE_SIZE, STUDIO_PAYMENTS_PATH, needsReview, paymentCopy, paymentDate,
+  PaymentFeed, PAYMENT_PAGE_SIZE, STUDIO_PAYMENTS_PATH, paymentCopy, paymentDate,
   paymentFields, paymentFilters, type StudioPayment, type StudioPaymentPage,
 } from "@packages/app-core/studio/payments";
-import { validOrderId } from "@packages/app-core/studio/finance";
+import type { components } from "@packages/api-client/schema";
+import { refundNotice, validOrderId } from "@packages/app-core/studio/finance";
 import { accountApi } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
@@ -44,15 +45,15 @@ function Details({ item, close, changed }: { item: StudioPayment; close(message?
   const [message, notify] = useState("");
   const lock = useRef(false);
   const check = async () => {
-    if (lock.current) return;
+    if (lock.current || !fields.canReconcile) return;
     lock.current = true;
     checking(true);
     notify("");
     try {
-      const result = await accountApi<{ requiresAttention: boolean }>(
+      const result = await accountApi<components["schemas"]["RefundReconciliationResponse"]>(
         "/dashboard/finance/refunds-attention/" + encodeURIComponent(item.orderId) + "/reconcile", { method: "POST" });
       changed();
-      close(copy(result.requiresAttention ? "refundAttention.stillPartial" : "refundAttention.fullyRefunded"));
+      close(copy(refundNotice(result)));
     } catch {
       notify(copy("refundAttention.checkFailed"));
     } finally {
@@ -79,7 +80,8 @@ function Details({ item, close, changed }: { item: StudioPayment; close(message?
       </View>)}
     </View>
     {!!item.errorMessage && <Text style={[d.cell, { color: "#FFC384" }]}>{copy("refundAttention.operationError", { message: item.errorMessage })}</Text>}
-    {needsReview(item.status) && <View style={{ gap: 10 }}>
+    {fields.reviewNotice && <Text style={d.caption}>{copy(fields.reviewNotice)}</Text>}
+    {fields.canReconcile && <View style={{ gap: 10 }}>
       <Pressable testID="flow-check-refund" accessibilityRole="button" disabled={busy} onPress={check} style={[s.check, d.line]}>
         <RefreshCw color={c.ink} size={17} />
         <Text style={d.strong}>{copy(busy ? "refundAttention.checking" : "refundAttention.checkStripe")}</Text>

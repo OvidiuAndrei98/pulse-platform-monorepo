@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import type { StripeAccess } from "@packages/app-core/dashboard/financialStudio";
+import { refundNotice } from "@packages/app-core/studio/finance";
 import type { OrganizerFinanceEvent } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { useTranslation } from "react-i18next";
@@ -77,13 +78,8 @@ function FinanceAccount() {
     setReconcilingOrderId(orderId);
     try {
       const result = await user.reconcileOrganizerRefund(orderId);
-      toast[result.requiresAttention ? "info" : "success"](
-        t(
-          result.requiresAttention
-            ? "refundAttention.stillPartial"
-            : "refundAttention.fullyRefunded",
-        ),
-      );
+      const notice = refundNotice(result);
+      toast[notice === "refundAttention.fullyRefunded" ? "success" : "info"](t(notice));
       return true;
     } catch {
       toast.error(t("refundAttention.checkFailed"));

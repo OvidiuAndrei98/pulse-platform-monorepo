@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/admin/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminOperations_adminAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/commissions": {
         parameters: {
             query?: never;
@@ -94,6 +110,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["AdminOperations_retryEventCancellation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminOperations_adminInspect"];
         delete?: never;
         options?: never;
         head?: never;
@@ -238,6 +270,22 @@ export interface paths {
         get: operations["AdminOperations_reviewCost"];
         put?: never;
         post: operations["AdminOperations_confirmCost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/transition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AdminOperations_adminTransition"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2433,6 +2481,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me/orders/{id}/reschedule-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Notify the organizer only. No payment or ticket changes until Studio approval. */
+        post: operations["UserOperations_requestRescheduleRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/me/saved-events": {
         parameters: {
             query?: never;
@@ -2572,8 +2637,79 @@ export interface components {
         AddValidationStaffPayload: {
             email: string;
         };
+        AdminAccess: {
+            environment: string;
+            state: string;
+            role: string;
+            expires?: string;
+            sensitiveUntil?: string;
+            permissions: string[];
+        };
+        AdminDataset: {
+            checkedAt: string;
+            heartbeat?: string;
+            rows: components["schemas"]["AdminEntry"][];
+            more?: boolean;
+            unavailable?: string[];
+            csv?: string;
+        };
+        AdminEntry: {
+            id: string;
+            kind: string;
+            title: string;
+            state: string;
+            environment?: string;
+            severity?: string;
+            time?: string;
+            owner?: string;
+            event?: string;
+            organizer?: string;
+            /** Format: int32 */
+            revision?: number;
+            facts?: components["schemas"]["AdminFact"][];
+            destination?: string;
+            target?: string;
+        };
+        AdminFact: {
+            key: string;
+            value: string;
+        };
+        AdminFilter: {
+            view: string;
+            id?: string;
+            term?: string;
+            scope?: string;
+            environment?: string;
+            severity?: string;
+            domain?: string;
+            organizer?: string;
+            event?: string;
+            assignee?: string;
+            start?: string;
+            end?: string;
+            currency?: string;
+            /** Format: int32 */
+            page?: number;
+        };
+        AdminTransition: {
+            action: string;
+            id: string;
+            /** Format: int32 */
+            revision: number;
+            reason?: string;
+            until?: string;
+            value?: string;
+            options?: {
+                [key: string]: string;
+            };
+        };
         ApiError: {
             message: string;
+        };
+        ApproveEventCancellationPayload: {
+            adminNote?: string;
+            /** @enum {string} */
+            feePolicy: "retain";
         };
         Artist: {
             id: string;
@@ -2712,13 +2848,15 @@ export interface components {
             perOrderBani?: number;
         };
         CostDecision: {
+            /** @enum {boolean} */
+            technicalRefund: true;
             /** @enum {string} */
-            responsibility: "organizer" | "spottr";
-            /** Format: int64 */
-            costBani?: number;
+            responsibility: "spottr";
             evidence: string;
         } & components["schemas"]["RefundDecision"];
         CreateCheckoutSessionPayload: {
+            /** @enum {string} */
+            buyerRefundPolicy?: "ticket-only-v1";
             outing?: components["schemas"]["OutingPurchase"];
             /** Format: int64 */
             expectedPlatformFeeBani?: number;
@@ -3932,24 +4070,35 @@ export interface components {
             /** @enum {string} */
             stripeRefundStatus: "none" | "pending" | "partial" | "succeeded" | "failed" | "requires_action";
             /** @enum {string} */
-            refundOrigin: "event_cancellation" | "stripe_dashboard" | "studio";
+            refundOrigin: "event_cancellation" | "stripe_dashboard" | "studio" | "rescheduled";
             /** @enum {string} */
-            operationStatus: "pending" | "processing" | "stripe_pending" | "succeeded" | "failed" | "needs_review";
+            operationStatus: "requested" | "pending" | "processing" | "stripe_pending" | "succeeded" | "failed" | "needs_review";
             errorMessage?: string;
             /** Format: int64 */
             ticketCount: number;
             stripeLivemode: boolean;
+            stripeEnvironment?: string;
             /** Format: date-time */
             purchasedAt: string;
             /** Format: date-time */
             updatedAt: string;
         };
         RefundDecision: {
+            /** Format: int64 */
+            expectedRefundBani?: number;
             revision: string;
             reason: string;
             confirmed: boolean;
         };
         RefundQuote: {
+            /** @enum {string} */
+            refundKind?: "buyer" | "technical" | "standard" | "rescheduled";
+            /** Format: date-time */
+            originalStartTime?: string;
+            /** Format: date-time */
+            currentStartTime?: string;
+            /** Format: int64 */
+            refundBani?: number;
             paymentReference?: string;
             resume?: boolean;
             orderId: string;
@@ -3997,8 +4146,6 @@ export interface components {
             destination?: string;
         };
         ReviewEventCancellationPayload: {
-            /** @enum {string} */
-            feePolicy?: "retain" | "refund";
             adminNote?: string;
         };
         ReviewOrganizerVerificationPayload: {
@@ -4269,7 +4416,13 @@ export interface components {
             refundedAmountBani: number;
             /** @enum {string} */
             status: "paid" | "refunded" | "partial" | "processing" | "review";
-            stripeRefundStatus: string;
+            /** @enum {string} */
+            stripeRefundStatus: "none" | "pending" | "partial" | "succeeded" | "failed" | "requires_action";
+            /**
+             * @description Only on orders under review. A request after rescheduling is not a Stripe refund.
+             * @enum {string}
+             */
+            operationStatus?: "requested" | "pending" | "processing" | "stripe_pending" | "succeeded" | "failed" | "needs_review";
             stripeLivemode?: boolean;
             /** @description Available for orders requiring refund review only. */
             buyerEmail?: string;
@@ -4584,6 +4737,11 @@ export interface components {
             avatarUrl?: string;
         };
         UserOrderResponse: {
+            /**
+             * @description Only the original buyer can ask the organizer to approve a refund after a date change.
+             * @enum {string}
+             */
+            rescheduleRefund?: "available" | "requested";
             ticketRecipients?: components["schemas"]["OrderTicketRecipient"][];
             /**
              * Format: date-time
@@ -4904,6 +5062,32 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    AdminOperations_adminAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccess"];
+                };
+            };
+        };
+    };
     AdminOperations_getCommissions: {
         parameters: {
             query?: never;
@@ -4979,7 +5163,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReviewEventCancellationPayload"];
+                "application/json": components["schemas"]["ApproveEventCancellationPayload"];
             };
         };
         responses: {
@@ -5042,6 +5226,30 @@ export interface operations {
                         /** @enum {string} */
                         status: "refunding";
                     };
+                };
+            };
+        };
+    };
+    AdminOperations_adminInspect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminFilter"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDataset"];
                 };
             };
         };
@@ -5270,6 +5478,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundQuote"];
+                };
+            };
+        };
+    };
+    AdminOperations_adminTransition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminTransition"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDataset"];
                 };
             };
         };
@@ -9761,6 +9993,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOrderResponse"][];
+                };
+            };
+        };
+    };
+    UserOperations_requestRescheduleRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    confirmed: boolean;
+                    /** Format: date-time */
+                    startTime: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        requested: boolean;
+                    };
                 };
             };
         };

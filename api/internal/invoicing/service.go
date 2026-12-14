@@ -345,6 +345,9 @@ func (s *Service) backfill(ctx context.Context) {
 	if _, err := s.queries.BackfillBillingInvoiceRefunds(ctx); err != nil && ctx.Err() == nil {
 		log.Printf("invoice refund backfill failed: %v", err)
 	}
+	if _, err := s.queries.ReconcilePartialInvoiceCredits(ctx); err != nil && ctx.Err() == nil {
+		log.Printf("partial credit reconciliation failed: %v", err)
+	}
 	if count, err := s.queries.MarkStalePromotionInvoiceDispatchesForReview(ctx); err != nil && ctx.Err() == nil {
 		log.Printf("stale promotion invoice dispatch cleanup failed: %v", err)
 	} else if count > 0 {
@@ -538,11 +541,13 @@ func (s *Service) processInvoiceRefund(ctx context.Context, job db.BillingInvoic
 	fail := func(err error, needsReview bool) {
 		retrySeconds := int32(math.Min(3600, 15*math.Pow(2, float64(max(0, job.AttemptCount-1)))))
 		if _, markErr := s.queries.MarkBillingInvoiceRefundFailed(ctx, db.MarkBillingInvoiceRefundFailedParams{
-			ID:           job.ID,
-			NeedsReview:  needsReview,
-			ErrorMessage: pgtype.Text{String: truncateError(err), Valid: true},
-			RetrySeconds: retrySeconds,
-		}); markErr != nil {
+			ID:            job.ID,
+			ClaimedAt:     job.UpdatedAt,
+			AfterDispatch: errors.Is(err, errUncertainTicketCredit),
+			NeedsReview:   needsReview,
+			ErrorMessage:  pgtype.Text{String: truncateError(err), Valid: true},
+			RetrySeconds:  retrySeconds,
+		}); markErr != nil && !errors.Is(markErr, pgx.ErrNoRows) {
 			log.Printf("invoice refund failure could not be persisted: refund=%s err=%v", common.UUIDToString(job.ID), markErr)
 		}
 	}
@@ -551,9 +556,13 @@ func (s *Service) processInvoiceRefund(ctx context.Context, job db.BillingInvoic
 		fail(s.cipherErr, true)
 		return
 	}
-	data, err := s.queries.GetBillingInvoiceRefundIssueData(ctx, job.ID)
+	data, err := s.queries.GetBillingInvoiceRefundIssueData(ctx, db.GetBillingInvoiceRefundIssueDataParams{ID: job.ID, ClaimedAt: job.UpdatedAt})
 	if err != nil {
-		fail(fmt.Errorf("load invoice refund data: %w", err), errors.Is(err, pgx.ErrNoRows))
+		fail(errors.New("Nu am putut verifica factura originală și rambursarea"), errors.Is(err, pgx.ErrNoRows))
+		return
+	}
+	if data.Kind != "tickets" && data.Kind != "full" {
+		fail(errors.New("Verifică manual stornarea la furnizor înainte de orice retrimitere"), true)
 		return
 	}
 	if !data.IntegrationEnabled || data.ConfiguredProvider != data.Provider {
@@ -573,23 +582,29 @@ func (s *Service) processInvoiceRefund(ctx context.Context, job db.BillingInvoic
 
 	requestContext, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	result, err := provider.Refund(requestContext, InvoiceRefundRequest{
-		RefundID:       common.UUIDToString(data.ID),
-		OrderID:        common.UUIDToString(data.OrderID),
-		OriginalSeries: data.OriginalSeries.String,
-		OriginalNumber: data.OriginalNumber.String,
-		AccountEmail:   data.AccountEmail,
-		APIToken:       string(apiToken),
-		CompanyVATCode: data.CompanyVatCode,
-		SeriesName:     data.SeriesName,
-	})
+	var result InvoiceResult
+	if data.Kind == "tickets" {
+		result, err = s.issueTicketCredit(requestContext, job, data, provider, string(apiToken))
+	} else {
+		result, err = provider.Refund(requestContext, InvoiceRefundRequest{
+			RefundID:       common.UUIDToString(data.ID),
+			OrderID:        common.UUIDToString(data.OrderID),
+			OriginalSeries: data.OriginalSeries.String,
+			OriginalNumber: data.OriginalNumber.String,
+			AccountEmail:   data.AccountEmail,
+			APIToken:       string(apiToken),
+			CompanyVATCode: data.CompanyVatCode,
+			SeriesName:     data.SeriesName,
+		})
+	}
 	if err != nil {
 		var failure *providerFailure
-		fail(err, errors.As(err, &failure) && failure.needsReview)
+		fail(err, data.Kind == "tickets" || (errors.As(err, &failure) && failure.needsReview))
 		return
 	}
 	if _, err := s.queries.MarkBillingInvoiceRefundIssued(ctx, db.MarkBillingInvoiceRefundIssuedParams{
 		ID:                 job.ID,
+		ClaimedAt:          job.UpdatedAt,
 		ExternalSeries:     optionalText(result.Series),
 		ExternalNumber:     optionalText(result.Number),
 		ExternalDocumentID: optionalText(result.DocumentID),
@@ -793,7 +808,11 @@ func (s *Service) processJob(ctx context.Context, job db.BillingInvoices) {
 		fail(fmt.Errorf("load invoice data: %w", err), errors.Is(err, pgx.ErrNoRows))
 		return
 	}
-	if data.OrderStatus == db.OrderStatusRefunded {
+	if data.OrderStatus == db.OrderStatusRefunded && !data.ConfirmedTicketReturn {
+		if data.PartialReturn {
+			fail(errors.New("Rambursare parțială. Verifică manual factura pentru suma rămasă."), true)
+			return
+		}
 		if _, deleteErr := s.queries.DeleteClaimedBillingInvoice(ctx, job.ID); deleteErr != nil {
 			log.Printf("refunded order invoice could not be cancelled: invoice=%s err=%v", common.UUIDToString(job.ID), deleteErr)
 		}
@@ -869,8 +888,20 @@ func (s *Service) processJob(ctx context.Context, job db.BillingInvoices) {
 		})
 	}
 	invoiceItems = appendCustomerTicketingFee(invoiceItems, data.CustomerTicketingFeeBani)
-	customerTotalRon := customerInvoiceTotalRon(data.TotalAmount, data.CustomerTicketingFeeBani)
-	started, err := s.beginInvoiceDispatch(ctx, job)
+	request := orderInvoiceRequest(data, string(apiToken))
+	request.Items = invoiceItems
+	request.Total = customerInvoiceTotalRon(data.TotalAmount, data.CustomerTicketingFeeBani)
+	request.VATName = data.VatName
+	request.VATPercentage = vatPercentage
+	var source []byte
+	if data.RetainCreditSource {
+		source, err = snapshotCreditSource(request)
+		if err != nil {
+			fail(err, true)
+			return
+		}
+	}
+	started, err := s.beginInvoiceDispatch(ctx, job, source)
 	if err != nil {
 		fail(err, false)
 		return
@@ -881,7 +912,23 @@ func (s *Service) processJob(ctx context.Context, job db.BillingInvoices) {
 
 	requestContext, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	result, err := provider.Issue(requestContext, InvoiceRequest{
+	result, err := provider.Issue(requestContext, request)
+	if err != nil {
+		var failure *providerFailure
+		fail(err, errors.As(err, &failure) && failure.needsReview)
+		return
+	}
+	if err := s.finishInvoiceDispatch(ctx, job, result); err != nil {
+		log.Printf("issued invoice could not be persisted: invoice=%s provider=%s series=%s number=%s err=%v", common.UUIDToString(job.ID), data.Provider, result.Series, result.Number, err)
+		return
+	}
+	if err := s.QueueOrderRefund(ctx, data.OrderID); err != nil {
+		log.Printf("invoice refund could not be queued after issue: order=%s err=%v", common.UUIDToString(data.OrderID), err)
+	}
+}
+
+func orderInvoiceRequest(data db.GetBillingInvoiceIssueDataRow, apiToken string) InvoiceRequest {
+	return InvoiceRequest{
 		InvoiceID:         common.UUIDToString(data.InvoiceID),
 		OrderID:           common.UUIDToString(data.OrderID),
 		PaymentIntentID:   data.StripePaymentIntentID.String,
@@ -899,28 +946,12 @@ func (s *Service) processJob(ctx context.Context, job db.BillingInvoices) {
 		CustomerVATPayer:  strings.HasPrefix(strings.ToUpper(strings.TrimSpace(data.BillingTaxID)), "RO"),
 		VATPayerKnown:     data.BillingType != "company" || strings.HasPrefix(strings.ToUpper(strings.TrimSpace(data.BillingTaxID)), "RO"),
 		EventTitle:        data.EventTitle,
-		Total:             customerTotalRon,
-		Items:             invoiceItems,
 		AccountEmail:      data.AccountEmail,
-		APIToken:          string(apiToken),
+		APIToken:          apiToken,
 		CompanyVATCode:    data.CompanyVatCode,
 		SeriesName:        data.SeriesName,
-		VATName:           data.VatName,
-		VATPercentage:     vatPercentage,
 		SendEmail:         data.SendEmail,
 		SendToSPV:         data.SendToSpv,
-	})
-	if err != nil {
-		var failure *providerFailure
-		fail(err, errors.As(err, &failure) && failure.needsReview)
-		return
-	}
-	if err := s.finishInvoiceDispatch(ctx, job, result); err != nil {
-		log.Printf("issued invoice could not be persisted: invoice=%s provider=%s series=%s number=%s err=%v", common.UUIDToString(job.ID), data.Provider, result.Series, result.Number, err)
-		return
-	}
-	if err := s.QueueOrderRefund(ctx, data.OrderID); err != nil {
-		log.Printf("invoice refund could not be queued after issue: order=%s err=%v", common.UUIDToString(data.OrderID), err)
 	}
 }
 
@@ -930,7 +961,7 @@ func appendCustomerTicketingFee(items []InvoiceItem, feeBani int32) []InvoiceIte
 	}
 	return append(items, InvoiceItem{
 		Name:      "Taxă de ticketing și procesare",
-		Code:      "SPOTTR-TICKETING-PROCESSING",
+		Code:      ticketingFeeCode,
 		Quantity:  1,
 		UnitPrice: float64(feeBani) / 100,
 	})

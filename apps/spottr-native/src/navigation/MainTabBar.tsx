@@ -55,7 +55,7 @@ export function MainTabBarRegistration(props: BottomTabBarProps) {
   const profileScreen = route?.name === "Profile"
     ? getFocusedRouteNameFromRoute(route)
     : undefined;
-  if (profileScreen === "Dashboard") return null;
+  if (profileScreen === "Dashboard" || profileScreen==="Admin") return null;
   if (Platform.OS === 'ios') {
     // All tab roots share one bar and one set of native recognizers.
     // Search and account pages are pushed above Tabs, carrying this whole
@@ -130,7 +130,7 @@ export function MainTabBarProvider({
   const accountRoute = tabState.routes[tabState.index];
   const accountScreen = accountRoute?.name === 'Profile' ? getFocusedRouteNameFromRoute(accountRoute) : undefined;
   const accountList = Platform.OS !== 'ios' && accountScreen && ['Tickets', 'Orders', 'SavedEvents'].includes(accountScreen);
-  const showPersistentBar = !!top && (['Tabs', 'Scanner', 'Admin', 'CheckoutReturn'].includes(top.name)
+  const showPersistentBar = !!top && (['Tabs', 'Scanner', 'CheckoutReturn'].includes(top.name) && !(top.name==='Tabs'&&accountScreen==='Admin')
     || top.name === 'Event' && (top.params as RootParamList['Event'] | undefined)?.presentation !== 'page');
   const mainNavbarInteractive = showPersistentBar && !(top?.name === 'Tabs' && accountList);
   const compact = useSharedValue(0);

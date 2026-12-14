@@ -17,6 +17,7 @@ import { type OrganizerVerificationRequest } from "@/core/DataProvider";
 import { RefundAttentionList } from "@/app/dashboard/components/RefundAttentionList";
 import { CommissionsPanel } from './CommissionsPanel';
 import { ClientErrorsPanel } from './ClientErrorsPanel';
+import {impact} from "@packages/app-core/admin/console";
 import { adminLabel } from '@packages/app-core/admin/navigation';
 import { ActionButton as UIActionButton } from '@/components/ui/ActionButton';
 import { TextArea as UITextArea } from '@/components/ui/Field';
@@ -70,7 +71,7 @@ export function AdminOperationsPage(props: Parameters<typeof useAdminOperations>
             </div>
           </div>
           <div className="flex gap-2">
-            <button
+            {!["commissions","errors"].includes(section)&&<button
               type="button"
               onClick={() => { void loadRequests(); void loadCancellations(); void loadRefunds(); void loadPromotionInvoiceAttention(); }}
               disabled={section === 'verifications' ? loading : section === 'cancellations' ? cancellationsLoading : section === 'refunds' ? refundsLoading : section === 'invoices' ? promotionInvoiceAttentionLoading : false}
@@ -78,15 +79,8 @@ export function AdminOperationsPage(props: Parameters<typeof useAdminOperations>
               aria-label={t("admin.refresh")}
             >
               <RefreshCw className={`h-4 w-4 ${(section === 'verifications' ? loading : section === 'cancellations' ? cancellationsLoading : section === 'refunds' ? refundsLoading : section === 'invoices' ? promotionInvoiceAttentionLoading : false) ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              type="button"
-              onClick={logout}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 px-3 text-xs font-semibold transition hover:bg-white/5"
-            >
-              <LogOut className="h-4 w-4" />
-              {t("dashboardNav.logout")}
-            </button>
+            </button>}
+
           </div>
         </header>
 
@@ -193,6 +187,7 @@ export function AdminOperationsPage(props: Parameters<typeof useAdminOperations>
         <ModalFrame open onClose={()=>setCancellationTarget(undefined)} dismissible={!reviewing} label={t(`adminCancellations.confirm.${cancellationTarget.action}`)}>
           <div className="p-5">
             <div className="flex items-center gap-3"><Ticket className="h-5 w-5 text-primary" /><h2 className="text-lg font-semibold">{t(`adminCancellations.confirm.${cancellationTarget.action}`)}</h2></div>
+            <p className="mt-3 text-sm">{impact(cancellationTarget.request,i18n.language.startsWith("ro"))}</p>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">{t(`adminCancellations.confirmHint.${cancellationTarget.action}`)}</p>
             <Field label={t("adminCancellations.note")} className="mt-4"><UITextArea value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={t("adminCancellations.note")} rows={3} className="w-full resize-none" /></Field>
             <div className="mt-5 flex gap-2">

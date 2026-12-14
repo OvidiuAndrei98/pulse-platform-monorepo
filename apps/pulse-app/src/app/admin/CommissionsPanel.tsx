@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiClient } from '@packages/api-client/client';
 import { useDataProvider } from '@/core/DataProviderContext';
-import { commissionFormula, commissionText, parseCommissionInputs, parseCommissionSettings, type CommissionSettings, type OrganizerCommission } from '@packages/app-core/admin/commissions';
+import { preview,commissionFormula, commissionText, parseCommissionInputs, parseCommissionSettings, type CommissionSettings, type OrganizerCommission } from '@packages/app-core/admin/commissions';
 import type { DirectoryDetail } from '@packages/app-core/admin/organizers';
 import {Input as UIInput} from '@/components/ui/Field';
 import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
@@ -61,13 +61,13 @@ function Editor({ target, data, close, saved }: { target: 'standard' | Organizer
       if (standard) await ApiClient.instance.put('/admin/commissions/standard', { body: { ...terms!, basis: perOrder ? "per_order" : "per_ticket", revision } });
       else await ApiClient.instance.put('/admin/organizers/{id}/commission', { params: { path: { id: target.organizerId } }, body: { override: inherit ? null : terms!, basis: inherit ? "inherit" : perOrder ? "per_order" : "per_ticket", revision } });
       if (alive.current) saved();
-    } catch { if (alive.current) setError(t.failed); }
+    } catch (err) { if (alive.current) setError((err as {status:number}).status===409?t.conflict:t.failed); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   };
   return <form className="space-y-4 rounded-xl border border-primary/40 p-4" onSubmit={e => { e.preventDefault(); void save(); }}>
     {!standard && <div className="flex flex-wrap gap-2">{[true, false].map(value => <button key={String(value)} type="button" disabled={busy} aria-pressed={inherit === value} className={button + (inherit === value ? ' border-primary bg-primary/15 text-primary' : '')} onClick={() => setInherit(value)}>{value ? t.reset : t.custom}</button>)}</div>}
     {inherit ? <p>{commissionFormula(data.standard, ro)}</p> : <div className="grid gap-4 sm:grid-cols-2"><label className="col-span-full"><input type="checkbox" checked={perOrder} onChange={e=>setPerOrder(e.target.checked)} disabled={busy}/> {perOrder ? (ro ? "Pe comandă" : "Per order") : (ro ? "Pe bilet" : "Per ticket")}</label><label className="space-y-2 text-sm"><span>{t.percent}</span><UIInput className={input} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} disabled={busy} /></label><label className="space-y-2 text-sm"><span>{t.fixed}</span><UIInput className={input} inputMode="decimal" value={fixed} onChange={e => setFixed(e.target.value)} disabled={busy} /></label></div>}
-    <p className="text-sm text-muted-foreground">{t.future}</p>{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+    <p className="whitespace-pre-line text-sm">{preview(original,inherit?data.standard:parseCommissionInputs(rate,fixed,perOrder),ro)}</p><p className="text-sm text-muted-foreground">{t.future}</p>{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     <div className="flex flex-wrap gap-2"><UIActionButton disabled={busy} type="submit" className={button + ' border-primary bg-[var(--ui-action)]'}>{t.save}</UIActionButton><button disabled={busy} type="button" className={button} onClick={close}>{t.cancel}</button></div>
   </form>;
 }

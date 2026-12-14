@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"net/http"
 	db "pulse-api/db/generated"
+	"pulse-api/internal/availability"
 	"pulse-api/internal/common"
 	"pulse-api/internal/router"
 )
@@ -107,6 +108,9 @@ func (h *CheckoutHandler) bookFreeRecipients(ctx context.Context, event, buyer p
 	}
 	if ticket.EventID != event || ticket.PriceRon != 0 || !onSale || ticket.Capacity-ticket.TicketsSold < count {
 		return pgtype.UUID{}, recipientConflict()
+	}
+	if message := availability.Pause(ctx, tx, event, "groupBooking"); message != "" {
+		return pgtype.UUID{}, &checkoutRequestError{status: http.StatusConflict, message: message}
 	}
 	order, err := q.CreateFreeBookingOrder(ctx, db.CreateFreeBookingOrderParams{UserID: buyer, EventID: event, Email: email})
 	if err != nil {

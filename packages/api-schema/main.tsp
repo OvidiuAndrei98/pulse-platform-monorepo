@@ -457,8 +457,12 @@ model CreateEventCancellationPayload {
 }
 
 model ReviewEventCancellationPayload {
-  feePolicy?: "retain" | "refund";
   adminNote?: string;
+}
+
+model ApproveEventCancellationPayload {
+  ...ReviewEventCancellationPayload;
+  feePolicy: "retain";
 }
 
 model EventCancellationRequestResponse {
@@ -736,6 +740,8 @@ model UpdateTicketTypePayload {
 }
 
 model UserOrderResponse {
+  @doc("Only the original buyer can ask the organizer to approve a refund after a date change.")
+  rescheduleRefund?: "available" | "requested";
   ticketRecipients?: OrderTicketRecipient[];
   @doc("Present only after Stripe reports a submitted payment attempt, never just from opening checkout.")
   paymentAttemptedAt?: utcDateTime;
@@ -786,6 +792,7 @@ model BillingDetailsPayload {
 }
 
 model CreateCheckoutSessionPayload {
+  buyerRefundPolicy?: "ticket-only-v1";
   outing?: OutingPurchase;
   expectedPlatformFeeBani?: int64;
   expectedTotalBani?: int64;
@@ -1051,6 +1058,10 @@ model OrganizerFinanceEventResponse {
 }
 
 model RefundQuote {
+  refundKind?: "buyer" | "technical" | "standard" | "rescheduled";
+  originalStartTime?: utcDateTime;
+  currentStartTime?: utcDateTime;
+  refundBani?: int64;
   paymentReference?: string; resume?: boolean;
   orderId: string; eventTitle: string; tickets: int64; eligible: boolean;
   grossBani: int64; feeBani: int64; customerReturnedBani: int64;
@@ -1059,10 +1070,12 @@ model RefundQuote {
   feeStatus: string; revision: string; history: string[];
 }
 model RefundDecision {
+  expectedRefundBani?: int64;
   revision: string; reason: string; confirmed: boolean;
 }
 model CostDecision extends RefundDecision {
-  responsibility: "organizer" | "spottr"; costBani?: int64; evidence: string;
+  technicalRefund: true;
+  responsibility: "spottr"; evidence: string;
 }
 model RefundAttentionResponse {
   orderId: string;
@@ -1078,11 +1091,12 @@ model RefundAttentionResponse {
   platformFeeBani: int64;
   platformFeeStatus: "earned" | "refund_pending" | "refunded" | "needs_review";
   stripeRefundStatus: "none" | "pending" | "partial" | "succeeded" | "failed" | "requires_action";
-  refundOrigin: "event_cancellation" | "stripe_dashboard" | "studio";
-  operationStatus: "pending" | "processing" | "stripe_pending" | "succeeded" | "failed" | "needs_review";
+  refundOrigin: "event_cancellation" | "stripe_dashboard" | "studio" | "rescheduled";
+  operationStatus: "requested" | "pending" | "processing" | "stripe_pending" | "succeeded" | "failed" | "needs_review";
   errorMessage?: string;
   ticketCount: int64;
   stripeLivemode: boolean;
+  stripeEnvironment?: string;
   purchasedAt: utcDateTime;
   updatedAt: utcDateTime;
 }
@@ -1251,6 +1265,10 @@ interface UserOperations {
   @get
   @route("/me/orders")
   getUserOrders(): UserOrderResponse[];
+
+  @doc("Notify the organizer only. No payment or ticket changes until Studio approval.")
+  @post @route("/me/orders/{id}/reschedule-refund")
+  requestRescheduleRefund(@path id: string, @body body: { confirmed: boolean; startTime: utcDateTime }): { requested: boolean };
 
   @summary("Obține evenimentele salvate ale utilizatorului curent")
   @get
@@ -2099,8 +2117,78 @@ model OrganizerDirectoryDetail extends OrganizerDirectoryItem {
   eventCount: int64; upcomingCount: int64; liveRefundsAttention: int64; testRefundsAttention: int64; unknownRefundsAttention: int64;
   recentEvents: OrganizerDirectoryEvent[];
 }
+model AdminAccess {
+  environment: string;
+  state: string;
+  role: string;
+  expires?: string;
+  sensitiveUntil?: string;
+  permissions: string[];
+}
+
+model AdminFilter {
+  view: string;
+  id?: string;
+  term?: string;
+  scope?: string;
+  environment?: string;
+  severity?: string;
+  domain?: string;
+  organizer?: string;
+  event?: string;
+  assignee?: string;
+  start?: string;
+  end?: string;
+  currency?: string;
+  page?: int32;
+}
+
+model AdminTransition {
+  action: string;
+  id: string;
+  revision: int32;
+  reason?: string;
+  until?: string;
+  value?: string;
+  options?: Record<string>;
+}
+
+model AdminFact {
+  key: string;
+  value: string;
+}
+
+model AdminEntry {
+  id: string;
+  kind: string;
+  title: string;
+  state: string;
+  environment?: string;
+  severity?: string;
+  time?: string;
+  owner?: string;
+  event?: string;
+  organizer?: string;
+  revision?: int32;
+  facts?: AdminFact[];
+  destination?: string;
+  target?: string;
+}
+
+model AdminDataset {
+  checkedAt: string;
+  heartbeat?: string;
+  rows: AdminEntry[];
+  more?: boolean;
+  unavailable?: string[];
+  csv?: string;
+}
+
 @route("/admin")
 interface AdminOperations {
+  @post @route("/access") adminAccess(@body body: { code?: string }): AdminAccess;
+  @post @route("/inspect") adminInspect(@body body: AdminFilter): AdminDataset;
+  @post @route("/transition") adminTransition(@body body: AdminTransition): AdminDataset;
   @post @route("/organizer-directory") searchOrganizerDirectory(@body payload: OrganizerDirectorySearch): OrganizerDirectoryPage;
   @get @route("/organizer-directory/{id}") getOrganizerDirectoryDetail(@path id: string): OrganizerDirectoryDetail;
   @get @route("/commissions") getCommissions(): CommissionSettings;
@@ -2125,7 +2213,7 @@ interface AdminOperations {
   @route("/event-cancellations/{id}/approve")
   approveEventCancellation(
     @path id: string,
-    @body payload: ReviewEventCancellationPayload,
+    @body payload: ApproveEventCancellationPayload,
   ): {
     @statusCode statusCode: 202;
     @body response: { status: "refunding" };

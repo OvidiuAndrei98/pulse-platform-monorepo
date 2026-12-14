@@ -33,6 +33,9 @@ func main() {
 	coreApp.StartAbuseProtectionWorker(workerCtx)
 	coreApp.StartSafetyGroupCleanupWorker(workerCtx)
 	coreApp.StartDiagnosticsCleanupWorker(workerCtx)
+	if coreApp.Admin != nil {
+		coreApp.Admin.Start(workerCtx)
+	}
 	coreApp.StartWardrobeCleanupWorker(workerCtx)
 	coreApp.StartPushWorker(workerCtx)
 	coreApp.StartUserMediaDeletionWorker(workerCtx)

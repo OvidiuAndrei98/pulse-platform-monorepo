@@ -1,11 +1,69 @@
-export const adminSections = ['overview', 'organizers', 'verifications', 'cancellations', 'refunds', 'invoices', 'commissions', 'errors'] as const;
-export type AdminSection = typeof adminSections[number];
-const labels: Record<AdminSection, [string, string]> = {
-  overview: ['Prezentare generală', 'Overview'], organizers: ['Organizatori', 'Organizers'],
-  verifications: ['Verificări', 'Verifications'], cancellations: ['Anulări evenimente', 'Event cancellations'],
-  refunds: ['Restituiri', 'Refunds'], invoices: ['Facturi promovare', 'Promotion invoices'],
-  commissions: ['Comisioane', 'Commissions'], errors: ['Erori aplicație', 'Application errors'],
-};
-export const adminLabel = (section: AdminSection, ro: boolean) => labels[section][ro ? 0 : 1];
-export const adminHref = (section: AdminSection) => section === 'overview' ? '/admin' : '/admin/' + section;
-export const adminSection = (value: unknown): AdminSection => adminSections.includes(value as never) ? value as AdminSection : 'overview';
+export const sections = {
+  overview: ["Acum", "Now"],
+  alerts: ["Alerte", "Alerts"],
+  search: ["Caută", "Search"],
+  more: ["Mai mult", "More"],
+  organizers: ["Organizatori", "Organizers"],
+  verifications: ["Verificări", "Verifications"],
+  events: ["Evenimente", "Events"],
+  orders: ["Comenzi și bilete", "Orders & tickets"],
+  cancellations: ["Anulări", "Cancellations"],
+  refunds: ["Restituiri", "Refunds"],
+  invoices: ["Facturi promovare", "Promotion invoices"],
+  commissions: ["Comisioane", "Commissions"],
+  errors: ["Erori aplicație", "Application errors"],
+  reports: ["Situație financiară", "Financial reports"],
+  summary: ["Raport zilnic", "Daily summary"],
+  users: ["Utilizatori", "Users"],
+  promotions: ["Promovări", "Promotions"],
+  health: ["Stare tehnică", "System health"],
+  team: ["Echipă", "Team"],
+  audit: ["Jurnal", "Audit log"],
+  rules: ["Reguli și livrări", "Rules & delivery"],
+  controls: ["Intervenții", "Controls"],
+  "style-guide": ["Stiluri", "Style guide"],
+} as const;
+export type AdminSection = keyof typeof sections;
+export const adminSections = Object.keys(sections) as AdminSection[];
+export const adminLabel = (key: AdminSection, ro: boolean) =>
+  sections[key][ro ? 0 : 1];
+export const adminHref = (s: AdminSection) =>
+  s === "overview" ? "/admin" : "/admin/" + s;
+export const adminSection = (value: unknown): AdminSection =>
+  adminSections.includes(value as AdminSection)
+    ? (value as AdminSection)
+    : "overview";
+export const tabs: AdminSection[] = ["overview", "alerts", "search", "more"];
+export const groups: { title: [string, string]; items: AdminSection[] }[] = [
+  {
+    title: ["Operațiuni", "Operations"],
+    items: ["overview", "alerts", "events", "orders", "users"],
+  },
+  {
+    title: ["Parteneri", "Partners"],
+    items: ["organizers", "verifications", "promotions"],
+  },
+  {
+    title: ["Financiar", "Finance"],
+    items: [
+      "reports",
+      "refunds",
+      "cancellations",
+      "invoices",
+      "commissions",
+      "summary",
+    ],
+  },
+  {
+    title: ["Sistem", "System"],
+    items: [
+      "health",
+      "errors",
+      "team",
+      "rules",
+      "controls",
+      "audit",
+      "style-guide",
+    ],
+  },
+];

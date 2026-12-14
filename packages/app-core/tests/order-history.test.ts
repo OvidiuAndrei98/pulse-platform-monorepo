@@ -23,6 +23,13 @@ test('invoice requests and quoted amounts never make an unfinished checkout a pu
   }
 });
 
+test('a refund in progress is distinct from a settled refund or a payment attempt', () => {
+  assert.equal(orderStatusKey('completed', 'pending'), 'orders.refundPending');
+  assert.equal(orderStatusKey('completed', 'none'), 'orders.completed');
+  assert.equal(orderStatusKey('refunded', 'partial'), 'orders.refunded');
+  assert.equal(orderStatusKey('pending', 'pending'), 'orders.unconfirmed');
+});
+
 test('paid, free and refunded confirmed purchases retain requested invoices', () => {
   for (const status of ['completed', 'refunded']) {
     assert.equal(isInvoiceOrder({ status, invoiceRequested: true }), true);

@@ -111,6 +111,7 @@ func TestUpgradePreservesPurchasesAndPreviousClientContracts(t *testing.T) {
 		"commission_fixed_bani": null,
 		"fee_absorbed": null,
 		"refund_policy_version": null,
+		"buyer_refund_policy": null,
 		"policy_accepted_at": null,
 		"policy_organizer_id": null,
 		"refund_checked_at": null
@@ -120,6 +121,13 @@ func TestUpgradePreservesPurchasesAndPreviousClientContracts(t *testing.T) {
 	applyMigrations("up") // Deployment jobs can retry a completed upgrade.
 	if after := fixture.persistedState(t, ctx, pool, "{}"); !bytes.Equal(before, after) {
 		t.Fatal("upgrade changed an existing order, ticket, invoice, campaign or offline pack")
+	}
+	var hasCreditSource bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT FROM billing_invoice_credit_sources src JOIN billing_invoices i ON i.id=src.invoice_id
+		WHERE i.order_id=$1
+	)`, fixture.orderID).Scan(&hasCreditSource); err != nil || hasCreditSource {
+		t.Fatal("upgrade must not fabricate credit lines for historical invoices", err)
 	}
 
 	for _, token := range []string{previousToken, loginToken()} {

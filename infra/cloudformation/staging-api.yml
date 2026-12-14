@@ -17,6 +17,24 @@ Parameters:
     Default: ""
     AllowedPattern: "^$|^pk_test_[A-Za-z0-9]+$"
     Description: Public sandbox key from the same Stripe account as STRIPE_SECRET_KEY. Empty disables native PaymentSheet.
+  AdminObserve:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  AdminEmail:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+  AdminAccessConfigured:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Enable after staging admin enrollment.
+  GoogleMapsKeyConfigured:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Enable only after adding GOOGLE_MAPS_API_KEY to pulse-api/app-staging.
   StripeAccountsWebhookConfigured:
     Type: String
     Default: "false"
@@ -78,6 +96,8 @@ Parameters:
     AllowedValues: [0, 1]
 
 Conditions:
+  HasAdminAccess: !Equals [!Ref AdminAccessConfigured, "true"]
+  HasGoogleMapsKey: !Equals [!Ref GoogleMapsKeyConfigured, "true"]
   HasAccountsWebhookSecret: !Equals [!Ref StripeAccountsWebhookConfigured, "true"]
   PushEnabled: !And
     - !Not [!Equals [!Ref ExpoPushProjectId, ""]]
@@ -297,6 +317,10 @@ Resources:
             - ContainerPort: 8080
               Protocol: tcp
           Environment:
+            - Name: SPOTTR_ADMIN_OBSERVE
+              Value: !Ref AdminObserve
+            - Name: SPOTTR_ADMIN_EMAIL
+              Value: !Ref AdminEmail
             - Name: AWS_REGION
               Value: !Ref AWS::Region
             - Name: PORT
@@ -363,6 +387,21 @@ Resources:
               - HasAccountsWebhookSecret
               - Name: STRIPE_CONNECT_V2_WEBHOOK_SECRET
                 ValueFrom: !Sub "${StagingApplicationSecrets}:STRIPE_CONNECT_V2_WEBHOOK_SECRET::"
+              - !Ref AWS::NoValue
+            - !If
+              - HasGoogleMapsKey
+              - Name: GOOGLE_MAPS_API_KEY
+                ValueFrom: !Sub "${StagingApplicationSecrets}:GOOGLE_MAPS_API_KEY::"
+              - !Ref AWS::NoValue
+            - !If
+              - HasAdminAccess
+              - Name: SPOTTR_ADMIN_OWNER_ID
+                ValueFrom: !Sub "${StagingApplicationSecrets}:SPOTTR_ADMIN_OWNER_ID::"
+              - !Ref AWS::NoValue
+            - !If
+              - HasAdminAccess
+              - Name: SPOTTR_ADMIN_TOTP_KEYS
+                ValueFrom: !Sub "${StagingApplicationSecrets}:SPOTTR_ADMIN_TOTP_KEYS::"
               - !Ref AWS::NoValue
             - Name: INVOICING_ENCRYPTION_KEY
               ValueFrom: !Sub "${StagingApplicationSecrets}:INVOICING_ENCRYPTION_KEY::"

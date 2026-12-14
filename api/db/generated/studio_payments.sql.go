@@ -22,32 +22,36 @@ WITH actor AS MATERIALIZED (
     WHERE $5::uuid IS NULL OR e.id=$5
 ), payments AS NOT MATERIALIZED (
     SELECT o.id, o.event_id, coalesce(o.completed_at,o.created_at) AS paid_at,
-           coalesce(o.stripe_refund_updated_at,r.updated_at,o.completed_at,o.created_at) AS changed_at,
-           CASE WHEN $3::boolean THEN coalesce(o.stripe_refund_updated_at,r.updated_at,o.created_at)
+           coalesce(rs.requested_at,o.stripe_refund_updated_at,r.updated_at,o.completed_at,o.created_at) AS changed_at,
+           CASE WHEN $3::boolean THEN coalesce(rs.requested_at,o.stripe_refund_updated_at,r.updated_at,o.created_at)
                 ELSE coalesce(o.completed_at,o.created_at) END AS sort_time,
-           CASE WHEN o.stripe_refund_needs_attention THEN
+           CASE WHEN rs.requested_at IS NOT NULL THEN 'review'
+             WHEN o.stripe_refund_needs_attention THEN
                CASE WHEN r.status IN ('pending','processing','stripe_pending') THEN 'processing' ELSE 'review' END
              WHEN o.status='refunded' THEN 'refunded'
              WHEN o.stripe_amount_refunded_bani>0 THEN 'partial' ELSE 'paid' END AS payment_state,
            o.total_amount::bigint*100+o.customer_ticketing_fee_bani AS amount_bani,
            o.platform_fee_bani, o.stripe_amount_refunded_bani, o.stripe_refund_status, o.stripe_livemode,
-           CASE WHEN o.stripe_refund_needs_attention THEN o.email END AS buyer_email,
+           CASE WHEN rs.requested_at IS NOT NULL THEN 'requested'
+                WHEN o.stripe_refund_needs_attention THEN coalesce(r.status,'needs_review') END AS operation_status,
+           CASE WHEN o.stripe_refund_needs_attention OR rs.requested_at IS NOT NULL THEN o.email END AS buyer_email,
            CASE WHEN o.stripe_refund_needs_attention THEN r.error_message END AS issue
     FROM orders o
     LEFT JOIN order_refund_operations r ON r.order_id=o.id
+    LEFT JOIN available_reschedule_refunds rs ON rs.order_id=o.id AND rs.requested_at IS NOT NULL
     WHERE ((o.status IN ('completed','refunded') AND (o.total_amount>0 OR o.customer_ticketing_fee_bani>0))
             OR o.stripe_refund_needs_attention IS TRUE)
-      AND (NOT $3::boolean OR o.stripe_refund_needs_attention IS TRUE)
+      AND (NOT $3::boolean OR o.stripe_refund_needs_attention IS TRUE OR rs.requested_at IS NOT NULL)
 ), matching AS NOT MATERIALIZED (
-    SELECT p.id, p.event_id, p.paid_at, p.changed_at, p.sort_time, p.payment_state, p.amount_bani, p.platform_fee_bani, p.stripe_amount_refunded_bani, p.stripe_refund_status, p.stripe_livemode, p.buyer_email, p.issue FROM payments p
+    SELECT p.id, p.event_id, p.paid_at, p.changed_at, p.sort_time, p.payment_state, p.amount_bani, p.platform_fee_bani, p.stripe_amount_refunded_bani, p.stripe_refund_status, p.stripe_livemode, p.operation_status, p.buyer_email, p.issue FROM payments p
     WHERE ($6::text IN ('','attention') OR p.payment_state=$6)
       AND ($7::timestamptz IS NULL OR p.sort_time>=$7)
       AND ($8::timestamptz IS NULL OR p.sort_time<$8)
 ), page AS (
     -- Bound each index scan before merging events. Even a deep page does not
     -- require sorting the organizer's full history.
-    SELECT e.title, slice.id, slice.event_id, slice.paid_at, slice.changed_at, slice.sort_time, slice.payment_state, slice.amount_bani, slice.platform_fee_bani, slice.stripe_amount_refunded_bani, slice.stripe_refund_status, slice.stripe_livemode, slice.buyer_email, slice.issue FROM owned e CROSS JOIN LATERAL (
-        SELECT m.id, m.event_id, m.paid_at, m.changed_at, m.sort_time, m.payment_state, m.amount_bani, m.platform_fee_bani, m.stripe_amount_refunded_bani, m.stripe_refund_status, m.stripe_livemode, m.buyer_email, m.issue FROM matching m
+    SELECT e.title, slice.id, slice.event_id, slice.paid_at, slice.changed_at, slice.sort_time, slice.payment_state, slice.amount_bani, slice.platform_fee_bani, slice.stripe_amount_refunded_bani, slice.stripe_refund_status, slice.stripe_livemode, slice.operation_status, slice.buyer_email, slice.issue FROM owned e CROSS JOIN LATERAL (
+        SELECT m.id, m.event_id, m.paid_at, m.changed_at, m.sort_time, m.payment_state, m.amount_bani, m.platform_fee_bani, m.stripe_amount_refunded_bani, m.stripe_refund_status, m.stripe_livemode, m.operation_status, m.buyer_email, m.issue FROM matching m
         WHERE m.event_id=e.id AND (e.matched OR starts_with(m.id::text,$2::text))
           AND ($1::timestamptz IS NULL OR
               (m.sort_time,m.id)<($1,$9::uuid))
@@ -66,6 +70,7 @@ SELECT CASE WHEN $1::timestamptz IS NULL THEN
             'customerTotalBani', p.amount_bani, 'refundedAmountBani',p.stripe_amount_refunded_bani,
             'platformFeeBani',p.platform_fee_bani, 'status',p.payment_state,
             'stripeRefundStatus',p.stripe_refund_status,'stripeLivemode',p.stripe_livemode,
+            'operationStatus',p.operation_status,
             'buyerEmail',p.buyer_email, 'errorMessage',p.issue
         )) ORDER BY p.sort_time DESC,p.id DESC),'[]'::jsonb) FROM page p)::jsonb AS items
 FROM actor
