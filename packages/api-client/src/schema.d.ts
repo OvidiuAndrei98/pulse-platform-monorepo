@@ -2641,6 +2641,8 @@ export interface components {
             environment: string;
             state: string;
             role: string;
+            /** @description Only set for the isolated prelaunch staging console. Other deployments require MFA. */
+            stagingSession?: boolean;
             expires?: string;
             sensitiveUntil?: string;
             permissions: string[];

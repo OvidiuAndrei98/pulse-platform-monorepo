@@ -7,10 +7,41 @@ import {
   blankId,
   fields,
   formatValue,
+  needsTestSetup,
   type Row,
 } from "@packages/app-core/admin/console";
 
 const user = "11111111-1111-4111-8111-111111111111";
+test("session-only admin access is exclusive to verified test responses", () => {
+  const session = {
+    state: "verified",
+    permissions: ["overview"],
+    environment: "test",
+    expires: new Date(Date.now() + 300000).toISOString(),
+    stagingSession: true,
+  };
+  assert.equal(accessData(session).stagingSession, true);
+  assert.throws(() => accessData({ ...session, environment: "live" }));
+  assert.throws(() => accessData({ ...session, environment: "unknown" }));
+  assert.throws(() => accessData({ ...session, state: "denied" }));
+  assert.throws(() => accessData({ ...session, stagingSession: "true" }));
+  assert.throws(() =>
+    accessData({ ...session, expires: new Date(0).toISOString() }),
+  );
+});
+test("the setup hint only appears for an unconfigured test account", () => {
+  const setup = { state: "unconfigured", environment: "test", permissions: [] };
+  assert.equal(needsTestSetup(accessData(setup)), true);
+  assert.equal(needsTestSetup(), false);
+  for (const change of [
+    { environment: "live" },
+    { environment: "unknown" },
+    { state: "mfa" },
+    { state: "denied" },
+  ]) {
+    assert.equal(needsTestSetup(accessData({ ...setup, ...change })), false);
+  }
+});
 const access = accessData({
   state: "verified",
   role: "owner",

@@ -41,6 +41,11 @@ export const terms: Record<string, [string, string]> = {
     "Acces indisponibil. Lipsește înscrierea MFA.",
     "Access unavailable. MFA enrollment required.",
   ],
+  testSetup: [
+    "Accesul Admin pentru test nu este configurat pentru acest cont.",
+    "Test admin access hasn't been set up for this account.",
+  ],
+  ownAccountId: ["ID-ul contului tău", "Your account ID"],
   mfa: ["Cod din aplicația de autentificare", "Authenticator code"],
   badCode: [
     "Cod invalid sau deja folosit. Așteaptă următorul cod.",
@@ -83,6 +88,7 @@ export const terms: Record<string, [string, string]> = {
   revoked: ["Revocat", "Revoked"],
   unassigned: ["Nealocat", "Unassigned"],
   configured: ["Configurat", "Configured"],
+  stagingSession: ["Sesiune de test", "Test session"],
   stale: [
     "Date vechi. Reîncarcă înainte de a continua.",
     "Stale data. Refresh before continuing.",
@@ -94,11 +100,16 @@ export const terms: Record<string, [string, string]> = {
   lookup: ["ID, referință sau email exact", "Exact ID, reference or email"],
   all: ["Toate", "All"],
 };
+export function needsTestSetup(access?: Access) {
+  return access?.state === "unconfigured" && access.environment === "test";
+}
 export function accessData(value: unknown) {
   const a = value as Access;
   if (
     !a ||
     !Array.isArray(a.permissions) ||
+    (a.stagingSession !== undefined && typeof a.stagingSession !== "boolean") ||
+    (a.stagingSession && (a.environment !== "test" || a.state !== "verified")) ||
     !["mfa", "verified", "unconfigured", "denied"].includes(a.state) ||
     !["test", "live", "unknown"].includes(a.environment)
   )

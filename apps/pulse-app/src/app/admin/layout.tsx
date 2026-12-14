@@ -32,6 +32,7 @@ import {
 import {
   accessData,
   label,
+  needsTestSetup,
   otpTimeout,
   type Access,
 } from "@packages/app-core/admin/console";
@@ -132,10 +133,14 @@ function Shell({
     const recheck = () => {
       if (document.visibilityState === "visible") void check();
     };
-    const timer = setTimeout(
-      () => set({ ...access, state: "mfa" }),
-      otpTimeout(access),
-    );
+    const timer = setTimeout(() => {
+      if (access.stagingSession) {
+        set(undefined);
+        void check();
+      } else {
+        set({ ...access, state: "mfa" });
+      }
+    }, otpTimeout(access));
     document.addEventListener("keydown", shortcut);
     document.addEventListener("visibilitychange", recheck);
     return () => {
@@ -158,6 +163,7 @@ function Shell({
       <ShieldCheck aria-hidden size={21} /> SPOTTR <small>Admin</small>
     </Link>
   );
+  const setup = needsTestSetup(access);
   if (!verified || !access)
     return (
       <main className="ops ops-auth">
@@ -168,7 +174,15 @@ function Shell({
             void check(code);
           }}
         >
-          <h1>{t(access?.state || error || "loading")}</h1>
+          <h1 role={!access && error ? "alert" : undefined}>
+            {t(setup ? "testSetup" : access?.state || error || "loading")}
+          </h1>
+          {setup && (
+            <div>
+              <small>{t("ownAccountId")}</small>
+              <p style={{ userSelect: "all", overflowWrap: "anywhere" }}>{user}</p>
+            </div>
+          )}
           {access?.state === "mfa" && (
             <input
               autoComplete="one-time-code"
@@ -182,7 +196,7 @@ function Shell({
               onChange={(e) => enter(e.target.value)}
             />
           )}
-          {error && <p role="alert">{t(error)}</p>}
+          {access && error && <p role="alert">{t(error)}</p>}
           <button disabled={busy} className="ops-primary">
             {t(
               busy
@@ -266,10 +280,12 @@ function Shell({
               </summary>
               <div>
                 <small>{t(access.role)}</small>
-                <button onClick={() => set({ ...access, state: "mfa" })}>
-                  <KeyRound size={16} />
-                  {t("reauth")}
-                </button>
+                {!access.stagingSession && (
+                  <button onClick={() => set({ ...access, state: "mfa" })}>
+                    <KeyRound size={16} />
+                    {t("reauth")}
+                  </button>
+                )}
                 <Link href="/">
                   {ro ? "Deschide platforma" : "Open platform"}
                 </Link>

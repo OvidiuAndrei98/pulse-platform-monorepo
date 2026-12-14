@@ -104,7 +104,7 @@ test("client scope excludes organizer, admin and validation routes", () => {
 test("tab order, nested destinations and native event links use one navigation policy", () => {
   const tabs = browser().load("lib/navigation/tabs.ts");
   assert.equal(tabs.mainTabs().map(tab => tab.path).join(","), "/,/events,/friends,/feed,/users/me");
-  assert.equal(tabs.mainTabs(true)[4].path, "/studio");
+  assert.equal(tabs.mainTabs()[4].path, "/users/me");
   assert.equal(tabs.mainTabIndex("/studio/account"), 4);
   assert.equal(tabs.isMainTabRoot("/studio"), true);
   assert.equal(tabs.mainTabIndex("/users/me/saved-events"), 4);

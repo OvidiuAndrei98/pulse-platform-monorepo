@@ -214,7 +214,7 @@ func (h *Handler) daily(ctx context.Context, now time.Time) error {
 		}
 		cache := map[string][]Entry{}
 		for _, s := range list {
-			if len(h.secret(s.id)) == 0 {
+			if !h.enrolled(s.id) {
 				continue
 			}
 			if _, ok := cache[s.domain]; !ok {
@@ -277,7 +277,7 @@ func (h *Handler) sendEdition(ctx context.Context) {
 	var address string
 	state := "skipped"
 	err = h.Pool.QueryRow(ctx, `select u.email from users u join admin_members m on m.user_id=u.id join admin_recipients r on r.user_id=u.id join admin_daily_settings s on s.recipient=u.id where u.id=$1 and m.role in ('owner','finance') and u.role='admin' and u.is_active and r.email and s.channel='email'`, user).Scan(&address)
-	if err == nil && len(h.secret(user)) > 0 {
+	if err == nil && h.enrolled(user) {
 		state = "sent"
 		if err = h.Mail(ctx, address, "/admin/summary?id="+id); err != nil {
 			state = "ready"

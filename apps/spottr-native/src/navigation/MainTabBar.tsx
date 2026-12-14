@@ -30,7 +30,7 @@ import { withTabTravel } from './tabCapsuleSpring';
 import { createTabCommitScheduler, createTabSelectionQueue } from './tabSelectionQueue';
 import type { TabIndicatorTimeline } from "./tabIndicatorTimeline";
 import { NavbarScrollContext } from './useNavbarScroll';
-import { isProfileWorkspace, profileHomeScreen } from './profileStackRouter';
+import { isProfileWorkspace } from './profileStackRouter';
 
 type TabBridge = React.RefObject<BottomTabBarProps | null>;
 const Context = createContext<{
@@ -150,28 +150,15 @@ export function MainTabBarProvider({
     navigation.dispatch(CommonActions.reset(next));
   }, [profileOwner, navigation, state?.key]);
 
-  const prepareProfile = useCallback(() => {
-    // iOS prepares the role workspace in the Profile tab itself. Preloading a
-    // root-stack copy would mount a second panel and a second glass navbar.
-    if (Platform.OS === 'ios' || !ready || !user) return;
-    const target = user.role === 'admin' ? 'Admin' : user.role === 'organizer' ? 'Dashboard' : null;
-    if (!navigation.isReady()) return;
-    if (target) {
-      const root = navigation.getRootState() as NavigationState & { preloadedRoutes?: NavigationState['routes'] };
-      if (!root.routes.some(route => route.name === target) && !root.preloadedRoutes?.some(route => route.name === target)) navigation.preload(target);
-    } else bridge.current?.navigation.preload('Profile');
-  }, [ready, profileOwner, navigation]);
-
   useEffect(() => {
     if (Platform.OS === 'ios') return;
     if (!ready || !user) return;
-    // Prepare the first profile while idle. After a workspace is dismissed,
-    // profileStackRouter prepares a fresh native screen for its next visit.
+    // The personal tab is shared by every role. Workspaces open explicitly.
     const idle = requestIdleCallback(() => {
-      startTransition(prepareProfile);
+      if (navigation.isReady()) startTransition(() => { bridge.current?.navigation.preload('Profile'); });
     });
     return () => cancelIdleCallback(idle);
-  }, [prepareProfile, ready, profileOwner, navigation, state?.key]);
+  }, [ready, profileOwner, navigation, state?.key]);
 
   const selectRoute = (screen: string) => {
     // Native gesture callbacks can already be queued when the bar is covered.
@@ -179,23 +166,9 @@ export function MainTabBarProvider({
     const root = navigation.getRootState();
     const current = root?.routes[root.index]?.name;
     setPendingProfile(null);
-    // The persisted session is verified asynchronously. A first tap must not
-    // commit to the consumer profile before the organizer's role is known.
+    // Wait for the persisted session before choosing between Profile and Auth.
     if (screen === "Profile" && !ready) {
       setPendingProfile(currentLocation(root));
-      return true;
-    }
-    if (
-      screen === "Profile" &&
-      Platform.OS !== 'ios' &&
-      (user?.role === "organizer" || user?.role === "admin")
-    ) {
-      const target = user.role === "admin" ? "Admin" : "Dashboard";
-      if (current === target) return true;
-      const existing = root?.routes.find(route => route.name === target);
-      const cached = (root as NavigationState & { preloadedRoutes?: NavigationState['routes'] })?.preloadedRoutes?.find(route => route.name === target);
-      if (existing) navigation.dispatch(StackActions.popTo(target, existing.params));
-      else navigation.dispatch(CommonActions.navigate(target, cached?.params));
       return true;
     }
     const actualTabs = bridge.current;
@@ -222,20 +195,14 @@ export function MainTabBarProvider({
         navigation.navigate('Auth', { returnTab: 'Profile' });
         return true;
       }
-      const workspace = profileHomeScreen(user?.role);
-      const returnToWorkspace = Platform.OS === 'ios' && screen === 'Profile'
-        && workspace !== 'ProfileHome' && getFocusedRouteNameFromRoute(route) === 'ProfileHome';
-      if (
-        !event.defaultPrevented &&
-        (currentTabState.routes[currentTabState.index]?.key !== route.key || returnToWorkspace)
-      ) {
-        actualTabs.navigation.navigate(route.name, returnToWorkspace ? { screen: workspace } : route.params);
+      if (!event.defaultPrevented && currentTab?.key !== route.key) {
+        actualTabs.navigation.navigate(route.name, screen === 'Profile' ? { screen: 'ProfileHome' } : route.params);
       }
       return !event.defaultPrevented;
     }
     const params =
       screen === "Profile"
-        ? (Platform.OS === 'ios' ? undefined : { screen: "ProfileHome" })
+        ? { screen: "ProfileHome" }
         : screen === "Friends"
           ? { screen: "FriendsHome" }
           : undefined;

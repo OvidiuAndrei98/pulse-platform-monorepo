@@ -2,7 +2,6 @@ import type { NavigationAction, ParamListBase, Router, StackNavigationState } fr
 
 export const isProfileWorkspace = (name: string) => name === 'Dashboard' || name === 'Admin';
 
-export const profileHomeScreen = (role?: string) => role === 'admin' ? 'Admin' : role === 'organizer' ? 'Dashboard' : 'ProfileHome';
 export const nativeProfilePaths = {
   ProfileHome: { path: 'users/me', alias: ['profile'] },
   Dashboard: { path: 'studio/:section?', alias: ['dashboard/:section?'] }, Admin: 'admin',

@@ -1,8 +1,8 @@
 import { MAIN_TAB_DEFINITIONS } from '@packages/app-core/navigation/mainTabs';
 export const MAIN_TABS = MAIN_TAB_DEFINITIONS;
 
-export function mainTabs(organizer = false) {
-  return MAIN_TABS.map((tab) => ({ ...tab, path: tab.id === "profile" && organizer ? "/studio" : tab.path }));
+export function mainTabs() {
+  return MAIN_TABS;
 }
 
 export function mainTabIndex(path: string) {

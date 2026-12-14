@@ -4,7 +4,6 @@ import { scrollClientPageToTop } from "@/components/ClientNavigation";
 import { useState, useEffect, useId, useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { mainTabs, mainTabIndex, navigateMainTab, TAB_VISUAL_STATE, type TabVisualState } from "@/lib/navigation/tabs";
 import { usePathname, useRouter } from "next/navigation";
-import { useDataProvider } from "@/core/DataProviderContext";
 import { useTranslation } from "react-i18next";
 import styles from "./BottomNav.module.css";
 import { isOrganizerWorkspacePath } from "@packages/app-core/navigation/organizerWorkspace";
@@ -80,9 +79,8 @@ function ContinuousShape({ clipId }: { clipId?: string }) {
 function BottomNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const { isOrganizer } = useDataProvider();
   const { t } = useTranslation();
-  const items = mainTabs(isOrganizer).map(tab => ({ label: t(tab.label), url: tab.path }));
+  const items = mainTabs().map(tab => ({ label: t(tab.label), url: tab.path }));
   const getCurrentIndexFromPath = () => Math.max(0, mainTabIndex(pathname ?? "/"));
 
   const [activeIndex, setActiveIndex] = useState(getCurrentIndexFromPath);
@@ -108,10 +106,10 @@ function BottomNav() {
   // Warm route bundles in production; navigation never waits for prefetch.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      mainTabs(isOrganizer).forEach(tab => router.prefetch(tab.path));
+      mainTabs().forEach(tab => router.prefetch(tab.path));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [router, isOrganizer]);
+  }, [router]);
 
   useEffect(() => {
     const index = Math.max(0, mainTabIndex(pathname ?? "/"));
@@ -120,7 +118,7 @@ function BottomNav() {
       setActiveIndex(index);
       setIndicatorIndex(index);
     }
-  }, [pathname, isOrganizer]);
+  }, [pathname]);
 
   const handleTabClick = (idx: number, url: string) => {
     // The current URL can still be Home while Map is loading. A tap on Home

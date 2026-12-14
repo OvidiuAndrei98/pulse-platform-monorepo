@@ -217,6 +217,42 @@ function request(base: string, path: string, headers: Record<string, string> = {
   });
 }
 
+test('Expo web forwards admin verification and console operations without granting access itself', async () => {
+  const received: string[] = [];
+  const upstream = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      received.push(req.method + ' ' + req.url + ' ' + body);
+      res.writeHead(req.headers.authorization === 'Bearer admin-fixture' ? 200 : 401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ state: 'mfa' }));
+    });
+  });
+  const api = await listen(upstream), proxy = createApiProxy(api + '/api/v1');
+  const server = http.createServer((req, res) => proxy(req, res, () => res.end())), base = await listen(server);
+  const headers = { origin: base, authorization: 'Bearer admin-fixture', 'content-type': 'application/json' };
+  const cost = '/api/v1/admin/refunds/11111111-2222-4333-8444-555555555555/cost';
+  try {
+    for (const [op, payload] of [['access', '{"code":""}'], ['access', '{"code":"123456"}'], ['inspect', '{"view":"overview"}'], ['transition', '{"action":"claim"}']] as const) {
+      const path = '/api/v1/admin/' + op;
+      const response = await request(base, path, headers, 'POST', payload);
+      assert.equal(response.status, 200, op);
+      assert.equal(response.body, '{"state":"mfa"}');
+      assert.equal(response.headers['cache-control'], 'no-store');
+      assert.equal(received.at(-1), 'POST ' + path + ' ' + payload);
+      assert.equal((await request(base, path, headers, 'GET')).status, 405);
+    }
+    assert.equal((await request(base, '/api/v1/admin/access', {}, 'POST', '{}')).status, 401);
+    assert.equal((await request(base, cost, headers)).status, 200);
+    assert.equal((await request(base, cost, headers, 'POST', '{}')).status, 200);
+    assert.equal((await request(base, cost, headers, 'DELETE')).status, 405);
+    assert.equal((await request(base, '/api/v1/admin/refunds/invalid/cost', headers)).status, 403);
+    assert.equal((await request(base, '/api/v1/admin/access/extra', headers, 'POST')).status, 403);
+    assert.equal((await request(base, '/api/v1/admin/access', { origin: 'https://other.invalid' }, 'POST')).status, 403);
+    assert.equal(received.length, 7);
+  } finally { await close(server); await close(upstream); }
+});
+
 test('diagnostic preview forwards anonymous reports and restricts admin reads to GET', async () => {
   const received: { path?: string; auth?: string; body: string }[] = [];
   const upstream = http.createServer((req, res) => {

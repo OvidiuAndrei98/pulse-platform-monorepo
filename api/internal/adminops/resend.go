@@ -46,7 +46,7 @@ func (h *Handler) sendOne(ctx context.Context) {
 	err = pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
 		var allowed bool
 		err := tx.QueryRow(ctx, `select true from orders o join users u on u.id=o.user_id join events e on e.id=o.event_id join admin_members m on m.user_id=$3 join users admin on admin.id=m.user_id where o.id=$1 and admin.is_active and admin.role='admin' and m.role in ('owner','support') and `+canResend+` for share of o,u,m,admin`, order, h.Env == "live", actor).Scan(&allowed)
-		if err != nil || !allowed || len(h.secret(actor)) == 0 {
+		if err != nil || !allowed || !h.enrolled(actor) {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `select 1 from tickets where order_id=$1 for share`, order); err != nil {

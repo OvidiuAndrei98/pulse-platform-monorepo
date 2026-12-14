@@ -139,7 +139,9 @@ func (h *Handler) read(ctx context.Context, a Actor, f Filter, d *Dataset) error
 		members, err := q.ListAdminMembers(ctx, f.Page*50)
 		for _, m := range members {
 			status := "unconfigured"
-			if len(h.secret(m.ID.String())) > 0 {
+			if h.stagingSession {
+				status = "stagingSession"
+			} else if len(h.secret(m.ID.String())) > 0 {
 				status = "configured"
 			}
 			d.add(Entry{ID: m.ID.String(), Kind: "member", Title: m.Username, State: m.Membership, Revision: int(m.Revision), Facts: []Fact{{"MFA", status}}})
@@ -221,7 +223,7 @@ func (h *Handler) team(ctx context.Context, tx pgx.Tx, a Actor, t Transition) (s
 		return "", conflict
 	}
 	if t.Action == "role" {
-		if t.Value != "revoked" && (rights[t.Value] == nil || len(h.secret(t.ID)) == 0) {
+		if t.Value != "revoked" && (rights[t.Value] == nil || !h.enrolled(t.ID)) {
 			return "", invalid
 		}
 		if _, err = tx.Exec(ctx, `insert into admin_members(user_id,role)values($1,$2) on conflict(user_id) do update set role=excluded.role,revision=admin_members.revision+1,changed_at=now()`, t.ID, t.Value); err != nil {

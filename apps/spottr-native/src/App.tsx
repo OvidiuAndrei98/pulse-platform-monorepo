@@ -54,7 +54,6 @@ import {
 } from "./navigation/accountNavigation";
 import {
   nativeProfilePaths,
-  profileHomeScreen,
   profileStackRouter,
   profileTabRouter,
 } from "./navigation/profileStackRouter";
@@ -276,13 +275,13 @@ function ProfileNavigator() {
   );
 }
 function NativeProfileNavigator() {
-  const { user, ready } = useAuth("account");
+  const { ready } = useAuth("account");
   // MainTabs owns the account's navigationKey. A React key here alone would
   // remount the component but rehydrate the previous account's nested route.
   if (!ready) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
   return (
     <Profile.Navigator
-      initialRouteName={profileHomeScreen(user?.role)}
+      initialRouteName="ProfileHome"
       screenOptions={{
         headerShown: false,
         animation: "none",

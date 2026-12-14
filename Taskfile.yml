@@ -122,7 +122,7 @@ tasks:
       - sh: '{{if eq OS "windows"}}where powershell.exe{{else}}command -v pwsh{{end}}'
         msg: 'PowerShell is required. On macOS/Linux, install PowerShell 7 (pwsh) and retry. On macOS: brew install --cask powershell'
     cmds:
-      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./infra/staging/Deploy-SpottrStagingApi.ps1'
+      - '{{.POWERSHELL}} -NoProfile -ExecutionPolicy Bypass -File ./infra/staging/Deploy-SpottrStagingApi.ps1 {{.CLI_ARGS}}'
 
   staging:start:
     desc: "Porneste API-ul de staging si programeaza oprirea automata peste 4 ore"

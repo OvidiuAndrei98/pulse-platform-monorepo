@@ -30,6 +30,11 @@ Parameters:
     Default: "false"
     AllowedValues: ["true", "false"]
     Description: Enable after staging admin enrollment.
+  StagingAdminOwnerId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    Description: Explicit prelaunch opt-in for session authentication on isolated staging. The owner must already be an active admin. MFA takes precedence.
   GoogleMapsKeyConfigured:
     Type: String
     Default: "false"
@@ -317,6 +322,11 @@ Resources:
             - ContainerPort: 8080
               Protocol: tcp
           Environment:
+            - !If
+              - HasAdminAccess
+              - !Ref AWS::NoValue
+              - Name: SPOTTR_STAGING_ADMIN_OWNER_ID
+                Value: !Ref StagingAdminOwnerId
             - Name: SPOTTR_ADMIN_OBSERVE
               Value: !Ref AdminObserve
             - Name: SPOTTR_ADMIN_EMAIL

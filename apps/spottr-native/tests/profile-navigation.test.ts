@@ -89,9 +89,6 @@ test('iOS workspace links keep their existing paths and parameters inside Profil
     const route = state.routes[0].state.routes[0].state.routes[0];
     assert.equal(route.name, name); assert.deepEqual(route.params, params);
   }
-  assert.equal(exports.profileHomeScreen('admin'), 'Admin');
-  assert.equal(exports.profileHomeScreen('organizer'), 'Dashboard');
-  assert.equal(exports.profileHomeScreen('user'), 'ProfileHome');
 });
 
 test('Dashboard events filters then Home never demotes a mounted native-stack screen', () => {
@@ -201,7 +198,7 @@ test('changing account resets the Profile route, including nested admin state, w
   runInNewContext(ts.transpileModule(code + '\nexport {MainTabs, NativeProfileNavigator};', {
     compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS },
   }).outputText, { exports: ui, React, useAuth: () => ({user, ready:true}), usePreferences: () => ({t:(key:string)=>key}),
-    profileHomeScreen: exports.profileHomeScreen, Platform: { OS: 'ios' }, colors: { bg: '#000' },
+    Platform: { OS: 'ios' }, colors: { bg: '#000' },
     Tabs: {Navigator:'Tabs', Screen:'Screen'}, Profile: {Navigator:'Profile', Screen:'Screen'},
     PersistentTabScenes:'PersistentTabScenes', MainTabBarRegistration:'Bar', Home:'Home', Explore:'Explore',
     FriendsNavigator:'Friends', EventFeedScreen:'Feed', ProfileNavigator:'Profile', StableProfileScreen:'ProfileHome', ProfileScreen:'ProfileHome', ProfileDashboardRoute:'Dashboard', ProfileAdminRoute:'Admin' });
@@ -224,7 +221,7 @@ test('changing account resets the Profile route, including nested admin state, w
     assert.notEqual(state.routes[PROFILE_TAB_INDEX].key,previousProfileKey);
     assert.equal(state.routes[PROFILE_TAB_INDEX].state,undefined,'No nested Admin screen survives');
     assert.equal(state.routes[PROFILE_TAB_INDEX].params,undefined,'No old params can reopen Admin');
-    assert.equal(ui.NativeProfileNavigator().props.initialRouteName,exports.profileHomeScreen(next?.role));
+    assert.equal(ui.NativeProfileNavigator().props.initialRouteName, 'ProfileHome');
     assert.equal(screen().props.navigationKey,navigationKey,'Ordinary renders retain this account workspace');
     assert.equal(ui.MainTabs().props.children.key,null,'The full tab navigator is not keyed by account');
     previousKey = navigationKey;

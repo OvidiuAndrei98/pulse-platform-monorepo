@@ -1,5 +1,5 @@
 import { pageTop } from "../ui/pageLayout";
-import React, { useEffect, useState, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import {
   AppState,
   Platform,
@@ -38,6 +38,7 @@ import {
   legacy,
   label,
   accessData,
+  needsTestSetup,
   otpTimeout,
   type Transport,
   type Access,
@@ -84,7 +85,7 @@ export function AdminShell({
       [controller, token],
     );
   const pending = useRef<AbortController | null>(null);
-  async function check(value = "") {
+  const check = useCallback(async (value = "") => {
     if (pending.current) return;
     wait(true);
     fail("");
@@ -108,7 +109,7 @@ export function AdminShell({
         pending.current = null;
       }
     }
-  }
+  }, [api]);
   useEffect(() => {
     if (!focused) return;
     void check();
@@ -125,7 +126,7 @@ export function AdminShell({
       pending.current = null;
       sub.remove();
     };
-  }, [api, focused]);
+  }, [check, focused]);
   useEffect(() => {
     if (access?.state !== "verified") {
       if (access)
@@ -136,12 +137,17 @@ export function AdminShell({
         });
       return;
     }
-    const timer = setTimeout(
-      () => set({ ...access, state: "mfa" }),
-      otpTimeout(access),
-    );
+    if (!focused) return;
+    const timer = setTimeout(() => {
+      if (access.stagingSession) {
+        set(undefined);
+        void check();
+      } else {
+        set({ ...access, state: "mfa" });
+      }
+    }, otpTimeout(access));
     return () => clearTimeout(timer);
-  }, [access]);
+  }, [access, check, focused]);
   const go: Go = (key, id) => {
     toggle(false);
     const params = {
@@ -155,6 +161,7 @@ export function AdminShell({
   const back = () => (nav.canGoBack() ? nav.goBack() : go("overview"));
   const logout = () => void controller.logout().catch(() => fail("failed"));
   const can = (v: string) => v === "more" || access?.permissions.includes(v);
+  const setup = needsTestSetup(access);
   const menu = (
     <ScrollView contentContainerStyle={s.list}>
       {groups.map(
@@ -225,7 +232,7 @@ export function AdminShell({
       </View>
       {profile ? (
         <ScrollView contentContainerStyle={s.list}>
-          {access?.state === "verified" && (
+          {access?.state === "verified" && !access.stagingSession && (
             <Button
               title={t("reauth")}
               press={() => {
@@ -254,7 +261,18 @@ export function AdminShell({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={s.list}
         >
-          <Text style={s.title}>{t(access?.state || error || "loading")}</Text>
+          <Text
+            accessibilityRole={!access && error ? "alert" : "header"}
+            style={s.title}
+          >
+            {t(setup ? "testSetup" : access?.state || error || "loading")}
+          </Text>
+          {setup && user && (
+            <View>
+              <Text style={s.sub}>{t("ownAccountId")}</Text>
+              <Text selectable style={s.sub}>{user.id}</Text>
+            </View>
+          )}
           {access?.state === "mfa" && (
             <FormInput
               accessibilityLabel={t("mfa")}
@@ -265,7 +283,7 @@ export function AdminShell({
               onChangeText={enter}
             />
           )}
-          {!!error && (
+          {!!access && !!error && (
             <Text accessibilityRole="alert" style={s.sub}>
               {t(error)}
             </Text>

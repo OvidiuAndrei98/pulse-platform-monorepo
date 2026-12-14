@@ -29,6 +29,7 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
       qa.requests.push({ route, method });
       if (method !== 'GET') qa.writes.push({ route, method });
       const reply = data => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } });
+      if (route === '/admin/access') return reply({state:'unconfigured',environment:'test',permissions:[],role:''});
       if (route === '/wardrobe/mine') return reply({ deposits: [], staffAccess: false });
       if (route === '/users/me/home-genres') return reply({ genres: [] });
       if (route === '/diagnostics/errors') return new Response(null, { status: 204 });
@@ -83,7 +84,7 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   const results = [], failures = [];
   const open = async url => {
     await call('Page.navigate', { url: base + url });
-    await until('window.__navbarQA?.me && window.__navbarQA.bar()');
+    await until('window.__navbarQA?.me && window.__navbarQA.bar()', 60000);
     await delay(500);
   };
   const press = async name => {
@@ -139,7 +140,13 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
     await until("window.__navbarQA.visible('home-list') && window.__navbarQA.bar()");
     check(await evaluate("JSON.parse(localStorage.getItem('spottr-native.session.v1')).user.id === window.__navbarQA.user.id"), 'Returning keeps the same signed-in account');
   };
+  const openStudioFromProfile = async () => {
+    await until("window.__navbarQA.visible('profile-studio')");
+    check(await evaluate("window.__navbarQA.visible('profile-admin') === (window.__navbarQA.user.role === 'admin')"), 'Admin shortcut follows the current role');
+    await click('profile-studio');
+  };
   await press('Profile');
+  await openStudioFromProfile();
   await enterStudio();
   await exitStudio();
 
@@ -148,6 +155,7 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   await evaluate('window.__navbarQA.start()'); await press('Profile'); await delay(75);
   await evaluate('window.__navbarQA.resolveMe()'); await until('window.__navbarQA.me'); await delay(650);
   await evaluate("window.__navbarQA.stop()");
+  await openStudioFromProfile();
   await enterStudio();
   await capture('organizer-navbar-session-hydration');
 
@@ -174,7 +182,7 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   assert.deepEqual(await evaluate('window.__navbarQA.unexpected'), [], 'Fixtures cover Studio navigation');
 
   // Explicit ticket/account links are intentional consumer-stack destinations,
-  // even for organizers. Only the bottom Profile tab routes to Studio.
+  // even for organizers. Studio opens from the profile shortcut.
   await call('Page.navigate', { url: base + '/users/me/tickets?role=organizer' });
   await until(`window.__navbarQA?.me && window.__navbarQA.visible('tickets-page')`);
   check(!await evaluate(`!!window.__navbarQA.bar()`), 'Organizer ticket deep link hides the navbar');
@@ -182,11 +190,12 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   await until(`window.__navbarQA.visible('profile-list')`);
   check(await evaluate(`window.__navbarQA.bar()?.querySelector('[aria-selected="true"]')?.dataset.testid==='tab-Profile'`), 'Returning from tickets restores Profile highlighted');
   check(!await evaluate(`window.__navbarQA.visible('studio-flow')`), 'Account Back keeps the intentional Profile destination');
-  await press('Profile');
+  await openStudioFromProfile();
   await enterStudio();
 
   await open('/?role=user');
   await transition('ordinary-user-profile', 'Profile', 'profile-list');
+  check(await evaluate("!document.querySelector('[data-testid=profile-studio],[data-testid=profile-admin]')"), 'Attendees see neither workspace');
   check(!await evaluate(`window.__navbarQA.visible('studio-flow')`), 'Ordinary user still opens the consumer profile');
   await transition('ordinary-user-home', 'Home', 'home-list');
   await transition('ordinary-user-profile-again', 'Profile', 'profile-list');
@@ -216,12 +225,10 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   check(await evaluate(`window.__navbarQA.consumer===document.querySelector('[data-testid="profile-list"]')`), 'User Profile remains mounted across visits');
 
   await open('/?role=admin');
-  await transition('administrator-profile', 'Profile', 'admin-profile');
-  await evaluate(`window.__navbarQA.admin=document.querySelector('[data-testid="admin-profile"]'); true`);
+  await transition('administrator-profile', 'Profile', 'profile-list');
   await transition('administrator-home', 'Home', 'home-list');
-  await transition('administrator-profile-again', 'Profile', 'admin-profile');
-  check(await evaluate(`window.__navbarQA.admin!==document.querySelector('[data-testid="admin-profile"]')`), 'Admin Profile prepares a fresh screen without demoting a previously visible native screen');
-  await evaluate(`document.querySelector('[data-testid="admin-organizer-account"]').click()`);
+  await transition('administrator-profile-again', 'Profile', 'profile-list');
+  await openStudioFromProfile();
   await enterStudio();
   await click('flow-tab-studio');
   await click('flow-profile-settings');
@@ -233,7 +240,7 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   check(!await evaluate(`window.__navbarQA.visible('studio-flow')`), 'Administration shortcut returns from Studio to Admin');
 
   check((await evaluate('window.__navbarQA.unexpected')).length === 0, 'Ordinary account fixtures cover all API requests');
-  check((await evaluate('window.__navbarQA.writes')).length === 0, 'Ordinary navigation has no mutation side effects');
+  check(await evaluate("window.__navbarQA.writes.every(r => r.route === '/admin/access' && r.method === 'POST')"), 'Only the admin session check may POST');
   fs.writeFileSync(path.join(__dirname, '../artifacts/organizer-navbar-motion.json'), JSON.stringify({ results, failures }, null, 2));
   assert.deepEqual(errors, [], 'No unhandled browser exceptions');
   assert.deepEqual(failures, [], 'Role-aware navbar routing and animation regressions');

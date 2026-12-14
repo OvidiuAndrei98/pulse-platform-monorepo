@@ -44,7 +44,7 @@ func (h *Handler) dispatch(ctx context.Context) {
 		var address string
 		state := "skipped"
 		err = h.Pool.QueryRow(ctx, `select u.email from admin_deliveries d join admin_cases c on c.id=d.case_id and c.generation=d.generation join admin_members m on m.user_id=d.recipient join users u on u.id=m.user_id join admin_recipients r on r.user_id=m.user_id where d.id=$1 and c.state='open' and c.cleared_at is null and c.environment=$2 and r.email and u.role='admin' and u.is_active and `+eligibleRole, id, h.Env).Scan(&address)
-		if err == nil && len(h.secret(recipient)) > 0 {
+		if err == nil && h.enrolled(recipient) {
 			state = "sent"
 			if err = h.Mail(ctx, address, "/admin/alerts?id="+ref); err != nil {
 				state = "ready"

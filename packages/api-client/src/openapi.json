@@ -7929,6 +7929,10 @@
           "role": {
             "type": "string"
           },
+          "stagingSession": {
+            "type": "boolean",
+            "description": "Only set for the isolated prelaunch staging console. Other deployments require MFA."
+          },
           "expires": {
             "type": "string"
           },

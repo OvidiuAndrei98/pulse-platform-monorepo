@@ -18,7 +18,7 @@ import { ProfileConnectionQr } from "@/components/social/ProfileConnectionQr";
 import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
 import { ProfileAvatarUpload } from "@/components/profile/ProfileAvatarUpload";
 import { PasswordResetRequest } from "@/components/profile/PasswordResetRequest";
-import { ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
+import { ProfileSettingsContent, ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
 import { ProfileDetailsEditor } from "@/components/profile/ProfileDetailsEditor";
 import settings from "@/components/profile/ProfileSettings.module.css";
 import {SPOTTR_SUPPORT_EMAIL} from '@packages/app-core/legal/publicLegalDocuments';
@@ -43,6 +43,7 @@ import {
   Mail,
   Sparkles,
   Bookmark,
+  BriefcaseBusiness,
   ShieldCheck,
   CircleHelp,
   FileText,
@@ -53,7 +54,7 @@ type ValidationEvent = ReadableSchema<"ValidationEventResponse">;
 
 export default function MePage() {
   const { t } = useTranslation();
-  const { user, loading, logout, isOrganizer, updateSessionUser, getToken } =
+  const { user, loading, logout, isOrganizer, isAdmin, updateSessionUser, getToken } =
     useDataProvider();
   const router = useRouter();
   const savedQuery = useCachedClientQuery<Event[]>(user ? 'saved-events:' + user.properties.id : null, () => user!.getSavedEvents(), []);
@@ -82,14 +83,6 @@ export default function MePage() {
       router.replace("/login?returnTo=%2Fusers%2Fme");
     }
   }, [loading, user, router]);
-
-  useEffect(() => {
-    if (!loading && isOrganizer) {
-      router.replace("/studio");
-    }
-  }, [isOrganizer, loading, router]);
-
-
 
   useEffect(() => {
     if (!user || isOrganizer) return;
@@ -175,6 +168,21 @@ export default function MePage() {
               {!isOrganizer && <ProfileConnectionQr compact />}
             </header>
 
+            {isOrganizer && (
+              <div className={settings.group}>
+                <Link href="/studio" data-testid="profile-studio" className={settings.row}>
+                  <ProfileSettingsContent icon={BriefcaseBusiness} tint="#ff477e"
+                    label="SPOTTR Studio" hint={t("auth.organizerAccount")} />
+                </Link>
+                {isAdmin && (
+                  <Link href="/admin" data-testid="profile-admin" className={settings.row}>
+                    <ProfileSettingsContent icon={ShieldCheck} tint="#42adff"
+                      label="SPOTTR Admin" hint={t("admin.eyebrow")} />
+                  </Link>
+                )}
+              </div>
+            )}
+
             {!isOrganizer && validationEvents.length > 0 && (
               <Link
                 href="/ticket-validation"
@@ -230,12 +238,12 @@ export default function MePage() {
                 <LanguagePreferenceRow />
                 {!isOrganizer && <EventPreferencesRow hiddenCount={hiddenCategoryCount} onOpen={openPreferences} />}
                 <AttendancePrivacyRow />
-                <Row
+                {user.properties.role === "user" && <Row
                   icon={Trash2} tint="#ff7378"
                   label={t("userProfile.deleteAccount")}
                   danger
                   onClick={openDeleteDialog}
-                />
+                />}
               </div>
             </section>
 
@@ -305,12 +313,12 @@ export default function MePage() {
                 <LanguagePreferenceRow />
                   {!isOrganizer && <EventPreferencesRow hiddenCount={hiddenCategoryCount} onOpen={openPreferences} />}
                   <AttendancePrivacyRow />
-                  <Row
+                  {user.properties.role === "user" && <Row
                     icon={Trash2} tint="#ff7378"
                     label={t("userProfile.deleteAccount")}
                     danger
                     onClick={openDeleteDialog}
-                  />
+                  />}
                 </div>
               </section>
             </div>

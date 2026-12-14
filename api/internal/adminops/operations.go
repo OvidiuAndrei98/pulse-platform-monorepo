@@ -143,7 +143,7 @@ func (h *Handler) config(ctx context.Context, tx pgx.Tx, a Actor, t Transition) 
 		}
 		return h.Env + " limits v" + num(t.Revision+1), nil
 	}
-	if t.Action != "recipient" || len(h.secret(t.ID)) == 0 || p["email"] == "true" && h.Mail == nil {
+	if t.Action != "recipient" || !h.enrolled(t.ID) || p["email"] == "true" && h.Mail == nil {
 		return "", invalid
 	}
 	var role string

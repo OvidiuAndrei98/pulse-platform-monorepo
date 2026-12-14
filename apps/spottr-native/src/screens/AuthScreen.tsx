@@ -118,8 +118,8 @@ export function AuthScreen({
     else if (isEventId(route.params?.returnProfile)) navigation.popTo('PublicProfile', { id: route.params.returnProfile }, { merge: true });
     else if (isEventId(route.params?.returnEvent)) returnToEvent(navigation, route.params.returnEvent);
     else if (route.params?.returnDashboard) navigation.popTo('Dashboard', typeof route.params.returnDashboardParams === 'object' ? route.params.returnDashboardParams : undefined);
-    else if ((!route.params?.returnTab || route.params.returnTab === 'Profile') && auth.user.role === 'admin') navigation.popTo('Admin', undefined);
-    else if ((!route.params?.returnTab || route.params.returnTab === 'Profile') && auth.user.role === 'organizer') navigation.popTo('Dashboard', undefined);
+    else if (!route.params?.returnTab && auth.user.role === 'admin') navigation.popTo('Admin', undefined);
+    else if (!route.params?.returnTab && auth.user.role === 'organizer') navigation.popTo('Dashboard', undefined);
     else {
       const screen = route.params?.returnTab ?? 'Profile';
       if (screen === 'Profile') navigation.popTo('Tabs', { screen, params: { screen: 'ProfileHome' } });

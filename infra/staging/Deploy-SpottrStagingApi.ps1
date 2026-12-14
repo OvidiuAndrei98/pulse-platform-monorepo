@@ -14,11 +14,17 @@ param(
     [string]$AdminEmail,
     [ValidateSet("true", "false")]
     [string]$AdminAccessConfigured,
+    [ValidatePattern("^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$")]
+    [string]$StagingAdminOwnerId,
     [ValidateSet("true", "false")]
     [string]$GoogleMapsKeyConfigured
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($StagingAdminOwnerId -and $AdminAccessConfigured -eq "true") {
+    throw "Do not configure session-only access and MFA in the same deployment."
+}
 
 # Deployment targets are intentionally fixed. A typo or an injected parameter must
 # never turn a staging deployment into a production deployment.
@@ -218,6 +224,12 @@ try {
     }
     if ($PSBoundParameters.ContainsKey("AdminAccessConfigured")) {
         $deploymentParameters += "AdminAccessConfigured=$($AdminAccessConfigured.ToLowerInvariant())"
+    }
+    if ($PSBoundParameters.ContainsKey("StagingAdminOwnerId")) {
+        $deploymentParameters += "StagingAdminOwnerId=$($StagingAdminOwnerId.ToLowerInvariant())"
+    } elseif ($AdminAccessConfigured -eq "true") {
+        # Do not leave a dormant session-only configuration after MFA enrollment.
+        $deploymentParameters += "StagingAdminOwnerId="
     }
     if ($PSBoundParameters.ContainsKey("GoogleMapsKeyConfigured")) {
         $deploymentParameters += "GoogleMapsKeyConfigured=$($GoogleMapsKeyConfigured.ToLowerInvariant())"

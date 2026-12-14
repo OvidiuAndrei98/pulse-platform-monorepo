@@ -27,12 +27,13 @@ import (
 )
 
 type Handler struct {
-	SendTickets func(context.Context, pgx.Tx, string) error
-	Mail        Mail
-	Pool        *pgxpool.Pool
-	Env         string
-	keys        map[string]string
-	bootstrap   string
+	SendTickets    func(context.Context, pgx.Tx, string) error
+	Mail           Mail
+	Pool           *pgxpool.Pool
+	Env            string
+	keys           map[string]string
+	bootstrap      string
+	stagingSession bool
 }
 
 var uuid = regexp.MustCompile("^[a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}$")
@@ -41,6 +42,15 @@ func New(pool *pgxpool.Pool) *Handler {
 	h := &Handler{Pool: pool, Env: availability.Environment(), bootstrap: os.Getenv("SPOTTR_ADMIN_OWNER_ID")}
 	if json.Unmarshal([]byte(os.Getenv("SPOTTR_ADMIN_TOTP_KEYS")), &h.keys) != nil {
 		h.keys = nil
+	}
+	// Opt in through the isolated staging task only. Missing or malformed MFA
+	// configuration is never itself a reason to use account authentication.
+	owner := os.Getenv("SPOTTR_STAGING_ADMIN_OWNER_ID")
+	if uuid.MatchString(owner) && h.Env == "test" && h.bootstrap == "" &&
+		os.Getenv("SPOTTR_ADMIN_TOTP_KEYS") == "" && os.Getenv("DB_NAME") == "spottr_staging" &&
+		os.Getenv("PUBLIC_API_URL") == "https://api-staging.spottr.ro" {
+		h.stagingSession = true
+		h.bootstrap = owner
 	}
 	return h
 }
@@ -99,6 +109,36 @@ func (h *Handler) secret(id string) []byte {
 	}
 	return k
 }
+func (h *Handler) enrolled(id string) bool {
+	return h.stagingSession || len(h.secret(id)) > 0
+}
+
+// AuthMiddleware has already checked the account, bearer expiry and session
+// version. Re-read membership on every request, including revocations. Never
+// mint an MFA proof or restore a revoked owner through the staging shortcut.
+func (h *Handler) stagingActor(r *http.Request, id string) (Actor, error) {
+	a := Actor{ID: id}
+	ctx := r.Context()
+	role, _ := auth.GetRoleFromContext(ctx)
+	if _, err := auth.GetIssuedAtFromContext(ctx); err != nil || role != "admin" {
+		return a, nil
+	}
+	if id == h.bootstrap && r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/admin/access") {
+		if _, err := h.Pool.Exec(ctx, `insert into admin_members(user_id,role)
+			select id,'owner' from users where id=$1 and role='admin' and is_active
+			and not exists(select 1 from admin_members) on conflict do nothing`, id); err != nil {
+			return a, err
+		}
+	}
+	err := h.Pool.QueryRow(ctx, `select m.role from admin_members m join users u on u.id=m.user_id
+		where m.user_id=$1 and u.role='admin' and u.is_active`, id).Scan(&a.Role)
+	if err == pgx.ErrNoRows {
+		return a, nil
+	}
+	a.Fresh = err == nil && rights[a.Role] != nil
+	return a, err
+}
+
 func (h *Handler) session(r *http.Request, id string) (Actor, time.Time, error) {
 	a := Actor{ID: id}
 	var at time.Time
@@ -174,18 +214,24 @@ func (h *Handler) Guard(next http.Handler) http.Handler {
 			fail(w, 403, "ADMIN_REQUIRED")
 			return
 		}
-		a, at, err := h.session(r, id)
+		var a Actor
+		var at time.Time
+		if h.stagingSession {
+			a, err = h.stagingActor(r, id)
+		} else {
+			a, at, err = h.session(r, id)
+		}
 		if err != nil {
 			fail(w, 503, "ADMIN_ACCESS_UNAVAILABLE")
 			return
 		}
 		state := "verified"
 		switch {
-		case len(h.secret(id)) == 0:
+		case !h.enrolled(id):
 			state = "unconfigured"
 		case rights[a.Role] == nil:
 			state = "denied"
-		case time.Since(at) >= 15*time.Minute:
+		case !h.stagingSession && time.Since(at) >= 15*time.Minute:
 			state = "mfa"
 		}
 		if path == "access" && r.Method == "POST" {
@@ -193,8 +239,14 @@ func (h *Handler) Guard(next http.Handler) http.Handler {
 			if state == "verified" {
 				resp["role"] = a.Role
 				resp["permissions"] = rights[a.Role]
-				resp["expires"] = at.Add(15 * time.Minute)
-				resp["sensitiveUntil"] = at.Add(5 * time.Minute)
+				if h.stagingSession {
+					// Limit the client's permission snapshot even when the account session lasts longer.
+					resp["stagingSession"] = true
+					resp["expires"] = time.Now().Add(15 * time.Minute)
+				} else {
+					resp["expires"] = at.Add(15 * time.Minute)
+					resp["sensitiveUntil"] = at.Add(5 * time.Minute)
+				}
 			}
 			if h.audit(r.Context(), a, "access", "", state) != nil {
 				fail(w, 503, "AUDIT_UNAVAILABLE")
@@ -204,7 +256,11 @@ func (h *Handler) Guard(next http.Handler) http.Handler {
 			return
 		}
 		if state != "verified" {
-			fail(w, 403, "ADMIN_MFA_REQUIRED")
+			if h.stagingSession {
+				fail(w, 403, "ADMIN_FORBIDDEN")
+			} else {
+				fail(w, 403, "ADMIN_MFA_REQUIRED")
+			}
 			return
 		}
 		ctx := context.WithValue(r.Context(), subjectKey{}, a)

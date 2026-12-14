@@ -25,6 +25,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   Bookmark,
+  BriefcaseBusiness,
   Camera,
   Check,
   CircleAlert,
@@ -278,12 +279,28 @@ export function ProfileScreen() {
         </View>
         <ProfileFeedback action="avatar" notice={notices.avatar} />
         {auth.storageError && <AuthMessage text={copy("feedback.actionFailed")} />}
-        {user.role !== "user" && (
-          <Row
-            icon={UserRound}
-            title={copy("profile.yourAccount")}
-            onPress={() => user.role === 'admin' ? navigation.navigate('Admin') : navigation.navigate('Dashboard', { section: 'profile' })}
-          />
+        {(user.role === "organizer" || user.role === "admin") && (
+          <View style={s.panel}>
+            <Row
+              testID="profile-studio"
+              icon={BriefcaseBusiness}
+              tileColor="#ff477e"
+              title="SPOTTR Studio"
+              hint={copy("auth.organizerAccount")}
+              onPress={() => navigation.navigate("Dashboard", { section: "overview" })}
+            />
+            {user.role === "admin" && (
+              <Row
+                testID="profile-admin"
+                separator
+                icon={ShieldCheck}
+                tileColor="#42adff"
+                title="SPOTTR Admin"
+                hint={copy("admin.eyebrow")}
+                onPress={() => navigation.navigate("Admin", { section: "overview" })}
+              />
+            )}
+          </View>
         )}
         <WardrobeCard />
         {user.role !== 'organizer' && !!validationEvents.data?.length && <Row icon={QrCode} title={copy('userProfile.ticketValidation')} hint={copy('userProfile.validationAccess', { count: validationEvents.data.length })} onPress={() => navigation.navigate('Scanner')}/>}

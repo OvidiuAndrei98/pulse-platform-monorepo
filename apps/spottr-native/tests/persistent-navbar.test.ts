@@ -35,8 +35,7 @@ function host(os = 'ios', role = 'user', ready = true) {
     '../auth/AuthProvider': { useAuth: () => auth },
     './TabBar': {}, './useTabIndicator': { useTabIndicator: () => ({ value: 0 }) },
     './useNavbarScroll': { NavbarScrollContext: { Provider: 'ScrollContext' } },
-    './profileStackRouter': { isProfileWorkspace: (name: string) => ['Dashboard', 'Admin'].includes(name),
-      profileHomeScreen: (role: string) => role === 'admin' ? 'Admin' : role === 'organizer' ? 'Dashboard' : 'ProfileHome' },
+    './profileStackRouter': { isProfileWorkspace: (name: string) => ['Dashboard', 'Admin'].includes(name) },
     './tabCapsuleSpring': { withTabTravel: (target: number) => target },
     './tabSelectionQueue': { createTabCommitScheduler: () => ({ schedule() { return 0; }, cancel() {} }), createTabSelectionQueue: () => ({ select() {}, clear() {} }) },
   };
@@ -142,7 +141,7 @@ test('iOS uses the existing Profile tab for role workspaces without preloading a
       navigate: (...args: any[]) => commands.push(args) } };
     for (let i = 0; i < 10; i++) ui.render('Tabs', target, undefined, state.index).select('Profile');
     assert.equal(commands.length, 10, 'Rapid role-profile presses use the real tab event path');
-    assert.ok(commands.every(args => args[0] === 'Profile'));
+    assert.ok(commands.every(args => args[0] === 'Profile' && args[1].screen === 'ProfileHome'));
     state.index = 1;
     assert.equal(ui.render('Tabs', target).select('Home'), false, 'A covered participant bar ignores late taps');
     assert.equal(commands.length, 10);
