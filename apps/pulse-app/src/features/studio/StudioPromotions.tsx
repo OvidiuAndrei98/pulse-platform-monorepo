@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { OrganizerPromotions } from "@/features/promotions/OrganizerPromotions";
+import { useRouter, useSearchParams } from "next/navigation";
 import { desktopLedger } from "@packages/app-core/studio/finance";
 import { useStudioDesktop } from "./useStudioDesktop";
 import d from "./desktopLedger.module.css";
@@ -16,7 +17,6 @@ import {
   History,
   PanelsTopLeft,
   Plus,
-  RotateCcw,
   Search,
 } from "lucide-react";
 import { campaignInterval } from "@packages/app-core/dashboard/polling";
@@ -50,6 +50,7 @@ const placements = ["home_banner", "feed"] as const;
 const states: CampaignFilter[] = ["all", "active", "scheduled", "pending_payment", "completed", "cancelled"];
 type Placement = PromotionPlan["placement"];
 export function StudioPromotions() {
+  const router = useRouter();
   const params = useSearchParams();
   const { user, events, now } = useStudio();
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
@@ -108,7 +109,7 @@ export function StudioPromotions() {
         ? route({ view: null, change: null })
         : route({ view: prior, choice: null, prior: null })
       : place
-        ? route({ placement: null })
+        ? route({ placement: null, plan: null })
         : external && !params.has("choice")
           ? from
           : route({ view: "picker", choice: null });
@@ -295,26 +296,24 @@ export function StudioPromotions() {
       const hold = offers[0]?.reservationSeconds;
       return configure(event,
         <>
+          <nav className={setup.placement} aria-label={t("advWhere")}>
+            {placements.map(p => {
+              const enabled = plans.data.some(plan => plan.placement === p && promotionDates(plan, event.endTime, new Date(now)).length);
+              return <button key={p} type="button" aria-pressed={p === place} disabled={!enabled}
+                data-testid={"studio-switch-" + p} onClick={() => replace("placement", p)}>{label(p)}</button>;
+            })}
+          </nav>
           <h2>{t("advChoose")}</h2>
           {offers.map((p) => {
             const first = promotionDates(p, event.endTime, new Date(now))[0];
             return (
-              <a
+              <button type="button"
                 key={p.id}
                 data-testid={"studio-plan-" + p.id}
                 aria-disabled={!first}
                 className={s.option}
-                href={
-                  first
-                    ? checkout +
-                      "&eventId=" +
-                      encodeURIComponent(event.id) +
-                      "&placement=" +
-                      place +
-                      "&plan=" +
-                      p.id
-                    : undefined
-                }
+                disabled={!first}
+                onClick={() => router.push(route({ plan: p.id }))}
               >
                 <CalendarDays size={21} />
                 <span>
@@ -327,7 +326,7 @@ export function StudioPromotions() {
                 </span>
                 <b>{copy("promotions.amount", { amount: p.amountRon })}</b>
                 {first && <ChevronRight size={15} />}
-              </a>
+              </button>
             );
           })}
           {!offers.length && <p>{copy("promotions.ineligible.catalog")}</p>}
@@ -365,7 +364,7 @@ export function StudioPromotions() {
                 className={s.option}
                 key={p}
                 data-testid={"studio-placement-" + p}
-                href={route({ placement: p })}
+                href={route({ placement: p, plan: null })}
               >
                 {content}
                 <ChevronRight size={16} />
@@ -381,10 +380,12 @@ export function StudioPromotions() {
       </>
     );
   }
-  const alt = place === "feed" ? "home_banner" : "feed";
-  const canSwitch = place && event && !issue && plans.data.some(plan =>
-    plan.placement === alt && promotionDates(plan, event.endTime, new Date(now)).length > 0);
   useStudioScroll(user.properties.id, "studio-promotion-" + (desktop && browse ? "all" : params.toString()), !info.pending);
+  const plan = preview && place && plans.data.find(item => item.placement === place && item.id === params.get("plan"));
+  if (plan && event && !issue && !info.error && !info.refreshError) {
+    return <OrganizerPromotions key={[id, place, plan.id].join(":")}
+      selection={{ event, plan, back: () => router.replace(route({ plan: null })) }} />;
+  }
   if (desktop && browse) {
     const allCampaigns = studioCampaigns(campaigns.data, { now });
     const featured = allCampaigns.active[0] ?? allCampaigns.next;
@@ -454,7 +455,7 @@ export function StudioPromotions() {
     <main className={browse ? s.page : s.page + " " + setup.page} data-testid="studio-promotion" data-no-period={noPeriod || undefined}>
       <section className={s.panel}>
         {!browse ? (
-          <PromotionHeading title={title} back={back} step={picker ? 0 : place ? 2 : 1} />
+          <PromotionHeading title={title} back={back} step={picker ? 0 : 1} />
         ) : (
           <header>
             <Link data-testid="studio-promotion-back" data-root={!insights && !external} className={s.back} href={back} aria-label={t("goBack")}>
@@ -507,11 +508,6 @@ export function StudioPromotions() {
                 <CalendarDays size={19} />{t("advChooseOther")}
               </Link>
             </>
-          ) : canSwitch ? (
-            <Link replace data-testid="studio-adv-action" href={route({ placement: alt })}>
-              <RotateCcw size={17} />
-              {t("advSwitch", { type: label(alt) })}
-            </Link>
           ) : (
             <Link href={route({ view: "picker", change: "1", placement: null })}>
               <CalendarDays size={16} />

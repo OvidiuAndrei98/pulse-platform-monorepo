@@ -73,17 +73,24 @@ withBrowser(async ({ call, evaluate, until, delay, capture, input, errors }) => 
     if (phone) {
       await tap(native?"flow-edition-manageEvent":"studio-edition-manage");
       await tap((native?"flow-manage-":"studio-")+(promo?"mPromo":"mTickets"));
-    } else await tap("event-tab-guests");
+    } else {
+      await tap("event-tab-guests");
+      if (promo) await tap("studio-tab-codes");
+    }
     const list = promo ? "guest-codes" : "guest-batches";
     const row = native ? promo ? "flow-code-row" : "flow-guest-batch" : "studio-guest-row";
     const rows = el(list) + ".querySelectorAll('[data-testid=" + row + "]')";
     if (width === 1280 || width === 1680) {
-      await until(el(list)+" && "+el("guest-codes"));
+      await until(el(list));
       if (width === 1280) {
-        await until(el(list)+".innerText.includes('Nu exista invitatii') && "+el("guest-codes")+".innerText.includes('Nu exista coduri')");
-        assert.ok(await evaluate("!!"+el(native?"flow-guests-add":"studio-guest-create",1)));
+        await until(el(list)+".innerText.includes('Nu exista invitatii')");
+        await tap("studio-tab-codes");
+        await until(el("guest-codes")+".innerText.includes('Nu exista coduri')");
+        await tap("studio-tab-invites");
+        await until(el(list));
+        assert.ok(await evaluate("!!"+el(native?"flow-guests-add":"studio-guest-create")));
       } else {
-        await until(rows+".length === 2 && "+el("guest-codes")+".innerText.includes('EARLY15')");
+        await until(rows+".length === 2");
         await capture(name+"-list");
         await tap(native ? "flow-guest-filter" : "studio-guest-filter");
         if (native) {
@@ -100,20 +107,18 @@ withBrowser(async ({ call, evaluate, until, delay, capture, input, errors }) => 
       continue;
     }
     await until(el(list)+" && "+rows+".length === 8");
-    if (!phone) await until(el("guest-codes-search"));
+    if (!phone) await until(el(list + "-search"));
     await delay(250);
     await capture(name + "-list");
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
     if (width === 1440) {
-      const bounds = await evaluate("['guest-batches','guest-codes'].map(id=>document.querySelector('[data-testid='+id+']').getBoundingClientRect().toJSON())");
-      assert.ok(bounds[0].right <= bounds[1].left && Math.abs(bounds[0].top - bounds[1].top) < 4, "side-by-side lists");
+      assert.ok(!await evaluate("!!" + el(promo ? "guest-batches" : "guest-codes")), "only the selected list is mounted");
     }
     assert.ok(await evaluate(rows + "[0].offsetHeight <= 66"), "compact row");
     const first = promo ? "EARLY15" : "Parteneri";
     await tap(list+"-next");
     await until(rows+"[1].innerText.includes('"+(promo?"PROMO10":"Lot 10")+"')");
     assert.ok(await evaluate(el(list)+".scrollWidth <= "+el(list)+".clientWidth"), "long labels fit");
-    if (!phone) assert.ok(await evaluate(el(promo?"guest-batches":"guest-codes")+".innerText.includes('"+(promo?"Parteneri":"EARLY15")+"')"));
     await input(list+"-search",promo?"promo19":"Lot 19");
     await until(rows+".length === 1 && "+rows+"[0].innerText.includes('"+(promo?"PROMO19":"Lot 19")+"')");
     await input(list+"-search","missing");
@@ -135,7 +140,7 @@ withBrowser(async ({ call, evaluate, until, delay, capture, input, errors }) => 
       const expected = Array.from({length:100}, (_, i) => i).filter(i => i % 3).map(i => "ticket-0-" + i);
       assert.deepEqual(await evaluate("window.revoked.slice().sort()"), expected.sort());
     } else await evaluate(rows+"[0].click()");
-    await tap(native?"flow-guests-add":"studio-guest-create",!phone && promo ? 1 : 0);
+    await tap(native?"flow-guests-add":"studio-guest-create",0);
     const field = native ? promo ? "flow-code" : "flow-guest-name" : "studio-guest-name";
     await until(el(field));
     await delay(450);

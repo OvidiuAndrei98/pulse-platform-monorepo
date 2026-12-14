@@ -44,7 +44,7 @@ function seed(account, switchEvents, settings) {
     const path=url.pathname.split("/api/v1")[1];
     if(!path) return previous(input,init);
     qa.requests.push(path);
-    if(path==="/dashboard/events")return Response.json(station?[]:events);
+    if(path==="/dashboard/events")return Response.json(station ? [] : switchEvents ? [...events, empty] : events);
     if(path==="/dashboard/ticket-validation/events") return Response.json(station==="desk"?[]:[event]);
     const active = path.includes(second.id) ? second : event;
     if(path==="/dashboard/events/"+active.id) return Response.json(active);
@@ -275,7 +275,14 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
       const first="00000000-0000-4000-8000-000000000002", second="00000000-0000-4000-8000-000000000005";
       const empty="00000000-0000-4000-8000-000000000007";
       for (const area of ["scans","wardrobe"]) {
-        const trigger=area+"-event-picker";
+        const trigger=area==="wardrobe" ? (rn?"flow-workspace-event":"studio-workspace-event") : "scans-event-picker";
+        const checkDeskPicker=async(title,setup=false)=>{
+          if(area!=="wardrobe") return;
+          const desk=el(rn?"flow-desk":setup?"studio-setup":"studio-desk");
+          await until(desk+"?.innerText.includes("+JSON.stringify(title)+")");
+          assert.ok(await evaluate("!document.querySelector('[data-testid=wardrobe-event-picker]')"));
+          assert.ok(await evaluate(el(trigger)+"?.innerText.includes("+JSON.stringify(title)+")"));
+        };
         const path=area==="scans"?"report?view=scans&":"desk?";
         for(const [w,h] of [[1320,766],[390,844]]){
           console.log(client,area,w);
@@ -287,10 +294,12 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
             continue;
           }
           await until(el(trigger)+"?.innerText.includes('After Dark')",45000);
+          await checkDeskPicker("After Dark");
           await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
           await delay(350);
           if(w>800) {
             await size(820,1000);
+            await checkDeskPicker("After Dark");
             await capture("switch-"+client+"-"+area+"-820");
             assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1"));
             await size(w,h);
@@ -320,12 +329,14 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
           const request=area==="scans"?"/dashboard/events/"+second+"/operations":"/wardrobe/events/"+second;
           await until("__desk.requests.includes("+JSON.stringify(request)+")");
           await until(area==="scans"?"document.body.innerText.includes('123')":"document.body.innerText.includes('South cloakroom')");
+          await checkDeskPicker("Roof Top");
           assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1 && __desk.camera===0 && __desk.commands.length===0"));
           await capture("switch-"+client+"-"+area+"-"+w+"-changed");
           if(area==="wardrobe"){
             await select(empty,"City Beats","City Garden");
             const capacity=rn?el("flow-capacity"):"document.getElementById('studio-capacity')";
             await until(capacity);
+            await checkDeskPicker("City Beats",true);
             await capture("switch-"+client+"-setup-"+w);
             await evaluate(capacity+".focus()");
             await evaluate(capacity+".select()");

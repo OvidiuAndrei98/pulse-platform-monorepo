@@ -21,7 +21,7 @@ export function PromotionHeading({ step, horizontal, back }: HeadingProps) {
   const words = desktopLedger(language);
   const { width, fontScale } = useWindowDimensions();
   const small = width < 360 * fontScale;
-  const labels = [words.event, t("advPlace"), words.period];
+  const labels = [words.event, t("advOptions"), t("advReview")];
   return <View style={[s.head, horizontal && s.across]}>
     <View style={studioTitleRow}>
       <FlowBack onPress={back} />

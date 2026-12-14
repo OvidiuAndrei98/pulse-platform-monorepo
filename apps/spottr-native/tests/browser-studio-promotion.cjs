@@ -121,13 +121,13 @@ withBrowser(async ({call,evaluate,until,delay,errors,capture})=>{
   await capture("studio-promo-banner");
   const offer = () => evaluate(el("flow-adv-period") + ".innerText");
   assert.match(await offer(), /After Dark\s+Bucuresti\s+·\s+Home banner/i);
-  assert.match(await content(),/Switch to Standard/);
+  assert.ok(await evaluate(el("flow-adv-switch-feed") + "?.innerText.includes('Standard')"));
   assert.equal(await evaluate(el("flow-adv-period")+".innerHTML.includes(qa.events[0].bannerUrl)"),true);
   await size(1194,834,"banner-wide");
   await size(390,844);
-  await act("flow-adv-action");
+  await act("flow-adv-switch-feed");
   assert.match(await offer(), /After Dark\s+Bucuresti\s+·\s+Standard/i);
-  assert.match(await content(),/Switch to Home banner/);
+  assert.ok(await evaluate(el("flow-adv-switch-home_banner") + "?.innerText.includes('Home banner')"));
   assert.match(await content(),/250 RON/);
   assert.doesNotMatch(await content(),/490 RON/);
   await act("flow-adv-plan-full_week");
@@ -144,7 +144,7 @@ withBrowser(async ({call,evaluate,until,delay,errors,capture})=>{
   await paymentReachable();
   await size(390,844);
   await act("flow-back");
-  await act("flow-adv-action");
+  await act("flow-adv-switch-home_banner");
   await act("flow-adv-plan-one_day");
   await ready();
   assert.match(await content(),/Home banner/);

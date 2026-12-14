@@ -94,7 +94,7 @@ export function StudioPicker({
   const close = () => { show(false); search(""); };
   return <View style={{ gap: 7 }}>
     {!hideLabel && <Text style={s.label}>{label}</Text>}
-    <StudioPickerTrigger anchor={anchor} eventPicker={wide && eventPicker} image={wide && eventPicker ? choice?.image : undefined} testID={testID} label={label} value={choice?.label ?? ""} placeholder={placeholder}
+    <StudioPickerTrigger anchor={anchor} eventPicker={eventPicker} image={eventPicker ? choice?.image : undefined} testID={testID} label={label} value={choice?.label ?? ""} placeholder={placeholder}
       icon={Icon} triggerStyle={[wide && { minHeight: 42, borderRadius: eventPicker ? 24 : 13, paddingVertical: 5 }, triggerStyle]} disabled={disabled || (wide && !options.length)} open={open} onPress={() => show(true)} error={error} />
     {wide && open && Platform.OS !== "web" && position && <AppModal open onClose={close} title={label} popover={{
       focus, transparent: true, style: [s.popover, position],
@@ -129,7 +129,13 @@ export function StudioPicker({
               close();
               if (!selected) onChange(option.value);
             }}>
-            <Text style={[s.value, selected && { color: c.ink, fontWeight: "600" }]}>{option.label}</Text>
+            {eventPicker ? <>
+              <EventImage uri={option.image?.trim()} fadeIn={false} style={s.thumbnail} />
+              <View style={{flex:1}}>
+                <Text style={[s.eventTitle, selected && {fontWeight:"600"}]}>{option.label}</Text>
+                {option.subtitle && <Text style={s.label}>{option.subtitle}</Text>}
+              </View>
+            </> : <Text style={[s.value, selected && { color: c.ink, fontWeight: "600" }]}>{option.label}</Text>}
             {selected && <Check size={19} color={c.pink} />}
           </Pressable>;
         })}
@@ -143,6 +149,7 @@ const s = StyleSheet.create({
   option: { minHeight:42, paddingHorizontal:10, flexDirection:"row", gap:10, alignItems:"center", borderRadius:11 },
   trigger: { flexDirection: "row", alignItems: "center", gap: 10 },
   cover: { width: 30, height: 28, borderRadius: 8 },
+  eventTitle: {fontSize:16, color:c.ink, lineHeight:21},
   thumbnail: { width: 50, height: 40, borderRadius: 9 },
   label: { fontSize: 13, lineHeight: 17, color: c.muted },
   value: { flex: 1, color: c.ink, fontSize: 16, lineHeight: 21, letterSpacing: -.34 },

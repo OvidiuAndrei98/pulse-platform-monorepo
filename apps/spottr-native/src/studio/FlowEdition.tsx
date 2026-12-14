@@ -16,6 +16,7 @@ import type { DashboardEvent } from "../dashboard/data";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import { usePreferences } from "../usePreferences";
 import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
+import { MobileEventNav } from "./MobileEventNav";
 import { profilePanel } from "../profile/settingsStyles";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
@@ -112,11 +113,12 @@ function EditionContent(props: EditionProps) {
     { icon: Clock3, label: "edition.scanning", info: t("edition.later") },
   );
   if (state.live && setup && onLive) rows.push({ icon: LayoutGrid, label: "edition.dashboard", run: onLive });
-  rows.push({ icon: Settings2, label: "manageEvent", run: () => open("event") });
+  if (wide) rows.push({ icon: Settings2, label: "manageEvent", run: () => open("event") });
   const note = state.canPrepare ? "edition.download" : state.archive && state.internal ? "edition.closed" : undefined;
   return <ScrollView {...studioScrollProps} testID={state.archive ? "flow-edition-archive" : "flow-edition"}
     bounces={false} showsVerticalScrollIndicator={false}
     contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingHorizontal: pad, paddingBottom: Math.max(40, inset + 6) }}>
+    <MobileEventNav page="summary" />
     <View style={[s.body, wide && s.wide, desktop && { gap: 22 }]}>
       <View style={wide && s.column}>
         <EventSummary event={event} data={data} onTickets={state.canInspectTickets ? onTickets : undefined}

@@ -1,9 +1,10 @@
 "use client";
 
+import { PagedRows } from "./StudioPager";
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, UserPlus, X } from "lucide-react";
+import { ChevronRight, ScanLine, Shirt, UserPlus, X } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { changeStudioFilter, studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
@@ -16,13 +17,14 @@ import { toDateTimeLocal, type ScannerAccess } from "@/features/scanner/useTicke
 import { editionParent, entryLink, reportLink, returnToEdition } from "./edition";
 import { EventTool, OwnedEvent } from "./EventTool";
 import { DesktopTeam } from "./DesktopTeam";
-import { StudioChoice } from "./StudioChoice";
+import { StudioSearchControls } from "./StudioSearchControls";
 import { TeamMemberAccess } from "./TeamMemberAccess";
-import { desktopCopy, teamInitials, type Assignment as Member, type TeamRole as Role } from "@packages/app-core/studio/desktopEvent";
+import { desktopCopy, teamInitials, teamPeople, teamPresence, toggleTeamRole, type Assignment as Member, type TeamRole as Role } from "@packages/app-core/studio/desktopEvent";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { GateAccess } from "./GateAccess";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { OperationsFilters } from "./OperationsFilters";
+import choice from "./choice.module.css";
 import s from "./tool.module.css";
 import filters from "./events.module.css";
 
@@ -40,7 +42,7 @@ function Team({ event }: {event: Event}) {
   const { t,i18n } = useTranslation(undefined, {keyPrefix: "studioFlow"});
   const desktop=useStudioDesktop();
   const ui=desktopCopy(i18n.language.startsWith("ro"));
-  const [both,combine]=useState(false);
+
   const [partial,partialGrant]=useState(false);
   const { t: local } = useTranslation("studio");
   const api = ApiClient.instance;
@@ -51,12 +53,15 @@ function Team({ event }: {event: Event}) {
   const external = !!event.externalTicketUrl;
   const editable = dashboardEventCapabilities(event, Date.now()).editable && ["published","scheduled"].includes(event.status);
   const [members, setMembers] = useState<Member[]>();
-  const [access, setAccess] = useState<ScannerAccess[]>([]);
+  const [access, setAccess] = useState<ScannerAccess[]>();
   const [failed, setFailed] = useState({entry: false, desk: false, gate: false});
   const [retry, refresh] = useState(0);
   const section = from === "entry-settings" && !external && !desktop ? params.get("section") : null;
   const [panel, show] = useState<Panel>(section === "temporary" ? "gate" : "team");
-  const [role, assign] = useState<Role>(external ? "desk" : "entry");
+  const [searchState, setSearchState] = useState({ query: "", searching: false });
+  const [grant, assign] = useState<Role[]>([]);
+  const both = grant.length === 2;
+  const grantReady = editable && grant.length > 0 && grant.every(key => !failed[key] && !(external && key === "entry"));
   const [lead, supervise] = useState(false);
   const [email, contact] = useState("");
   const [label, name] = useState("");
@@ -80,7 +85,8 @@ function Team({ event }: {event: Event}) {
     Date.parse(endsAt) <= Date.parse(event.endTime) && Date.parse(startsAt) < Date.parse(endsAt) && Date.parse(endsAt) > Date.now();
   const groups = teamFilterGroups(external, !!filter.availability || !!members?.some(item => typeof item.online === "boolean"), t);
   const selected = studioFilterSelection(groups, filter);
-  const slot = panel === "gate";
+  const [history, showHistory] = useState(false);
+  const slot = panel === "gate" || desktop;
   const watchTeam = !desktop && panel === "team" && Date.parse(event.endTime) > Date.now();
   useEffect(() => {
     mounted.current = true;
@@ -91,8 +97,18 @@ function Team({ event }: {event: Event}) {
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
-    setMembers(undefined);
-    setAccess([]);
+    if (slot && !external) {
+      // The links badge should not delay the member list.
+      void api.get(linkPath, {params:{path:{id}}, signal, cache:"no-store"}).then(data => {
+        if (signal.aborted) return;
+        setAccess(data);
+        setFailed(previous => ({...previous, gate:false}));
+      }, () => {
+        if (signal.aborted) return;
+        setAccess(undefined);
+        setFailed(previous => ({...previous, gate:true}));
+      });
+    }
     let loading = false;
     async function load() {
       if (loading || signal.aborted) return;
@@ -104,16 +120,14 @@ function Team({ event }: {event: Event}) {
           if (!data.canManage || data.eventId !== id) throw new Error("INVALID_DESK");
           return data.staff || [];
         });
-      const gates = !slot || external ? Promise.resolve([]) : api.get(linkPath, {params:{path:{id}}, signal, cache:"no-store"});
-      const [a,b,c] = await Promise.allSettled([entry, desk, gates]);
+      const [a,b] = await Promise.allSettled([entry, desk]);
       loading = false;
       if (signal.aborted) return;
-      setFailed({entry:a.status === "rejected", desk:b.status === "rejected", gate:c.status === "rejected"});
+      setFailed(previous => ({...previous, entry:a.status === "rejected", desk:b.status === "rejected"}));
       setMembers([
         ...(a.status === "fulfilled" ? a.value.map(p => ({id:p.id, name:p.username || p.email, role:"entry" as const, online:p.online})) : []),
         ...(b.status === "fulfilled" ? b.value.map(p => ({id:p.id, name:p.name, role:"desk" as const, supervisor:p.role === "supervisor", online:p.online})) : []),
       ]);
-      if (c.status === "fulfilled") setAccess(c.value);
       return a.status === "fulfilled" && b.status === "fulfilled";
     }
     void load();
@@ -123,11 +137,10 @@ function Team({ event }: {event: Event}) {
 
   function go(next: Panel) {
     copyRevision.current++;
-    combine(false);
     partialGrant(false);
     show(next);
     setDialog(undefined);
-    assign(external || failed.entry ? "desk" : "entry");
+    assign([]);
     supervise(false);
     contact(""); name(""); reveal(""); mark(false); fail(false);
     setStart(toDateTimeLocal(event.startTime));
@@ -159,11 +172,11 @@ function Team({ event }: {event: Event}) {
     }, () => { setDialog(undefined); reveal(""); mark(false); });
   }
   function add() {
-    if (!editable || failed[role] || (both && (external || failed.entry || failed.desk))) return;
+    if (!grantReady) return;
     void act(async () => {
-      if (role === "entry" || both) await api.post(staffPath, {params:{path:{id}},body:{email:email.trim()}});
-      if (both && mounted.current) { combine(false); assign("desk"); partialGrant(true); }
-      if ((role === "desk" || both) && mounted.current) {
+      if (grant.includes("entry")) await api.post(staffPath, {params:{path:{id}},body:{email:email.trim()}});
+      if (both && mounted.current) { assign(["desk"]); partialGrant(true); }
+      if (grant.includes("desk") && mounted.current) {
         try {
           await api.post(commands, {
             params: { path: { eventId: id } },
@@ -175,10 +188,10 @@ function Team({ event }: {event: Event}) {
           throw error;
         }
       }
-    }, () => { apply({}); go("team"); });
+    }, () => { apply({}); setSearchState({ query: "", searching: false }); go("team"); });
   }
   function create() {
-    if (link || !valid || !label.trim() || !editable || external || failed.entry || failed.gate) return;
+    if (link || !valid || !label.trim() || !editable || external || !access || failed.entry || failed.gate) return;
     void act(async () => {
       const result = await api.post(linkPath, {params:{path:{id}},body:{label:label.trim(), startsAt, endsAt}});
       if (!result.url) throw new Error("MISSING_LINK");
@@ -197,20 +210,21 @@ function Team({ event }: {event: Event}) {
     }
   }
   const action = (label: string, run: () => void, disabled = false) =>
-    <button type="button" className={s.action} data-testid={"studio-" + label} onClick={run} disabled={disabled || busy || !members}>
+    <button type="button" className={s.action} data-testid="team-grant" onClick={run} disabled={disabled || busy || !members}>
       <UserPlus size={20}/>{t(label)}
     </button>;
   const issue = error && <p role="alert">{partial ? ui.partial : panel !== "gate" ? t("teamFailure") :
     t(dialog ? "gateRemoveError" : link ? "gateClipboard" : "gateFailure")}</p>;
-  const footer = panel === "team" ? editable && roles.some(key => !failed[key]) && action("addTeammate", () => go("member")) :
-    panel === "member" ? action("addTeammate", add, !editable || failed[role] || !/^\S+@\S+\.\S+$/.test(email.trim())) :
+  const canAdd = editable && members && roles.some(key => !failed[key]);
+  const footer = panel === "team" ? null :
+    panel === "member" ? action("addTeammate", add, !grantReady || !/^\S+@\S+\.\S+$/.test(email.trim())) :
       null;
   const inspect = (id: string) => { fail(false); setDialog({ role: "member", id }); };
   const confirmation = dialog?.role === "member" ? (
     <TeamMemberAccess id={dialog.id} eventTitle={event.title} rows={members}
       partial={failed.entry || failed.desk} error={error} busy={busy}
       onClose={() => { setDialog(undefined); fail(false); }} onRevoke={revoke} />
-  ) : dialog && <ModalFrame open onClose={() => setDialog(undefined)} label={t("memberRemove")} dismissible={!busy} sheet>
+  ) : dialog && <ModalFrame open onClose={() => setDialog(undefined)} label={t("memberRemove")} dismissible={!busy} sheet className={choice.sheet}>
     <ModalHeader title={t("memberRemove")} onClose={() => setDialog(undefined)} disabled={busy}/>
     <div className={s.dialog}><p>{t("gateRevoke", {name:dialog.name})}</p>
       {issue}<ActionButton tone="danger" data-testid="studio-memberRemove" busy={busy} onClick={() => revoke(dialog)}>
@@ -218,63 +232,83 @@ function Team({ event }: {event: Event}) {
   </ModalFrame>;
   const feedback=<>
     {!members && <RequestProgress/>}
-    {members && (failed.entry || failed.desk || failed.gate) && <RequestError onRetry={() => refresh(n => n+1)} />}
+    {members && (failed.entry || failed.desk || ((history || panel === "gate") && failed.gate)) && <RequestError onRetry={() => refresh(n => n+1)} />}
     {!dialog && issue}
   </>;
-  const form=desktop && panel==="team" ? null : <EventTool id="team" title={title} event={event} exit={exit} busy={busy} footer={footer}
-    embedded={desktop} dialog dirty={!!email || (!!label && !link)}
-    control={panel === "team" && <OperationsFilters id="studio-role-filter" title={title}
-      className={s.circle} groups={groups} values={filter} onApply={apply} />}>
-    {feedback}
-    {panel === "team" ? <>
+  const people = teamPeople(members ?? [], "all", searchState.query).filter(person =>
+    person.assignments.some(item => matchesTeamMember(item, filter)));
+  const teamPage = !desktop && panel !== "gate" && (
+    <EventTool id="team" workspace="team" title={t("edition.team")} event={event} exit={exit} busy={busy}
+      control={<OperationsFilters id="studio-role-filter" title={t("edition.team")}
+        className={s.circle} groups={groups} values={filter} onApply={apply} />}>
+      {panel === "team" && feedback}
       {selected.length > 0 && <div className={filters.chips} style={{ paddingTop: 0 }}>
         {selected.map(({ label, key }) => <button key={key} type="button" aria-label={t("filter.remove", { label })}
           onClick={() => apply(changeStudioFilter(filter, key, ""))}>{label}<X size={15} aria-hidden /></button>)}
         <button type="button" onClick={() => apply({})}>{local("clearAll")}</button>
       </div>}
-      {roles.filter(key => !filter.role || key === filter.role).map(key => {
-        const people = members?.filter(item => item.role === key && matchesTeamMember(item, filter));
-        return <section key={key}><h2>{key === "entry" ? t("entryRole") : local("cloakroom")}
-          {key === "entry" && members && !failed.entry && <button type="button" data-testid="studio-gate" onClick={() => go("gate")}>{t("gateLink")}</button>}
-        </h2>
-          {people && !people.length && !failed[key] && <p>{t(filter.availability ? "filter.noResults" : "unassigned")}</p>}
-          {people?.map(item => <button type="button" key={item.id} className={s.row} disabled={busy}
-            data-testid={"studio-member-" + key} aria-haspopup="dialog" onClick={() => inspect(item.id)}>
-            <b>{teamInitials(item.name)}</b><div>{item.name}<small>{t(key === "entry" ? "gateCamera" : item.supervisor ? "deskLead" : "deskRole")}</small></div>
-            <span className={s.presence} data-online={item.online}>
-              {typeof item.online === "boolean" ? t(teamStatus(item.online)) : <><span aria-hidden>—</span><span className="sr-only">{t("teamUnknown")}</span></>}
+      <section data-searching={searchState.searching}>
+        {canAdd && <div className={filters.toolbar + " " + filters.inline}>
+          <div className={filters.searchTitle}>{t("membersTab")} · {people.length}</div>
+          <StudioSearchControls {...searchState} placeholder={ui.teamSearch} createLabel={t("addTeammate")}
+            createId="studio-addTeammate" onCreate={() => go("member")}
+            onChange={patch => setSearchState(current => ({ ...current, ...patch }))} />
+        </div>}
+        {!external && members && !failed.entry && <h2><button type="button" data-testid="studio-gate" onClick={() => go("gate")}>{t("linksTab")}</button></h2>}
+        {members && !people.length && !failed.entry && !failed.desk && <p>{t(selected.length || searchState.query ? "filter.noResults" : "unassigned")}</p>}
+        <PagedRows key={JSON.stringify([searchState.query, filter])} rows={people} id="team-members" name={t("membersTab")}>{person => {
+          const online = teamPresence(person.assignments);
+          return <button type="button" key={person.id} className={s.row} disabled={busy}
+            data-testid={"studio-member-" + person.assignments[0].role} aria-haspopup="dialog" onClick={() => inspect(person.id)}>
+            <b>{teamInitials(person.name)}</b>
+            <div>{person.name}<small>{person.assignments.map(item => t(item.role === "entry" ? "scans" : "wardrobe")).join(" · ")}</small></div>
+            <span className={s.presence} data-online={online}>
+              {typeof online === "boolean" ? t(teamStatus(online)) : <><span aria-hidden>—</span><span className="sr-only">{t("teamUnknown")}</span></>}
               <span className="sr-only">{ui.eventAccess}</span><ChevronRight size={14} aria-hidden />
             </span>
-          </button>)}
-        </section>;
-      })}
-    </> : panel === "member" ? <>
-      <label>{t("memberEmail")}<input type="email" autoComplete="off" disabled={busy||partial} value={email} onChange={e => contact(e.target.value)} maxLength={254}/></label>
-      {desktop?<section><h2>{ui.eventAccess}</h2>
-        <StudioChoice value={both?"both":role} placeholder={ui.eventAccess} disabled={busy || partial} testId="team-role-picker"
-          options={[...roles.filter(key=>!failed[key]).map(key=>({value:key,label:key==="entry"?t("scans"):local("cloakroom")})),
-            ...(!external && !failed.entry && !failed.desk ? [{value:"both",label:ui.both}] : [])]}
-          onChange={value=>{combine(value==="both");assign(value==="entry"?"entry":"desk");}}/>
-      </section>:<section><h2>{t("teamAssignment")}</h2><div className={s.choices}>
-        {roles.map(key => <button type="button" key={key} aria-pressed={role === key} disabled={busy || failed[key]}
-          onClick={() => assign(key)} data-testid={"studio-role-" + key}>{key === "entry" ? t("entryRole") : local("cloakroom")}</button>)}
-      </div></section>}
-      {role === "desk" && <><div className={s.choices}>{[false,true].map(value =>
+          </button>;
+        }}</PagedRows>
+      </section>
+      {panel === "team" && confirmation}
+    </EventTool>
+  );
+  const confirmLink = (item: { id: string; label: string }) => {
+    fail(false);
+    setDialog({ role: "gate", id: item.id, name: item.label });
+  };
+  const form = panel !== "team" && <EventTool id="team" title={title} event={event} exit={exit} busy={busy} footer={footer}
+    embedded={desktop || panel === "member"} sheet={!desktop} dialog dirty={desktop && (!!email || (!!label && !link))}>
+    {feedback}
+    {panel === "member" ? <>
+      <label>{t("memberEmail")}<input data-testid="flow-member-email" type="email" autoComplete="off" disabled={busy||partial} value={email} onChange={e => contact(e.target.value)} maxLength={254}/></label>
+      <fieldset className={s.permissions} disabled={busy || partial}>
+        <legend>{ui.eventAccess}</legend>
+        <p>{t("chooseRoles")}</p>
+        {roles.map(key => {
+          const Icon = key === "entry" ? ScanLine : Shirt;
+          return <label key={key}>
+            <Icon size={21} />
+            <strong>{t(key === "entry" ? "scans" : "wardrobe")}</strong>
+            <input type="checkbox" checked={grant.includes(key)} disabled={failed[key]} data-testid={"studio-role-" + key}
+              onChange={() => { assign(current => toggleTeamRole(current, key)); if (key === "desk") supervise(false); }} />
+          </label>;
+        })}
+      </fieldset>
+      {grant.includes("desk") && <><div className={s.choices}>{[false,true].map(value =>
         <button type="button" key={String(value)} aria-pressed={lead === value} disabled={busy} onClick={() => supervise(value)}
           data-testid={value ? "studio-lead" : "studio-operator"}>{t(value ? "deskLead" : "deskRole")}</button>)}</div><p>{t("roleHint")}</p></>}
     </> : <GateAccess editable={editable} busy={busy} valid={valid}
-      disabled={!members || failed.entry || failed.gate} label={label} start={start} end={end}
-      created={!!link} copied={copied} entries={access}
+      disabled={!members || !access || failed.entry || failed.gate} label={label} start={start} end={end}
+      created={!!link} copied={copied} entries={access ?? []}
       onLabel={name} onStart={setStart} onEnd={setEnd} onCreate={create} onCopy={copyLink}
-      onReset={() => go("gate")} onRevoke={item => {
-        fail(false);
-        setDialog({ role:"gate", id:item.id, name:item.label });
-      }} />}
+      onReset={() => go("gate")} onRevoke={confirmLink} />}
     {confirmation}
   </EventTool>;
-  if(!desktop)return form;
+  if (!desktop) return <>{teamPage}{form}</>;
   return <DesktopTeam event={event} members={members} busy={busy} failed={failed} feedback={panel==="team"?feedback:null}
-    gate={members&&!external&&!failed.entry?()=>go("gate"):undefined}
+    gate={members && !external && !failed.entry ? () => go("gate") : undefined}
+    showHistory={showHistory} history={history}
+    links={access} onRevoke={confirmLink} editable={editable}
     add={members&&editable&&roles.some(key=>!failed[key])?()=>go("member"):undefined}
     inspect={inspect}>
     {form}

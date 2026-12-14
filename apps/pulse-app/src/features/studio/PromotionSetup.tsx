@@ -5,6 +5,9 @@ import { ArrowRight, CalendarDays, Check, ChevronLeft, MapPin, Search } from "lu
 import { useTranslation } from "react-i18next";
 import { desktopLedger } from "@packages/app-core/studio/finance";
 import type { promotionEventChoices } from "@packages/app-core/studio/promotions";
+import { shiftCalendarDay } from "@packages/app-core/events/discoveryFilters";
+import type { Event, PromotionPlan } from "@/core/DataProvider";
+import { StudioEventImage } from "./StudioEventImage";
 import d from "./desktopLedger.module.css";
 import styles from "./promotion.module.css";
 import s from "./promotionSetup.module.css";
@@ -29,12 +32,38 @@ function PromotionSteps({ step }: Pick<HeadingProps, "step">) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const words = desktopLedger(i18n.language);
   return <ol className={s.steps} aria-label={t("mNewPromo")}>
-    {[words.event, t("advPlace"), words.period].map((label, index) => (
+    {[words.event, t("advOptions"), t("advReview")].map((label, index) => (
       <li key={label} aria-current={index === step ? "step" : undefined} data-done={index < step || undefined}>
         <span>{index < step ? <Check size={14} aria-hidden /> : index + 1}</span>{label}
       </li>
     ))}
   </ol>;
+}
+
+export function PromotionSummary({ event, plan, startDate, loading }: {
+  event: Event;
+  plan: PromotionPlan;
+  startDate: string;
+  loading: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const format = new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "short", timeZone: "UTC" });
+  const end = startDate && shiftCalendarDay(startDate, plan.days - 1);
+  return <aside className={s.summary} data-testid="studio-promotion-summary">
+    <div className={s.summaryEvent}>
+      <StudioEventImage src={event.bannerUrl} />
+      <div>
+        <h2>{event.title}</h2>
+        <p>{[event.locationName, event.city].filter(Boolean).join(" · ")}</p>
+      </div>
+    </div>
+    <div className={s.summaryPlan}>
+      <strong>{t(plan.placement === "home_banner" ? "studioFlow.advBanner" : "studioFlow.advStandard")}</strong>
+      <p>{t("promotions.plans." + plan.id + ".name")}</p>
+      {startDate && <p>{format.formatRange(new Date(startDate), new Date(end))} · {t("studioFlow.advZone")}</p>}
+      {!loading && <b>{t("promotions.amount", { amount: plan.amountRon })}</b>}
+    </div>
+  </aside>;
 }
 
 type Props = {

@@ -20,7 +20,7 @@ import { ValidationHistoryDrawer } from "@/features/scanner/presentation/Validat
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
 import type { Event } from "@/core/DataProvider";
 import { adminLink, editionParent, entryLink, manageLink, numberText, reportLink } from "./edition";
-import { eventLabel, useStudio } from "./StudioWorkspace";
+import { MobileEventNav, eventLabel, useStudio } from "./StudioWorkspace";
 import { useOperations, type Operations } from "./useOperations";
 import { ScanChart } from "./LiveCards";
 import { useStudioDesktop } from "./useStudioDesktop";
@@ -72,6 +72,7 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
   const close = () => open(undefined);
   if (desktop && admissions) return <DesktopScans {...{event, data, canScan, failed, retry}}/>;
   return <main className={s.report} data-report={view} data-testid={"studio-" + view}>
+    {admissions && <MobileEventNav page="scans" />}
     {method && <aside>
       <section className={s.cover}>
         {event.bannerUrl && <img src={event.bannerUrl} alt="" />}

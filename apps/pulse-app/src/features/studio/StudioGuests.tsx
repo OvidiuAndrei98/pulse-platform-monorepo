@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BadgePercent, CalendarDays, ChevronLeft, ChevronRight, Minus, Plus, Search, SlidersHorizontal, Ticket, X } from "lucide-react";
+import { BadgePercent, CalendarDays, ChevronRight, Minus, Plus, Search, SlidersHorizontal, Ticket, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { filterInvitations, filterPromos, guestPage, invitationResults, phaseLabel, promoPhase, promoResults, type GuestPage } from "@packages/app-core/studio/guestLists";
+import { filterInvitations, filterPromos, guestPage, invitationResults, phaseLabel, promoPhase, promoResults } from "@packages/app-core/studio/guestLists";
 import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { studioDateParts } from "@packages/app-core/studio/flow";
 import { promoIssues, stepInvitationCount, validInvitationCount } from "@packages/app-core/studio/guestForms";
@@ -16,6 +16,7 @@ import { createInvitationBatchPdf, downloadPdfBlob } from "@/components/tickets/
 import type { InvitationTicket, PromoCode } from "@/core/DataProvider";
 import type { ManagementPart } from "./StudioManage";
 import { useStudio } from "./StudioWorkspace";
+import { Pager } from "./StudioPager";
 import { EventTool } from "./EventTool";
 import s from "./tool.module.css";
 import f from "./events.module.css";
@@ -23,20 +24,6 @@ import g from "./guestForm.module.css";
 import l from "./guestList.module.css";
 
 type Confirmation = {title: string; promo?: PromoCode; rows?: InvitationTicket[]; permanent?: boolean};
-
-function Pager({ page, onChange, name, id }: {
-  page: GuestPage; onChange(index: number): void; name: string; id: string;
-}) {
-  const { t } = useTranslation(undefined, {keyPrefix:"studioFlow"});
-  if (page.pages < 2) return null;
-  return <div className={l.pager} role="group" aria-label={name}>
-    <span aria-live="polite">{page.start + 1}–{page.end} / {page.total}</span>
-    <button type="button" aria-label={t("mPreviousPage")} data-testid={id+"-prev"}
-      disabled={!page.index} onClick={() => onChange(page.index - 1)}><ChevronLeft size={17}/></button>
-    <button type="button" aria-label={t("mNextPage")} data-testid={id+"-next"}
-      disabled={page.index + 1 >= page.pages} onClick={() => onChange(page.index + 1)}><ChevronRight size={17}/></button>
-  </div>;
-}
 
 export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extra, exit, embedded }: ManagementPart & {invitations: boolean}) {
   const { t, i18n } = useTranslation(undefined, {keyPrefix:"studioFlow"});
@@ -171,7 +158,7 @@ export function StudioGuests({ invitations, event, readOnly, busy, setBusy, extr
   const reset = () => {search(""); apply({}); changePage(0);};
   const action = !readOnly && !failed && <button className={s.action} type="button" data-testid="studio-guest-create" disabled={busy || loading || (creating && !valid)}
     onClick={() => { if (creating) save(); else {fail("");create(true);} }}>{!creating && <Plus size={20}/>}{creating ? submitLabel : heading}</button>;
-  return <EventTool id="manage" event={event} title={creating ? heading : title} busy={busy} extra={extra}
+  return <EventTool id="manage" workspace={creating || embedded ? undefined : "guests"} event={event} title={creating ? heading : title} busy={busy} extra={extra}
     embedded={embedded} dialog={creating} dirty={!!label || !!code || period || !!limit || qty!=="1" || discount!=="10" || (!!tier && event.ticketTypes.length > 1)}
     exit={() => { if (!creating) exit(); else if (embedded) resetForm(); else {create(false);fail("");} }} footer={action}>
     {error && !confirm && <p role="alert">{error}</p>}

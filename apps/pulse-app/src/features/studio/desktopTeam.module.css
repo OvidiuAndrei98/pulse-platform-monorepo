@@ -1,0 +1,123 @@
+.page {
+  --team-line: #2b2b32;
+  --team-muted: #b6b6c2;
+}
+.trail, .head, .tools, .search, .roles, .roles > span, .row strong, .status {
+  display: flex;
+  align-items: center;
+}
+.trail {
+  min-height: 36px;
+  color: var(--team-muted);
+  font-size: 13px;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.trail strong { color: #fafafd; font-weight: 600; }
+.trail a:hover { color: white; text-decoration: underline; }
+.trail svg { height: 13px; width: 13px; color: #93939e; }
+.trail a:nth-of-type(2) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.head { justify-content: space-between; gap: 14px; }
+.head h1 { font-size: 30px; line-height: 36px; letter-spacing: -.045em; font-weight: 700; }
+.head p { font-size: 13px; color: var(--team-muted); margin-top: 5px; }
+.head > button { background: #d9003a; min-width: 112px; min-height: 44px; padding-inline: 20px; }
+.page .tabs { gap: 24px; margin: 15px 0 16px; }
+.tabs button { height: 47px; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.tabs button[aria-current]::after { height: 2px; }
+.tabs span {
+  border-radius: 12px;
+  min-width: 20px;
+  padding-inline: 6px;
+  font-size: 12px;
+  line-height: 20px;
+  background: #28282f;
+  color: #b9b9c6;
+}
+.tabs [aria-current] span { background: #441725; color: #ff9aaf; }
+.tools { gap: 10px; margin-bottom: 16px; }
+.tools > button { height: 44px; }
+.search {
+  flex: 1;
+  gap: 10px;
+  color: var(--team-muted);
+  min-width: 0;
+  background: #18181e;
+  border: 1px solid #33333c;
+  border-radius: 24px;
+  padding-inline: 16px;
+  min-height: 44px;
+}
+.search input { flex: 1; min-width: 0; font-size: 15px; color: white; background: transparent; }
+.search input::placeholder { color: #aaaab7; }
+.table {
+  background: #141418;
+  border: 1px solid var(--team-line);
+  border-radius: 18px;
+  padding: 0 18px;
+}
+.table p { color: var(--team-muted); padding-block: 20px; }
+.row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr) minmax(0, .7fr) minmax(88px, .39fr) 16px;
+  gap: 14px;
+  width: 100%;
+  min-height: 65px;
+  text-align: left;
+  border-bottom: 1px solid var(--team-line);
+  padding-block: 10px;
+  border-radius: 0 0 10px 10px;
+}
+.row > * { min-width: 0; }
+.row:last-child { border-bottom: none; }
+.row:first-child { min-height: 43px; font-size: 12px; color: var(--team-muted); }
+button.row:hover { background: #ffffff06; }
+.row > svg { color: #aaaab6; }
+.row strong { gap: 10px; font-weight: 600; }
+.row strong b {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex: none;
+  font-size: 12px;
+}
+.roles { flex-wrap: wrap; gap: 6px; }
+.roles > span {
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #222228;
+  border: 1px solid #333339;
+  font-size: 13px;
+  line-height: 18px;
+}
+.roles svg, .gate strong svg { flex: none; color: #ff96ad; }
+.status {
+  justify-self: start;
+  border-radius: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 24px;
+  background: #282830;
+  color: #c1c1cf;
+  padding-inline: 10px;
+  gap: 6px;
+}
+.status::before { content: ""; border-radius: 50%; width: 6px; height: 6px; background: currentColor; }
+.status[data-state="gateActive"], .status[data-state="active"] { background: #0e302b; color: #65e0ba; }
+.status[data-state="gateScheduled"] { background: #372b18; color: #ffca80; }
+.gate button { font-size: 13px; color: #ff96ad; min-height: 40px; }
+.table:has(.gate) .row { grid-template-columns: 1fr .8fr 1.2fr .66fr .65fr; }
+.footer { margin-top: 16px; font-size: 13px; color: var(--team-muted); }
+@container (max-width: 780px) {
+  .table { padding-inline: 12px; }
+  .row { gap: 8px; grid-template-columns: 1.35fr 1fr .85fr 68px 16px; font-size: 13px; }
+  .row strong b { width: 30px; height: 30px; }
+  .row strong { gap: 6px; }
+  .roles > span { padding-inline: 6px; font-size: 12px; }
+  .status { padding-inline: 8px; }
+  .table:has(.gate) .row { grid-template-columns: 1fr 1fr 1fr 85px; }
+  .gate button { grid-column: 4; }
+}

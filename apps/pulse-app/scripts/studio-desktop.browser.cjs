@@ -174,6 +174,8 @@ async function check(client) {
     }
     await call("Page.navigate", { url: url + "/team?eventId=00000000-0000-4000-8000-000000000010" });
     const gate = expo ? "flow-team-gate" : "studio-gate";
+    await until(visible("[data-testid=team-links-tab]"), 60000);
+    await click("team-links-tab");
     await until(visible("[data-testid=" + gate + "]"), 60000);
     await click(gate);
     const dateField = which => visible(expo ? '[role=button][aria-label="' + which + '"]' :

@@ -45,7 +45,7 @@ export function StudioChoice({label, eventPicker, value, options, placeholder, o
       aria-describedby={describedBy} data-value={value}
       aria-label={heading + (selected ? ", " + selected.label : "")} data-testid={testId}
       disabled={disabled || !options.length} onClick={() => show(!open)}>
-      {wide && eventPicker && selected && <StudioEventImage src={selected.image} />}
+      {eventPicker && selected && <StudioEventImage src={selected.image} />}
       {Icon && <Icon aria-hidden size={19}/>}<span>{selected?.label || placeholder}</span><ChevronDown size={18} />
     </button>
     {open && !wide && <ModalFrame open onClose={close} label={heading} sheet testId="studio-choice" className={s.sheet}>
@@ -58,7 +58,11 @@ export function StudioChoice({label, eventPicker, value, options, placeholder, o
         </div>}
         {rows.length ? rows.map(item => <button type="button" key={item.value} aria-pressed={value === item.value} data-value={item.value}
           disabled={disabled}
-          onClick={() => { onChange(item.value); close(); }}>{item.label}{value === item.value && <Check size={18}/>}</button>) :
+          onClick={() => { onChange(item.value); close(); }}>
+          {eventPicker ? <>
+            <StudioEventImage src={item.image} width={48} height={40} />
+            <span>{item.label}<small>{item.subtitle}</small></span>
+          </> : item.label}{value === item.value && <Check size={18}/>}</button>) :
           <p role="status">{t("noResults")}</p>}
       </div>
     </ModalFrame>}

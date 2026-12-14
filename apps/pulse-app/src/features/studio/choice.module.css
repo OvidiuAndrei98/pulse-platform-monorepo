@@ -45,3 +45,6 @@ dialog.sheet::backdrop { background:#070709b8; backdrop-filter:blur(5px); }
 .trigger[data-desktop]:hover { background:#24242b; }
 .trigger[data-desktop]:focus-visible { outline:2px solid #ff3467; }
 .trigger[data-desktop][aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.body button > img { flex:none; width:48px; height:40px; border-radius:9px; object-fit:cover; }
+.body button > img + span { flex:1; min-width:0; }
+.body button small { display:block; font-size:13px; color:#aaaab5; }

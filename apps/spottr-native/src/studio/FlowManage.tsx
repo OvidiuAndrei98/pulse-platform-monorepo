@@ -35,6 +35,7 @@ import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
 import { profilePanel, settingsStyles } from "../profile/settingsStyles";
 import { StudioPages, type PageActions } from "./StudioPages";
+import { MobileEventNav } from "./MobileEventNav";
 import { FormScrollView } from "../ui/KeyboardForms";
 import { Text } from "../ui/Text";
 import { Feedback } from "../ui/common";
@@ -92,7 +93,9 @@ function ManagePages(props: ManageProps) {
     retry: false,
     queryFn: async ({ signal }) => (await accountApi<Cancellation | null>(path, { signal })) ?? null,
   });
-  return <StudioPages<ManagePage> initial={{}} exit={exit}>
+  const shortcut = !event.externalTicketUrl && (props.initialSection === "mTickets" ||
+    (props.initialSection === "tickets" && event.status !== "draft")) ? props.initialSection : undefined;
+  return <StudioPages<ManagePage> initial={{ child: shortcut }} exit={exit}>
     {pages => <ManageContent {...props} pages={pages} active={active && pages.focused} owner={owner} cancel={cancel} />}
   </StudioPages>;
 }
@@ -212,6 +215,7 @@ function ManageContent({ event, active, open, pages, owner, cancel }: ManageProp
       />
     ) : (
       <>
+        {(!child || child === "tickets") && <MobileEventNav page={child === "tickets" ? "tickets" : "more"} disabled={busy} />}
         <View style={studioPageHeading}>
           {(!wide || !!child) && <FlowBack onPress={back.back} />}
           <View style={{ flex: 1, gap: wide ? 9 : 2 }}>

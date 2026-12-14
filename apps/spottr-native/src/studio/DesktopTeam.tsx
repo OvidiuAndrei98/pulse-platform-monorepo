@@ -1,22 +1,31 @@
-import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { ChevronRight, Link2, ScanLine, Shirt, UserPlus } from "lucide-react-native";
-import { StudioSearch } from "./StudioFilters";
-import { DesktopTableRow } from "./DesktopTableRow";
-import { desktopCopy, teamInitials, teamPeople, type Assignment, type TeamFilter } from "@packages/app-core/studio/desktopEvent";
+import React, { useEffect, useRef, useState } from "react";
+import { Keyboard, Pressable, ScrollView, StyleSheet, View, type ViewInstance } from "react-native";
+import { ChevronRight, Link2, Plus, ScanLine, Shirt, SlidersHorizontal } from "lucide-react-native";
+import { desktopCopy, directoryFilters, directoryPresence, teamAvatar, teamDirectory, teamInitials, type Assignment } from "@packages/app-core/studio/desktopEvent";
+import { gateState, gateTime, type GateEntry } from "@packages/app-core/studio/gateAccess";
+import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { Text } from "../ui/Text";
+import { usePreferences } from "../usePreferences";
 import type { DashboardEvent } from "../dashboard/data";
-import { StudioEventPicker } from "./StudioEventPicker";
+import { StudioSearch } from "./StudioFilters";
+import { StudioFilterPanel } from "./StudioFilterPanel";
+import { DesktopTableRow } from "./DesktopTableRow";
+import { GuestPager } from "./GuestTable";
 import { useFlowText } from "./FlowControls";
 import { flowColors as c, useFlowLayout, studioScrollProps } from "./flowTheme";
 import { useRailLock } from "./StudioRail";
 
 type Props = {
   event: DashboardEvent;
-  events: readonly DashboardEvent[];
-  selectEvent(id: string): void;
+  list(): void;
+  overview(): void;
   rows: Assignment[];
-  unavailable: { entry: boolean; desk: boolean };
+  history: boolean;
+  showHistory(open: boolean): void;
+  links?: readonly GateEntry[];
+  linkFeedback: React.ReactNode;
+  onRevoke(item: GateEntry): void;
+  editable: boolean;
   add?: () => void;
   gate?: () => void;
   busy: boolean;
@@ -25,186 +34,196 @@ type Props = {
   children?: React.ReactNode;
 };
 
-export function DesktopTeam({
-  event,
-  events,
-  selectEvent,
-  rows,
-  add,
-  gate,
-  busy,
-  inspect,
-  feedback,
-  unavailable,
-  children,
-}: Props) {
+export function DesktopTeam({ event, list, overview, rows: members, history, showHistory, links, gate, add, busy, inspect,
+  feedback, children, editable, onRevoke, linkFeedback }: Props) {
   const { t, language } = useFlowText();
-  const { pad, width, inset, top } = useFlowLayout();
-  const ui = desktopCopy(language === "ro");
-  const [query, search] = useState("");
-  const [filter, role] = useState<TeamFilter>("all");
-  const people = teamPeople(rows, filter, query);
-  const labels = { all: ui.roles, entry: t("scans"), desk: t("wardrobe"), both: ui.both };
-  const roles: TeamFilter[] = event.externalTicketUrl ? ["all", "desk"] : ["all", "entry", "desk", "both"];
-  const station = (row: Assignment) =>
-    t(row.role === "entry" ? "gateCamera" : row.supervisor ? "deskLead" : "deskRole");
+  const { copy } = usePreferences("copy");
+  const { pad, inset, top, width } = useFlowLayout();
+  const compact = width < 1040;
+  const edge = compact ? 12 : 18;
+  const ro = language === "ro";
+  const ui = desktopCopy(ro);
+  const anchor = useRef<ViewInstance>(null);
+  const [filtering, filter] = useState(false);
   useRailLock(busy);
-  const avatar = (row: { id: string; name: string }, stacked = false) => (
-    <View key={row.id} style={[s.avatar, stacked && { marginLeft: -6 }]}>
-      <Text style={[s.strong, { fontSize: 11 }]}>{teamInitials(row.name)}</Text>
+  const [query, search] = useState("");
+  const [filters, setFilters] = useState<StudioFilterValues>({});
+  const [index, setIndex] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const showLinks = history && !!gate;
+  useEffect(() => {
+    if (!showLinks) return;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [showLinks]);
+  const groups = directoryFilters(showLinks, ro, t("wardrobe"));
+  const caption = groups[0].options.find(option => option.value && option.value === filters.access)?.label;
+  const page = teamDirectory(members ?? [], links ?? [], showLinks, query, filters.access ?? "", index, now);
+  const count = new Set(members?.map(person => person.id)).size;
+  const name = t(showLinks ? "linksTab" : "membersTab");
+  const placeholder = showLinks ? ui.linkSearch : ui.teamSearch;
+  const date = new Date(event.startTime).toLocaleDateString(ro ? "ro-RO" : "en-GB", {
+    timeZone: "Europe/Bucharest", day: "numeric", month: "short",
+  });
+  const action = showLinks ? editable && gate : add;
+  const columns = showLinks ? [ui.entrance, ui.permission, ui.interval, ui.status] :
+    [ui.teammate, ui.role, ui.teamEvent, ui.status];
+  function switchTab(next: boolean) {
+    if (showLinks === next) return;
+    setNow(Date.now());
+    setIndex(0);
+    setFilters({});
+    search("");
+    showHistory(next);
+  }
+  function apply(next: StudioFilterValues) {
+    setFilters(next);
+    setIndex(0);
+  }
+  const layout = [s.person, s.access, s.event, compact ? s.smallStatus : s.status];
+  const gap = compact ? 8 : 14;
+  const tail = showLinks ? (compact ? 82 : 114) : 16;
+  const tab = (isLinks: boolean, value?: number) => {
+    const current = isLinks === showLinks;
+    return <Pressable accessibilityRole="tab" testID={isLinks ? "team-links-tab" : "team-members-tab"}
+      accessibilityState={{selected: current}} style={[s.tab, current && {borderBottomColor: c.pink}]}
+      onPress={() => switchTab(isLinks)}>
+      <Text style={current ? s.strong : s.note}>{t(isLinks ? "linksTab" : "membersTab")}</Text>
+      {value !== undefined && <Text style={[s.count, current && s.current]}>{value}</Text>}
+    </Pressable>;
+  };
+  return <ScrollView {...studioScrollProps} testID="flow-team"
+    contentContainerStyle={{paddingHorizontal: pad, paddingTop: top, paddingBottom: inset + 6}}>
+    <View style={[s.row, s.trail]}>
+      <Pressable accessibilityRole="link" disabled={busy} onPress={list} hitSlop={6}><Text style={s.small}>{ui.events}</Text></Pressable>
+      <ChevronRight size={13} color={c.muted} />
+      <Pressable accessibilityRole="link" disabled={busy} onPress={overview} hitSlop={6} style={{flexShrink:1}}>
+        <Text numberOfLines={1} style={s.small}>{event.title}</Text>
+      </Pressable>
+      <ChevronRight size={13} color={c.muted} />
+      <Text style={[s.strong,{fontSize:13}]}>{t("railAccess")}</Text>
     </View>
-  );
-  return (
-    <ScrollView
-      {...studioScrollProps}
-      testID="flow-team"
-      contentContainerStyle={{
-        paddingHorizontal: pad,
-        paddingTop: top,
-        paddingBottom: inset + 6,
-        gap: 20,
-      }}
-    >
-      <View style={[s.row, { flexWrap: "wrap" }]}>
-        <View style={[s.row, { gap: 24, marginRight: "auto" }]}>
-          <Text accessibilityRole="header" style={s.title}>
-            {ui.team}
-          </Text>
-          <StudioEventPicker event={event} catalog={{ area: "team", events, ownerId: event.organizerId }}
-            disabled={busy} onChange={selectEvent} />
-        </View>
-        {gate && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            testID="flow-team-gate"
-            onPress={gate}
-            style={s.button}
-          >
-            <Link2 size={16} color={c.ink} />
-            <Text style={s.strong}>{ui.gate}</Text>
-          </Pressable>
-        )}
-        {add && (
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            testID="flow-team-addTeammate"
-            onPress={add}
-            style={[s.button, { backgroundColor: c.pink }]}
-          >
-            <UserPlus size={16} color={c.ink} />
-            <Text style={s.strong}>{t("addTeammate")}</Text>
-          </Pressable>
-        )}
+    <View style={s.row}>
+      <View style={{flex:1, gap:5}}>
+        <Text accessibilityRole="header" style={s.title}>{t("railAccess")}</Text>
+        <Text style={s.small}>{event.title} · {date}</Text>
       </View>
-      <View style={[s.row, { columnGap: 24, flexWrap: "wrap", borderBottomColor: c.line, borderBottomWidth: 1 }]}>
-        {roles.map((key) => (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: filter === key }}
-            key={key}
-            style={[s.tab, filter === key && { borderBottomColor: c.pink }]}
-            onPress={() => role(key)}
-          >
-            <Text style={filter === key ? s.strong : s.note}>{labels[key]}</Text>
-          </Pressable>
-        ))}
-        <View style={{ flexDirection:"row", width:270, marginLeft:"auto", marginBottom:10 }}>
-          <StudioSearch query={query} placeholder={ui.teamSearch} onQueryChange={search} />
-        </View>
+      {action && <Pressable accessibilityRole="button" disabled={busy} testID={showLinks ? "flow-team-gate" : "flow-team-addTeammate"}
+        onPress={action} style={[s.button, {backgroundColor:"#d9003a"}]}>
+        <Plus size={18} color="white" /><Text style={s.strong}>{showLinks ? ui.newLink : ui.addMember}</Text>
+      </Pressable>}
+    </View>
+    <View style={[s.row, s.tabs]}>{tab(false, feedback ? undefined : count)}{gate && tab(true, links?.length)}</View>
+    {feedback}
+    <View style={[s.row, {marginBottom:16}]}>
+      <View style={{flex:1}}>
+        <StudioSearch query={query} placeholder={placeholder} onQueryChange={next => { search(next); setIndex(0); }}/>
       </View>
-      {feedback}
-      <View style={[s.row, { gap: 20, flexWrap: "wrap" }]}>
-        {(["entry", "desk"] as const).map((key) => {
-          if (event.externalTicketUrl && key === "entry") return null;
-          const assigned = rows.filter((row) => row.role === key);
-          const Icon = key === "entry" ? ScanLine : Shirt;
-          return (
-            <View style={[s.panel, { flex: 1, minWidth: 226, gap: 17 }]} key={key}>
-              <View style={s.row}>
-                <Icon size={18} color={c.pink} />
-                <Text style={[s.strong, { flex: 1, fontSize: 18 }]}>{labels[key]}</Text>
-                <View style={{ flexDirection: "row" }}>{assigned.slice(0, 3).map((row) => avatar(row, true))}</View>
-              </View>
-              {unavailable[key] ? (
-                <Text style={s.note}>{ui.noDetails}</Text>
-              ) : (
-                <View style={s.row}>
-                  <Text style={[s.note, { flex: 1 }]}>
-                    {[...new Set(assigned.map(station))].join(" · ") || t("unassigned")}
-                  </Text>
-                  <Text style={s.note}>
-                    {ui.assigned} · {assigned.length}
-                  </Text>
+      {!event.externalTicketUrl && <Pressable ref={anchor} accessibilityRole="button" testID="team-filter"
+        accessibilityState={{expanded:filtering}} style={s.button} onPress={() => { Keyboard.dismiss(); filter(true); }}>
+        <SlidersHorizontal size={17} color={c.ink} /><Text style={s.strong}>{caption ?? copy("common.filters")}</Text>
+      </Pressable>}
+    </View>
+    {filtering && <StudioFilterPanel anchor={anchor} groups={groups} title={name} values={filters} onApply={apply}
+      count={draft => teamDirectory(members, links ?? [], showLinks, query, draft.access ?? "", 0, now).total}
+      onClose={() => { filter(false); requestAnimationFrame(() => anchor.current?.focus()); }} />}
+    {showLinks && !links ? linkFeedback : <>
+      <View style={s.panel} testID={showLinks ? "gate-history" : "team-directory"}>
+        <View style={[s.row, {gap, minHeight:43, paddingHorizontal:edge}]}>
+          {columns.map((column, i) => <Text style={[s.column,layout[i]]} key={column}>{column}</Text>)}
+          <View style={{width:tail}}/>
+        </View>
+        {page.items.map(row => {
+          if ("assignments" in row) {
+            const avatar = teamAvatar(row.id);
+            const presence = directoryPresence(row.assignments);
+            return <DesktopTableRow inset={edge} key={row.id} testID="team-member" disabled={busy}
+              onPress={() => inspect(row.id)} style={{...s.line, gap}}>
+              <View style={[s.person, s.row, {gap:compact ? 6 : 10}]}>
+                <View style={[s.avatar, {backgroundColor:avatar.backgroundColor}, compact && {width:30,height:30}]}>
+                  <Text style={[s.strong,{fontSize:12,color:avatar.color}]}>{teamInitials(row.name)}</Text>
                 </View>
-              )}
+                <Text style={[s.strong,{flex:1}]}>{row.name}</Text>
+              </View>
+              <View style={[s.access, s.row, {flexWrap:"wrap",gap:6}]}>
+                {row.assignments.map(item => {
+                  const Icon = item.role === "desk" ? Shirt : ScanLine;
+                  return <View style={[s.badge,compact && {paddingHorizontal:5}]} key={item.role}>
+                    <Icon size={14} color="#ff96ad" />
+                    <Text style={[s.ink,{flexShrink:1,fontSize:compact?12:13}]}>{item.supervisor ? t("deskLead") :
+                      item.role === "desk" ? t("wardrobe") : ui.scanAccess}</Text>
+                  </View>;
+                })}
+              </View>
+              <Text style={[s.event, s.ink]}>{event.title}</Text>
+              <View style={layout[3]}><Status label={t(presence.label)} state={presence.state} /></View>
+              <ChevronRight size={16} color={c.muted} />
+            </DesktopTableRow>;
+          }
+          const state = gateState(row, now);
+          return <View key={row.id} style={[s.row, s.line, {gap, paddingHorizontal:edge, borderTopColor:c.line, borderTopWidth:1}]}>
+            <View style={[s.person,s.row]}><Link2 size={16} color="#ff96ad"/><Text style={[s.strong,{flex:1}]}>{row.label}</Text></View>
+            <View style={s.access}><View style={s.badge}>
+              <ScanLine size={14} color="#ff96ad" /><Text style={[s.ink,{flexShrink:1,fontSize:13}]}>{ui.scanAccess}</Text>
+            </View></View>
+            <Text style={[s.event,s.ink]}>{gateTime(language, row.startsAt, row.endsAt)}</Text>
+            <View style={layout[3]}><Status label={t(state)} state={state} /></View>
+            <View style={{width:tail}}>
+              {(state === "gateActive" || state === "gateScheduled") &&
+                <Pressable accessibilityRole="button" disabled={busy} testID="flow-access" style={s.revoke}
+                  accessibilityLabel={t("memberRevoke") + " · " + row.label} onPress={() => onRevoke(row)}>
+                  <Text style={[s.small,{color:"#ff96ad"}]}>{t("memberRevoke")}</Text>
+                </Pressable>}
             </View>
-          );
+          </View>;
         })}
+        {!page.total && !feedback && <Text style={[s.note,{padding:20}]}>{ui.noResults}</Text>}
       </View>
-      <View style={[s.panel, { paddingHorizontal:0, overflow:"hidden" }]}>
-        <View style={[s.row, { paddingBottom: 12, paddingHorizontal:20 }]}>
-          <Text style={[s.note, { flex: 1.4 }]}>{ui.teammate}</Text>
-          <Text style={[s.note, { flex: 1 }]}>{ui.role}</Text>
-          <Text style={[s.note, { flex: 1 }]}>{ui.station}</Text>
-          <Text style={s.end}>{ui.status}</Text>
-        </View>
-        {people.map((row) => (
-          <DesktopTableRow
-            inset={20}
-            key={row.id}
-            testID="team-member"
-            disabled={busy}
-            onPress={() => inspect(row.id)}
-            style={{ gap:12, minHeight:63, paddingVertical:9 }}
-          >
-            <View style={[s.row, { flex: 1.4 }]}>
-              {avatar(row)}
-              <Text style={[s.strong, { flex: 1 }]}>{row.name}</Text>
-            </View>
-            <Text style={[s.note, { flex: 1 }]}>
-              {row.assignments.map((item) => labels[item.role]).join(" + ")}
-            </Text>
-            <Text style={[s.note, { flex: 1 }]}>{row.assignments.map(station).join(" + ")}</Text>
-            <View style={[s.row, { width: 70, justifyContent: "flex-end" }]}>
-              <Text accessibilityLabel={ui.noStatus} style={s.note}>
-                —
-              </Text>
-              <ChevronRight size={14} color={c.muted} />
-            </View>
-          </DesktopTableRow>
-        ))}
-        {!people.length && !feedback && <Text style={[s.note,{paddingHorizontal:20}]}>{ui.noResults}</Text>}
-      </View>
-      {children}
-    </ScrollView>
-  );
+      {page.total > 0 && <View style={{marginTop:16}}>
+        <GuestPager id={showLinks ? "team-links" : "team-members"} name={name} page={page} onChange={setIndex}
+          summary={`${page.start + 1}–${page.end} ${ui.of} ${page.total}`} />
+      </View>}
+    </>}
+    {children}
+  </ScrollView>;
+}
+
+function Status({state, label}: {state: ReturnType<typeof gateState> | ReturnType<typeof directoryPresence>["state"]; label: string}) {
+  const [backgroundColor,color] = state === "gateActive" || state === "active" ? ["#0e302b","#65e0ba"] :
+    state === "gateScheduled" ? ["#372b18","#ffca80"] : ["#282830","#c1c1cf"];
+  return <View style={[s.pill,{backgroundColor}]}>
+    <View style={{width:6,height:6,borderRadius:3,backgroundColor:color}}/>
+    <Text accessibilityLabel={label} style={[s.strong,{fontSize:12,color,flexShrink:1}]}>{state === "unknown" ? "—" : label}</Text>
+  </View>;
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 12 },
-  button: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    paddingHorizontal: 18,
-    minHeight: 42,
-    backgroundColor: "#19191E",
-    borderRadius: 24,
-  },
-  title: { fontSize: 30, fontWeight: "700", lineHeight: 38, letterSpacing: -1.35, color: c.ink },
-  note: { fontSize: 14, fontWeight: "500", letterSpacing: -0.35, color: "#aaaab6" },
-  strong: { fontSize: 14, fontWeight: "600", letterSpacing: -0.28, color: c.ink },
-  avatar: {
-    height: 32,
-    width: 32,
-    borderRadius: 16,
-    backgroundColor: "#30303A",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  panel: { minWidth: 0, padding: 20, borderRadius: 17, borderCurve: "continuous", backgroundColor: "#17171C" },
-  tab: { minHeight: 52, borderBottomWidth: 3, borderBottomColor: "transparent", justifyContent: "center" },
-  end: { width: 70, textAlign: "right", fontSize: 14, color: c.muted },
+  row: { flexDirection:"row", alignItems:"center", gap:10 },
+  trail: { minHeight:36, marginBottom:20 },
+  title: { fontSize:30, fontWeight:"700", lineHeight:36, letterSpacing:-1.35, color:c.ink },
+  small: { fontSize:13, fontWeight:"500", color:c.muted, letterSpacing:-.3 },
+  note: { fontSize:14, fontWeight:"500", color:c.muted, letterSpacing:-.35 },
+  strong: { fontSize:14, fontWeight:"600", color:c.ink, letterSpacing:-.28 },
+  ink: { fontSize:14, color:c.ink, letterSpacing:-.3 },
+  button: { flexDirection:"row", alignItems:"center", justifyContent:"center", gap:8, paddingHorizontal:18,
+    minHeight:44, backgroundColor:"#25252b", borderRadius:24 },
+  tabs: { gap:24, flexWrap:"wrap", marginTop:15, marginBottom:16, borderBottomWidth:1, borderBottomColor:c.line },
+  tab: { flexDirection:"row", alignItems:"center", gap:6, minHeight:47, borderBottomWidth:2, borderBottomColor:"transparent" },
+  count: { fontSize:12, lineHeight:20, minWidth:20, textAlign:"center", color:c.muted,
+    backgroundColor:"#28282f", paddingHorizontal:6, borderRadius:12, overflow:"hidden" },
+  current: { backgroundColor:"#441725", color:"#ff9aaf" },
+  panel: { borderWidth:1, borderColor:"#2b2b32", borderRadius:18, backgroundColor:"#141418", overflow:"hidden" },
+  line: { minHeight:65, paddingVertical:10 },
+  column: { fontSize:12, color:c.muted },
+  person: { flex:1.18, minWidth:0 },
+  access: { flex:1, minWidth:0 },
+  event: { flex:.7, minWidth:0 },
+  status: { flex:.39, minWidth:88 },
+  smallStatus: { width:68 },
+  avatar: { width:36,height:36,borderRadius:18,alignItems:"center",justifyContent:"center" },
+  badge: { flexDirection:"row",alignItems:"center",gap:6,paddingVertical:4,paddingHorizontal:8,borderRadius:8,
+    backgroundColor:"#222228",borderColor:"#333339",borderWidth:1, maxWidth:"100%",alignSelf:"flex-start" },
+  pill: { flexDirection:"row", alignItems:"center", gap:6, paddingHorizontal:8, minHeight:24,
+    borderRadius:14, alignSelf:"flex-start", maxWidth:"100%" },
+  revoke: { minHeight:44, justifyContent:"center", alignItems:"flex-end" },
 });

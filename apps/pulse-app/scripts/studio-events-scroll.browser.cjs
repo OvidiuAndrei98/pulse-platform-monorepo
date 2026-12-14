@@ -39,7 +39,7 @@ withBrowser(async ({ call, evaluate, until, delay, click, capture, errors }) => 
     if (mobile) {
       assert.ok(start.left >= 20 && start.right >= 20);
       assert.ok(start.bottom - start.controlsBottom >= 12, "Keep space below sticky filters");
-      assert.ok(Math.abs(start.card - start.controlsBottom - 18) < 1, "Keep the original space before the first card");
+      assert.ok(Math.abs(start.card - start.controlsBottom - 18) < 1, "Keep the original space before the first card " + JSON.stringify(start));
     }
     for (const distance of [16, 260, 74]) {
       await evaluate("window.scrollTo({top:" + distance + ",behavior:'instant'})");

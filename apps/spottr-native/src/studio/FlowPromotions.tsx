@@ -8,7 +8,6 @@ import {
   GalleryHorizontalEnd,
   History,
   Plus,
-  RotateCcw,
 } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { campaignInterval } from "@packages/app-core/dashboard/polling";
@@ -26,6 +25,7 @@ import {
 import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { shiftCalendarDay, DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
 import { Text } from "../ui/Text";
+import { GlassSegmentedControl } from "../ui/GlassSegmentedControl";
 import { EventImage, Feedback, Loading } from "../ui/common";
 import { useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
@@ -390,12 +390,6 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
       />
     );
   }
-  const otherPlacement =
-    screen.page === "period" && screen.placement === "home_banner" ? "feed" : "home_banner";
-  const switchPlacement = () => {
-    if (screen.page === "period")
-      pages.replace({ ...screen, placement: otherPlacement });
-  };
   const footer = summary
     ? ([
         Plus,
@@ -415,10 +409,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
             push({ page: "picker" });
           },
         ] as const)
-      : screen.page === "period" && edition && !issue && plans.some((p) =>
-          p.placement === otherPlacement && promotionDates(p, edition.endTime, new Date(now)).length)
-          ? ([RotateCcw, t("advSwitchTo", { type: label(otherPlacement) }), switchPlacement] as const)
-          : null;
+      : null;
   const FooterIcon = footer?.[0];
   const inlineAction = setup && !noPeriod;
   const action = footer && FooterIcon && (
@@ -609,8 +600,18 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
     if (screen.page === "period") {
       const offers = plans.filter((p) => p.placement === screen.placement);
       const hold = offers[0]?.reservationSeconds;
+      const canSwitch = plans.some(p => p.placement !== screen.placement &&
+        promotionDates(p, edition.endTime, new Date(now)).length > 0);
       return configure(edition,
         <>
+          {canSwitch && <GlassSegmentedControl
+            value={screen.placement}
+            onChange={placement => pages.replace({ ...screen, placement })}
+            options={placements.map(value => ({
+              value, label: label(value), testID: "flow-adv-switch-" + value,
+            }))}
+          />}
+          <Text style={s.note}>{t(screen.placement === "feed" ? "advListings" : "advCarousel")}</Text>
           <Text style={s.name}>{t("advChoose")}</Text>
           <View style={{ gap: 10 }}>
             {offers.map((p) => {
@@ -754,7 +755,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
           }}
         >
           <View style={{ flex: 1, minWidth: 0, gap: pageLayout.sectionGap }}>
-            {configuring ? <PromotionHeading step={page === "picker" ? 0 : page === "placement" ? 1 : 2}
+            {configuring && !showingReceipt ? <PromotionHeading step={page === "picker" ? 0 : page === "checkout" ? 2 : 1}
               horizontal={horizontal} back={boundary.back} /> :
             <View style={studioTitleRow}>
               {(!wide || page !== "overview") && <FlowBack onPress={boundary.back} />}

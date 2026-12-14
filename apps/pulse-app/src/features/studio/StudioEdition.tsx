@@ -6,16 +6,16 @@ import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
   ChevronLeft, Clock3, CloudDownload, Copy, History, Megaphone, Pencil,
-  ScanLine, Settings2, Share2, Shirt, Ticket, UsersRound,
+  ScanLine, Share2, Shirt, Ticket, UsersRound,
 } from "lucide-react";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
 import { studioEdition, studioOverview } from "@packages/app-core/studio/flow";
 import { BackLink } from "@/components/BackLink";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import type { Event } from "@/core/DataProvider";
-import { useStudio } from "./StudioWorkspace";
+import { MobileEventNav, useStudio } from "./StudioWorkspace";
 import { StudioTickets } from "./StudioReport";
-import { adminLink, deskLink, editLink, editionOrigin, type EditionOrigin, entryLink, numberText, reportLink } from "./edition";
+import { deskLink, editLink, editionOrigin, type EditionOrigin, entryLink, numberText, reportLink } from "./edition";
 import { useOperations } from "./useOperations";
 import { StudioEventHeader } from "./StudioOverview";
 import s from "./overview.module.css";
@@ -59,6 +59,7 @@ function Edition({ event, back, source }: {
   const tickets = () => show(true);
   return <main className={s.overview} data-testid="studio-edition" data-report="edition">
     <div className={s.summary}>
+      <MobileEventNav page="summary" />
       <header className={s.header}>
         <BackLink className={s.back} canReturnTo={path => path === back} href={back} aria-label={t("back")} data-testid="studio-edition-back"><ChevronLeft size={22} /></BackLink>
         {state.editable && <div className={s.shortcuts}>
@@ -86,7 +87,6 @@ function Edition({ event, back, source }: {
           <StudioOption icon={CloudDownload} target={offline} label={t("offline")} value={ready} />
           <StudioOption icon={Clock3} label={t("scan")} value={t("opensLater")} />
         </>}
-        <StudioOption icon={Settings2} target={adminLink(id, source)} label={t("manageEvent")} data-testid="studio-edition-manage" />
       </StudioOptions>
       {state.canPrepare && <p>{t("prepareHelp")}</p>}
       {state.archive && state.internal && <p>{labels("studioFlow.edition.closed")}</p>}

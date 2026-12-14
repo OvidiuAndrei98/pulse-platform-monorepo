@@ -69,7 +69,7 @@ export function GateAccess(props: Props) {
   </div>;
 }
 
-function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" | "onRevoke" | "busy">) {
+export function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" | "onRevoke" | "busy">) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);

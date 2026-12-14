@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { StudioSearchControls } from "./StudioSearchControls";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { CircleX, ChevronRight, Plus, Search, SlidersHorizontal, X } from "lucide-react";
+import { ChevronRight, Plus, SlidersHorizontal, X } from "lucide-react";
 import { isDashboardEventLive } from "@packages/app-core/events/dashboardFeatured";
 import { studioDateParts, studioOverview } from "@packages/app-core/studio/flow";
 import { studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
@@ -85,8 +85,6 @@ export function StudioEvents() {
     if (patch.values || patch.query !== undefined && patch.query !== query) window.scrollTo({ top: 0, behavior: "instant" });
   };
   const close = () => setDraft(undefined);
-  const search = () => { flushSync(() => change({ searching: true })); input.current?.focus(); };
-  const cancel = () => { input.current?.blur(); change({ searching: false, query: "" }); };
   const active = query.trim() || selected.length > 0;
   const row = (event: Event) => <Link key={event.id} href={desktop && tab === "drafts" ? "/studio/editor?eventId=" + encodeURIComponent(event.id) + "&from=studio-events" : manageLink(event.id, "studio-events")}
     data-studio-drilldown="" className={s.row}>
@@ -100,21 +98,13 @@ export function StudioEvents() {
   return <main className={s.page} data-catalog-wide={desktop || undefined} data-testid="studio-catalog" data-searching={searching}>
     <header className={s.toolbar}>
       <h1>{t("events")}</h1>
-      <div className={s.search}><Search size={20} aria-hidden />
-        <input ref={input} placeholder={t("findEvent")} aria-label={t("findEvent")} type="search" value={query} enterKeyHint="search"
-          onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); else if (e.key === "Escape") cancel(); }}
-          onChange={e => change({ query: e.target.value })} />
-        {query && <button type="button" data-testid="studio-clear-search" aria-label={t("clear")} onClick={() => { change({ query: "" }); input.current?.focus(); }}><CircleX size={18} /></button>}
-        <button type="button" className={s.find} data-testid="studio-open-search" aria-label={t("findEvent")} onClick={search} />
-      </div>
+      <StudioSearchControls field={input} searching={searching} query={query} placeholder={t("findEvent")}
+        createLabel={t("create")} createId="studio-create" onCreate={() => router.push(createHref)} onChange={change}>
       <button ref={anchor} type="button" className={s.filters} aria-label={t("filters") + " · " + selected.length} data-testid="studio-filters"
         aria-haspopup="dialog" aria-expanded={!!draft} onClick={() => { input.current?.blur(); setDraft(values); }}>
         <SlidersHorizontal size={20} />{!!selected.length && <span>{selected.length}</span>}
       </button>
-      <button type="button" className={s.toggle} aria-label={searching ? t("closeSearch") : t("create")}
-        data-testid={searching ? "studio-close-search" : "studio-create"} onClick={() => searching ? cancel() : router.push(createHref)}>
-        <Plus size={21} />
-      </button>
+      </StudioSearchControls>
       <Link href={createHref} aria-label={t("create")} className={s.create}><Plus /><span>{t("create")}</span></Link>
       <div className={s.tabs}>
         {(["active", "drafts", "past"] as const).map(value => <button key={value} type="button"

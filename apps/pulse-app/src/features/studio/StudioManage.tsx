@@ -56,6 +56,7 @@ function Manage({event}: {event: Event}) {
   const origin = editionOrigin(params.get("from"));
   const details = manageLink(id, origin);
   const management = adminLink(id, origin);
+  const quick = params.get("quick") === "1";
   const operations = management + "&view=operations";
   const opsOrigin = "&from=operations&origin=" + origin;
   const entryOrigin = "&from=entry-settings&origin=" + origin;
@@ -78,7 +79,7 @@ function Manage({event}: {event: Event}) {
   function exit() {
     if (busy) return;
     if (desktop && cancelOpen) return showCancel(false);
-    returnToEdition(router, child ? management : details);
+    returnToEdition(router, child && !quick ? management : details);
   }
   const link = (name: string, icon: LucideIcon, target: string | (() => void), value?: string) =>
     <StudioOption icon={icon} label={t(name)} value={value} target={target} data-testid={"studio-" + name} />;
@@ -135,8 +136,8 @@ function Manage({event}: {event: Event}) {
   if (isEditionSection(section)) {
     const summary = editionSummary(event, section, i18n.language, t, now);
     const edit = editLink(id, "manage") + "&origin=" + origin + "&section=" + (section === "overview" ? "details" : section) + "&summary=" + section;
-    return <EventTool id="manage" title={summary.title} event={event} busy={busy} extra={extra}
-      exit={() => returnToEdition(router, management)}
+    return <EventTool id="manage" workspace={section === "tickets" ? "tickets" : undefined} title={summary.title} event={event} busy={busy} extra={extra}
+      exit={() => returnToEdition(router, quick ? details : management)}
       control={section === "overview" && <button className={s.circle} type="button" aria-label={t("summary.more")}
         data-testid="studio-summary-more" onClick={() => view(true)}><Ellipsis /></button>}>
       <StudioEditionSummary event={event} section={section} summary={summary} edit={readOnly ? undefined : edit} />
@@ -186,7 +187,7 @@ function Manage({event}: {event: Event}) {
       </StudioOptions>
     </section>}
   </EventTool>;
-  return <EventTool id="manage" title={t("manageEvent")} event={event} exit={exit} busy={busy} extra={extra}>
+  return <EventTool id="manage" workspace="more" title={t("manageEvent")} event={event} exit={exit} busy={busy} extra={extra}>
     {status.pending && !child ? <RequestProgress /> : menu}
   </EventTool>;
 }

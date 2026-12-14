@@ -15,7 +15,7 @@ import {
 } from "@packages/app-core/wardrobe/setup";
 
 export function WardrobeSetup({ account, eventId, title, metadata, store, onExit, onFinished, studio }: {
-  studio?: { event: WardrobeEvent; events: readonly WardrobeEvent[]; switchLocked: boolean };
+  studio?: { event: WardrobeEvent; switchLocked: boolean };
   account: string; eventId: string; title: string; metadata: string; store: WardrobeStore;
   onExit(): void;
   onFinished(kind: "saved" | "existing" | "incomplete"): void;
@@ -92,7 +92,7 @@ export function WardrobeSetup({ account, eventId, title, metadata, store, onExit
     }
   };
   const titles = ["zonesTitle", "teamTitle", "reviewTitle"] as const;
-  if (studio && !advanced) return <StudioSetup event={studio.event} events={studio.events} switchLocked={studio.switchLocked || draftError}
+  if (studio && !advanced) return <StudioSetup event={studio.event} switchLocked={studio.switchLocked || draftError}
     draft={draft} setCapacity={capacity => changeZone(0, {capacity})}
     advanced={step => { setAdvanced(true); go(step); }} saving={saving} back={onExit}
     error={error || (draftError ? t("wardrobeSetup.draftError") : "")} save={() => void next(true)} />;

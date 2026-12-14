@@ -32,6 +32,7 @@ import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import type { DashboardEvent } from "../dashboard/data";
 import { EventImage, Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
+import { MobileEventNav } from "./MobileEventNav";
 import { FlowBack, FlowButton, PosterTitle, RoundControl, useFlowText } from "./FlowControls";
 import { FlowChart, formatAmount } from "./FlowMetrics";
 import { Meter } from "./FlowHome";
@@ -485,6 +486,7 @@ function ReportPage(props: Omit<Content, "data">) {
   return (
     <StudioBackBoundary enabled={active} {...back}>
       <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: top }} testID={"flow-report-" + page}>
+        {scan && <MobileEventNav page="scans" horizontal={pad} />}
         <View style={[studioPageHeading, { paddingHorizontal: pad }]}>
           <FlowBack onPress={back.back} />
           <View style={{ flex: 1, gap: 3 }}>

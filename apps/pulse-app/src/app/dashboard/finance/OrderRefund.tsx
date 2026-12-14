@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ApiClient } from "@packages/api-client/client";
 import { useState, useRef } from "react";
 import { useDataProvider } from "@/core/DataProviderContext";
+import { Field, Input } from "@/components/ui/Field";
 import {
   refundEntry,
   type RefundAction,
@@ -60,7 +61,6 @@ export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: st
     }
   }
 
-  const input = "w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white";
   return (
     <section className="my-3 grid gap-3 break-words text-sm" aria-busy={busy}>
       {!entry.preview && <button
@@ -84,32 +84,29 @@ export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: st
       {quote?.eligible && controls && (admin ? quote.refundKind === "technical" : organizer) && (
         <fieldset className="grid gap-3" disabled={busy}>
           {admin && (
-            <label>
-              {controls.evidence}
-              <input
-                className={input}
+            <Field label={controls.evidence}>
+              <Input
                 maxLength={160}
                 value={draft.evidence}
                 onChange={(e) => update({ evidence: e.target.value })}
               />
-            </label>
+            </Field>
           )}
-          <label>
-            {t.reason}
-            <input
-              className={input}
+          <Field label={t.reason}>
+            <Input
               maxLength={320}
               value={draft.reason}
               onChange={(e) => update({ reason: e.target.value })}
             />
-          </label>
-          <label>
+          </Field>
+          <label className="flex items-start gap-2">
             <input
               type="checkbox"
+              className="mt-1 shrink-0"
               checked={draft.confirmed}
               onChange={(e) => update({ confirmed: e.target.checked })}
-            />{" "}
-            {controls.confirm}
+            />
+            <span>{controls.confirm}</span>
           </label>
           <button
             type="button"

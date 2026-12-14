@@ -124,13 +124,14 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   const { now } = useStudio();
   const state = studioEdition(event, now);
   const { data, failed, retry, prepared, pending } = useOperations(event);
-  const { sold, scanned, capacity, eligible, revenue } = studioOverview(event, data);
+  const { sold, scanned, capacity, eligible, revenue, free } = studioOverview(event, data);
   const availability = studioWardrobeAvailability(data?.cloakroom, i18n.language.startsWith("ro"));
   const n = (value?: number | null) => numberText(value, i18n.language);
   const params = useSearchParams();
   const router = useRouter();
   const tabs = availableSections(state);
   const active = tabs.find((key) => key === params.get("section")) ?? "summary";
+  const [guestView, setGuestView] = useState<"invites" | "codes">("invites");
   const source = usePathname() === "/studio/manage" ? "manage" : "event";
   const edit = editLink(id, source) + "&origin=" + editionOrigin(params.get("from")) +
     (params.has("section") ? "&returnTab=" + active : "");
@@ -165,7 +166,8 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   return (
     <main className={s.page} data-testid="studio-edition" data-report="edition" data-studio-busy={busy}>
       <header className={s.head} inert={busy}>
-        <div>
+        <div className={active === "summary" ? s.hero : undefined}>
+          {active === "summary" && <StudioEventImage src={event.bannerUrl} />}
           <h1>
             <Link href="/studio/events" data-testid="studio-edition-back">
               {ui.events}
@@ -248,24 +250,16 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
       </nav>
       {active === "summary" && (
         <div className={s.grid}>
-          <div className={s.poster}><StudioEventImage src={event.bannerUrl} /></div>
+          {state.internal && !state.draft && <div className={s.metrics}>
+            <div><span>{t("sold")}</span><strong>{n(sold)} {capacity != null && <small>/ {n(capacity)}</small>}</strong></div>
+            <div><span>{copy("ticketRevenue")}</span><strong>{n(revenue)} {revenue != null && <small>RON</small>}</strong></div>
+            <div><span>{t("checked")}</span><strong>{n(scanned)} {eligible != null && <small>/ {n(eligible)}</small>}</strong></div>
+            {free != null && <div><span>{copy("freePlaces")}</span><strong>{n(free)}</strong></div>}
+          </div>}
           <section className={s.panel}>
             {state.internal ? (
               <>
-                <div className={s.stats}>
-                  <div>
-                    {copy("ticketRevenue")}
-                    <strong>
-                      {n(revenue)} {revenue != null && <small>RON</small>}
-                    </strong>
-                  </div>
-                  <div>
-                    {t("sold")}
-                    <strong>
-                      {n(sold)} {capacity != null && <small>/ {n(capacity)}</small>}
-                    </strong>
-                  </div>
-                </div>
+                <h2>{copy("quickTickets")}</h2>
                 {!!capacity && sold != null && <progress aria-label={ui.sold} value={sold} max={capacity} />}
                 <table className={s.types}>
                   <thead>
@@ -296,13 +290,13 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
               <h2>{labels("dashboardNav.externalTickets")}</h2>
             )}
           </section>
-          <section className={showScans ? s.panel : `${s.panel} ${s.preparation}`}>
+          <section className={s.panel}>
             <h2>{state.prepare ? ui.before : state.archive ? ui.details : ui.venue}</h2>
             {state.internal &&
               !state.draft &&
               !state.prepare &&
               row(ScanLine, t("checked"), scans, n(scanned) + " / " + n(eligible))}
-            {!state.archive &&
+            {(state.prepare || state.live) &&
               row(
                 UsersRound,
                 ui.team,
@@ -327,12 +321,16 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
               )}
           </section>
           {showScans && (
-            <section className={s.panel}>
+            <section className={s.panel + " " + s.trend}>
               <h2>{t("scans")}</h2>
               <div className={s.amount}>
                 {data.chart.total} <small>{copy("period")}</small>
               </div>
               <ScanChart chart={data.chart} overview />
+              {data.scans.latest && <Link className={s.link} href={scans}>
+                <ScanLine /><strong>{copy("lastAdmission")}</strong>
+                {data.scans.latest.ticketType} · {new Date(data.scans.latest.at).toLocaleTimeString(i18n.language, { timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit" })}<ChevronRight />
+              </Link>}
             </section>
           )}
           {failed && <RequestError onRetry={retry} />}
@@ -347,8 +345,13 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
       )}
       {active === "guests" && (
         <div className={s.guestLists} key={id}>
-          <StudioGuests {...part} invitations embedded />
-          <StudioGuests {...part} invitations={false} embedded />
+          <div className={s.switcher}>
+            {(["invites", "codes"] as const).map(value => <button key={value} type="button" disabled={busy}
+              data-testid={"studio-tab-" + value} aria-pressed={guestView === value} onClick={() => setGuestView(value)}>
+              {copy(value === "invites" ? "quickInvites" : "discountCodes")}
+            </button>)}
+          </div>
+          <StudioGuests key={guestView} {...part} invitations={guestView === "invites"} embedded />
         </div>
       )}
       {active === "lineup" && (

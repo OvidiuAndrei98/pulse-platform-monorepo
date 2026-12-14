@@ -4,6 +4,7 @@
   "private": true,
   "sideEffects": false,
   "exports": {
+    "./studio/workspace": "./src/studio/workspace.ts",
     "./studio/flow": "./src/studio/flow.ts",
     "./studio/guestForms": "./src/studio/guestForms.ts",
     "./studio/guestLists": "./src/studio/guestLists.ts",

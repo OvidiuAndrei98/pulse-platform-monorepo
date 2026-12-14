@@ -27,7 +27,7 @@ type Selection = {
 
 export function StudioFilterTabs<T extends string>({ options, value, onChange, variant }: {
   variant?: "editor" | "events";
-  options: readonly { value: T; label: string }[];
+  options: readonly { value: T; label: string; testID?: string }[];
   value: T;
   onChange(next: T): void;
 }) {
@@ -49,7 +49,7 @@ export function StudioFilterTabs<T extends string>({ options, value, onChange, v
     accessibilityRole="tablist">
     {options.map(option => {
       const selected = value === option.value;
-      return <Pressable key={option.value} testID={"studio-tab-" + option.value} accessibilityRole="tab"
+      return <Pressable key={option.value} testID={option.testID ?? "studio-tab-" + option.value} accessibilityRole="tab"
         accessibilityState={{ selected }} aria-selected={selected} onPress={() => onChange(option.value)}
         style={[s.tab, editor && { minHeight: 50 }, variant === "events" && { flex: 1 }]}>
         <View style={[s.segment, selected && { backgroundColor: "#38383E" }]}>

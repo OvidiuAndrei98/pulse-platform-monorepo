@@ -14,6 +14,7 @@ import { SegmentRow, segmentPosition } from "./SegmentRow";
 import shift from "./shift.module.css";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { DesktopCloakroom } from "./DesktopCloakroom";
+import { MobileEventNav } from "./StudioWorkspace";
 import s from "./desk.module.css";
 
 export type DeskProps = {
@@ -21,18 +22,17 @@ export type DeskProps = {
   zoneId?: string;
   chooseZone?(id:string): void;
   edition: WardrobeEvent;
-  events: readonly WardrobeEvent[];
   switchLocked: boolean;
   failed: boolean;
   refresh: () => void;
   open: (task: WardrobeTask, item?: Deposit, section?: "team") => void;
 };
 
-export function StudioDesk({ overview, edition, events, switchLocked, back, open, failed, refresh, zoneId, chooseZone }: DeskProps & { back: string }) {
+export function StudioDesk({ overview, edition, switchLocked, back, open, failed, refresh, zoneId, chooseZone }: DeskProps & { back: string }) {
   const { t, i18n } = useTranslation("studio");
   const { user } = useDataProvider();
   const desktop = useStudioDesktop();
-  if (desktop) return <DesktopCloakroom {...{overview,edition,events,switchLocked,back,open,failed,refresh,zoneId,chooseZone}}/>;
+  if (desktop) return <DesktopCloakroom {...{overview,edition,switchLocked,back,open,failed,refresh,zoneId,chooseZone}}/>;
   const { zones, canManage } = overview;
   const { capacity, occupied } = occupiedPlaces(zones);
   const availability = wardrobeAvailability(zones, i18n.language.startsWith("ro"));
@@ -82,6 +82,7 @@ export function StudioDesk({ overview, edition, events, switchLocked, back, open
   </main>;
 
   return <main className={s.owner} data-testid="studio-desk">
+    <MobileEventNav page="wardrobe" disabled={switchLocked} />
     {heading}
     {actions}
     <DeskInventory overview={overview} failed={failed} refresh={refresh} open={open} />

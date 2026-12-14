@@ -11,12 +11,13 @@ type Props = {
   id: string;
   title: string;
   className: string;
+  caption?: string;
   groups: StudioFilterGroup[];
   values: StudioFilterValues;
   onApply(values: StudioFilterValues): void;
 };
 
-export function OperationsFilters({ id, title, className, groups, values, onApply }: Props) {
+export function OperationsFilters({ id, title, className, caption, groups, values, onApply }: Props) {
   const { t } = useTranslation();
   const [draft, choose] = useState<StudioFilterValues>();
   const close = () => choose(undefined);
@@ -26,7 +27,7 @@ export function OperationsFilters({ id, title, className, groups, values, onAppl
   return <>
     <button className={className + " " + s.filters} type="button" onClick={() => choose(values)}
       data-testid={id} aria-label={count ? label + ", " + count : label} aria-haspopup="dialog" aria-expanded={!!draft}>
-      <SlidersHorizontal size={20} aria-hidden />{count > 0 && <span>{count}</span>}
+      <SlidersHorizontal size={caption ? 17 : 20} aria-hidden />{caption ?? (count > 0 && <span>{count}</span>)}
     </button>
     {draft && <ModalFrame open onClose={close} sheet label={label} className={s.sheet} testId="studio-filter-sheet">
       <div className={s.handle} />

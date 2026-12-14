@@ -76,7 +76,7 @@ export function GateAccess(props: Props) {
   </View>;
 }
 
-function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" | "onRevoke" | "busy">) {
+export function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" | "onRevoke" | "busy">) {
   const { t, language } = useFlowText();
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);

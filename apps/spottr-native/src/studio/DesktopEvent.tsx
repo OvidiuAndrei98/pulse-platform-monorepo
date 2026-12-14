@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { StudioFilterTabs } from "./StudioFilters";
 import { useQuery } from "@tanstack/react-query";
 import { usePreventRemove } from "@react-navigation/native";
 import {
@@ -53,6 +55,7 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
   }, [initialSection]);
   const section = tabs.find((key) => key === selected) ?? "summary";
   const [dialog, show] = useState<"more" | "cancel" | "method">();
+  const [guests, switchGuests] = useState<"invites" | "codes">("invites");
   const [busy, lock] = useState(false);
   usePreventRemove(busy, () => {});
   useRailLock(busy);
@@ -73,7 +76,7 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
     onSection?.(key);
   };
   const n = (value?: number | null) => formatAmount(value, language);
-  const { sold, scanned, capacity, eligible, revenue } = studioOverview(event, data);
+  const { sold, scanned, capacity, eligible, revenue, free } = studioOverview(event, data);
   const availability = studioWardrobeAvailability(data?.cloakroom, language === "ro");
   const status = state.live
     ? ui.live
@@ -96,7 +99,7 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
     : event.locationName;
   const showScans = state.live && state.internal && data && data.scans.totalScanned > 0;
   const line = (Icon: LucideIcon, title: string, action: () => void, meta?: string, color?: string) => (
-    <Pressable accessibilityRole="button" disabled={busy} onPress={action} style={[s.line, !showScans && width >= 1180 && s.action]}>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={action} style={s.line}>
       <Icon color={c.pink} size={18} />
       <Text style={[s.strong, { flex: 1 }]}>{title}</Text>
       {meta != null && <Text style={[s.note, color ? { color } : undefined]}>{meta}</Text>}
@@ -116,13 +119,18 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
   );
   const part = { event, readOnly, busy: lock, exit: () => show(undefined), embedded: true };
   const first = width >= 992 ? { width: "38%" as const } : undefined;
+  const hero = section === "summary";
   const header = (
     <>
       <View style={[s.row, { flexWrap: "wrap" }]}>
-        <View style={{ gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 285 }}>
+        <View style={[{ gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 285 }, hero && s.poster]}>
+          {hero && <>
+            <EventImage uri={event.bannerUrl} fadeIn={false} style={StyleSheet.absoluteFill} />
+            <LinearGradient colors={["#09090BEB", "#09090B77"]} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
+          </>}
           <View style={[s.row, { flexWrap: "wrap" }]}>
             <Pressable testID="flow-edition-back" accessibilityRole="button" onPress={list} disabled={busy}>
-              <Text style={[s.note, { fontSize: 23, fontWeight: "600", letterSpacing: -0.9 }]}>{ui.events}</Text>
+              <Text style={[s.note, hero && { color: c.ink }, { fontSize: 23, fontWeight: "600", letterSpacing: -0.9 }]}>{ui.events}</Text>
             </Pressable>
             <ChevronRight color={c.muted} size={18} />
             <Text accessibilityRole="header" style={[s.title, { flexShrink: 1 }]}>
@@ -130,9 +138,9 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
             </Text>
             <Text style={[s.note, { fontSize: 13, color: state.live ? "#FF3068" : c.muted }]}>●　{status}</Text>
           </View>
-          <Text style={s.note}>{date}</Text>
+          <Text style={[s.note, hero && { color: c.ink }]}>{date}</Text>
         </View>
-        <View style={[s.row, { flexWrap: "wrap" }]}>
+        <View style={[s.row, { flexWrap: "wrap", marginLeft: "auto" }]}>
           {state.canScan && action(ScanLine, t("scan"), () => open("scanner"))}
           {state.live && action(Shirt, t("wardrobe"), () => open("wardrobe"), "white")}
           {promotable && action(Megaphone, t("edition.promote"), () => open("promotions"))}
@@ -170,27 +178,24 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
   );
   const summary = (
     <View style={{ gap: 20 }}>
-      <View style={[s.columns, !first && s.stacked]}>
-        <View style={[s.poster, first]}>
-          <EventImage uri={event.bannerUrl} fadeIn={false} style={StyleSheet.absoluteFill} />
+      {state.internal && !state.draft && (
+        <View style={[s.row, { flexWrap: "wrap", alignItems: "stretch" }]}>
+          {[
+            { label: t("sold"), value: sold, detail: capacity != null ? "/ " + n(capacity) : "" },
+            { label: t("ticketRevenue"), value: revenue, detail: revenue != null ? "RON" : "" },
+            { label: t("admitted"), value: scanned, detail: eligible != null ? "/ " + n(eligible) : "" },
+            ...(free != null ? [{ label: t("freePlaces"), value: free, detail: "" }] : []),
+          ].map(item => <View key={item.label} style={s.stat}>
+            <Text style={s.note}>{item.label}</Text>
+            <Text style={s.amount}>{n(item.value)} <Text style={s.note}>{item.detail}</Text></Text>
+          </View>)}
         </View>
-        <View style={[s.panel, { flex: 1 }]}>
+      )}
+      <View style={[s.columns, !first && s.stacked]}>
+        <View style={[s.panel, first && { flex: 1 }]}>
           {state.internal ? (
             <>
-              <View style={s.row}>
-                <View style={s.stat}>
-                  <Text style={s.note}>{t("income")}</Text>
-                  <Text style={s.amount}>
-                    {n(revenue)} <Text style={s.note}>{revenue != null ? "RON" : ""}</Text>
-                  </Text>
-                </View>
-                <View style={s.stat}>
-                  <Text style={s.note}>{t("sold")}</Text>
-                  <Text style={s.amount}>
-                    {n(sold)} <Text style={s.note}>{capacity != null ? "/ " + n(capacity) : ""}</Text>
-                  </Text>
-                </View>
-              </View>
+              <Text style={s.heading}>{t("quickTickets")}</Text>
               {!!capacity && sold != null && <Meter total={capacity} value={sold} />}
               <View style={s.row}>
                 <Text style={[s.note, { flex: 1.55 }]}>{ui.type}</Text>
@@ -215,16 +220,14 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
             <Text style={s.heading}>{copy("dashboardNav.externalTickets")}</Text>
           )}
         </View>
-      </View>
-      <View style={[s.columns, (!first || !showScans) && s.stacked]}>
-        <View style={[s.panel, showScans ? first : s.preparation]}>
+        <View style={[s.panel, first]}>
           <Text style={s.heading}>{state.prepare ? ui.before : state.archive ? ui.details : ui.venue}</Text>
-          <View style={!showScans && width >= 1180 ? s.actions : undefined}>
+          <View>
             {state.internal &&
               !state.prepare &&
               !state.draft &&
               line(ScanLine, t("admitted"), () => open("scans"), n(scanned) + " / " + n(eligible))}
-            {!state.archive &&
+            {(state.prepare || state.live) &&
               line(
                 UsersRound,
                 ui.team,
@@ -242,8 +245,9 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
             {state.canPrepare && line(CloudDownload, t("offline"), () => open("offline"))}
           </View>
         </View>
-        {showScans && (
-          <View style={[s.panel, first && { flex: 1 }]}>
+      </View>
+      {showScans && (
+          <View style={s.panel}>
             <Text style={s.heading}>{t("scans")}</Text>
             <Text style={s.amount}>
               {studioScanChart(data).total} <Text style={s.note}>{t("period")}</Text>
@@ -251,9 +255,12 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
             <View style={{ marginTop: "auto" }}>
               <FlowChart data={data} overview />
             </View>
+            {data.scans.latest && line(ScanLine, t("lastAdmission"), () => open("scans"),
+              data.scans.latest.ticketType + " · " + new Date(data.scans.latest.at).toLocaleTimeString(language, {
+                timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit",
+              }))}
           </View>
-        )}
-      </View>
+      )}
       {retry && <Feedback title={t("loadError")} retry={retry} />}
     </View>
   );
@@ -280,13 +287,13 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
         </View>
       )}
       {section === "guests" && (
-        <View key={event.id} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 28 }}>
-          <View style={s.guestList}>
-            <GuestList {...part} invitations />
+        <View key={event.id} style={{ gap: 22 }}>
+          <View style={{ width: "100%", maxWidth: 380 }}>
+            <StudioFilterTabs value={guests} options={[
+              { value: "invites", label: t("quickInvites") }, { value: "codes", label: t("discountCodes") },
+            ]} onChange={value => { if (!busy) switchGuests(value); }} />
           </View>
-          <View style={s.guestList}>
-            <GuestList {...part} invitations={false} />
-          </View>
+          <GuestList key={guests} {...part} invitations={guests === "invites"} />
         </View>
       )}
       {section === "updates" && (
@@ -433,7 +440,6 @@ function Meter({ value, total }: { value: number; total: number }) {
 }
 
 const s = StyleSheet.create({
-  guestList: { flexBasis: 480, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   title: { fontSize: 30, fontWeight: "700", lineHeight: 38, letterSpacing: -1.35, color: c.ink },
   note: { fontSize: 14, fontWeight: "500", letterSpacing: -0.35, color: "#aaaab6" },
@@ -453,7 +459,7 @@ const s = StyleSheet.create({
   },
   columns: { flexDirection: "row", gap: 20 },
   stacked: { flexDirection: "column" },
-  stat: { flex: 1, gap: 6 },
+  stat: { flexGrow: 1, flexBasis: 185, gap: 6, backgroundColor: "#17171C", padding: 18, borderRadius: 17, borderCurve: "continuous" },
   line: {
     flexDirection: "row",
     alignItems: "center",
@@ -462,20 +468,17 @@ const s = StyleSheet.create({
     borderTopColor: c.line,
     gap: 14,
   },
-  action: { flexGrow: 1, flexBasis: 252, gap: 10 },
-  actions: { flexDirection: "row", flexWrap: "wrap", columnGap: 24, rowGap: 8 },
-  preparation: { minHeight: 0, paddingBottom: 14, gap: 8 },
   panel: {
     minWidth: 0,
     gap: 14,
-    minHeight: 268,
+    minHeight: 160,
     padding: 21,
     borderRadius: 17,
     borderCurve: "continuous",
     backgroundColor: "#17171C",
   },
   poster: {
-    minHeight: 280,
+    minHeight: 184, flexBasis: "100%", padding: 24, justifyContent: "flex-end",
     backgroundColor: c.panel,
     borderRadius: 17,
     borderCurve: "continuous",

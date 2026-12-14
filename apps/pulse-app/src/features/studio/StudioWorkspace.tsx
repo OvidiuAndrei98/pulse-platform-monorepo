@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Suspense, useContext, useEffect, useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { createContext, Suspense, useContext, useEffect, useMemo, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { BottomNavSurface } from "@/components/BottomNav";
 import { StudioEventImage } from "./StudioEventImage";
 import { scrollClientPageToTop } from "@/components/ClientNavigation";
@@ -8,7 +8,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, Check, ChevronDown, ChevronLeft, CircleUserRound, Home, Megaphone, ReceiptText, Settings, ScanLine, Shirt, UsersRound, Wallet } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, CircleUserRound, Home, LayoutDashboard, Mail, Ticket, Megaphone, ReceiptText, Settings, ScanLine, Shirt, UsersRound, Wallet } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
 import { studioFlowTabs, studioHome } from "@packages/app-core/studio/flow";
 import { overviewInterval } from "@packages/app-core/dashboard/polling";
@@ -20,7 +20,8 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useDashboardClock } from "@/features/events/useDashboardClock";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
-import { deskLink, entryLink, reportLink } from "./edition";
+import { mobileTabs, type MobileTab, editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
+import { adminLink, editionOrigin, deskLink, entryLink, manageLink, reportLink } from "./edition";
 import { stripeGuidePath, studioAccountLink, studioFinancialSection } from "./studioAccountLink";
 import { StudioChoice } from "./StudioChoice";
 import { StudioShift } from "./StudioShift";
@@ -90,6 +91,11 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
   const [selected, setSelected] = useState(() => {
     try { return sessionStorage.getItem(key) ?? undefined; } catch { return undefined; }
   });
+  const [remembered, remember] = useState<string>();
+  const workspaceKey = key + ":workspace";
+  useEffect(() => {
+    try { remember(sessionStorage.getItem(workspaceKey) ?? undefined); } catch { /* Memory only. */ }
+  }, [workspaceKey]);
   const [switching, setSwitching] = useState(false);
   const query = useCachedClientQuery<Event[]>(
     "studio:events:" + user.properties.role + ":" + id,
@@ -114,6 +120,13 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
     query.setData(items => items.filter(item => item.id !== eventId));
     void retryResult();
   }
+  const routeId = ["/studio/event", "/studio/manage", "/studio/team", "/studio/report", "/studio/desk", "/studio/scan", "/studio/editor"].includes(path) ? legacyId : null;
+  const validId = events.find(event => event.id === routeId)?.id;
+  useEffect(() => {
+    if (!validId) return;
+    remember(validId);
+    try { sessionStorage.setItem(workspaceKey, validId); } catch { /* Memory only. */ }
+  }, [validId, workspaceKey]);
   const home = studioHome(events, selected, now);
   const root = studioFlowTabs.find(key => destinations[key].href === path);
   const rail = path === "/studio/scan" ? "scans" : fromFinance && !wide ? "finance" : root ?? financial ?? (path === "/studio/profile" ? "profile" :
@@ -124,12 +137,14 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
   const close = () => setSwitching(false);
   function choose(eventId: string) {
     setSelected(eventId);
+    remember(eventId);
+    try { sessionStorage.setItem(workspaceKey, eventId); } catch { /* Memory only. */ }
     try { sessionStorage.setItem(key, eventId); } catch { /* Memory-only selection. */ }
     close();
   }
   return <div className={s.root} data-root={rail} data-wide-studio={wide || undefined} data-profile={!root || undefined} data-studio-section={financial}>
     <Context.Provider value={{ ...home, user, events, now, choose, savedEvent, removedEvent, openSwitcher: () => setSwitching(true) }}>
-      <WorkspaceRail tab={rail} />
+      <WorkspaceRail tab={rail} remembered={remembered} requested={routeId} />
       {legacy ? <RequestProgress /> : financial ? <div className={s.workspace}>
         <section>
           {!(wide && (financial === "finance" || financial === "invoicing")) && financial !== "promotions" && !stripe && <Link className={s.return} href={fromFinance ? studioAccountLink("finance") : "/studio/account"} aria-label={returnLabel} data-testid="studio-account-return">
@@ -161,17 +176,80 @@ export function StudioBrand({ className }: { className: string }) {
     width={1902} height={318} loading="eager" unoptimized draggable={false} />;
 }
 
-type RailPage = keyof typeof destinations | "promotions" | "finance" | "invoicing" | "purchases" | "profile" | "scans" | "team" | "wardrobe";
+type RailPage = WorkspacePage | keyof typeof destinations | "promotions" | "finance" | "invoicing" | "purchases" | "profile";
 
-function WorkspaceRail({ tab }: { tab: RailPage }) {
-  const { t } = useTranslation(undefined, { keyPrefix: "studioFlow" });
-  const { user, featured, mode, events, now } = useStudio();
+const eventLinks = {
+  summary: [LayoutDashboard, "railSummary"], tickets: [Ticket, "railTickets"], guests: [Mail, "railGuests"],
+  team: [UsersRound, "railAccess"], scans: [ScanLine, "railScans"], wardrobe: [Shirt, "wardrobe"],
+} as const;
+
+function workspaceLink(id: string, page: WorkspacePage) {
+  if (page === "team") return entryLink(id, "team");
+  if (page === "scans") return reportLink(id, "scans");
+  if (page === "wardrobe") return deskLink(id);
+  return manageLink(id, "studio-events") + "&section=" + page;
+}
+
+export function MobileEventNav({ page, disabled = false }: { page: WorkspacePage | "more"; disabled?: boolean }) {
+  const data = useContext(Context);
   const params = useSearchParams();
-  const requested = params.get("eventId");
-  const selected = events.find(item => item.id === requested && Date.parse(item.endTime) > now && item.status !== "draft");
+  const router = useRouter();
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const wide = useStudioDesktop();
-  const id = wide && selected ? selected.id : mode === "live" || mode === "upcoming" ? featured?.id : undefined;
-  const active = tab === "purchases" ? (wide ? "finance" : "studio") : tab === "profile" ? "studio" : tab;
+  const owned = useMemo(() => data?.events.filter(event => event.organizerId === data.user.properties.id) ?? [],
+    [data?.events, data?.user.properties.id]);
+  const options = useMemo(() => workspaceOptions(owned, i18n.language), [owned, i18n.language]);
+  const eventId = params.get("eventId");
+  if (wide || !data || !eventId) return null;
+  const { current, pages, destination } = studioWorkspace(owned, eventId, undefined, undefined, data.now);
+  if (!current) return null;
+  const origin = editionOrigin(params.get("origin") ?? params.get("from"));
+  const link = (id: string, key: WorkspacePage | "more") => {
+    const manage = adminLink(id, origin);
+    if (key === "summary") return manageLink(id, origin);
+    if (key === "more") return manage;
+    if (key === "tickets") return manage + "&section=tickets&quick=1";
+    if (key === "guests") return manage + "&view=invitations&quick=1";
+    // Keep the entry point when switching between events in an operational screen.
+    const from = params.get("from");
+    const route = key === "team" ? entryLink(id, key, from === "event" || from === "scans" ? from : undefined)
+      : key === "scans" ? reportLink(id, key, from === "event") : deskLink(id, from === "event");
+    return from === "event" ? route + "&origin=" + origin : route;
+  };
+  const tab: MobileTab = page === "team" || page === "scans" || page === "wardrobe" ? "more" : page;
+  return <div className={s.eventNav} data-mobile-workspace="" inert={disabled}>
+    <div>
+      <StudioBrand className={s.mobileLogo} />
+      <StudioChoice eventPicker placeholder={t("railEvent")} testId="studio-mobile-event"
+        value={current.id} options={options} onChange={next => {
+          const target = page === "more" ? page : destination(next, page);
+          if (next === current.id || !target) return;
+          // The picker already owns an entry. Replace it instead of popping the new destination.
+          window.dispatchEvent(new window.Event("spottr:layer-navigation"));
+          router.replace(link(next, target));
+        }} />
+    </div>
+    <nav aria-label={current.title}>
+      {mobileTabs(pages).map(item =>
+        <Link key={item.value} aria-current={tab === item.value ? "page" : undefined}
+          href={link(current.id, item.value)} data-testid={item.value === "more" ? "studio-edition-manage" : "studio-shortcut-" + item.value}>
+          {t(item.label)}
+        </Link>)}
+    </nav>
+  </div>;
+}
+
+function WorkspaceRail({ tab, remembered, requested }: { tab: RailPage; remembered?: string; requested: string | null }) {
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
+  const { user, featured, events, now } = useStudio();
+  const router = useRouter();
+  const path = usePathname();
+  const params = useSearchParams();
+  const wide = useStudioDesktop();
+  const owned = useMemo(() => events.filter(event => event.organizerId === user.properties.id), [events, user.properties.id]);
+  const { current, destination, pages } = studioWorkspace(owned, requested, remembered, featured, now);
+  const options = useMemo(() => workspaceOptions(owned, i18n.language), [owned, i18n.language]);
+  const active = path === "/studio/event" ? editionPage(params.get("section")) : tab === "purchases" ? (wide ? "finance" : "studio") : tab === "profile" ? "studio" : tab;
   const item = (page: RailPage) => ({
     "aria-current": active === page ? "page" as const : undefined,
     "data-testid": "studio-nav-" + page,
@@ -181,18 +259,23 @@ function WorkspaceRail({ tab }: { tab: RailPage }) {
     },
   });
   const name = user.properties.username || t("account");
-  const tools = id && !(wide && selected ? selected : featured)?.externalTicketUrl;
   return <nav className={s.rail} aria-label="Studio">
     <strong><StudioBrand className={s.railLogo} /></strong>
     <Link href="/studio" {...item("home")}><Home />{t("overviewTitle")}</Link>
     <Link href="/studio/events" {...item("events")}><CalendarDays />{t("events")}</Link>
-    {id && <>
-      <hr />
-      {tools && <Link {...item("scans")} href={reportLink(id,"scans")}><ScanLine />{t("scans")}</Link>}
-      <Link {...item("wardrobe")} href={deskLink(id)}><Shirt />{t("wardrobe")}</Link>
-      {tools && <Link {...item("team")} href={entryLink(id,"team")}><UsersRound />{t("railTeam")}</Link>}
+    {options.length > 0 && <>
+      <span className={s.group}>{t("railEvent")}</span>
+      <StudioChoice eventPicker placeholder={t("choose")} testId="studio-workspace-event"
+        value={current?.id ?? ""} options={options} onChange={next => {
+          const page = destination(next, active);
+          if (page && (next !== current?.id || page !== active)) router.push(workspaceLink(next, page));
+        }} />
+      {current && pages.map(page => {
+        const [Icon, label] = eventLinks[page];
+        return <Link key={page} {...item(page)} href={workspaceLink(current.id, page)}><Icon />{t(label)}</Link>;
+      })}
     </>}
-    <hr />
+    <span className={s.group}>{t("railOrg")}</span>
     <Link {...item("promotions")} href={studioAccountLink("promotions")}><Megaphone />{t("hub.promotions")}</Link>
     <Link {...item("finance")} href={studioAccountLink("finance")}><Wallet />{t("hub.finance")}</Link>
     <Link {...item("invoicing")} href={studioAccountLink("invoicing")}><ReceiptText />{t("hub.invoicing")}</Link>

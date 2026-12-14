@@ -1,3 +1,4 @@
+import { MobileEventContext } from "./MobileEventNav";
 import { StudioEventPicker } from "./StudioEventPicker";
 import React, { useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
@@ -17,6 +18,7 @@ import { FlowEdition } from "./FlowEdition";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
+import { editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
 import { studioHome, type StudioFlowTab } from "@packages/app-core/studio/flow";
 import { invoiceCollection } from "@packages/app-core/studio/documents";
 import { useOperations, accessLost } from "./useOperations";
@@ -107,7 +109,7 @@ function StudioPane({
   initialFilter, close, admin, detail, hidden, push: show, section, pop, root, replace, tab, setTab, picked, pick, campaignId, returning,
 }: PaneProps) {
   const { user } = useAuth("account");
-  const { t } = useFlowText();
+  const { t, language } = useFlowText();
   const focused = useIsFocused() && !hidden;
   const [catalogFilter, setCatalogFilter] = useState(initialFilter);
   const [picker, showPicker] = useState(false);
@@ -132,7 +134,7 @@ function StudioPane({
       hide.remove();
     };
   }, []);
-  const needsEvents = detail && ["event", "manage", "team", "scans", "social", "edit", "new", "promotions", "finance", "documents"].includes(detail.page);
+  const needsEvents = detail && ["event", "wardrobe", "manage", "team", "scans", "social", "edit", "new", "promotions", "finance", "documents"].includes(detail.page);
   const events = useQuery({
     queryKey: ["dashboard", user?.id, "/dashboard/events"],
     enabled: active || (focused && (railVisible || !!needsEvents)),
@@ -153,9 +155,17 @@ function StudioPane({
   const id = featured?.id;
   const isLive = mode === "live";
   const selected = detail?.id ? list.find((item) => item.id === detail.id) : undefined;
-  const switchEvent = (page: "team" | "scans" | "wardrobe") => (next: string) => {
+  const routed = detail && ["event", "manage", "team", "scans", "wardrobe", "edit", "scanner", "offline", "social"].includes(detail.page) ? detail.id : undefined;
+  const owned = React.useMemo(() => visible?.filter(event => event.organizerId === user?.id) ?? [], [visible, user?.id]);
+  const workspace = studioWorkspace(owned, routed, picked, featured, now);
+  const options = React.useMemo(() => workspaceOptions(owned, language), [owned, language]);
+  const activeEvent = workspace.current?.id;
+  useEffect(() => {
+    if (focused && routed && activeEvent === routed && picked !== routed) pick(routed);
+  }, [focused, routed, activeEvent, pick, picked]);
+  const switchScanEvent = (next: string) => {
     pick(next);
-    (replace ?? section)({ page, id: next });
+    (replace ?? section)({ page: "scans", id: next });
   };
   const history = (initialSection: "tickets" | "history") => {
     if (!selected || !navigation.isFocused()) return;
@@ -209,21 +219,42 @@ function StudioPane({
       (detail.parent?.page === "finance" && page === "purchases") ? "finance" :
     page === "documents" ? (detail.parent?.page === "promotions" ? "promotions" : "finance") :
     page === "promotions" || page === "finance" || page === "team" || page === "wardrobe" || page === "scans" ? page :
-    page === "event" || page === "manage" || page === "social" ? "events" : "studio";
+    page === "event" || page === "manage" || page === "social" ? editionPage(detail.section) : "studio";
+  function openWorkspace(target: WorkspacePage, eventId = activeEvent) {
+    if (!eventId || (target === railTab && detail?.id === eventId && page !== "scanner" && page !== "offline" && !detail?.section)) return;
+    if (target === "summary" || target === "tickets" || target === "guests") {
+      section({ page: "event", id: eventId, section: target });
+    } else section({ page: target, id: eventId });
+  }
   return (
     <StudioBackBoundary studioRoot enabled={!detail} {...back}>
       <View style={{ flex: 1, backgroundColor: c.bg }} testID={detail ? "studio-detail" : "studio-flow"}>
         <View style={{ flex: 1, flexDirection: "row" }}>
           {railVisible && <StudioRail tab={railTab} locked={locked || !focused} account={account}
             select={target => { setTab(target); if (detail && !replace) root(); }}
-            hasEvent={!!id && (isLive || mode === "upcoming")} internal={!featured?.externalTicketUrl}
+            eventId={activeEvent} pages={workspace.pages} options={options}
+            changeEvent={next => {
+              const target = workspace.destination(next, railTab);
+              if (target) openWorkspace(target, next);
+            }}
             open={target => {
-              const scope = desktop && selected && !selected.externalTicketUrl && selected.status !== "draft" && Date.parse(selected.endTime) > now ? selected.id : id;
-              const eventId = ["scans", "wardrobe", "team"].includes(target) ? scope : undefined;
-              if (detail?.page === target && detail.id === eventId) return;
-              section({ page: target, id: eventId });
+              if (target === "promotions" || target === "finance" || target === "invoicing") {
+                if (page !== target) section({ page: target });
+              } else openWorkspace(target);
             }} />}
           <RailLock.Provider value={lock}>
+          <MobileEventContext.Provider value={!wide && routed && activeEvent === routed ? {
+            id:routed, pages:workspace.pages, options,
+            open(target, next) {
+              if (!focused || locked) return;
+              const page = target === "more" ? target : workspace.destination(next, target);
+              if (!page) return;
+              if (page === "summary") show({page:"event", id:next});
+              else if (page === "tickets" || page === "guests" || page === "more") {
+                show({page:"manage", id:next, section:page === "tickets" ? "tickets" : page === "guests" ? "mTickets" : undefined});
+              } else show({page, id:next});
+            },
+          } : null}>
           <View style={{ flex: 1, minWidth: 0 }}>
           {!detail && <>
           {(tab === "studio" || hubVisited) && (
@@ -357,7 +388,7 @@ function StudioPane({
             page={detail.page}
             eventPicker={desktop && detail.page === "scans" && user ? (
               <StudioEventPicker event={selected} catalog={{ area: "scans", events: list, ownerId: user.id }}
-                onChange={switchEvent("scans")} />
+                onChange={switchScanEvent} />
             ) : null}
             initialMethod={detail.method}
             history={history}
@@ -390,6 +421,7 @@ function StudioPane({
           />
         ) : detail?.page === "manage" && selected ? (
           <FlowManage
+            initialSection={detail.section}
             key={selected.id}
             event={selected}
             active={focused}
@@ -403,8 +435,7 @@ function StudioPane({
         ) : detail?.page === "team" && selected ? (
           <FlowTeam
             initialSection={detail.section}
-            events={desktop ? list : undefined}
-            selectEvent={switchEvent("team")}
+            list={desktop ? () => { setTab("events"); if (!replace) root(); } : undefined}
             key={selected.id}
             event={selected}
             active={focused}
@@ -473,7 +504,6 @@ function StudioPane({
           />
         ) : detail?.page === "wardrobe" && detail.id ? (
           <FlowDesk
-            selectEvent={desktop ? switchEvent("wardrobe") : undefined}
             key={detail.id}
             id={detail.id}
             initialSetup={detail.section === "setup"}
@@ -514,6 +544,7 @@ function StudioPane({
           ))
         )}
           </View>
+          </MobileEventContext.Provider>
           </RailLock.Provider>
         </View>
       </View>

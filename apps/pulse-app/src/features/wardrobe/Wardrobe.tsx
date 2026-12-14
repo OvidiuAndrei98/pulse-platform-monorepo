@@ -455,7 +455,7 @@ export function WardrobePage({
   }
   if (studio && deskVisible && entryView === "operations" && o && event) {
     return studio.render({
-      overview: o, edition: event, events: state.events, switchLocked: busy || locked,
+      overview: o, edition: event, switchLocked: busy || locked,
       zoneId: deskZone, chooseZone: chooseDeskZone, failed: !!state.syncError || !!state.error,
       refresh: () => void store.refresh(true),
       open: (value, item, section) => {
@@ -479,7 +479,7 @@ export function WardrobePage({
   if (staff && state.eventId && entryView === "setup" && o) {
     const event = state.events.find(item => item.id === state.eventId);
     return <WardrobeSetup key={user.properties.id + state.eventId} account={user.properties.id}
-      studio={studio && event ? { event, events: state.events, switchLocked: busy || locked } : undefined}
+      studio={studio && event ? { event, switchLocked: busy || locked } : undefined}
       eventId={state.eventId} title={o.title} metadata={event ? wardrobeEventDescription(event, ro) : ""}
       store={store} onExit={leaveEvent} onFinished={setupFinished} />;
   }

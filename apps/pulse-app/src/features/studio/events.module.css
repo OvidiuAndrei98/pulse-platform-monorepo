@@ -2,7 +2,7 @@
 .toolbar, .toolbar button, .toolbar a, .tabs, .search, .chips, .chips button, .top, .top span, .totals > div, .row, .add, .sheet header, .groups fieldset div, .sheet header button { display: flex; align-items: center; }
 /* The top inset belongs to the sticky header so only the catalogue moves. */
 .toolbar { flex-wrap: wrap; gap: 20px 6px; position: sticky; top: var(--native-safe-top); padding-top: var(--page-top); z-index: 4; background: #09090b; }
-.toolbar h1 { font-size: 1.875rem; font-weight: 700; margin-right: auto; letter-spacing: -.05em; }
+.toolbar :is(h1, .searchTitle) { font-size: 1.875rem; font-weight: 700; margin-right: auto; letter-spacing: -.05em; }
 .toolbar button, .toolbar a, .tabs, .search, .chips button, .add, .sheet button, .empty a, .empty button {
   min-height: 44px;
   min-width: 44px;
@@ -102,9 +102,9 @@ dialog.sheet[open] {
   .page { background: #09090b; }
   .toolbar { display: grid; grid-template-columns: minmax(0,1fr) 44px; gap: var(--ui-layout-section-gap) 10px; padding-bottom: var(--ui-layout-section-gap); }
   .toolbar + .chips { padding-top: 4px; }
-  .toolbar + :is(.posters, .rows) { margin-top: 4px; }
-  .toolbar h1, .toolbar .search { grid-area: 1/1; }
-  .toolbar h1 { font-size: 2rem; transition: opacity .16s; }
+  .toolbar + :is(.posters, .rows) { margin-top: 2px; }
+  .toolbar :is(h1, .searchTitle), .toolbar .search { grid-area: 1/1; }
+  .toolbar :is(h1, .searchTitle) { font-size: 2rem; transition: opacity .16s; }
   .toolbar .create, .posters h2, .totals .friends { display: none; }
   .toolbar .toggle { display: flex; grid-area: 1/2; }
   .toggle svg { transition: transform .36s cubic-bezier(.22,.85,.25,1); }
@@ -121,12 +121,12 @@ dialog.sheet[open] {
   .toolbar .search input, .toolbar .search button:not(.find) { opacity: 0; visibility: hidden; transition: opacity .12s; }
   .toolbar .search button { margin: 0 3px 0 0; color: var(--studio-muted); }
   .toolbar .find { display: block; position: absolute; inset: -1px; }
-  .page[data-searching=true] .find { display: none; }
-  .page[data-searching=true] .search { width: 100%; color: var(--studio-muted); }
-  .page[data-searching=true] .search > svg { transform: translateX(2px); }
-  .page[data-searching=true] :is(.search input,.search button:not(.find)) { visibility: visible; opacity: 1; transition-delay: .1s; }
-  .page[data-searching=true] .toggle svg { transform: rotate(45deg); }
-  .page[data-searching=true] h1 { opacity: 0; }
+  [data-searching=true] .toolbar .find { display: none; }
+  [data-searching=true] .toolbar .search { width: 100%; color: var(--studio-muted); }
+  [data-searching=true] .toolbar .search > svg { transform: translateX(2px); }
+  [data-searching=true] .toolbar :is(.search input,.search button:not(.find)) { visibility: visible; opacity: 1; transition-delay: .1s; }
+  [data-searching=true] .toolbar .toggle svg { transform: rotate(45deg); }
+  [data-searching=true] .toolbar :is(h1, .searchTitle) { opacity: 0; }
   .posters, .rows { margin-top: 18px; gap: 15px; }
   .poster { border: 0; padding: 14px 17px 16px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 8px; grid-template-rows: auto 1fr auto; }
   .top, .name { grid-column: 1/-1; }
@@ -144,11 +144,11 @@ dialog.sheet[open] {
   .poster progress::-webkit-progress-value { background: #ff0050; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .toolbar h1, .toolbar .search, .toolbar .search *, .toolbar .toggle svg { transition: none !important; }
+  .toolbar :is(h1, .searchTitle), .toolbar .search, .toolbar .search *, .toolbar .toggle svg { transition: none !important; }
 }
 @media (min-width: 760px) {
   .toolbar { display: grid; grid-template-columns: minmax(0,340px) minmax(0,1fr) minmax(178px,30%) 46px; gap: 32px 10px; padding-bottom: 16px; }
-  .toolbar h1 { font-size: clamp(28px,2.5vw,34px); }
+  .toolbar :is(h1, .searchTitle) { font-size: clamp(28px,2.5vw,34px); }
   .toolbar .create { grid-column: 3/-1; justify-self: end; gap: 9px; background: var(--studio-pink); min-height: 53px; font-size: 1rem; padding-inline: 30px; }
   .tabs { grid-column: 1; grid-row: 2; }
   .search { grid-column: 3; grid-row: 2; height: 46px; }
@@ -224,4 +224,11 @@ dialog.sheet[open] {
 @media (min-width:760px) and ((min-height:540px) or (min-width:961px)) {
   dialog.sheet[open] { background:#1d1d23; border:1px solid #ffffff1f; border-radius:16px; padding:14px 18px; }
   .sheet::backdrop { background:transparent; backdrop-filter:none; }
+}
+.toolbar.inline { position: static; padding: 0; background: transparent; }
+.toolbar.inline .searchTitle { font-size: 1.15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.toolbar.inline .search input { margin-top: 0; height: 42px; padding: 0; border: 0; background: none; }
+@media (min-width: 760px) {
+  .toolbar.inline { display: flex; }
+  .toolbar.inline .toggle { display: flex; }
 }

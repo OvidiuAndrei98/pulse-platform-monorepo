@@ -131,3 +131,19 @@ dialog:has(.page.embedded):focus { outline:none; }
   .page input[type=datetime-local] { padding-inline:8px; }
   .choices > label { min-width:min(100%,205px); }
 }
+.permissions { display: grid; gap: 10px; min-width: 0; border: 0; padding: 0; }
+.permissions legend { color: white; font-weight: 650; font-size: 1.0625rem; margin-bottom: 4px; }
+.page .permissions label {
+  display: flex; flex-direction: row; align-items: center; gap: 14px; padding: 14px;
+  min-height: 66px; background: #131317; border: 1px solid #39393f; border-radius: 15px; color: white;
+}
+.page .permissions label:has(:checked) { background: #ff004618; border-color: var(--studio-pink); }
+.permissions svg { flex: none; color: #ff4777; }
+.page .permissions input[type=checkbox] {
+  flex: none; margin-left: auto; width: 20px; height: 20px; min-height: 20px;
+  accent-color: var(--studio-pink); padding: 0; margin-top: 0;
+}
+
+@media (max-width:759px) {
+  .page > section > [data-mobile-workspace] { margin-bottom:-12px; }
+}

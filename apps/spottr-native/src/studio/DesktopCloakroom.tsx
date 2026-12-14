@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { ChevronRight, History, ScanFace, Settings2, Tag } from "lucide-react-native";
+import { ArrowUpRight, ChevronRight, History, ScanFace, Settings2, Tag } from "lucide-react-native";
 import { StudioSearch } from "./StudioFilters";
 import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app-core/wardrobe/model";
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
 import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { Text } from "../ui/Text";
-import { FlowButton, useFlowText } from "./FlowControls";
+import { LinearGradient } from "expo-linear-gradient";
+import { useFlowText } from "./FlowControls";
 import { StudioPicker } from "./StudioPicker";
 import { Meter } from "./FlowHome";
 import { flowColors as c, useFlowLayout, studioScrollProps } from "./flowTheme";
@@ -52,12 +53,11 @@ export function DesktopRack({overview, zone, choose, open, current}:{
 }
 
 type Props={
-  eventPicker?: React.ReactNode;
   data:Overview; zone:Zone; chooseZone(id:string):void; exit():void;
   available:boolean; list(view:"stored"|"history"):void; start(mode:"setup"|"stored",item?:Deposit):void;
   operation(mode:"receive"|"pickup"):void;
 };
-export function DesktopCloakroom({eventPicker,data,zone,chooseZone,exit,available,list,start,operation}:Props) {
+export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start,operation}:Props) {
   const { t,language }=useFlowText();
   const ro=language==="ro";
   const {width,inset}=useFlowLayout();
@@ -69,25 +69,41 @@ export function DesktopCloakroom({eventPicker,data,zone,chooseZone,exit,availabl
   const settings=ro?"Setări zone":"Zone settings";
   const openItem=(item:Deposit)=>start("stored",item);
   return <>
-    <View style={[s.row,{flexWrap:"wrap",paddingBottom:stack?22:38}]}>
-      <Text accessibilityRole="header" style={[s.head,{fontSize:stack?26:31,letterSpacing:-1.3}]}>{t("wardrobe")}</Text>
-      {eventPicker ?? <Text style={[s.link,{marginRight:"auto",marginLeft:stack?0:20}]} numberOfLines={1}>•  {data.title}</Text>}
+    <View style={[s.row,{flexWrap:"wrap",paddingBottom:20}]}>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text accessibilityRole="header" style={[s.head,{fontSize:stack?26:31,letterSpacing:-1.3}]}>{t("wardrobe")}</Text>
+        <Text style={s.note} numberOfLines={1}>{data.title}</Text>
+      </View>
       <Pressable accessibilityRole="button" onPress={()=>data.canManage?start("setup"):exit()} style={s.control}>
         {data.canManage && <Settings2 color={c.ink} size={17}/>}<Text style={s.text}>{data.canManage?settings:t("events")}</Text>
       </Pressable>
     </View>
     <ScrollView {...studioScrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{
-        flexGrow:1,flexDirection:stack?"column":"row",gap:20,paddingBottom:inset+8}}>
+        flexGrow:1, gap:20,paddingBottom:inset+8}}>
+      <View style={{ flexDirection: "row", gap: 20 }}>
+        {(["receive", "pickup"] as const).map(mode => {
+          const receive = mode === "receive";
+          const Icon = receive ? ScanFace : Tag;
+          const disabled = !available || (receive && !drop);
+          return <Pressable key={mode} accessibilityRole="button" disabled={disabled}
+            testID={"flow-desk-" + mode} onPress={() => operation(mode)}
+            style={({ pressed }) => [s.operation, { opacity: disabled ? .5 : pressed ? .85 : 1 }]}>
+            <LinearGradient style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:1}}
+              colors={receive ? ["#ee0046", "#c50038"] : ["#303037", "#202026"]} />
+            <View style={s.operationIcon}><Icon size={stack ? 21 : 30} color={c.ink} /></View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={[s.head, { fontSize: stack ? 20 : 26 }]}>{t(receive ? "drop" : "pickup")}</Text>
+              <Text style={s.text}>{t(receive ? "dropHint" : "pickupHint")}</Text>
+            </View>
+            <ArrowUpRight color={c.ink} size={22} />
+          </Pressable>;
+        })}
+      </View>
+      <View style={{ flexGrow: 1, flexDirection: stack ? "column" : "row", gap: 20 }}>
       <View style={!stack&&{flex:.965}}>
         <DesktopRack overview={data} zone={zone} open={available?openItem:undefined} choose={id=>{chooseZone(id);search("");}}/>
       </View>
       <View style={[s.card,!stack&&{flex:1}]}>
-        <View style={[s.row,{marginBottom:8}]}>
-          <FlowButton squircle label={t("drop")} icon={ScanFace} compactStyle={{flex:1,minHeight:49}} disabled={!available||!drop}
-            id="flow-desk-receive" onPress={()=>operation("receive")}/>
-          <FlowButton squircle light label={t("pickup")} icon={Tag} compactStyle={{flex:1,minHeight:49}} disabled={!available}
-            id="flow-desk-pickup" onPress={()=>operation("pickup")}/>
-        </View>
         <View style={s.row}><Text style={[s.head,{flex:1}]}>{t("inventory")}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={t("deskLog")} testID="flow-desk-log" onPress={()=>list("history")} hitSlop={6}><History size={17} color={c.muted}/></Pressable>
           <Pressable accessibilityRole="button" testID="flow-desk-list" onPress={()=>list("stored")} hitSlop={6}><Text style={s.link}>{t("all")}</Text></Pressable>
@@ -102,11 +118,14 @@ export function DesktopCloakroom({eventPicker,data,zone,chooseZone,exit,availabl
           {!stored.length && (!data.nextCursor || !!query) && <Text style={s.note}>{query?t("matchNone"):t("emptyDesk")}</Text>}
         </View>
       </View>
+      </View>
     </ScrollView>
   </>;
 }
 
 const s=StyleSheet.create({
+  operation: { flex: 1, flexDirection: "row", minHeight: 126, alignItems: "center", gap: 14, padding: 20, borderRadius: 22, borderCurve: "continuous", overflow: "hidden" },
+  operationIcon: { padding: 13, borderRadius: 18, backgroundColor: "#ffffff19", borderWidth: 1, borderColor: "#ffffff20" },
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:11},
   head:{fontSize:18,letterSpacing:-.6,fontWeight:"700",color:c.ink,flexShrink:1},
   text:{fontSize:14,fontWeight:"600",color:c.ink,flexShrink:1},

@@ -1,18 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Link2, ScanLine, Search, Shirt, UserPlus } from "lucide-react";
-import { desktopCopy, teamInitials, teamPeople, type Assignment, type TeamFilter } from "@packages/app-core/studio/desktopEvent";
+import { ChevronRight, Link2, ScanLine, Search, Shirt, Plus } from "lucide-react";
+import { desktopCopy, directoryFilters, directoryPresence, teamAvatar, teamDirectory, teamInitials, type Assignment } from "@packages/app-core/studio/desktopEvent";
+import { gateState, gateTime, type GateEntry } from "@packages/app-core/studio/gateAccess";
+import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import type { Event } from "@/core/DataProvider";
-import { OrganizerEventPicker } from "./StudioEventPicker";
-import s from "./desktopEvent.module.css";
+import { manageLink } from "./edition";
+import { RequestProgress } from "@/components/ui/RequestFeedback";
+import { OperationsFilters } from "./OperationsFilters";
+import { Pager } from "./StudioPager";
+import d from "./desktopEvent.module.css";
+import s from "./desktopTeam.module.css";
 
-type Member = Assignment;
 type Props = {
   event: Event;
-  members?: Member[];
-  failed: { entry: boolean; desk: boolean };
+  members?: Assignment[];
+  failed: { entry: boolean; desk: boolean; gate: boolean };
+  history: boolean;
+  showHistory(open: boolean): void;
+  links?: readonly GateEntry[];
+  onRevoke(item: GateEntry): void;
+  editable: boolean;
   gate?: () => void;
   add?: () => void;
   busy: boolean;
@@ -20,126 +31,119 @@ type Props = {
   feedback: React.ReactNode;
   children?: React.ReactNode;
 };
-export function DesktopTeam({ event, members, gate, add, busy, inspect, feedback, failed, children }: Props) {
+
+export function DesktopTeam({ event, members, history, showHistory, links, gate, add, busy, inspect, feedback,
+  failed, children, editable, onRevoke }: Props) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
-  const ui = desktopCopy(i18n.language.startsWith("ro"));
+  const ro = i18n.language.startsWith("ro");
+  const ui = desktopCopy(ro);
   const [query, search] = useState("");
-  const [filter, role] = useState<TeamFilter>("all");
-  const people = teamPeople(members ?? [], filter, query);
-  const labels = { all: ui.roles, entry: t("scans"), desk: t("wardrobe"), both: ui.both };
-  const roles: TeamFilter[] = event.externalTicketUrl ? ["all", "desk"] : ["all", "entry", "desk", "both"];
-  const station = (row: Member) =>
-    t(row.role === "entry" ? "gateCamera" : row.supervisor ? "deskLead" : "deskRole");
+  const [filters, setFilters] = useState<StudioFilterValues>({});
+  const [index, setIndex] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const showLinks = history && !!gate;
+  useEffect(() => {
+    if (!showLinks) return;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [showLinks]);
+  const groups = directoryFilters(showLinks, ro, t("wardrobe"));
+  const caption = groups[0].options.find(option => option.value && option.value === filters.access)?.label;
+  const page = teamDirectory(members ?? [], links ?? [], showLinks, query, filters.access ?? "", index, now);
+  const count = new Set(members?.map(person => person.id)).size;
+  const name = t(showLinks ? "linksTab" : "membersTab");
+  const placeholder = showLinks ? ui.linkSearch : ui.teamSearch;
+  const date = new Date(event.startTime).toLocaleDateString(ro ? "ro-RO" : "en-GB", {
+    timeZone: "Europe/Bucharest", day: "numeric", month: "short",
+  });
+  const action = showLinks ? editable && gate : add;
+  const columns = showLinks ? [ui.entrance, ui.permission, ui.interval, ui.status] :
+    [ui.teammate, ui.role, ui.teamEvent, ui.status];
+  function switchTab(next: boolean) {
+    if (showLinks === next) return;
+    setNow(Date.now());
+    setIndex(0);
+    setFilters({});
+    search("");
+    showHistory(next);
+  }
+  function apply(next: StudioFilterValues) {
+    setFilters(next);
+    setIndex(0);
+  }
+
   return (
-    <main className={s.page} data-testid="studio-team" data-studio-busy={busy}>
+    <main className={d.page + " " + s.page} data-testid="studio-team" data-studio-busy={busy}>
+      <nav className={s.trail} aria-label={ui.events}>
+        <Link href="/studio/events">{ui.events}</Link><ChevronRight />
+        <Link href={manageLink(event.id, "studio-events")}>{event.title}</Link><ChevronRight />
+        <strong aria-current="page">{t("railAccess")}</strong>
+      </nav>
       <header className={s.head}>
-        <div className={s.actions} style={{ gap: 24 }}>
-          <h1>{ui.team}</h1>
-          <OrganizerEventPicker area="team" event={event} disabled={busy} />
-        </div>
-        {gate && (
-          <button type="button" className={s.button} disabled={busy} onClick={gate} data-testid="studio-gate">
-            <Link2 size={16} />
-            {ui.gate}
-          </button>
-        )}
-        {add && (
-          <button type="button" className={s.accent} disabled={busy} onClick={add} data-testid="studio-addTeammate">
-            <UserPlus size={16} />
-            {t("addTeammate")}
-          </button>
-        )}
+        <div><h1>{t("railAccess")}</h1><p>{event.title} · {date}</p></div>
+        {action && <button type="button" className={d.accent} disabled={busy} onClick={action}
+          data-testid={showLinks ? "studio-gate" : "studio-addTeammate"}>
+          <Plus size={18} />{showLinks ? ui.newLink : ui.addMember}
+        </button>}
       </header>
-      <div className={s.tabs} style={{ marginTop: 22 }}>
-        {roles.map((key) => (
-          <button
-            type="button"
-            key={key}
-            aria-current={filter === key ? "true" : undefined}
-            onClick={() => role(key)}
-          >
-            {labels[key]}
-          </button>
-        ))}
-        <label className={s.search} style={{ marginLeft: "auto", marginBottom: 12 }}>
-          <Search size={16} />
-          <input
-            autoComplete="off"
-            type="search"
-            aria-label={ui.teamSearch}
-            placeholder={ui.teamSearch}
-            value={query}
-            onChange={(e) => search(e.currentTarget.value)}
-          />
-        </label>
+      <div className={d.tabs + " " + s.tabs}>
+        <button type="button" data-testid="team-members-tab" aria-current={!showLinks || undefined} onClick={() => switchTab(false)}>
+          {t("membersTab")}{members && <span>{count}</span>}
+        </button>
+        {gate && <button type="button" data-testid="team-links-tab" aria-current={showLinks || undefined} onClick={() => switchTab(true)}>
+          {t("linksTab")}{links && <span>{links.length}</span>}
+        </button>}
       </div>
       {feedback}
-      {members && (
-        <>
-          <div className={s.roles}>
-            {(["entry", "desk"] as const).map((key) => {
-              if (event.externalTicketUrl && key === "entry") return null;
-              const assigned = members.filter((member) => member.role === key);
-              return (
-                <section className={s.panel} key={key}>
-                  <h2>
-                    {key === "entry" ? <ScanLine /> : <Shirt />}
-                    {labels[key]}
-                    {assigned.slice(0, 3).map((row) => (
-                      <span className={s.avatar} key={row.id}>
-                        {teamInitials(row.name)}
-                      </span>
-                    ))}
-                  </h2>
-                  <div className={s.head}>
-                    {failed[key] ? (
-                      ui.noDetails
-                    ) : (
-                      <>
-                        <span>{[...new Set(assigned.map(station))].join(" · ") || t("unassigned")}</span>
-                        <small>
-                          {ui.assigned} · {assigned.length}
-                        </small>
-                      </>
-                    )}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-          <section className={s.panel}>
-            <div className={s.person}>
-              <span>{ui.teammate}</span>
-              <span>{ui.role}</span>
-              <span>{ui.station}</span>
-              <span>{ui.status}</span>
-            </div>
-            {people.map((row) => (
-              <button
-                type="button"
-                className={s.person}
-                key={row.id}
-                disabled={busy}
-                data-testid="team-member"
-                aria-haspopup="dialog"
-                onClick={() => inspect(row.id)}
-              >
-                <strong>
-                  <b className={s.avatar}>{teamInitials(row.name)}</b>
-                  {row.name}
-                </strong>
-                <span>{row.assignments.map((item) => labels[item.role]).join(" + ")}</span>
-                <span>{row.assignments.map(station).join(" + ")}</span>
-                <span title={ui.noStatus}>
-                  —　
-                  <ChevronRight size={14} style={{ display: "inline" }} />
+      <div className={s.tools}>
+        <label className={s.search}>
+          <Search size={18} />
+          <input autoComplete="off" type="search" aria-label={placeholder} placeholder={placeholder}
+            value={query} onChange={e => { search(e.currentTarget.value); setIndex(0); }} />
+        </label>
+        {!event.externalTicketUrl && <OperationsFilters id="team-filter" title={name} className={d.button}
+          caption={caption ?? i18n.t("common.filters")} groups={groups} values={filters} onApply={apply} />}
+      </div>
+      {showLinks && !links && !failed.gate && <RequestProgress />}
+      {(showLinks ? links : members) && <section aria-label={name} data-testid={showLinks ? "gate-history" : "team-directory"}>
+        <div className={s.table}>
+          <div className={s.row}>{columns.map(column => <span key={column}>{column}</span>)}</div>
+          {page.items.map(row => {
+            if ("assignments" in row) {
+              const presence = directoryPresence(row.assignments);
+              return <button type="button" className={s.row} key={row.id} disabled={busy} data-testid="team-member"
+                aria-haspopup="dialog" onClick={() => inspect(row.id)}>
+                <strong><b style={teamAvatar(row.id)}>{teamInitials(row.name)}</b>{row.name}</strong>
+                <span className={s.roles}>{row.assignments.map(item => {
+                  const Icon = item.role === "desk" ? Shirt : ScanLine;
+                  return <span key={item.role}><Icon size={14} />{item.supervisor ? t("deskLead") :
+                    item.role === "desk" ? t("wardrobe") : ui.scanAccess}</span>;
+                })}</span>
+                <span>{event.title}</span>
+                <span className={s.status} data-state={presence.state} title={t(presence.label)}>
+                  {presence.state === "unknown" ? "—" : t(presence.label)}
                 </span>
-              </button>
-            ))}
-            {!people.length && !failed.entry && !failed.desk && <p>{ui.noResults}</p>}
-          </section>
-        </>
-      )}
+                <ChevronRight size={16} />
+              </button>;
+            }
+            const state = gateState(row, now);
+            return <div key={row.id} className={s.row + " " + s.gate}>
+              <strong><Link2 size={16}/>{row.label}</strong>
+              <span className={s.roles}><span><ScanLine size={14}/>{ui.scanAccess}</span></span>
+              <span>{gateTime(i18n.language, row.startsAt, row.endsAt)}</span>
+              <span className={s.status} data-state={state}>{t(state)}</span>
+              {(state === "gateActive" || state === "gateScheduled") &&
+                <button type="button" data-testid="studio-access" disabled={busy} aria-label={t("memberRevoke") + " · " + row.label}
+                  onClick={() => onRevoke(row)}>{t("memberRevoke")}</button>}
+            </div>;
+          })}
+          {!page.total && (showLinks || (!failed.entry && !failed.desk)) && <p>{ui.noResults}</p>}
+        </div>
+        {page.total > 0 && <div className={s.footer}>
+          <Pager id={showLinks ? "team-links" : "team-members"} name={name} page={page} onChange={setIndex}
+            summary={`${page.start + 1}–${page.end} ${ui.of} ${page.total}`} />
+        </div>}
+      </section>}
       {children}
     </main>
   );

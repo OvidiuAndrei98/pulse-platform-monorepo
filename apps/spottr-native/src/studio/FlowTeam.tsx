@@ -1,8 +1,12 @@
+import { PagedRows } from "./StudioPager";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Keyboard, Platform, Pressable, StyleSheet, View, type ViewInstance } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { usePreventRemove } from "@react-navigation/native";
 import {
+  Check,
+  ScanLine,
+  Shirt,
   ChevronRight,
   House,
   Settings2,
@@ -28,10 +32,12 @@ import { FormInput } from "../ui/FormInput";
 import { FormScrollView } from "../ui/KeyboardForms";
 import { Feedback, Loading } from "../ui/common";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
+import { MobileEventNav } from "./MobileEventNav";
 import { DesktopTeam } from "./DesktopTeam";
-import { StudioPicker } from "./StudioPicker";
+
+import { EventSearchHeader } from "./EventSearchHeader";
 import { TeamMemberAccess } from "./TeamMemberAccess";
-import { desktopCopy, teamInitials, type Assignment } from "@packages/app-core/studio/desktopEvent";
+import { desktopCopy, teamInitials, teamPeople, teamPresence, toggleTeamRole, type Assignment } from "@packages/app-core/studio/desktopEvent";
 import { Text } from "../ui/Text";
 import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, useFlowText } from "./FlowControls";
@@ -41,8 +47,7 @@ import { StationCover } from "./StationCover";
 
 type Props = {
   initialSection?: string;
-  events?: readonly DashboardEvent[];
-  selectEvent?(id:string):void;
+  list?: () => void;
   event: DashboardEvent;
   active: boolean;
   exit: () => void;
@@ -53,19 +58,23 @@ type Member = Assignment & { subtitle: string };
 type GateLink = { role: "link"; id: string; name: string };
 type Removal = Assignment | GateLink;
 
-export function FlowTeam({ event, active, exit, dock, open, events, selectEvent, initialSection }: Props) {
+export function FlowTeam({ event, active, exit, dock, open, list, initialSection }: Props) {
   const { t, language } = useFlowText();
   const ui=desktopCopy(language==="ro");
-  const [both,combine]=useState(false);
+
   const [partial,partialGrant]=useState(false);
   const { wide, top, pad, inset, bottom } = useFlowLayout();
   const { user, controller } = useAuth("account"),
     token = controller.getToken();
   const owner =
     user?.id === event.organizerId && !!token && (user.role === "organizer" || user.role === "admin");
-  const directLink = initialSection === "temporary" && !event.externalTicketUrl && !events;
+  const directLink = initialSection === "temporary" && !event.externalTicketUrl && !list;
   const [page, show] = useState<"team" | "link" | "member">(directLink ? "link" : "team");
-  const [role, assign] = useState<"entry" | "desk">("entry"),
+  const [history, showHistory] = useState(false);
+  const [query, search] = useState("");
+  const [searching, expand] = useState(false);
+  function closeSearch() { Keyboard.dismiss(); search(""); expand(false); }
+  const [grant, assign] = useState<Assignment["role"][]>([]),
     [lead, supervise] = useState(false);
   const [email, setEmail] = useState(""),
     [label, setLabel] = useState("");
@@ -109,12 +118,12 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
   });
   const links = useQuery({
     queryKey: ["scanner-accesses", id, user?.id],
-    enabled: read && page === "link",
+    enabled: read && !event.externalTicketUrl && (page === "link" || !!list),
     retry: false,
     queryFn: () => scannerApi.accesses(id, token!),
   });
   const external = !!event.externalTicketUrl;
-  const watchTeam = read && !events && page === "team" && Date.parse(event.endTime) > Date.now();
+  const watchTeam = read && !list && page === "team" && Date.parse(event.endTime) > Date.now();
   useDashboardPolling(entry.refetch, watchTeam && !external, 30_000);
   useDashboardPolling(desk.refetch, watchTeam, 30_000);
   const canEntry = !external && entry.isSuccess,
@@ -143,13 +152,14 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
         }))
       : []),
   ];
+  const both = grant.length === 2;
+  const grantReady = editable && grant.length > 0 && grant.every(key => key === "entry" ? canEntry : canDesk);
   const choices = [
     ...(!external ? [{ value: "entry" as const, label: t("entryRole") }] : []),
     { value: "desk" as const, label: t("wardrobe") },
   ];
   const groups = teamFilterGroups(external, !!filters.availability || rows.some(m => typeof m.online === "boolean"), t);
   const go = (next: typeof page) => {
-    combine(false);
     partialGrant(false);
     setPanel(false);
     show(next);
@@ -160,7 +170,7 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     until(formatToDatetimeLocal(event.endTime));
     setLabel("");
     setEmail("");
-    assign(canEntry ? "entry" : "desk");
+    assign([]);
     supervise(false);
   };
   const inspect = (id: string) => { fail(false); setDialog({ role: "member", id }); };
@@ -173,9 +183,10 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     if (pending.current) return;
     if (panel) return setPanel(false);
     if (dialog) return dismissDialog();
+    if (page === "team" && searching) return closeSearch();
     if (page !== "team" && !directLink) return go("team");
     exit();
-  }, !!panel || !!dialog || page !== "team");
+  }, !!panel || !!dialog || page !== "team" || searching);
   usePreventRemove(busy, () => {});
   const act = async (operation: () => Promise<unknown>, done?: () => void) => {
     if (pending.current || !owner || !active || controller.getToken() !== token) return;
@@ -218,18 +229,20 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
   const add = () =>
     act(
       async () => {
-        if (role === "entry" || both) await scannerApi.addStaff(id, email.trim(), token!);
+        if (!grantReady) throw new Error("INVALID_TEAM_SELECTION");
+        if (grant.includes("entry")) await scannerApi.addStaff(id, email.trim(), token!);
         if (both && mounted.current && controller.getToken() === token) {
-          combine(false);assign("desk");partialGrant(true);
+          assign(["desk"]); partialGrant(true);
           await refresh("entry");
         }
-        if (role==="desk" && mounted.current && controller.getToken()===token) {
+        if (grant.includes("desk") && mounted.current && controller.getToken()===token) {
           await wardrobe({ action: "staff", email: email.trim(), role: lead ? "supervisor" : "operator" });
         }
-        await refresh(role);
+        await refresh(grant.includes("desk") ? "desk" : "entry");
       },
       () => {
         filter({});
+        closeSearch();
         go("team");
       },
     );
@@ -268,12 +281,13 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     });
   const button = (key: string, run: () => void, disabled = false, secondary = false) => (
     <Pressable
-      testID={"flow-team-" + key}
+      testID={page === "member" ? "team-grant" : "flow-team-" + key}
       accessibilityRole="button"
       disabled={busy || disabled}
       onPress={run}
       style={({ pressed }) => [
         s.button,
+        page === "member" && { width: "100%" },
         {
           opacity: busy || disabled ? 0.44 : pressed ? 0.83 : 1,
           backgroundColor: secondary ? "#29292F" : c.pink,
@@ -296,88 +310,49 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
       }}
     />
   );
+  const people = teamPeople(rows, "all", query).filter(person =>
+    person.assignments.some(item => matchesTeamMember(item, filters)));
   const team = (
     <>
       <StudioFilterChips values={filters} groups={groups} onApply={filter} wrap />
-      {choices
-        .filter((x) => !filters.role || filters.role === x.value)
-        .map((choice) => {
-          const gate = choice.value === "entry",
-            query = gate ? entry : desk;
-          const people = rows.filter((m) => m.role === choice.value && matchesTeamMember(m, filters));
-          return (
-            <View key={choice.value}>
-              <View style={[s.row, { minHeight: 50 }]}>
-                <Text style={[s.sub, { flex: 1 }]}>{choice.label}</Text>
-                {gate && canEntry && (
-                  <Pressable
-                    accessibilityRole="button"
-                    testID="flow-gate-link"
-                    style={s.tap}
-                    onPress={() => go("link")}
-                  >
-                    <Text style={[s.text, { color: c.pink }]}>{t("gateLink")}</Text>
-                  </Pressable>
-                )}
-              </View>
-              {query.isPending ? (
-                <Loading />
-              ) : query.isError ? (
-                retry
-              ) : !people.length ? (
-                <Text style={s.note}>{t(filters.availability ? "filter.noResults" : "unassigned")}</Text>
-              ) : (
-                people.map((m) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={[m.name, m.subtitle, t(teamStatus(m.online)), ui.eventAccess].join(" · ")}
-                    key={m.id}
-                    testID={"flow-person-" + m.role}
-                    disabled={busy}
-                    onPress={() => inspect(m.id)}
-                    style={[s.row, s.line]}
-                  >
-                    <View style={[s.avatar, m.online === false && { opacity: 0.58 }]}>
-                      <Text style={s.text}>{teamInitials(m.name)}</Text>
-                    </View>
-                    <View style={{ flex: 1, gap: 5 }}>
-                      <Text style={s.text}>{m.name}</Text>
-                      <Text style={s.note}>{m.subtitle}</Text>
-                    </View>
-                    <View style={[s.row, { gap: 6 }]}>
-                      {m.online === true && <View style={s.online} />}
-                      <Text style={[s.note, { fontSize: 13, fontWeight: "600" }, m.online === true && { color: c.green }]}>
-                        {typeof m.online === "boolean" ? t(teamStatus(m.online)) : "—"}
-                      </Text>
-                      <ChevronRight size={14} color={c.muted} />
-                    </View>
-                  </Pressable>
-                ))
-              )}
+      <View>
+        {editable && (canDesk || canEntry) && <EventSearchHeader
+          heading={t("membersTab") + " · " + people.length} placeholder={ui.teamSearch}
+          open={searching} query={query} onOpen={() => expand(true)} onClose={closeSearch} onChange={search}
+          createId="flow-team-addTeammate" createLabel={t("addTeammate")} onCreate={() => { Keyboard.dismiss(); go("member"); }} />}
+        <View style={[s.row, { minHeight: canEntry ? 50 : 8 }]}>
+          {canEntry && <Pressable accessibilityRole="button" testID="flow-gate-link" style={s.tap} onPress={() => go("link")}>
+            <Text style={[s.text, {color: c.pink}]}>{t("linksTab")}</Text>
+          </Pressable>}
+        </View>
+        {((!external && entry.isPending) || desk.isPending) ? <Loading /> :
+          ((!external && entry.isError) || desk.isError) ? retry :
+          !people.length && <Text style={s.note}>{t(query || Object.keys(filters).length ? "filter.noResults" : "unassigned")}</Text>}
+        <PagedRows key={JSON.stringify([query, filters])} rows={people} id="team-members" name={t("membersTab")}>{person => {
+          const online = teamPresence(person.assignments);
+          return <Pressable key={person.id} accessibilityRole="button" testID={"flow-person-" + person.assignments[0]?.role}
+            disabled={busy} onPress={() => inspect(person.id)} style={[s.row, s.line]}>
+            <View style={s.avatar}><Text style={s.text}>{teamInitials(person.name)}</Text></View>
+            <View style={{flex: 1, gap: 5}}>
+              <Text style={s.text}>{person.name}</Text>
+              <Text style={s.note}>{person.assignments.map(item => t(item.role === "entry" ? "scans" : "wardrobe")).join(" · ")}</Text>
             </View>
-          );
-        })}
+            <Text style={[s.note, online && {color: c.green}]}>{typeof online === "boolean" ? t(teamStatus(online)) : "—"}</Text>
+            <ChevronRight size={14} color={c.muted} />
+          </Pressable>;
+        }}</PagedRows>
+      </View>
     </>
   );
   const member = (
     <>
-      {events ? <StudioPicker label={ui.eventAccess} placeholder={ui.eventAccess} disabled={busy || partial}
-        testID="team-role-picker" value={both?"both":role}
-        options={[...choices.filter(v=>v.value==="entry"?canEntry:canDesk).map(v=>v.value==="entry"?{...v,label:t("scans")}:v),
-          ...(canEntry&&canDesk?[{value:"both",label:ui.both}]:[])]}
-        onChange={value=>{combine(value==="both");assign(value==="entry"?"entry":"desk");}}/> :
-      <StudioFilterTabs<"entry" | "desk">
-        value={role}
-        options={choices.filter((v) => (v.value === "entry" ? canEntry : canDesk))}
-        onChange={assign}
-      />}
       <FormInput
         testID="flow-member-email"
         accessibilityLabel={t("memberEmail")}
         placeholder={t("memberEmail")}
         value={email}
         onChangeText={setEmail}
-        editable={!partial}
+        editable={!partial && !busy}
         autoCorrect={false}
         autoCapitalize="none"
         maxLength={254}
@@ -385,7 +360,28 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
         returnKeyType="done"
         onSubmitEditing={Keyboard.dismiss}
       />
-      {role === "desk" && (
+      <View style={{ gap: 10 }}>
+        <Text style={s.sub}>{ui.eventAccess}</Text>
+        <Text style={s.note}>{t("chooseRoles")}</Text>
+        {choices.map(({value}) => {
+          const Icon = value === "entry" ? ScanLine : Shirt;
+          const checked = grant.includes(value);
+          const disabled = busy || partial || !(value === "entry" ? canEntry : canDesk);
+          return <Pressable key={value} testID={"flow-role-" + value} accessibilityRole="checkbox"
+            accessibilityState={{checked,disabled}} disabled={disabled}
+            onPress={() => { assign(current => toggleTeamRole(current, value)); if (value === "desk") supervise(false); }}
+            style={({pressed}) => [s.row, {padding: 14, gap: 14, borderRadius: 15, minHeight: 66,
+              backgroundColor: checked ? "#ff004618" : "#131317", borderWidth: 1,
+              borderColor: checked ? c.pink : "#39393f", opacity: disabled ? .5 : pressed ? .8 : 1}]}>
+            <Icon size={21} color="#ff4777" />
+            <Text style={[s.text, {flex: 1}]}>{t(value === "entry" ? "scans" : "wardrobe")}</Text>
+            <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: checked ? c.pink : c.muted, backgroundColor: checked ? c.pink : undefined }}>
+              {checked && <Check size={20} color="white" />}
+            </View>
+          </Pressable>;
+        })}
+      </View>
+      {grant.includes("desk") && (
         <>
           <StudioFilterTabs
             value={lead ? "lead" : "operator"}
@@ -401,6 +397,10 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
       <Text style={s.note}>{t("teamRoleOnly")}</Text>
     </>
   );
+  const confirmLink = (item: { id: string; label: string }) => {
+    fail(false);
+    setDialog({ role: "link", name: item.label, id: item.id });
+  };
   const temporary = <>
     {links.isError && !link && retry}
     <GateAccess editable={editable} busy={busy} valid={validTime} disabled={!canEntry || !links.isSuccess}
@@ -412,16 +412,16 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
         if (Platform.OS === "web") await navigator.clipboard.writeText(link);
         else if (!(await Clipboard.setStringAsync(link))) throw new Error("COPY_FAILED");
       }, () => mark(true))}
-      onRevoke={item => { fail(false); setDialog({ role: "link", name: item.label, id: item.id }); }} />
+      onRevoke={confirmLink} />
   </>;
   const footer =
     page === "team"
-      ? editable && (canDesk || canEntry) && button("addTeammate", () => go("member"))
+      ? null
       : page === "member"
         ? button(
             "addTeammate",
             () => void add(),
-            !editable || !(role === "entry" ? canEntry : canDesk) || !/^\S+@\S+\.\S+$/.test(email.trim()),
+            !grantReady || !/^\S+@\S+\.\S+$/.test(email.trim()),
           )
         : null;
   const title = t(page === "team" ? "edition.team" : page === "link" ? "gateTemporary" : "addTeammate");
@@ -436,18 +436,18 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
       partial={(!external && !canEntry) || !canDesk} busy={busy} error={error}
       onClose={dismissDialog} onRevoke={erase} />
   ) : dialog && (
-    <AppModal title={t("memberRemove")} presentation={events ? "dialog" : "sheet"}
+    <AppModal title={t("memberRemove")} presentation={list ? "dialog" : "sheet"}
       dismissible={!busy} open onClose={dismissDialog}>
       <View style={{ gap: 14 }}>
         <Text style={s.text}>{t("gateRevoke", { name: dialog.name })}</Text>
         {problem}
         <ActionButton tone="danger" title={t("memberRemove")} testID="flow-team-memberRemove" busy={busy}
           onPress={() => void erase(dialog)} />
-        {!events && button("teamCancel", dismissDialog, false, true)}
+        {!list && button("teamCancel", dismissDialog, false, true)}
       </View>
     </AppModal>
   );
-  if(events && selectEvent && owner){
+  if(list && owner){
     const dismiss=()=>{
       if(busy)return;
       if(email || (!!label&&!link)){
@@ -460,8 +460,10 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
     const feedback=failed?<Feedback title={t("loadError")} retry={()=>{if(!external)void entry.refetch();void desk.refetch();}}/>:
       (!external&&entry.isPending)||desk.isPending?<Loading/>:null;
     return <StudioBackBoundary enabled {...back}>
-      <DesktopTeam event={event} events={events} selectEvent={selectEvent} busy={busy} feedback={feedback}
-        unavailable={{entry:!canEntry,desk:!canDesk}}
+      <DesktopTeam event={event} list={list} overview={() => open("event")} busy={busy} feedback={feedback}
+        history={history} showHistory={showHistory}
+        links={links.isSuccess ? links.data : undefined} onRevoke={confirmLink} editable={editable}
+        linkFeedback={links.isError ? <Feedback title={t("loadError")} retry={() => void links.refetch()} /> : <Loading />}
         rows={rows}
         add={editable&&(canDesk||canEntry)?()=>go("member"):undefined} gate={canEntry?()=>go("link"):undefined}
         inspect={inspect}>
@@ -472,6 +474,8 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
       </DesktopTeam>
     </StudioBackBoundary>;
   }
+  const adding = owner && page === "member" && !wide;
+  const background = adding ? "team" : page;
   return (
     <StudioBackBoundary enabled {...back}>
       <View
@@ -519,17 +523,18 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
             <View
               style={[{ flex: 1 }, wide && { padding: 24, borderRadius: 25, backgroundColor: "#101014" }]}
             >
+              {background === "team" && <MobileEventNav page="team" disabled={busy} />}
               <View style={studioPageHeading}>
                 <FlowBack onPress={back.back} />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text accessibilityRole="header" style={s.title}>
-                    {title}
+                    {adding ? t("edition.team") : title}
                   </Text>
                   <Text style={s.note} numberOfLines={1}>
                     {event.title}
                   </Text>
                 </View>
-                {page === "team" && groups.length > 0 && (
+                {background === "team" && groups.length > 0 && (
                   <StudioFilterButton
                     id="flow-team-filter"
                     ref={anchor}
@@ -541,16 +546,16 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
                 )}
               </View>
               <FormScrollView
-                key={page}
+                key={background}
                 contentContainerStyle={{ gap: 26, paddingBottom: 20 }}
                 style={{ flex: 1 }}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
               >
-                {page === "team" ? team : page === "link" ? temporary : member}
-                {!dialog && problem}
+                {background === "team" ? team : page === "link" ? temporary : member}
+                {!adding && !dialog && problem}
               </FormScrollView>
-              {!!footer && <View style={{ paddingTop: 14 }}>{footer}</View>}
+              {!adding && !!footer && <View style={{ paddingTop: 14 }}>{footer}</View>}
             </View>
             {panel && (
               <StudioFilterPanel
@@ -563,6 +568,9 @@ export function FlowTeam({ event, active, exit, dock, open, events, selectEvent,
                 count={() => null}
               />
             )}
+            {adding && <AppModal presentation="sheet" open title={title} onClose={back.back} dismissible={!busy} footer={footer}>
+              <View style={{ gap: 20 }}>{member}{problem}</View>
+            </AppModal>}
             {accessDialog}
           </View>
         ) : (

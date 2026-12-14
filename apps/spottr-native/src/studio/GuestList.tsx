@@ -21,6 +21,7 @@ import { EventImage, Feedback, Loading } from "../ui/common";
 import { FormInput } from "../ui/FormInput";
 import { AppModal } from "../ui/AppModal";
 import { DesktopForm } from "./DesktopForm";
+import { MobileEventNav } from "./MobileEventNav";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { studioPageHeading, flowColors as c } from "./flowTheme";
 import { StudioFilterButton, StudioFilterChips, StudioSearch } from "./StudioFilters";
@@ -385,6 +386,7 @@ export function GuestList({
   </DesktopForm>;
   return (
     <>
+      {!embedded && !creating && <MobileEventNav page="guests" disabled={action.busy} />}
       <View style={embedded ? [s.row, { marginBottom: 12 }] : studioPageHeading}>
         {!embedded && <FlowBack onPress={back} />}
         <View style={{ flex: 1, gap: 4 }}>

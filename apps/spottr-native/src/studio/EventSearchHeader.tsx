@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, TextInput, type TextInputInstance, View } from "react-native";
+import { Platform, Pressable, StyleSheet, TextInput, type TextInputInstance, type ViewStyle, View } from "react-native";
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring } from "react-native-reanimated";
 import { CircleX, Plus, Search } from "lucide-react-native";
 import {
@@ -18,6 +18,10 @@ const enter = ios ? iosSearchOpenSpring : searchMorphSpring;
 const exit = ios ? iosSearchCloseSpring : searchDismissSpring;
 
 type Props = {
+  heading?: string;
+  placeholder?: string;
+  createLabel?: string;
+  createId?: string;
   open: boolean;
   query: string;
   onOpen(): void;
@@ -26,7 +30,7 @@ type Props = {
   onCreate(): void;
 };
 
-export function EventSearchHeader({ open, query, onOpen, onClose, onChange, onCreate }: Props) {
+export function EventSearchHeader({ heading, placeholder, createLabel, createId, open, query, onOpen, onClose, onChange, onCreate }: Props) {
   const { t } = useFlowText();
   const { copy } = usePreferences("copy");
   const field = useRef<TextInputInstance>(null);
@@ -53,7 +57,7 @@ export function EventSearchHeader({ open, query, onOpen, onClose, onChange, onCr
   return <View style={s.row}>
     <View style={s.slot} onLayout={e => setWidth(Math.max(44, e.nativeEvent.layout.width))}>
       <Animated.View style={title} aria-hidden={open}>
-        <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={s.title}>{t("events")}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[s.title, !!heading && s.sectionTitle]}>{heading ?? t("events")}</Text>
       </Animated.View>
       <Animated.View style={[s.surface, capsule]} testID="studio-search-bubble">
         <GlassInputSurface style={s.glass}>
@@ -63,7 +67,7 @@ export function EventSearchHeader({ open, query, onOpen, onClose, onChange, onCr
           <Animated.View style={[s.field, { width }, text]} aria-hidden={!open} pointerEvents={open ? "auto" : "none"}>
             <TextInput testID="studio-search" ref={field} value={query} onChangeText={onChange}
               style={[s.input, !!query && { paddingRight: 45 }]} tabIndex={open ? 0 : -1}
-              accessibilityLabel={t("filter.search")} placeholder={t("filter.search")} placeholderTextColor={c.muted}
+              accessibilityLabel={placeholder ?? t("filter.search")} placeholder={placeholder ?? t("filter.search")} placeholderTextColor={c.muted}
               autoCorrect={false} autoCapitalize="none" returnKeyType="search" selectionColor={c.pink}
               onSubmitEditing={() => field.current?.blur()} />
             {!!query && <Pressable testID="studio-clear-search" style={s.clear} accessibilityLabel={copy("search.clearInput")}
@@ -72,12 +76,12 @@ export function EventSearchHeader({ open, query, onOpen, onClose, onChange, onCr
             </Pressable>}
           </Animated.View>
           {!open && <Pressable testID="studio-open-search" style={StyleSheet.absoluteFill}
-            accessibilityRole="button" accessibilityLabel={t("filter.search")} onPress={() => { onOpen(); focus(); }} />}
+            accessibilityRole="button" accessibilityLabel={placeholder ?? t("filter.search")} onPress={() => { onOpen(); focus(); }} />}
         </GlassInputSurface>
       </Animated.View>
     </View>
-    <GlassPressable testID={open ? "studio-close-search" : "flow-create"} style={s.plus}
-      accessibilityLabel={open ? copy("common.close") : t("newEvent")} accessibilityRole="button"
+    <GlassPressable testID={open ? "studio-close-search" : createId ?? "flow-create"} style={s.plus}
+      accessibilityLabel={open ? copy("common.close") : createLabel ?? t("newEvent")} accessibilityRole="button"
       onPress={open ? onClose : onCreate}>
       <Animated.View style={rotation}><Plus size={21} color={c.ink} /></Animated.View>
     </GlassPressable>
@@ -88,7 +92,9 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   slot: { flex: 1, height: 44, justifyContent: "center" },
   title: { color: c.ink, fontSize: 32, fontWeight: "700", letterSpacing: -1.3, paddingRight: 54 },
-  surface: { position: "absolute", right: 0, height: 44, ...(Platform.OS === "web" && { overflow: "hidden" }) },
+  sectionTitle: {fontSize: 19, letterSpacing: -.55},
+  // Web focus can scroll a hidden-overflow wrapper and clip the returning icon.
+  surface: { position: "absolute", right: 0, height: 44, ...(Platform.OS === "web" && { overflow: "clip" as ViewStyle["overflow"] }) },
   glass: { flex: 1, borderRadius: 22, backgroundColor: "#24242B", boxShadow: "inset 0 0 0 1px #ffffff2b" },
   field: { position: "absolute", height: 44, left: 0, top: 0 },
   input: { height: 44, borderRadius: 22, color: c.ink, fontSize: 17, paddingLeft: 45, paddingRight: 14, paddingVertical: 0, ...(Platform.OS === "web" && { outlineColor: "transparent", outlineWidth: 0 }) },

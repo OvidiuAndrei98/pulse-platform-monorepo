@@ -2,13 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronRight, ScanFace, Search, Settings2, Tag } from "lucide-react";
+import { ArrowUpRight, ChevronRight, ScanFace, Search, Settings2, Tag } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app-core/wardrobe/model";
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
 import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { RequestError } from "@/components/ui/RequestFeedback";
-import { StudioEventPicker } from "./StudioEventPicker";
 import { StudioChoice } from "./StudioChoice";
 import type { DeskProps } from "./StudioDesk";
 import base from "./admissions.module.css";
@@ -45,8 +44,9 @@ export function DesktopRack({overview, zone, choose, open, current}:{
   </section>;
 }
 
-export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zoneId,chooseZone,events,switchLocked}:DeskProps & {back:string}) {
+export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zoneId,chooseZone,switchLocked}:DeskProps & {back:string}) {
   const { t,i18n }=useTranslation("studio");
+  const { t: copy } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const ro=i18n.language.startsWith("ro");
   const [query,search]=useState("");
   const zone=overview.zones.find(row=>row.id===zoneId)??overview.zones[0];
@@ -55,22 +55,27 @@ export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zone
   const drop=overview.accepting && overview.zones.some(row=>row.enabled && row.capacity>row.occupied);
   const settings=ro?"Setări zone":"Zone settings";
   const openItem=(item:Deposit)=>open("stored",item);
-  return <main className={base.page+" "+s.page} data-testid="studio-desk">
+  return <main className={base.page+" "+s.page} data-testid="studio-desk" data-studio-busy={switchLocked}>
     <header className={base.head}>
-      <h1>{t("cloakroom")}</h1>{overview.canManage ?
-        <StudioEventPicker event={edition} catalog={{ area: "wardrobe", events }} disabled={switchLocked} /> :
-        <span>{edition.title}</span>}
+      <div className={s.heading}>
+        <h1>{t("cloakroom")}</h1>
+        <p title={edition.title}>{edition.title}</p>
+      </div>
       {overview.canManage ? <button className={base.pill} type="button" onClick={()=>open("setup")}><Settings2 size={17}/>{settings}</button> :
         <Link className={base.pill} href={back}>{t("myEvents")}</Link>}
     </header>
     {failed && <RequestError onRetry={refresh}/>}
+    <div className={s.actions}>
+      <button type="button" disabled={failed || !drop} data-testid="studio-drop" onClick={() => open("receive")}>
+        <ScanFace /><span>{t("drop")}<small>{copy("dropHint")}</small></span><ArrowUpRight />
+      </button>
+      <button type="button" disabled={failed} data-testid="studio-pickup" onClick={() => open("pickup")}>
+        <Tag /><span>{t("pickup")}<small>{copy("pickupHint")}</small></span><ArrowUpRight />
+      </button>
+    </div>
     <div className={s.grid}>
       {zone && <DesktopRack overview={overview} zone={zone} open={failed?undefined:openItem} choose={id=>{chooseZone?.(id);search("");}}/>}
       <section className={s.stock}>
-        <div className={s.actions}>
-          <button type="button" disabled={failed||!drop} data-testid="studio-drop" onClick={()=>open("receive")}><ScanFace size={18}/>{t("drop")}</button>
-          <button type="button" disabled={failed} data-testid="studio-pickup" onClick={()=>open("pickup")}><Tag size={18}/>{t("pickup")}</button>
-        </div>
         <div className={s.row}><h2>{t("stored")}</h2>
           <button type="button" className={s.more} data-testid="studio-stock" onClick={()=>open("stored")}>{t("viewAll")}</button>
         </div>

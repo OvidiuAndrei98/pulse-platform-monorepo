@@ -164,17 +164,16 @@
 }
 .guestLists {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 28px;
 }
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 20px;
 }
-.panel,
-.poster {
+.panel {
   border-radius: 17px;
   background: var(--panel, #17171c);
   padding: 20px 22px;
@@ -184,30 +183,21 @@
   --gutter: 22px;
   color: var(--muted, #a9a9b5);
 }
-.grid > .panel {
-  min-height: 268px;
-  display: flex;
-  flex-direction: column;
+.grid > .panel { display: flex; flex-direction: column; }
+.trend, .metrics { grid-column: 1 / -1; }
+.hero {
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 20px;
+  min-height: 184px; flex-basis: 100%; padding: 24px; background: var(--panel);
+  display: flex; flex-direction: column; justify-content: flex-end;
 }
-.poster {
-  position: relative;
-  min-height: 280px;
-  overflow: hidden;
-}
-.poster img {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  width: 100%;
-  object-fit: cover;
-}
-.stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.stats strong,
+.hero img, .hero::after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+.hero::after { content: ""; background: linear-gradient(90deg, #09090bd4, #09090b22), linear-gradient(0deg,#09090ba8, transparent); z-index: -1; }
+.head .hero h1 a, .head .hero p, .head .hero h1 small { color: #eeeef2; }
+.head .hero h1 small { background: #101015cc; padding-inline: 12px; border-radius: 22px; line-height: 30px; }
+.head .hero h1 small.pink::before { background: var(--accent); }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 188px), 1fr)); gap: 14px; }
+.metrics > div { background: var(--panel); padding: 16px 20px; border-radius: 17px; color: var(--muted); }
+.metrics strong,
 .amount {
   color: #fafafd;
   display: block;
@@ -218,7 +208,7 @@
   margin-top: 6px;
 }
 .amount small,
-.stats small,
+.metrics small,
 .panel p {
   color: var(--muted);
   font-size: 14px;
@@ -398,8 +388,7 @@
 .filters .inline {
   margin-left: auto;
 }
-.ticketRow,
-.person {
+.ticketRow {
   display: grid;
   width: 100%;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) max(90px, 13%);
@@ -408,18 +397,15 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.ticketRow > :last-child,
-.person > :last-child {
+.ticketRow > :last-child {
   text-align: right;
 }
-div.ticketRow,
-div.person {
+div.ticketRow {
   font-size: 13px;
   min-height: 29px;
   padding-bottom: 11px;
 }
-button.ticketRow,
-button.person {
+button.ticketRow {
   position: relative;
   margin-inline: calc(-1 * var(--gutter));
   width: calc(100% + 2 * var(--gutter));
@@ -427,22 +413,17 @@ button.person {
   min-height: 47px;
   padding-block: 7px;
 }
-button.ticketRow::before, button.person::before {
+button.ticketRow::before {
   content: "";
   position:absolute;
   inset:0 var(--gutter) auto;
   height:1px;
   background:#ffffff1a;
 }
-button.person {
-  min-height: 63px;
-}
-button.ticketRow:hover,
-button.person:hover {
+button.ticketRow:hover {
   background: #ffffff06;
 }
-.ticketRow strong,
-.person strong {
+.ticketRow strong {
   color: white;
   display: flex;
   align-items: center;
@@ -453,8 +434,7 @@ button.person:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ticketRow b,
-.avatar {
+.ticketRow b {
   display: grid;
   place-items: center;
   width: 30px;
@@ -482,30 +462,6 @@ button.person:hover {
 .detail legend {
   color: #a9a9b5;
   font-size: 14px;
-}
-.roles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
-  gap: 20px;
-  margin-bottom: 20px;
-}
-.roles h2 {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.roles h2 svg {
-  color: #ff3469;
-  width: 19px;
-}
-.roles h2 span:nth-of-type(1) {
-  margin-left: auto;
-}
-.roles h2 span + span {
-  margin-left: -18px;
-}
-.roles .head {
-  margin-top: 16px;
 }
 .menu {
   position: relative;
@@ -553,9 +509,7 @@ button.person:hover {
   .salesGrid {
     grid-template-columns: 1fr;
   }
-  .poster {
-    min-height: 210px;
-  }
+
   .tabs {
     gap: 0 18px;
   }
@@ -602,3 +556,6 @@ dialog.ticketFilters[open] {
 dialog.ticketFilters::backdrop { background: transparent; backdrop-filter: none; }
 .ticketFilters .detail { padding: 14px 18px 18px; gap: 16px; }
 .ticketFilters .head { margin: 0; min-height: 40px; }
+.switcher { display: flex; width: fit-content; max-width: 100%; padding: 4px; background: #1c1c21; border-radius: 28px; }
+.switcher button { font-size: 14px; font-weight: 600; min-height: 40px; padding: 6px 18px; color: var(--muted); border-radius: 24px; }
+.switcher button[aria-pressed=true] { background: #38383e; color: white; }

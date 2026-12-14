@@ -6,13 +6,13 @@ import { Text } from "../ui/Text";
 import { useFlowText } from "./FlowControls";
 import { flowColors as c } from "./flowTheme";
 
-export function GuestPager({ page, onChange, name, id }: {
-  page: GuestPage; onChange(index: number): void; name: string; id: string;
+export function GuestPager({ page, onChange, name, id, summary }: {
+  page: GuestPage; onChange(index: number): void; name: string; id: string; summary?: string;
 }) {
   const { t } = useFlowText();
-  if (page.pages < 2) return null;
-  return <View style={s.pager}>
-    <Text style={s.note} accessibilityLiveRegion="polite">{page.start + 1}–{page.end} / {page.total}</Text>
+  if (page.pages < 2) return summary ? <Text style={s.note} accessibilityLiveRegion="polite">{summary}</Text> : null;
+  return <View style={[s.pager, !!summary && { marginLeft: 0 }]}>
+    <Text style={[s.note, !!summary && { marginRight: "auto" }]} accessibilityLiveRegion="polite">{summary ?? `${page.start + 1}–${page.end} / ${page.total}`}</Text>
     {([-1, 1] as const).map(step => {
       const next = page.index + step;
       const disabled = next < 0 || next >= page.pages;

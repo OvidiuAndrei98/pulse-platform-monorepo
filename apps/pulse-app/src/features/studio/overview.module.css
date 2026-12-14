@@ -275,3 +275,7 @@
 @media(max-width:940px) { .overview[data-desk] .hero { row-gap:15px; } }
 .liveLabel { display:inline-flex; align-items:center; gap:7px; color:#ff4170; font-size:13px; font-weight:550; letter-spacing:-.02em; margin-left:16px; vertical-align:middle; white-space:nowrap; }
 .liveLabel::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+@media (max-width:759px) {
+  .overview[data-report="edition"] { padding-top:var(--page-top); }
+  .overview[data-report="edition"] .summary > .header { padding-top:0; }
+}

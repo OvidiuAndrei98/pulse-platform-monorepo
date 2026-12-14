@@ -70,8 +70,7 @@ export function promoResults(items: readonly Promo[], filters: StudioFilterValue
 
 // Paginate batches as units. Inside a batch only the individual ticket rows
 // are paged, so exports and bulk actions still use the full filtered batch.
-export function guestPage<T>(items: readonly T[], requested: number) {
-  const size = 8;
+export function guestPage<T>(items: readonly T[], requested: number, size: 5 | 8 = 8) {
   const total = items.length;
   const pages = Math.ceil(total / size);
   const index = Math.max(0, Math.min(requested, pages - 1));
