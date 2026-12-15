@@ -32,6 +32,12 @@ WITH edition AS MATERIALIZED (
     FROM edition e CROSS JOIN admissions a
     WHERE a.admitted >= e.as_of - interval '15 minutes' AND a.admitted < e.as_of
     GROUP BY 1
+), hour_counts AS (
+    SELECT floor(extract(epoch FROM (a.admitted - (e.as_of - interval '1 hour'))) / 150)::int AS bucket,
+           count(*) AS entries
+    FROM edition e CROSS JOIN admissions a
+    WHERE a.admitted >= e.as_of - interval '1 hour' AND a.admitted < e.as_of
+    GROUP BY 1
 ), report_window AS MATERIALIZED (
     SELECT e.*, e.as_of - e.span_minutes * interval '1 minute' AS window_start,
            e.span_minutes * 4 AS bucket_seconds, r.breakdown_since AS coverage
@@ -135,9 +141,23 @@ WITH edition AS MATERIALIZED (
 )
 SELECT jsonb_build_object(
     'eventId', e.id, 'asOf', e.as_of,
+    'members', (SELECT count(*) FROM (
+        SELECT v.user_id FROM event_validation_staff v WHERE v.event_id=e.id
+        UNION SELECT w.user_id FROM wardrobe_staff w WHERE w.event_id=e.id
+    ) assigned JOIN users u ON u.id=assigned.user_id AND u.is_active AND u.id<>e.organizer_id),
     'totalTicketsSold', (SELECT count(*) FROM issued),
     'totalRevenueBani', CASE WHEN e.internal_sales THEN revenue.total END,
     'scans', jsonb_build_object(
+        'byType', (SELECT coalesce(jsonb_agg(jsonb_build_object('ticketTypeId', per_type.ticket_type_id,
+                        'sold', per_type.sold, 'validated', per_type.validated)), '[]'::jsonb)
+                   FROM (SELECT ticket_type_id, count(*) AS sold, count(admitted) AS validated
+                         FROM issued GROUP BY ticket_type_id) per_type),
+        'hour', (SELECT jsonb_agg(coalesce(h.entries,0) ORDER BY offsets.n)
+                 FROM generate_series(0,23) AS offsets(n) LEFT JOIN hour_counts h ON h.bucket=offsets.n),
+        'invitations', (SELECT jsonb_build_object('issued',count(*),'used',count(i.validated_at))
+                        FROM invitation_tickets i WHERE i.event_id=e.id AND i.revoked_at IS NULL),
+        'links', (SELECT count(*) FROM event_scanner_access g
+                  WHERE g.event_id=e.id AND g.revoked_at IS NULL AND g.ends_at>e.as_of),
         'totalTickets', (SELECT count(*) FROM admissions),
         'totalScanned', (SELECT count(admitted) FROM admissions),
         'latest', (SELECT jsonb_build_object('at',a.admitted,'ticketType',coalesce(tt.name,'Invitație'))

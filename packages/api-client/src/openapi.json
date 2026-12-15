@@ -13756,6 +13756,11 @@
           "social"
         ],
         "properties": {
+          "members": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct active staff assigned at entry or cloakroom, excluding the organizer."
+          },
           "eventId": {
             "type": "string"
           },
@@ -13784,6 +13789,39 @@
           }
         }
       },
+      "StudioOrderLine": {
+        "type": "object",
+        "required": [
+          "ticketTypeId",
+          "name",
+          "quantity",
+          "unitPriceRon",
+          "validations"
+        ],
+        "properties": {
+          "ticketTypeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitPriceRon": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "validations": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            },
+            "description": "One flag per actually issued ticket. No ticket credentials or holder identities."
+          }
+        }
+      },
       "StudioPayment": {
         "type": "object",
         "required": [
@@ -13800,6 +13838,20 @@
           "stripeRefundStatus"
         ],
         "properties": {
+          "ticketValueBani": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Only in orderView. Ticket total after discounts, excluding customer fees."
+          },
+          "buyerName": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudioOrderLine"
+            }
+          },
           "orderId": {
             "type": "string"
           },
@@ -13904,6 +13956,23 @@
       "StudioPaymentQuery": {
         "type": "object",
         "properties": {
+          "orderView": {
+            "type": "boolean",
+            "description": "Event owner order register. Requires eventId. Includes free bookings and searches buyer names instead of event titles."
+          },
+          "ticketTypeId": {
+            "type": "string",
+            "description": "Only for orderView. Matches entire orders containing this type."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "unused",
+              "partial",
+              "full"
+            ],
+            "description": "Only for orderView. Applies to eligible issued tickets in the whole order."
+          },
           "query": {
             "type": "string",
             "maxLength": 160
@@ -13911,13 +13980,15 @@
           "state": {
             "type": "string",
             "enum": [
+              "booked",
               "attention",
               "review",
               "processing",
               "paid",
               "refunded",
               "partial"
-            ]
+            ],
+            "description": "booked matches only free reservations in orderView. paid excludes them."
           },
           "eventId": {
             "type": "string"
@@ -13957,6 +14028,61 @@
           "staff"
         ],
         "properties": {
+          "byType": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ticketTypeId": {
+                  "type": "string"
+                },
+                "sold": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "validated": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "required": [
+                "ticketTypeId",
+                "sold",
+                "validated"
+              ]
+            },
+            "description": "Current issued tickets by type, excluding invitations and reversed orders."
+          },
+          "hour": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Confirmed entries in 24 consecutive 150-second windows ending at asOf, oldest first."
+          },
+          "invitations": {
+            "type": "object",
+            "properties": {
+              "issued": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "used": {
+                "type": "integer",
+                "format": "int64"
+              }
+            },
+            "required": [
+              "issued",
+              "used"
+            ]
+          },
+          "links": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Non-revoked scanner links that have not expired."
+          },
           "totalTickets": {
             "type": "integer",
             "format": "int64",

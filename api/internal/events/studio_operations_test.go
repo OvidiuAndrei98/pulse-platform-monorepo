@@ -51,6 +51,12 @@ type studioSnapshot struct {
 	TotalTicketsSold int
 	TotalRevenueBani *int
 	Scans            struct {
+		ByType []struct {
+			TicketTypeID    string
+			Sold, Validated int
+		}
+		Hour                              []int
+		Invitations                       struct{ Issued, Used int }
 		TotalTickets, TotalScanned, Staff int
 		Online                            int
 		Report                            *struct {
@@ -217,6 +223,12 @@ func TestStudioOperationsIntegration(t *testing.T) {
 		    VALUES($1,$2,md5(gen_random_uuid()::text),true,now())`, ignored, f.ticketID)
 	}
 	got := read()
+	if len(got.Scans.ByType) != 1 || got.Scans.ByType[0].TicketTypeID != f.ticketID.String() || got.Scans.ByType[0].Sold != 43 || got.Scans.ByType[0].Validated != 42 {
+		t.Fatal("ticket type counts must exclude invitations and reversed orders")
+	}
+	if len(got.Scans.Hour) != 24 || got.Scans.Hour[23] < 3 || got.Scans.Invitations.Issued != 1 || got.Scans.Invitations.Used != 1 {
+		t.Fatal("incorrect hourly window or non-revoked invitation counts")
+	}
 	if got.TotalTicketsSold != 43 || got.Scans.TotalScanned != 43 || got.Scans.TotalTickets != 44 ||
 		got.Scans.Staff != 1 || !reflect.DeepEqual(got.Scans.Minutes, want) ||
 		got.Scans.Latest == nil || got.Scans.Latest.At.IsZero() || got.Scans.Latest.TicketType == "" ||

@@ -20,14 +20,17 @@ import (
 )
 
 type paymentQuery struct {
-	Query     string `json:"query"`
-	State     string `json:"state"`
-	EventID   string `json:"eventId"`
-	From      string `json:"from"`
-	Until     string `json:"until"`
-	Cursor    string `json:"cursor"`
-	Limit     int32  `json:"limit"`
-	CountOnly bool   `json:"countOnly"`
+	OrderView    bool   `json:"orderView"`
+	TicketTypeID string `json:"ticketTypeId"`
+	Access       string `json:"access"`
+	Query        string `json:"query"`
+	State        string `json:"state"`
+	EventID      string `json:"eventId"`
+	From         string `json:"from"`
+	Until        string `json:"until"`
+	Cursor       string `json:"cursor"`
+	Limit        int32  `json:"limit"`
+	CountOnly    bool   `json:"countOnly"`
 }
 
 type paymentCursor struct {
@@ -42,13 +45,26 @@ type paymentPage struct {
 }
 
 func (q paymentQuery) params(actor pgtype.UUID) (db.SearchStudioPaymentsParams, bool) {
-	p := db.SearchStudioPaymentsParams{ActorID: actor, State: q.State}
+	p := db.SearchStudioPaymentsParams{ActorID: actor, State: q.State, OrderView: q.OrderView, AccessFilter: q.Access}
+	if q.OrderView && q.EventID == "" || !q.OrderView && (q.TicketTypeID != "" || q.Access != "") ||
+		q.TicketTypeID != "" && (p.TicketTypeID.Scan(q.TicketTypeID) != nil || !p.TicketTypeID.Valid) {
+		return p, false
+	}
+	switch q.Access {
+	case "", "unused", "partial", "full":
+	default:
+		return p, false
+	}
 	if q.Limit < 1 || q.Limit > 50 || utf8.RuneCountInString(q.Query) > 160 || strings.ContainsRune(q.Query, 0) ||
 		len(q.Cursor) > 256 || q.CountOnly && q.Cursor != "" ||
 		q.EventID != "" && (p.EventID.Scan(q.EventID) != nil || !p.EventID.Valid) {
 		return p, false
 	}
 	switch q.State {
+	case "booked":
+		if !q.OrderView {
+			return p, false
+		}
 	case "review", "processing", "attention":
 		p.ReviewDates = true
 	case "", "paid", "refunded", "partial":

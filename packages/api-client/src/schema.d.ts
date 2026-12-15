@@ -4386,6 +4386,11 @@ export interface components {
             recordedSince?: string;
         };
         StudioOperations: {
+            /**
+             * Format: int64
+             * @description Distinct active staff assigned at entry or cloakroom, excluding the organizer.
+             */
+            members?: number;
             eventId: string;
             /** Format: date-time */
             asOf: string;
@@ -4400,7 +4405,24 @@ export interface components {
             cloakroom: components["schemas"]["StudioCloakroom"];
             social: components["schemas"]["StudioSocialImpact"];
         };
+        StudioOrderLine: {
+            ticketTypeId: string;
+            name: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: int32 */
+            unitPriceRon: number;
+            /** @description One flag per actually issued ticket. No ticket credentials or holder identities. */
+            validations: boolean[];
+        };
         StudioPayment: {
+            /**
+             * Format: int64
+             * @description Only in orderView. Ticket total after discounts, excluding customer fees.
+             */
+            ticketValueBani?: number;
+            buyerName?: string;
+            lines?: components["schemas"]["StudioOrderLine"][];
             orderId: string;
             eventId: string;
             eventTitle: string;
@@ -4440,9 +4462,21 @@ export interface components {
             nextCursor?: string;
         };
         StudioPaymentQuery: {
+            /** @description Event owner order register. Requires eventId. Includes free bookings and searches buyer names instead of event titles. */
+            orderView?: boolean;
+            /** @description Only for orderView. Matches entire orders containing this type. */
+            ticketTypeId?: string;
+            /**
+             * @description Only for orderView. Applies to eligible issued tickets in the whole order.
+             * @enum {string}
+             */
+            access?: "unused" | "partial" | "full";
             query?: string;
-            /** @enum {string} */
-            state?: "attention" | "review" | "processing" | "paid" | "refunded" | "partial";
+            /**
+             * @description booked matches only free reservations in orderView. paid excludes them.
+             * @enum {string}
+             */
+            state?: "booked" | "attention" | "review" | "processing" | "paid" | "refunded" | "partial";
             eventId?: string;
             /**
              * Format: date
@@ -4457,6 +4491,27 @@ export interface components {
             countOnly?: boolean;
         };
         StudioScans: {
+            /** @description Current issued tickets by type, excluding invitations and reversed orders. */
+            byType?: {
+                ticketTypeId: string;
+                /** Format: int64 */
+                sold: number;
+                /** Format: int64 */
+                validated: number;
+            }[];
+            /** @description Confirmed entries in 24 consecutive 150-second windows ending at asOf, oldest first. */
+            hour?: number[];
+            invitations?: {
+                /** Format: int64 */
+                issued: number;
+                /** Format: int64 */
+                used: number;
+            };
+            /**
+             * Format: int64
+             * @description Non-revoked scanner links that have not expired.
+             */
+            links?: number;
             /**
              * Format: int64
              * @description Eligible issued tickets and active invitations.

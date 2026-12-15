@@ -29,7 +29,7 @@ func TestStudioPaymentGuard(t *testing.T) {
 	if paymentRequest(&Handler{}, "", "", "{}").Code != 401 || paymentRequest(&Handler{}, actor, "user", "{}").Code != 403 {
 		t.Fatal("missing guard")
 	}
-	for _, body := range []string{`{"limit":0}`, `{"limit":51}`, `{"eventId":"bad"}`, `{"query":"` + strings.Repeat("x", 161) + `"}`, `{"state":"other"}`, `{"cursor":"bad"}`, `{"from":"2026-02-31"}`, `{"from":"2026-12-01","until":"2026-12-01"}`} {
+	for _, body := range []string{`{"orderView":true}`, `{"access":"full"}`, `{"state":"booked"}`, `{"ticketTypeId":"bad"}`, `{"orderView":true,"eventId":"00000000-0000-4000-8000-000000000001","access":"bad"}`, `{"limit":0}`, `{"limit":51}`, `{"eventId":"bad"}`, `{"query":"` + strings.Repeat("x", 161) + `"}`, `{"state":"other"}`, `{"cursor":"bad"}`, `{"from":"2026-02-31"}`, `{"from":"2026-12-01","until":"2026-12-01"}`} {
 		if w := paymentRequest(&Handler{}, actor, "organizer", body); w.Code != 400 || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("guard: %d", w.Code)
 		}
@@ -141,6 +141,38 @@ func TestStudioPaymentPages(t *testing.T) {
 	kind := insert(`INSERT INTO ticket_types(event_id,name,price_ron,capacity,start_sales,end_sales)
   VALUES($1,'General',44,5,now()-interval '1 day',now())`, event)
 	ticket := insert(`INSERT INTO tickets(order_id,ticket_type_id,validation_hash) VALUES($1,$2,gen_random_uuid()::text)`, normal, kind)
+	insert(`UPDATE orders SET billing_name='Ștefan Test',customer_ticketing_fee_bani=200 WHERE id=$1`, normal)
+	insert(`INSERT INTO order_items(order_id,ticket_type_id,quantity,unit_price_ron) VALUES($1,$2,1,44)`, normal, kind)
+	orders := func(id, filters string) paymentPage {
+		return read(fmt.Sprintf(`{"orderView":true,"eventId":%q%s}`, id, filters))
+	}
+	if *orders(foreign, "").Total != 0 || *orders(event, "").Total != 3 {
+		t.Fatal("event isolation or missing free booking")
+	}
+	if *orders(event, `,"state":"booked"`).Total != 1 || *orders(event, `,"state":"paid"`).Total != 1 {
+		t.Fatal("free reservations must be separate from paid orders")
+	}
+	filter := fmt.Sprintf(`,"query":"stefan","ticketTypeId":%q`, kind)
+	page := orders(event, filter+`,"access":"unused"`)
+	if len(page.Items) != 1 || *orders(event, filter+`,"access":"full"`).Total != 0 {
+		t.Fatal("wrong name, type or access filter")
+	}
+	var order struct {
+		BuyerName                          string
+		TicketValueBani, CustomerTotalBani int
+		Lines                              []struct {
+			Name        string
+			Validations []bool
+		}
+	}
+	if json.Unmarshal(page.Items[0], &order) != nil || order.BuyerName != "Ștefan Test" || order.TicketValueBani != 4400 || order.CustomerTotalBani != 4600 ||
+		len(order.Lines) != 1 || order.Lines[0].Name != "General" || len(order.Lines[0].Validations) != 1 || order.Lines[0].Validations[0] {
+		t.Fatal("incorrect order details")
+	}
+	finance := read(fmt.Sprintf(`{"query":%q}`, normal))
+	if strings.Contains(string(finance.Items[0]), "buyerName") || strings.Contains(string(finance.Items[0]), "lines") {
+		t.Fatal("order details leaked into finance")
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO order_reschedules(order_id,original_start_time,changed_at,requested_at)
   VALUES($1,'2026-12-10','2026-12-04','2026-12-05')`, normal); err != nil {
 		t.Fatal(err)
@@ -151,6 +183,9 @@ func TestStudioPaymentPages(t *testing.T) {
 		t.Fatal("missing reschedule request")
 	}
 	insert(`UPDATE tickets SET is_validated=true WHERE id=$1`, ticket)
+	if *orders(event, filter+`,"access":"full"`).Total != 1 {
+		t.Fatal("missing admission")
+	}
 	if *read(query).Total != 0 {
 		t.Fatal("ineligible reschedule request after admission")
 	}

@@ -27,6 +27,13 @@ model StudioEntryReport {
 }
 
 model StudioScans {
+  @doc("Current issued tickets by type, excluding invitations and reversed orders.")
+  byType?: { ticketTypeId: string; sold: int64; validated: int64; }[];
+  @doc("Confirmed entries in 24 consecutive 150-second windows ending at asOf, oldest first.")
+  hour?: int64[];
+  invitations?: { issued: int64; used: int64; };
+  @doc("Non-revoked scanner links that have not expired.")
+  links?: int64;
   @doc("Eligible issued tickets and active invitations.")
   totalTickets: int64;
   totalScanned: int64;
@@ -73,6 +80,8 @@ model StudioSocialImpact {
 }
 
 model StudioOperations {
+  @doc("Distinct active staff assigned at entry or cloakroom, excluding the organizer.")
+  members?: int64;
   eventId: string;
   asOf: utcDateTime;
   totalTicketsSold: int64;
@@ -87,9 +96,25 @@ alias StudioDocumentCollection = "buyer" | "commission" | "promotion";
 alias StudioDocumentProvider = "oblio" | "smartbill";
 alias StudioDocumentKind = "invoice" | "credit_note";
 
+model StudioOrderLine {
+  ticketTypeId: string;
+  name: string;
+  quantity: int32;
+  unitPriceRon: int32;
+  @doc("One flag per actually issued ticket. No ticket credentials or holder identities.")
+  validations: boolean[];
+}
+
 model StudioPaymentQuery {
+  @doc("Event owner order register. Requires eventId. Includes free bookings and searches buyer names instead of event titles.")
+  orderView?: boolean;
+  @doc("Only for orderView. Matches entire orders containing this type.")
+  ticketTypeId?: string;
+  @doc("Only for orderView. Applies to eligible issued tickets in the whole order.")
+  access?: "unused" | "partial" | "full";
   @maxLength(160) query?: string;
-  state?: "attention" | "review" | "processing" | "paid" | "refunded" | "partial";
+  @doc("booked matches only free reservations in orderView. paid excludes them.")
+  state?: "booked" | "attention" | "review" | "processing" | "paid" | "refunded" | "partial";
   eventId?: string;
   @doc("Bucharest days, inclusive start and exclusive end. Review filters use the last refund update, otherwise the payment date.")
   from?: plainDate;
@@ -100,6 +125,10 @@ model StudioPaymentQuery {
 }
 
 model StudioPayment {
+  @doc("Only in orderView. Ticket total after discounts, excluding customer fees.")
+  ticketValueBani?: int64;
+  buyerName?: string;
+  lines?: StudioOrderLine[];
   orderId: string;
   eventId: string;
   eventTitle: string;

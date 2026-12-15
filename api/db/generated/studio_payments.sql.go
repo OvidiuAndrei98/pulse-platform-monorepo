@@ -14,22 +14,25 @@ import (
 const searchStudioPayments = `-- name: SearchStudioPayments :one
 WITH actor AS MATERIALIZED (
     SELECT id FROM users
-    WHERE id=$4::uuid AND is_active AND role IN ('organizer','admin')
+    WHERE id=$5::uuid AND is_active AND role IN ('organizer','admin')
 ), owned AS MATERIALIZED (
-    SELECT e.id, e.title, $2::text='' OR strpos(
+    SELECT e.id, e.title, $2::text='' OR NOT $3::boolean AND strpos(
         regexp_replace(translate(lower(e.title),'ăâîșşțţ','aaisstt'),'[[:space:]]+','','g'),$2::text)>0 AS matched
     FROM events e JOIN actor a ON e.organizer_id=a.id
-    WHERE $5::uuid IS NULL OR e.id=$5
+    WHERE $6::uuid IS NULL OR e.id=$6
 ), payments AS NOT MATERIALIZED (
     SELECT o.id, o.event_id, coalesce(o.completed_at,o.created_at) AS paid_at,
            coalesce(rs.requested_at,o.stripe_refund_updated_at,r.updated_at,o.completed_at,o.created_at) AS changed_at,
-           CASE WHEN $3::boolean THEN coalesce(rs.requested_at,o.stripe_refund_updated_at,r.updated_at,o.created_at)
+           CASE WHEN $4::boolean THEN coalesce(rs.requested_at,o.stripe_refund_updated_at,r.updated_at,o.created_at)
                 ELSE coalesce(o.completed_at,o.created_at) END AS sort_time,
            CASE WHEN rs.requested_at IS NOT NULL THEN 'review'
              WHEN o.stripe_refund_needs_attention THEN
                CASE WHEN r.status IN ('pending','processing','stripe_pending') THEN 'processing' ELSE 'review' END
              WHEN o.status='refunded' THEN 'refunded'
              WHEN o.stripe_amount_refunded_bani>0 THEN 'partial' ELSE 'paid' END AS payment_state,
+           CASE WHEN $3::boolean THEN o.total_amount::bigint*100 END AS ticket_value,
+           CASE WHEN $3::boolean THEN coalesce(nullif(trim(o.billing_name),''),
+                  (SELECT u.username FROM users u WHERE u.id=o.user_id AND u.is_active)) END AS buyer_name,
            o.total_amount::bigint*100+o.customer_ticketing_fee_bani AS amount_bani,
            o.platform_fee_bani, o.stripe_amount_refunded_bani, o.stripe_refund_status, o.stripe_livemode,
            CASE WHEN rs.requested_at IS NOT NULL THEN 'requested'
@@ -39,33 +42,62 @@ WITH actor AS MATERIALIZED (
     FROM orders o
     LEFT JOIN order_refund_operations r ON r.order_id=o.id
     LEFT JOIN available_reschedule_refunds rs ON rs.order_id=o.id AND rs.requested_at IS NOT NULL
-    WHERE ((o.status IN ('completed','refunded') AND (o.total_amount>0 OR o.customer_ticketing_fee_bani>0))
+    WHERE ((o.status IN ('completed','refunded') AND ($3::boolean OR o.total_amount>0 OR o.customer_ticketing_fee_bani>0))
             OR o.stripe_refund_needs_attention IS TRUE)
-      AND (NOT $3::boolean OR o.stripe_refund_needs_attention IS TRUE OR rs.requested_at IS NOT NULL)
+      AND (NOT $4::boolean OR o.stripe_refund_needs_attention IS TRUE OR rs.requested_at IS NOT NULL)
 ), matching AS NOT MATERIALIZED (
-    SELECT p.id, p.event_id, p.paid_at, p.changed_at, p.sort_time, p.payment_state, p.amount_bani, p.platform_fee_bani, p.stripe_amount_refunded_bani, p.stripe_refund_status, p.stripe_livemode, p.operation_status, p.buyer_email, p.issue FROM payments p
-    WHERE ($6::text IN ('','attention') OR p.payment_state=$6)
-      AND ($7::timestamptz IS NULL OR p.sort_time>=$7)
-      AND ($8::timestamptz IS NULL OR p.sort_time<$8)
+    SELECT p.id, p.event_id, p.paid_at, p.changed_at, p.sort_time, p.payment_state, p.ticket_value, p.buyer_name, p.amount_bani, p.platform_fee_bani, p.stripe_amount_refunded_bani, p.stripe_refund_status, p.stripe_livemode, p.operation_status, p.buyer_email, p.issue FROM payments p
+    WHERE (NOT $3::boolean OR p.event_id=$6)
+      AND ($7::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM order_items i JOIN ticket_types tt ON tt.id=i.ticket_type_id AND tt.event_id=p.event_id
+          WHERE i.order_id=p.id AND i.ticket_type_id=$7))
+      AND ($8::text='' OR
+           (p.payment_state='paid' AND p.stripe_refund_status='none' AND
+            (SELECT CASE WHEN count(*)=0 THEN NULL
+                         WHEN count(*) FILTER (WHERE t.is_validated)=0 THEN 'unused'
+                         WHEN bool_and(t.is_validated) THEN 'full' ELSE 'partial' END
+               FROM tickets t JOIN ticket_types tt ON tt.id=t.ticket_type_id AND tt.event_id=p.event_id
+              WHERE t.order_id=p.id)=$8::text))
+      AND ($9::text IN ('','attention')
+           OR (p.payment_state=$9 AND (NOT $3::boolean OR p.payment_state<>'paid' OR p.amount_bani>0))
+           OR ($9::text='booked' AND p.payment_state='paid' AND p.amount_bani=0))
+      AND ($10::timestamptz IS NULL OR p.sort_time>=$10)
+      AND ($11::timestamptz IS NULL OR p.sort_time<$11)
 ), page AS (
     -- Bound each index scan before merging events. Even a deep page does not
     -- require sorting the organizer's full history.
-    SELECT e.title, slice.id, slice.event_id, slice.paid_at, slice.changed_at, slice.sort_time, slice.payment_state, slice.amount_bani, slice.platform_fee_bani, slice.stripe_amount_refunded_bani, slice.stripe_refund_status, slice.stripe_livemode, slice.operation_status, slice.buyer_email, slice.issue FROM owned e CROSS JOIN LATERAL (
-        SELECT m.id, m.event_id, m.paid_at, m.changed_at, m.sort_time, m.payment_state, m.amount_bani, m.platform_fee_bani, m.stripe_amount_refunded_bani, m.stripe_refund_status, m.stripe_livemode, m.operation_status, m.buyer_email, m.issue FROM matching m
-        WHERE m.event_id=e.id AND (e.matched OR starts_with(m.id::text,$2::text))
+    SELECT e.title, slice.id, slice.event_id, slice.paid_at, slice.changed_at, slice.sort_time, slice.payment_state, slice.ticket_value, slice.buyer_name, slice.amount_bani, slice.platform_fee_bani, slice.stripe_amount_refunded_bani, slice.stripe_refund_status, slice.stripe_livemode, slice.operation_status, slice.buyer_email, slice.issue FROM owned e CROSS JOIN LATERAL (
+        SELECT m.id, m.event_id, m.paid_at, m.changed_at, m.sort_time, m.payment_state, m.ticket_value, m.buyer_name, m.amount_bani, m.platform_fee_bani, m.stripe_amount_refunded_bani, m.stripe_refund_status, m.stripe_livemode, m.operation_status, m.buyer_email, m.issue FROM matching m
+        WHERE m.event_id=e.id AND (e.matched OR starts_with(m.id::text,$2::text)
+          OR ($3::boolean AND strpos(regexp_replace(
+             translate(lower(m.buyer_name),'ăâîșşțţ','aaisstt'),'[[:space:]]+','','g'),$2::text)>0))
           AND ($1::timestamptz IS NULL OR
-              (m.sort_time,m.id)<($1,$9::uuid))
-        ORDER BY m.sort_time DESC,m.id DESC LIMIT $10::int
+              (m.sort_time,m.id)<($1,$12::uuid))
+        ORDER BY m.sort_time DESC,m.id DESC LIMIT $13::int
     ) slice
     ORDER BY slice.sort_time DESC,slice.id DESC
-    LIMIT $10::int
+    LIMIT $13::int
 )
 SELECT CASE WHEN $1::timestamptz IS NULL THEN
        (SELECT count(*) FROM owned e JOIN matching m ON m.event_id=e.id
-        WHERE e.matched OR starts_with(m.id::text,$2::text)) ELSE 0 END::bigint AS total,
+        WHERE e.matched OR starts_with(m.id::text,$2::text)
+          OR ($3::boolean AND strpos(regexp_replace(
+             translate(lower(m.buyer_name),'ăâîșşțţ','aaisstt'),'[[:space:]]+','','g'),$2::text)>0)) ELSE 0 END::bigint AS total,
        (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
             'orderId', p.id, 'eventId', p.event_id, 'eventTitle', p.title, 'purchasedAt', p.paid_at,
-            'updatedAt', CASE WHEN $3::boolean THEN p.sort_time ELSE p.changed_at END,
+            'updatedAt', CASE WHEN $4::boolean THEN p.sort_time ELSE p.changed_at END,
+            'ticketValueBani',p.ticket_value, 'buyerName',p.buyer_name,
+            'lines', CASE WHEN $3::boolean THEN (
+                SELECT coalesce(jsonb_agg(jsonb_build_object(
+                    'ticketTypeId', i.ticket_type_id, 'name', tt.name, 'quantity', i.quantity,
+                    'unitPriceRon', i.unit_price_ron, 'validations', (
+                        SELECT coalesce(jsonb_agg(t.is_validated ORDER BY t.id),'[]'::jsonb)
+                        FROM tickets t WHERE t.order_id=p.id AND t.ticket_type_id=i.ticket_type_id
+                    )
+                ) ORDER BY i.created_at,i.id),'[]'::jsonb)
+                FROM order_items i JOIN ticket_types tt ON tt.id=i.ticket_type_id AND tt.event_id=p.event_id
+                WHERE i.order_id=p.id
+            ) END,
             'ticketCount', coalesce((SELECT sum(i.quantity) FROM order_items i WHERE i.order_id=p.id),0),
             'customerTotalBani', p.amount_bani, 'refundedAmountBani',p.stripe_amount_refunded_bani,
             'platformFeeBani',p.platform_fee_bani, 'status',p.payment_state,
@@ -77,16 +109,19 @@ FROM actor
 `
 
 type SearchStudioPaymentsParams struct {
-	BeforeTime  pgtype.Timestamptz `json:"before_time"`
-	Term        string             `json:"term"`
-	ReviewDates bool               `json:"review_dates"`
-	ActorID     pgtype.UUID        `json:"actor_id"`
-	EventID     pgtype.UUID        `json:"event_id"`
-	State       string             `json:"state"`
-	FromTime    pgtype.Timestamptz `json:"from_time"`
-	UntilTime   pgtype.Timestamptz `json:"until_time"`
-	BeforeID    pgtype.UUID        `json:"before_id"`
-	PageSize    int32              `json:"page_size"`
+	BeforeTime   pgtype.Timestamptz `json:"before_time"`
+	Term         string             `json:"term"`
+	OrderView    bool               `json:"order_view"`
+	ReviewDates  bool               `json:"review_dates"`
+	ActorID      pgtype.UUID        `json:"actor_id"`
+	EventID      pgtype.UUID        `json:"event_id"`
+	TicketTypeID pgtype.UUID        `json:"ticket_type_id"`
+	AccessFilter string             `json:"access_filter"`
+	State        string             `json:"state"`
+	FromTime     pgtype.Timestamptz `json:"from_time"`
+	UntilTime    pgtype.Timestamptz `json:"until_time"`
+	BeforeID     pgtype.UUID        `json:"before_id"`
+	PageSize     int32              `json:"page_size"`
 }
 
 type SearchStudioPaymentsRow struct {
@@ -100,9 +135,12 @@ func (q *Queries) SearchStudioPayments(ctx context.Context, arg SearchStudioPaym
 	row := q.db.QueryRow(ctx, searchStudioPayments,
 		arg.BeforeTime,
 		arg.Term,
+		arg.OrderView,
 		arg.ReviewDates,
 		arg.ActorID,
 		arg.EventID,
+		arg.TicketTypeID,
+		arg.AccessFilter,
 		arg.State,
 		arg.FromTime,
 		arg.UntilTime,
