@@ -36,6 +36,7 @@ import {
   LogOut,
   Mail,
   QrCode,
+  Shirt,
   Receipt,
   SlidersHorizontal,
   Sparkles,
@@ -52,7 +53,8 @@ import {
   PreferencesSheet,
 } from "../profile/PreferencesSheet";
 import { QuickConnectSheet } from "../profile/QuickConnectSheet";
-import { WardrobeCard } from "../wardrobe/WardrobeScreen";
+import { useWardrobe } from "../wardrobe/useWardrobe";
+import { profileShiftLinks } from "@packages/app-core/studio/operators";
 import { ProfileDisclosure } from "../profile/ProfileDisclosure";
 import { ProfileEmptyState } from '../profile/ProfileEmptyState';
 import { ProfileDetailsEditor } from '../profile/ProfileDetailsEditor';
@@ -147,6 +149,7 @@ export function ProfileScreen() {
     hidden = useHiddenCategories(),
     pending = useRef(false);
   const now = useEventClock();
+  const { state: { mine } } = useWardrobe(false, 20000);
   const validationEvents = useQuery({...validationAccessOptions(auth.user?.id),enabled:false});
   useEffect(() => {
     setRow("");
@@ -156,6 +159,7 @@ export function ProfileScreen() {
   const groups = useMemo(() => profileTicketGroups(tickets.data ?? [], 'active', now), [tickets.data, now]);
   if (!auth.ready || !auth.user) return <><ProfileActivity watchAdmission={false} /><Loading /></>;
   const user = auth.user;
+  const { shiftHint, showBelongings, depositHint } = profileShiftLinks(!!validationEvents.data?.length, mine);
   const explore = () => navigation.navigate('Tabs', { screen: 'Explore' });
   const clearNotice = (action: ProfileAction) =>
     setNotices(old => ({ ...old, [action]: undefined }));
@@ -302,8 +306,20 @@ export function ProfileScreen() {
             )}
           </View>
         )}
-        <WardrobeCard />
-        {user.role !== 'organizer' && !!validationEvents.data?.length && <Row icon={QrCode} title={copy('userProfile.ticketValidation')} hint={copy('userProfile.validationAccess', { count: validationEvents.data.length })} onPress={() => navigation.navigate('Scanner')}/>}
+        {user.role !== "organizer" && user.role !== "admin" && (shiftHint || showBelongings) && (
+          <View style={s.panel}>
+            {shiftHint && (
+              <Row testID="profile-shift" icon={BriefcaseBusiness} tileColor="#ff477e"
+                title={copy("studioFlow.shift")} hint={copy(shiftHint)}
+                onPress={() => navigation.navigate("Dashboard")} />
+            )}
+            {showBelongings && (
+              <Row testID="wardrobe-card" separator={!!shiftHint} icon={Shirt} tileColor="#42adff"
+                title={copy("wardrobe.mine")} hint={depositHint ?? copy("wardrobe.code")}
+                onPress={() => navigation.navigate("Wardrobe")} />
+            )}
+          </View>
+        )}
         <View style={s.profileSection}>
           <ProfileSectionHeading title={copy("tickets.title")} testID="profile-tickets-heading"
             action={{label:copy("common.seeAll"),testID:"profile-tickets-all",onPress:()=>openAccountPage(navigation,'Tickets')}}/>

@@ -5,6 +5,8 @@ const { install } = require("../../spottr-native/tests/studio-fixture.cjs");
 
 function fixture() {
   const api = window.fetch;
+  const width = new URLSearchParams(location.search).get("w");
+  window.guestCount = width === "1280" ? 0 : width === "1680" ? 2 : undefined;
   window.submissions = [];
   window.revoked = [];
   window.fetch = (input, init = {}) => {
@@ -62,21 +64,11 @@ withBrowser(async ({ call, evaluate, until, delay, capture, input, errors }) => 
     if (width !== 1440 && width !== 390 && promo) continue;
     const name = "guests-" + (native?"expo":"next") + "-" + width + (promo?"-promo":"-invite");
     const phone = width < 700;
-    await call("Emulation.setDeviceMetricsOverride", { width, height:phone?844:840, mobile:phone, deviceScaleFactor:1 });
-    await call("Page.navigate", { url:native?"http://127.0.0.1:8083/dashboard/flow":"http://127.0.0.1:8085/studio" });
-    const nav = native?"flow-tab-events":phone?"studio-events":"studio-nav-events";
-    await until(el(nav),50000);
-    await delay(510);
-    if (width === 1280 || width === 1680) await evaluate("window.guestCount=" + (width === 1280 ? 0 : 2));
-    await tap(nav);
-    await tap((native?"flow-event-row-":"poster-")+id);
-    if (phone) {
-      await tap(native?"flow-edition-manageEvent":"studio-edition-manage");
-      await tap((native?"flow-manage-":"studio-")+(promo?"mPromo":"mTickets"));
-    } else {
-      await tap("event-tab-guests");
-      if (promo) await tap("studio-tab-codes");
-    }
+    await call("Emulation.setDeviceMetricsOverride", { width, height:width === 1024 ? 610 : 740, mobile:phone, deviceScaleFactor:1 });
+    const base = native ? "http://127.0.0.1:8083" : "http://127.0.0.1:8085";
+    await call("Page.navigate", { url:base+"/studio/event?eventId="+id+"&section=guests&qaRole=organizer&qaLang=ro&w="+width });
+    await until(el("guest-batches"), 50000);
+    if (promo) await tap("studio-tab-codes");
     const list = promo ? "guest-codes" : "guest-batches";
     const row = native ? promo ? "flow-code-row" : "flow-guest-batch" : "studio-guest-row";
     const rows = el(list) + ".querySelectorAll('[data-testid=" + row + "]')";
@@ -127,9 +119,39 @@ withBrowser(async ({ call, evaluate, until, delay, capture, input, errors }) => 
     await until(rows+".length === 1 && "+rows+"[0].innerText.includes('"+first+"')");
     await evaluate(rows+"[0].click()");
     if (!promo) {
+      await until(el("guest-view-invitations"));
+      assert.ok(!await evaluate("!!"+el("guest-ticket-list")), "expanding the lot only shows its summary");
+      await capture(name+"-overview");
+      await tap("guest-view-invitations");
+      const tickets = el("guest-ticket-list");
+      const footer = el("guest-batch-footer");
+      const close = native ? el(phone?"guest-batch-close":"dashboard-menu-close") : "document.querySelector('[data-testid=guest-batch-panel] header button')";
+      await until(footer + " && " + tickets + " && " + close);
+      await delay(500);
+      const positions = () => evaluate(`[${close}, ${tickets}, ${footer}].map(n=>{const r=n.getBoundingClientRect();return [Math.round(r.top),Math.round(r.bottom)]})`);
+      if (native && phone) await until(footer + ".getBoundingClientRect().bottom <= innerHeight + 0.5");
+      const before = await positions();
+      assert.ok(before[0][0] >= 0 && before[0][1] <= before[1][0] && before[1][1] <= before[2][0] && before[2][1] <= await evaluate("innerHeight"), name+" bounds "+JSON.stringify(before));
+      await evaluate(tickets+".scrollTop = 10000");
+      await delay(200);
+      assert.ok(await evaluate(tickets+".scrollTop > 0"),name+" invitation list scrolls");
+      assert.deepEqual(await positions(),before,name+" header and footer stay fixed");
+      assert.ok(await evaluate(tickets+".innerText.includes('66')"), "bulk actions span all pages");
+      await capture(name+"-scrolled");
+      if (phone) {
+        const offset = await evaluate(tickets+".scrollTop");
+        await tap(native ? "flow-guests-batch" : "studio-guest-revoke");
+        if (native) {
+          await tap("flow-guests-cancel");
+          await until("!"+el("flow-guests-cancel"));
+        }
+        else await evaluate("document.querySelector('[data-testid=studio-guest-confirm]').closest('dialog').querySelector('header button').click()");
+        await until(tickets+" && Math.abs("+tickets+".scrollTop-"+offset+") < 2");
+        assert.deepEqual(await evaluate("window.revoked"), [], "cancel does not revoke invitations");
+      }
       await tap("guest-tickets-next");
-      await until(el(list)+".innerText.includes('#9 ') && !"+el(list)+".innerText.includes('#1 ')");
-      assert.ok(await evaluate(el(list)+".innerText.includes('66')"), "bulk actions span all pages");
+      await until(tickets+".innerText.includes('Invitația 9') && !"+tickets+".innerText.includes('Invitația 1\\n')");
+      assert.equal(await evaluate(tickets+".scrollTop"),0,"new page starts at the first invitation");
     } else await until(el(list)+".innerText.includes('Dezactiveaz')");
     await capture(name+"-expanded");
     if (width === 1440 && !promo) {
@@ -139,7 +161,13 @@ withBrowser(async ({ call, evaluate, until, delay, capture, input, errors }) => 
       await until("window.revoked.length >= 66");
       const expected = Array.from({length:100}, (_, i) => i).filter(i => i % 3).map(i => "ticket-0-" + i);
       assert.deepEqual(await evaluate("window.revoked.slice().sort()"), expected.sort());
-    } else await evaluate(rows+"[0].click()");
+    } else if (promo) await evaluate(rows+"[0].click()");
+    else {
+      if (native) await tap(phone ? "guest-batch-close" : "dashboard-menu-close");
+      else await evaluate("document.querySelector('[data-testid=guest-batch-panel] header button').click()");
+      await until("!"+el("guest-batch-footer"));
+      await until(el("guest-view-invitations"));
+    }
     await tap(native?"flow-guests-add":"studio-guest-create",0);
     const field = native ? promo ? "flow-code" : "flow-guest-name" : "studio-guest-name";
     await until(el(field));
@@ -149,7 +177,7 @@ withBrowser(async ({ call, evaluate, until, delay, capture, input, errors }) => 
     const extra = promo ? "guest-schedule" : "guest-increment";
     if (!await evaluate("!!"+el(extra))) { missing.push(name); continue; }
     await input(field, promo?"vip20":"Lista VIP");
-    const submit = !native && !phone ? "document.querySelector('dialog [data-testid=studio-guest-create]')" :
+    const submit = !native ? "document.querySelector('dialog [data-testid=studio-guest-create]')" :
       el(native?"flow-guests-save":"studio-guest-create");
     if (promo) {
       await input(native?"flow-percent":"guest-discount","20");

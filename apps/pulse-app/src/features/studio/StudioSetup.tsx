@@ -1,74 +1,109 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Home, ScanLine, Shirt, Settings2, UsersRound } from "lucide-react";
-import Link from "next/link";
-import { type WardrobeEvent } from "@packages/app-core/wardrobe/model";
-import { type WardrobeSetupDraft, wardrobeSetupCanContinue, wardrobeZoneIssues } from "@packages/app-core/wardrobe/setup";
-import { Poster } from "./StudioShift";
-import { StudioDock } from "./StudioWorkspace";
-import { entryLink, manageLink } from "./edition";
+import { ArrowLeft, Check, ChevronRight, Settings2, Shirt, Tags, UsersRound } from "lucide-react";
+import type { ReactNode } from "react";
+import { IconButton } from "@/components/ui/ActionButton";
+import { Field, Input } from "@/components/ui/Field";
+import { wardrobeText } from "@packages/app-core/wardrobe/model";
+import { wardrobeLabelSample, wardrobeZoneIssues, type WardrobeSetupDraft } from "@packages/app-core/wardrobe/setup";
+import { placeRange } from "@packages/app-core/wardrobe/settings";
 import s from "./setup.module.css";
 
 type SetupProps = {
-  event: WardrobeEvent;
+  draft: WardrobeSetupDraft;
+  title: string;
+  metadata: string;
+  quick: boolean;
+  saving: boolean;
   switchLocked: boolean;
+  back(): void;
+  children: ReactNode;
+  actions: ReactNode;
+};
+
+export function StudioSetup({ draft, title, metadata, quick, saving, switchLocked, back, children, actions }: SetupProps) {
+  const { t } = useTranslation();
+  return <main className={s.setup} data-testid={quick ? "studio-setup" : "wardrobe-setup-wizard"}
+    data-studio-operation="active" data-studio-busy={saving || switchLocked}>
+    <header className={s.heading}>
+      <IconButton label={t("common.back")} disabled={saving} onClick={back}><ArrowLeft size={20} /></IconButton>
+      <div>
+        <h1>{t("wardrobeSetup.title")}</h1>
+        <p><strong>{title}</strong>{metadata && <span>{metadata}</span>}</p>
+      </div>
+    </header>
+    {!quick && <ol className={s.steps}>
+      {(["zones", "team", "review"] as const).map((step, index) => (
+        <li key={step} aria-current={index === draft.step ? "step" : undefined} data-done={index < draft.step}>
+          <span aria-hidden>{index < draft.step ? <Check size={16}/> : index + 1}</span>
+          {t(`wardrobeSetup.${step}`)}
+        </li>
+      ))}
+    </ol>}
+    <div className={s.layout} data-step={draft.step}>
+      <section className={s.editor} inert={saving}>{children}</section>
+      <LabelPreview zones={draft.zones} />
+      <footer className={s.actions}>{actions}</footer>
+    </div>
+  </main>;
+}
+
+export function QuickZone({ draft, setCapacity, advanced }: {
   draft: WardrobeSetupDraft;
   setCapacity(value: string): void;
   advanced(step: 0 | 1): void;
-  saving: boolean;
-  error: string;
-  save(): void;
-  back(): void;
-};
-
-export function StudioSetup({event, switchLocked, draft, setCapacity, advanced, saving, error, save, back}: SetupProps) {
-  const { t } = useTranslation(undefined, {keyPrefix: "studioFlow"});
-  const { t: local } = useTranslation("studio");
-  const { t: form } = useTranslation(undefined, {keyPrefix: "wardrobeSetup"});
+}) {
+  const { t, i18n } = useTranslation();
+  const c = wardrobeText(i18n.language.startsWith("ro"));
+  const { t: studio } = useTranslation("studio");
   const zone = draft.zones[0];
   const issues = wardrobeZoneIssues(zone, draft.zones);
-  const canSave = wardrobeSetupCanContinue({...draft, step: 2});
-  const prefix = zone.prefix.trim().toUpperCase();
-  const backButton = <button type="button" className={s.back} disabled={saving} onClick={back} aria-label={local("back")}><ChevronLeft /></button>;
-  return <main className={s.setup} data-testid="studio-setup" data-studio-busy={saving || switchLocked}>
-    <aside inert={saving}>
-      <Poster item={{ ...event, locationName: event.location }} />
-      {backButton}
-      <nav>
-        <Link href={manageLink(event.id)}><Home />{local("overview")}<ChevronRight /></Link>
-        <Link href={entryLink(event.id, "scan", "event")}><ScanLine />{local("scan")}<ChevronRight /></Link>
-        <span><Shirt />{local("cloakroom")}</span>
-      </nav>
-      <StudioDock />
-    </aside>
-    <section>
-      <header>{backButton}<div className={s.title}>
-        <h1>{t("addZone")}</h1>
-        <p>{event.title}</p>
-      </div></header>
-      <label htmlFor="studio-capacity">{t("firstCapacity")}</label>
-      <p>{t("capacityHint")}</p>
-      <div className={s.field}>
-        <input id="studio-capacity" type="text" inputMode="numeric" enterKeyHint="done" placeholder="0" maxLength={4}
-          disabled={saving} value={zone.capacity} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
-          onChange={e => setCapacity(e.target.value.replace(/\D/g,""))} />
-        {t("places")}
-      </div>
-      <p role="status">{!zone.capacity ? t("rangeHint") : issues.capacity ? t("maxCapacity") :
-        issues.prefix || issues.name ? t("zoneInvalid") : form("zoneNumbers", { first: prefix + "001", last: prefix + String(+zone.capacity).padStart(3,"0") })}</p>
-      <div className={s.actions}>
-        <button type="button" disabled={saving} onClick={() => advanced(0)}>
-          <Settings2 /><div>{t("zoneDetails")}<p>{zone.name}　·　{prefix}　·　{t(zone.kind === "any" ? "zoneType" : zone.kind === "bag" ? "zoneBag" : "zoneCoat")}</p></div>
-          <ChevronRight />
-        </button>
-        <button type="button" disabled={saving} onClick={() => advanced(1)}>
-          <UsersRound /><div>{form("addMember")}</div><ChevronRight />
-        </button>
-      </div>
-      <p>{local("oneGuest")}</p>
-      {error && <p role="alert">{error}</p>}
-      <button type="button" data-testid="studio-save-zone" className={s.save} disabled={!canSave || saving} onClick={save}><Shirt />{t("saveZone")}</button>
-    </section>
-  </main>;
+  return <>
+    <div className={s.panel}>
+      <h2>{t("studioFlow.firstCapacity")}</h2>
+      <p className={s.note}>{t("studioFlow.capacityHint")}</p>
+      <Field id="studio-capacity" label={c.capacity} hint={studio("oneGuest")} error={zone.capacity && issues.capacity
+        ? t("studioFlow.maxCapacity") : issues.name || issues.prefix ? t("studioFlow.zoneInvalid") : undefined}>
+        <Input inputMode="numeric" enterKeyHint="done" placeholder="0" value={zone.capacity}
+          onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          onChange={e => setCapacity(e.target.value)} />
+      </Field>
+    </div>
+    <div className={s.options}>
+      <button type="button" onClick={() => advanced(0)}>
+        <Settings2 /><span>{t("studioFlow.zoneDetails")}<small>{[zone.name, zone.prefix, c[zone.kind]].join(" · ")}</small></span>
+        <ChevronRight />
+      </button>
+      <button type="button" onClick={() => advanced(1)}>
+        <UsersRound /><span>{t("wardrobeSetup.addMember")}</span><ChevronRight />
+      </button>
+    </div>
+  </>;
+}
+
+function LabelPreview({ zones }: Pick<WardrobeSetupDraft, "zones">) {
+  const { t, i18n } = useTranslation();
+  const c = wardrobeText(i18n.language.startsWith("ro"));
+  return <aside className={s.preview}>
+    <h2><Tags size={18} aria-hidden />{t("studioFlow.labelPreview")}</h2>
+    {zones.map((zone, index) => {
+      const labels = wardrobeLabelSample(zone, zones);
+      const count = Number(zone.capacity);
+      return <div key={index} className={s.sample}>
+        <div className={s.caption}>
+          <strong>{zone.name.trim() || t("studioFlow.zoneName")}</strong>
+          <span>{c[zone.kind]}</span>
+        </div>
+        {zones.length === 1 && <div aria-hidden className={s.tags} data-long={zone.prefix.length > 4}>
+          {(labels.length ? labels : ["—", "—", "—"]).map((label, i) => <div key={i}>
+            {count > 3 && i === 2 && labels.length > 0 && <span>···</span>}
+            <b><Shirt size={18} />{label}</b>
+          </div>)}
+        </div>}
+        <p aria-live="polite">{labels.length ? placeRange(zone.prefix.trim().toUpperCase(), count) : t("studioFlow.rangeHint")}</p>
+      </div>;
+    })}
+    <p className={s.note}>{t("wardrobeSetup.zoneHint")}</p>
+  </aside>;
 }

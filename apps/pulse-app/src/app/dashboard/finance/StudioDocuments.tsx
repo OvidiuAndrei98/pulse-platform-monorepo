@@ -14,11 +14,12 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { FinanceFilters } from "./FinanceFilters";
+import b from "@/features/studio/brief.module.css";
 import d from "@/features/studio/desktopLedger.module.css";
 import p from "./payments.module.css";
 import s from "./documents.module.css";
 
-type Props = { collection?: Collection; switchKind?(kind?: Collection): void };
+type Props = { preview?: boolean; collection?: Collection; switchKind?(kind?: Collection): void };
 
 export function StudioDocuments(props: Props) {
   const { user } = useDataProvider();
@@ -27,7 +28,7 @@ export function StudioDocuments(props: Props) {
   return <DocumentList key={JSON.stringify([account.id, account.role, props.collection])} {...props} />;
 }
 
-function DocumentList({ collection, switchKind }: Props) {
+function DocumentList({ collection, switchKind, preview }: Props) {
   const { t, i18n } = useTranslation();
   const [feed] = useState(() => new DocumentFeed(collection, (body, signal) =>
     ApiClient.instance.post(STUDIO_DOCUMENTS_PATH, { body, signal })));
@@ -52,6 +53,20 @@ function DocumentList({ collection, switchKind }: Props) {
       !page?.items.some(doc => documentStatus(doc.status) === "pending")) return;
     return startVisiblePolling(async () => { if (!feed.getSnapshot().busy) feed.refresh(); }, 10000);
   }, [busy, error, feed, page]);
+  if (preview) return <>
+    {page?.items.slice(0, 5).map(doc =>
+      <button key={doc.id} type="button" className={b.line} aria-haspopup="dialog" onClick={() => select(doc.id)}>
+        <i><ReceiptText aria-hidden /></i>
+        <strong>{t("studioFlow.docs." + (doc.kind === "credit_note" ? "credit" : "invoice"))} {documentNumber(doc)}
+          <small>{doc.eventTitle || providerName(doc)}</small>
+        </strong>
+        <span>{documentAmount(doc.amountBani, i18n.language)}</span><ChevronRight size={16} aria-hidden />
+      </button>)}
+    {error && <button className={b.text} onClick={feed.refresh}>{t("studioFlow.docs.failed")} · {t("studioFlow.retry")}</button>}
+    {busy && <p role="status">{t("common.loading")}</p>}
+    {!busy && !error && !page?.total && <p>{t("studioFlow.docs.empty")}</p>}
+    {item && <DocumentDetails key={item.id} item={item} close={() => select(undefined)} refresh={feed.refresh} />}
+  </>;
   if (switchKind) {
     const labels = desktopLedger(i18n.language);
     const kind = (value?: Collection) => value ? labels[value] : labels.all;

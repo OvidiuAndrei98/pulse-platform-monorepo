@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
-import { StudioFilterTabs } from "./StudioFilters";
-import { useQuery } from "@tanstack/react-query";
+import { EventBrief, Trail, brief as b } from "./EventBrief";
+import { MobileEventNav } from "./MobileEventNav";
+import { EventOrders } from "./EventOrders";
+import { summaryModel, type Destination } from "@packages/app-core/studio/summary";
+import { useStudioCancellation } from "./useStudioCancellation";
 import { usePreventRemove } from "@react-navigation/native";
 import {
   AlertCircle,
@@ -10,9 +12,9 @@ import {
   CloudDownload,
   Copy,
   Ellipsis,
+  FileText,
   Megaphone,
   MicVocal,
-  Pencil,
   ScanLine,
   Share2,
   Shirt,
@@ -21,32 +23,27 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { desktopCopy, availableSections, type EventSection } from "@packages/app-core/studio/desktopEvent";
-import { studioOverview } from "@packages/app-core/studio/flow";
-import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
-import { studioScanChart } from "@packages/app-core/studio/operations";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
-import { accountApi, useAuth } from "../auth/AuthProvider";
-import { eventPath } from "../dashboard/data";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
-import { EventImage, Feedback, Loading } from "../ui/common";
+import { Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
 import { useRailLock } from "./StudioRail";
 import type { EditionProps } from "./FlowEdition";
-import type { Cancellation } from "./FlowManage";
-import { FlowChart, formatAmount } from "./FlowMetrics";
+import { editionSummary } from "@packages/app-core/studio/editionSummary";
+import { FlowEditionSummary } from "./FlowEditionSummary";
+import { formatAmount } from "./FlowMetrics";
 import { useFlowText } from "./FlowControls";
 import { flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
 import { GuestList } from "./GuestList";
 import { FlowCancellation, FlowUpdates } from "./FlowPublishing";
 import { DesktopTickets } from "./DesktopTickets";
 
-export function DesktopEvent({ event, state, now, data, retry, workspace, active = true }: EditionProps) {
+export function DesktopEvent({ event, state, now, data, retry, refreshOperations, prepared, workspace, active = true }: EditionProps) {
   const { initialSection, onSection, list, open, onTemplate } = workspace!;
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
-  const { user } = useAuth("account");
-  const { width, height, top, pad, inset } = useFlowLayout();
+  const { width, height, top, pad, inset, wide } = useFlowLayout();
   const ui = desktopCopy(language === "ro");
   const tabs = availableSections(state);
   const [selected, update] = useState(initialSection);
@@ -54,20 +51,13 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
     update(initialSection);
   }, [initialSection]);
   const section = tabs.find((key) => key === selected) ?? "summary";
-  const [dialog, show] = useState<"more" | "cancel" | "method">();
+  const [dialog, show] = useState<"more" | "cancel" | "method" | "details">();
   const [guests, switchGuests] = useState<"invites" | "codes">("invites");
   const [busy, lock] = useState(false);
   usePreventRemove(busy, () => {});
   useRailLock(busy);
-  const path = eventPath(event.id) + "/cancellation-request";
-  const request = useQuery({
-    queryKey: ["dashboard", user?.id, path],
-    enabled: active && !state.draft,
-    retry: false,
-    queryFn: async ({ signal }) => (await accountApi<Cancellation | null>(path, { signal })) ?? null,
-  });
-  const pending = !!request.data && ["pending", "refunding", "failed"].includes(request.data.status);
-  const readOnly = !state.editable || pending || (!state.draft && !request.isSuccess);
+  const { request, blocked } = useStudioCancellation(event.id, state.draft, active);
+  const readOnly = !state.editable || blocked;
   const promotable = state.prepare && state.promote && !readOnly;
   const cancel = !!request.data || (!readOnly && ["published", "scheduled"].includes(event.status));
   const select = (key: EventSection) => {
@@ -76,28 +66,14 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
     onSection?.(key);
   };
   const n = (value?: number | null) => formatAmount(value, language);
-  const { sold, scanned, capacity, eligible, revenue, free } = studioOverview(event, data);
-  const availability = studioWardrobeAvailability(data?.cloakroom, language === "ro");
+  const model=summaryModel(event,now,language,data,prepared);
+  const words=model.copy;
+  const { scanned,eligible } = {scanned:data?.scans.totalScanned,eligible:data?.scans.totalTickets};
   const status = state.live
     ? ui.live
     : state.prepare && event.status === "published"
       ? t("filter.upcoming")
       : copy(dashboardEventStatus(event, now));
-  const start = new Date(event.startTime);
-  const date = Number.isFinite(start.getTime())
-    ? [
-        event.locationName,
-        start.toLocaleDateString(language === "ro" ? "ro-RO" : "en-GB", {
-          day: "numeric",
-          month: "short",
-          timeZone: "Europe/Bucharest",
-        }),
-        start.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Bucharest" }),
-      ]
-        .filter(Boolean)
-        .join("　·　")
-    : event.locationName;
-  const showScans = state.live && state.internal && data && data.scans.totalScanned > 0;
   const line = (Icon: LucideIcon, title: string, action: () => void, meta?: string, color?: string) => (
     <Pressable accessibilityRole="button" disabled={busy} onPress={action} style={s.line}>
       <Icon color={c.pink} size={18} />
@@ -119,183 +95,50 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
   );
   const part = { event, readOnly, busy: lock, exit: () => show(undefined), embedded: true };
   const first = width >= 992 ? { width: "38%" as const } : undefined;
-  const hero = section === "summary";
-  const header = (
-    <>
-      <View style={[s.row, { flexWrap: "wrap" }]}>
-        <View style={[{ gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 285 }, hero && s.poster]}>
-          {hero && <>
-            <EventImage uri={event.bannerUrl} fadeIn={false} style={StyleSheet.absoluteFill} />
-            <LinearGradient colors={["#09090BEB", "#09090B77"]} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-          </>}
-          <View style={[s.row, { flexWrap: "wrap" }]}>
-            <Pressable testID="flow-edition-back" accessibilityRole="button" onPress={list} disabled={busy}>
-              <Text style={[s.note, hero && { color: c.ink }, { fontSize: 23, fontWeight: "600", letterSpacing: -0.9 }]}>{ui.events}</Text>
-            </Pressable>
-            <ChevronRight color={c.muted} size={18} />
-            <Text accessibilityRole="header" style={[s.title, { flexShrink: 1 }]}>
-              {event.title}
-            </Text>
-            <Text style={[s.note, { fontSize: 13, color: state.live ? "#FF3068" : c.muted }]}>●　{status}</Text>
-          </View>
-          <Text style={[s.note, hero && { color: c.ink }]}>{date}</Text>
-        </View>
-        <View style={[s.row, { flexWrap: "wrap", marginLeft: "auto" }]}>
-          {state.canScan && action(ScanLine, t("scan"), () => open("scanner"))}
-          {state.live && action(Shirt, t("wardrobe"), () => open("wardrobe"), "white")}
-          {promotable && action(Megaphone, t("edition.promote"), () => open("promotions"))}
-          {!readOnly && action(Pencil, t("mEdit"), () => open("edit"), "muted")}
-          {(cancel || state.canUseTemplate || (state.live && state.internal)) && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={ui.more}
-              style={[s.button, { paddingHorizontal: 12 }]}
-              disabled={busy}
-              onPress={() => show("more")}
-            >
-              <Ellipsis size={18} color={c.ink} />
-            </Pressable>
-          )}
-        </View>
-      </View>
-      <View style={s.nav}>
-        {tabs.map((key) => (
-          <Pressable
-            key={key}
-            accessibilityRole="tab"
-            disabled={busy}
-            accessibilityState={{ selected: section === key }}
-            testID={"event-tab-" + key}
-            onPress={() => select(key)}
-            style={[s.tab, section === key && { borderBottomColor: c.pink }]}
-          >
-            <Text style={[section === key ? s.strong : s.note, { fontSize: 15 }]}>{ui[key]}</Text>
-          </Pressable>
-        ))}
-      </View>
-      {request.isError && <Feedback title={t("loadError")} retry={() => void request.refetch()} />}
-    </>
-  );
-  const summary = (
-    <View style={{ gap: 20 }}>
-      {state.internal && !state.draft && (
-        <View style={[s.row, { flexWrap: "wrap", alignItems: "stretch" }]}>
-          {[
-            { label: t("sold"), value: sold, detail: capacity != null ? "/ " + n(capacity) : "" },
-            { label: t("ticketRevenue"), value: revenue, detail: revenue != null ? "RON" : "" },
-            { label: t("admitted"), value: scanned, detail: eligible != null ? "/ " + n(eligible) : "" },
-            ...(free != null ? [{ label: t("freePlaces"), value: free, detail: "" }] : []),
-          ].map(item => <View key={item.label} style={s.stat}>
-            <Text style={s.note}>{item.label}</Text>
-            <Text style={s.amount}>{n(item.value)} <Text style={s.note}>{item.detail}</Text></Text>
-          </View>)}
-        </View>
-      )}
-      <View style={[s.columns, !first && s.stacked]}>
-        <View style={[s.panel, first && { flex: 1 }]}>
-          {state.internal ? (
-            <>
-              <Text style={s.heading}>{t("quickTickets")}</Text>
-              {!!capacity && sold != null && <Meter total={capacity} value={sold} />}
-              <View style={s.row}>
-                <Text style={[s.note, { flex: 1.55 }]}>{ui.type}</Text>
-                <Text style={[s.note, { flex: 1 }]}>{ui.price}</Text>
-                <Text style={s.note}>{ui.sold}</Text>
-              </View>
-              {event.ticketTypes?.map((item) => (
-                <View style={[s.row, s.tier]} key={item.id}>
-                  <Ticket size={17} color={c.pink} />
-                  <Text style={[s.strong, { flex: 1.55 }]}>{item.name}</Text>
-                  <Text style={[s.note, { flex: 1 }]}>
-                    {item.priceRon != null ? n(item.priceRon) + " RON" : "—"}
-                  </Text>
-                  <Text style={s.strong}>
-                    {n(item.ticketsSold)} / {n(item.capacity)}
-                  </Text>
-                </View>
-              ))}
-              {!event.ticketTypes?.length && <Text style={s.note}>{copy("dashboardNav.noTicketTypes")}</Text>}
-            </>
-          ) : (
-            <Text style={s.heading}>{copy("dashboardNav.externalTickets")}</Text>
-          )}
-        </View>
-        <View style={[s.panel, first]}>
-          <Text style={s.heading}>{state.prepare ? ui.before : state.archive ? ui.details : ui.venue}</Text>
-          <View>
-            {state.internal &&
-              !state.prepare &&
-              !state.draft &&
-              line(ScanLine, t("admitted"), () => open("scans"), n(scanned) + " / " + n(eligible))}
-            {(state.prepare || state.live) &&
-              line(
-                UsersRound,
-                ui.team,
-                () => open("team"),
-                data ? t(data.scans.staff || data.cloakroom.staff ? "assigned" : "summaryUnassigned") : undefined,
-              )}
-            {!state.draft &&
-              line(
-                Shirt,
-                t(state.archive ? "deskEnded" : "wardrobe"),
-                () => open("wardrobe"),
-                state.archive ? n(data?.cloakroom.storedItems) : availability.label,
-                state.archive ? undefined : availability.color,
-              )}
-            {state.canPrepare && line(CloudDownload, t("offline"), () => open("offline"))}
-          </View>
-        </View>
-      </View>
-      {showScans && (
-          <View style={s.panel}>
-            <Text style={s.heading}>{t("scans")}</Text>
-            <Text style={s.amount}>
-              {studioScanChart(data).total} <Text style={s.note}>{t("period")}</Text>
-            </Text>
-            <View style={{ marginTop: "auto" }}>
-              <FlowChart data={data} overview />
-            </View>
-            {data.scans.latest && line(ScanLine, t("lastAdmission"), () => open("scans"),
-              data.scans.latest.ticketType + " · " + new Date(data.scans.latest.at).toLocaleTimeString(language, {
-                timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit",
-              }))}
-          </View>
-      )}
-      {retry && <Feedback title={t("loadError")} retry={retry} />}
-    </View>
-  );
+  const go = (to:Destination) => {
+    if (busy) return;
+    if (to==="duplicate") return onTemplate?.();
+    if (to==="details") return show("details");
+    if (to==="links") return open("team",undefined,"temporary");
+    if (to==="tickets" || to==="guests") return select(to);
+    open(to);
+  };
+  const pageTitle=section==="guests"?words.guests:section==="tickets"?words.tickets:section==="summary"?words.summary:ui[section];
+  const more=<Pressable accessibilityRole="button" accessibilityLabel={ui.more} onPress={()=>show("more")} disabled={busy}
+    style={[b.pill,{width:44,minHeight:44,paddingHorizontal:0,backgroundColor:"#101014aa",borderColor:"#ffffff30",borderWidth:1}]}><Ellipsis size={18} color="white"/></Pressable>;
+  const ref=React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  useEffect(()=>{ref.current?.scrollTo({y:0,animated:false});},[section]);
   return (
-    <ScrollView
-      {...studioScrollProps}
-      keyboardShouldPersistTaps="handled"
-      testID="flow-management"
-      contentContainerStyle={{
-        paddingHorizontal: pad,
-        paddingTop: top,
-        paddingBottom: inset + 6,
-      }}
-    >
-      {header}
-      {section === "summary" && summary}
-      {section === "tickets" && (
-        <View style={{ height: Math.max(450, height - 210) }}>
-          <DesktopTickets
-            event={event}
-            active={active}
-            editTypes={readOnly ? undefined : () => open("edit", "tickets")}
-          />
-        </View>
-      )}
-      {section === "guests" && (
-        <View key={event.id} style={{ gap: 22 }}>
-          <View style={{ width: "100%", maxWidth: 380 }}>
-            <StudioFilterTabs value={guests} options={[
-              { value: "invites", label: t("quickInvites") }, { value: "codes", label: t("discountCodes") },
-            ]} onChange={value => { if (!busy) switchGuests(value); }} />
+    <ScrollView {...studioScrollProps} ref={ref} keyboardShouldPersistTaps="handled" testID="flow-management"
+      contentContainerStyle={{paddingHorizontal:pad,paddingTop:top,paddingBottom:wide?inset+6:Math.max(inset,110)}}>
+      <MobileEventNav page={section === "summary" || section === "tickets" || section === "guests" ? section : "more"} disabled={busy} readOnly={readOnly}/>
+      <View style={{gap:wide?20:16}} testID={section==="summary"?(state.archive?"flow-edition-archive":"flow-edition"):undefined}>
+        <Trail model={model} event={event.title} title={pageTitle} list={list}/>
+        {request.isError && <Feedback title={t("loadError")} retry={()=>void request.refetch()}/>}
+        {section==="summary" ? <>
+          <EventBrief event={event} model={model} data={data} go={go} more={more} status={status} readOnly={readOnly} editLabel={t("mEdit")}/>
+          {retry&&<Feedback title={t("loadError")} retry={retry}/>}
+        </> : section!=="guests" && section!=="tickets" && <View style={b.split}><View style={{flex:1}}>
+          <Text accessibilityRole="header" style={[b.title,!wide&&{fontSize:24}]}>{pageTitle}</Text>
+          <Text style={b.sub}>{event.title} · {model.stamp}</Text></View>
+          <Pressable accessibilityRole="button" onPress={()=>select("summary")}><Text style={b.link}>{words.summary}</Text></Pressable>
+        </View>}
+        {section==="tickets" && <EventOrders key={event.id} event={event} active={active} data={data} stamp={model.stamp}
+          top={() => ref.current?.scrollTo({ y: 0 })} invites={() => select("guests")}
+          edit={readOnly ? undefined : () => open("edit", "tickets")} refresh={() => { refreshOperations?.(); void request.refetch(); }}>
+          <View style={{height:Math.max(450,height-210)}}>
+            <DesktopTickets event={event} active={active} editTypes={readOnly ? undefined : () => open("edit","tickets")}/>
           </View>
-          <GuestList key={guests} {...part} invitations={guests === "invites"} />
-        </View>
-      )}
+        </EventOrders>}
+        {section==="guests"&&<GuestList key={guests} {...part} invitations={guests==="invites"} workspaceTabs={counts =>
+          <View style={b.tabs}>{(["invites","codes"] as const).map(value=>
+            <Pressable key={value} disabled={busy} testID={"studio-tab-"+value} accessibilityRole="tab" accessibilityState={{selected:guests===value}}
+              style={[b.tab,{flexDirection:"row",alignItems:"center",gap:6},guests===value&&{borderBottomColor:c.pink}]} onPress={()=>switchGuests(value)}>
+              <Text style={guests===value?b.text:b.sub}>{t(value==="invites"?"quickInvites":"discountCodes")}</Text>
+              {counts[value] != null && <View style={{backgroundColor:guests===value?"#ff315530":"#ffffff12",paddingHorizontal:5,borderRadius:12,minWidth:20,height:20,alignItems:"center",justifyContent:"center"}}>
+                <Text style={{fontSize:12,color:guests===value?"#ff93a8":c.muted}}>{counts[value]}</Text>
+              </View>}</Pressable>)}</View>}/>}
+      </View>
       {section === "updates" && (
         <View style={{ gap: 14 }}>
           <FlowUpdates {...part} />
@@ -378,8 +221,20 @@ export function DesktopEvent({ event, state, now, data, retry, workspace, active
             </View>
           </>
         ))}
+      {dialog === "details" && (
+        <AppModal open title={event.title} onClose={() => show(undefined)}>
+          <FlowEditionSummary event={event} section="overview"
+            summary={editionSummary(event, "overview", language, t, now)}
+            edit={readOnly ? undefined : () => { show(undefined); open("edit", "details"); }} />
+        </AppModal>
+      )}
       {dialog === "more" && (
         <AppModal open title={ui.more} onClose={() => show(undefined)}>
+          {line(FileText,t("mDetails"),()=>show("details"))}
+          {promotable && line(Megaphone,t("edition.promote"),()=>{show(undefined);open("promotions");})}
+          {tabs.filter(key=>["lineup","updates","social"].includes(key)).map(key=>
+            <View key={key}>{line(key==="lineup"?MicVocal:Share2,ui[key],()=>{show(undefined);select(key);})}</View> )}
+
           {state.live &&
             state.internal &&
             line(CloudDownload, t("offline"), () => {

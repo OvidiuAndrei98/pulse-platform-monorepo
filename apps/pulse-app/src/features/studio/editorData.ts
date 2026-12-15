@@ -7,7 +7,7 @@ import i18n from "@/i18n";
 
 export type Draft = EventFormValues;
 export const steps = ["details","date","tickets","review"] as const;
-export type Panel = (typeof steps)[number] | "menu" | "lineup" | "check" | "templates";
+export type Panel = (typeof steps)[number] | "lineup" | "templates";
 
 export function draftValues(original?: Event, template?: Event) {
   const source = original ?? template;
@@ -84,6 +84,7 @@ export function readEditorDraft(key:string, original?:Event) {
       !["title","locationName","description","category","city","vibe","googlePlaceId","startTime","endTime","externalTicketUrl"].every(field =>
         typeof values[field as keyof Draft] === "string") ||
       !["draft","published","scheduled"].includes(values.status) ||
+      (original && original.status !== "draft" && original.status !== values.status) ||
       !Array.isArray(values.ticketTypes) || !Array.isArray(values.lineup) ||
       !values.ticketTypes.every(item => item && typeof item.name === "string" && typeof item.startSales === "string" && typeof item.endSales === "string" &&
         (!item.id || original?.ticketTypes.some(prior=>prior.id===item.id))) ||

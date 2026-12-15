@@ -17,7 +17,7 @@ import {
   type RefundQuote,
 } from "@packages/app-core/studio/finance";
 
-export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: string; admin?: boolean; action?: RefundAction; onSubmitted?(): void }) {
+export function OrderRefund({ id, admin = false, action, prepareLabel, onSubmitted }: { id: string; prepareLabel?: string; admin?: boolean; action?: RefundAction; onSubmitted?(): void }) {
   const ro = useTranslation().i18n.language.startsWith("ro");
   const organizer = useDataProvider().user?.properties.role === "organizer";
   const t = refundCopy(ro);
@@ -29,6 +29,7 @@ export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: st
   const decision = refundDecision(quote, draft, admin);
   const controls = quote && refundControls(quote, ro);
   const entry = refundEntry(action ?? "details", ro, organizer, quote);
+  const prepare = entry.primary && action === "start" ? prepareLabel : undefined;
   const update = (patch: Partial<typeof draft>) => set((prev) => ({ ...prev, confirmed: false, ...patch }));
   async function run(submit = false) {
     if (lock.current || !validOrderId(id) || (submit && (!decision || quote?.orderId !== id))) return;
@@ -66,11 +67,11 @@ export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: st
       {!entry.preview && <button
         type="button"
         data-testid={entry.primary ? "payment-start-refund" : "payment-refund-details"}
-        className={"min-h-11 rounded-full px-4 font-semibold disabled:opacity-50 " + (entry.primary ? "bg-primary text-white" : "border border-white/20")}
+        className={"min-h-11 rounded-full px-4 font-semibold disabled:opacity-50 " + (prepare ? "bg-[#24242b] text-white" : entry.primary ? "bg-primary text-white" : "border border-white/20")}
         disabled={busy}
         onClick={() => void run()}
       >
-        {admin ? t.admin : entry.label}
+        {admin ? t.admin : prepare ?? entry.label}
       </button>}
       {!admin && entry.hint && <p className="text-muted-foreground" role="status">{entry.hint}</p>}
       {message && <p role="status">{message}</p>}

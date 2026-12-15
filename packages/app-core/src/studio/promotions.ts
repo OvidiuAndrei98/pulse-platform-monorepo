@@ -1,3 +1,4 @@
+import { promotionDates } from "../promotions/promotionDates";
 import type { components } from "@packages/api-client/schema";
 import { filterCampaigns, type CampaignFilter } from "../dashboard/financialStudio";
 import { productToday, shiftCalendarDay } from "../events/discoveryFilters";
@@ -16,6 +17,27 @@ type PromotionEvent = Edition & {
   locationName?: string;
   city?: string;
 };
+
+export function promotionFormats(plans: readonly Plan[], endTime: string, now: number) {
+  return (["feed", "home_banner"] as const).map(placement => {
+    const prices = plans.filter(plan => plan.placement === placement && promotionDates(plan, endTime, new Date(now)).length)
+      .map(plan => plan.amountRon);
+    return { placement, price: prices.length ? Math.min(...prices) : undefined };
+  });
+}
+
+export function promotionLabels(language: string) {
+  const ro = language.startsWith("ro");
+  return {
+    steps: ro ? ["Format", "Perioadă", "Confirmare"] : ["Format", "Period", "Confirmation"],
+    eligible: ro ? "Disponibile pentru promovare" : "Available to promote",
+    campaigns: ro ? "Campanii" : "Campaigns",
+    subtitle: ro ? "Campanii pentru evenimentele tale" : "Campaigns for your events",
+    promote: ro ? "Promovează" : "Promote",
+    cancel: ro ? "Renunță" : "Cancel",
+    continue: ro ? "Continuă" : "Continue",
+  };
+}
 
 export function promotionEventChoices(
   events: readonly PromotionEvent[],

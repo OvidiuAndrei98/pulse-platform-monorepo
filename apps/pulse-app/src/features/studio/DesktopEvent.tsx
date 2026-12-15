@@ -14,25 +14,21 @@ import {
   Megaphone,
   MicVocal,
   Pencil,
-  ScanLine,
-  Shirt,
-  Ticket,
-  UsersRound,
-  type LucideIcon,
 } from "lucide-react";
 import { desktopCopy, availableSections, type EventSection } from "@packages/app-core/studio/desktopEvent";
-import { studioEdition, studioOverview } from "@packages/app-core/studio/flow";
-import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
+import { studioEdition } from "@packages/app-core/studio/flow";
+import { summaryModel, type Destination } from "@packages/app-core/studio/summary";
+import { EventOrders } from "./EventOrders";
+import { EventBrief, Trail } from "./EventBrief";
+import b from "./brief.module.css";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
-import { eventLabel, useStudio } from "./StudioWorkspace";
-import { StudioEventImage } from "./StudioEventImage";
+import { MobileEventNav, useStudio } from "./StudioWorkspace";
 import { useOperations, type Operations } from "./useOperations";
 import { deskLink, editLink, editionOrigin, entryLink, numberText, reportLink } from "./edition";
 import { DesktopTickets } from "./DesktopTickets";
 import { StudioUpdates } from "./StudioPublishing";
 import { StudioGuests } from "./StudioGuests";
-import { ScanChart } from "./LiveCards";
 import type { ManagementPart } from "./StudioManage";
 import s from "./desktopEvent.module.css";
 
@@ -123,10 +119,9 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   const ui = desktopCopy(i18n.language.startsWith("ro"));
   const { now } = useStudio();
   const state = studioEdition(event, now);
-  const { data, failed, retry, prepared, pending } = useOperations(event);
-  const { sold, scanned, capacity, eligible, revenue, free } = studioOverview(event, data);
-  const availability = studioWardrobeAvailability(data?.cloakroom, i18n.language.startsWith("ro"));
-  const n = (value?: number | null) => numberText(value, i18n.language);
+  const { data, failed, retry, prepared, pending } = useOperations(event, state.live && state.internal ? "summary" : undefined);
+  const model = summaryModel(event,now,i18n.language,data,prepared && !pending);
+  const {copy:words}=model;
   const params = useSearchParams();
   const router = useRouter();
   const tabs = availableSections(state);
@@ -145,65 +140,25 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
     const updated = new URLSearchParams(params.toString());
     updated.set("section", key);
     updated.delete("view");
-    window.history.replaceState(null, "", "?" + updated);
+    router.push("/studio/event?" + updated);
   };
   const ops = entryLink(id, "team", "event");
   const scans = reportLink(id, "scans", true);
   const desk = deskLink(id, true);
   const offline = entryLink(id, "offline", "event");
-  const showScans = state.live && state.internal && data && data.scans.totalScanned > 0;
-  function row(Icon: LucideIcon, title: string, dest: string, info?: ReactNode) {
-    const body = (
-      <>
-        <Icon />
-        <strong>{title}</strong>
-        {info}
-        <ChevronRight size={15} />
-      </>
-    );
-    return <Link className={s.link} href={dest}>{body}</Link>;
+  function go(to:Destination) {
+    if (busy) return;
+    if (to==="details") return details();
+    if (to==="guests"||to==="tickets") return select(to);
+    router.push(({team:ops,links:ops+"&tab=links",scans,wardrobe:desk,offline,edit,
+      scanner:entryLink(id,"scan","event"),finance:"/studio/finance?eventId="+encodeURIComponent(id),
+      promotions:promotion??"/studio/promotions?from=event&eventId="+encodeURIComponent(id),
+      duplicate:"/studio/editor?template="+encodeURIComponent(id)+"&from=event"})[to]);
   }
-  return (
-    <main className={s.page} data-testid="studio-edition" data-report="edition" data-studio-busy={busy}>
-      <header className={s.head} inert={busy}>
-        <div className={active === "summary" ? s.hero : undefined}>
-          {active === "summary" && <StudioEventImage src={event.bannerUrl} />}
-          <h1>
-            <Link href="/studio/events" data-testid="studio-edition-back">
-              {ui.events}
-            </Link>
-            <ChevronRight size={17} color="#9999a4" />
-            {event.title}
-            <small className={state.live ? s.pink : undefined}>{status}</small>
-          </h1>
-          <p>{eventLabel(event)}</p>
-        </div>
-        <div className={s.actions}>
-          {state.canScan && (
-            <Link className={s.accent} href={entryLink(id, "scan", "event")}>
-              <ScanLine size={17} />
-              {t("scan")}
-            </Link>
-          )}
-          {state.live && (
-            <Link className={s.light} href={desk}>
-              <Shirt size={17} />
-              {t("cloakroom")}
-            </Link>
-          )}
-          {promotion && (
-            <Link className={s.accent} href={promotion}>
-              <Megaphone size={17} />
-              {t("promote")}
-            </Link>
-          )}
-          {!readOnly && (
-            <Link className={s.button} href={edit} data-testid="studio-mEdit">
-              <Pencil size={16} />
-              {copy("mEdit")}
-            </Link>
-          )}
-          <MoreMenu label={ui.more}>
+  const actionMenu = <MoreMenu label={ui.more}>
+            {promotion && <Link role="menuitem" href={promotion}><Megaphone size={17}/>{t("promote")}</Link>}
+            {tabs.filter(key=>["lineup","updates","social"].includes(key)).map(key=>
+              <button key={key} type="button" role="menuitem" data-testid={"event-tab-"+key} onClick={()=>select(key)}>{ui[key]}</button>)}
             <button type="button" role="menuitem" onClick={details} data-testid="studio-edition-details">
               <FileText size={17} />
               {copy("mDetails")}
@@ -232,128 +187,40 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
                 {cancelLabel}
               </button>
             )}
-          </MoreMenu>
-        </div>
-      </header>
-      <nav className={s.tabs} aria-label={event.title} inert={busy}>
-        {tabs.map((key) => (
-          <button
-            type="button"
-            key={key}
-            data-testid={"event-tab-" + key}
-            aria-current={active === key ? "page" : undefined}
-            onClick={() => select(key)}
-          >
-            {ui[key]}
-          </button>
-        ))}
-      </nav>
-      {active === "summary" && (
-        <div className={s.grid}>
-          {state.internal && !state.draft && <div className={s.metrics}>
-            <div><span>{t("sold")}</span><strong>{n(sold)} {capacity != null && <small>/ {n(capacity)}</small>}</strong></div>
-            <div><span>{copy("ticketRevenue")}</span><strong>{n(revenue)} {revenue != null && <small>RON</small>}</strong></div>
-            <div><span>{t("checked")}</span><strong>{n(scanned)} {eligible != null && <small>/ {n(eligible)}</small>}</strong></div>
-            {free != null && <div><span>{copy("freePlaces")}</span><strong>{n(free)}</strong></div>}
-          </div>}
-          <section className={s.panel}>
-            {state.internal ? (
-              <>
-                <h2>{copy("quickTickets")}</h2>
-                {!!capacity && sold != null && <progress aria-label={ui.sold} value={sold} max={capacity} />}
-                <table className={s.types}>
-                  <thead>
-                    <tr>
-                      <th>{ui.type}</th>
-                      <th>{ui.price}</th>
-                      <th>{ui.sold}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {event.ticketTypes?.map((item) => (
-                      <tr key={item.id}>
-                        <td>
-                          <Ticket size={17} />
-                          {item.name}
-                        </td>
-                        <td>{item.priceRon != null ? n(item.priceRon) + " RON" : "—"}</td>
-                        <td>
-                          {n(item.ticketsSold)} / {n(item.capacity)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!event.ticketTypes?.length && <p>{labels("dashboardNav.noTicketTypes")}</p>}
-              </>
-            ) : (
-              <h2>{labels("dashboardNav.externalTickets")}</h2>
+          </MoreMenu>;
+  const pageTitle = active==="guests"?words.guests:active==="tickets"?words.tickets:ui[active];
+  return (
+    <main className={s.page+" "+b.page} data-testid="studio-edition" data-report="edition" data-studio-busy={busy}>
+      <MobileEventNav page={active === "summary" || active === "tickets" || active === "guests" ? active : "more"} disabled={busy} readOnly={readOnly}/>
+      <div className={b.dashboard}>
+      {active==="summary" ? <>
+        <EventBrief event={event} data={data} prepared={prepared && !pending} status={status} go={go} readOnly={readOnly}
+          bannerActions={<>
+            {state.live && !readOnly && (
+              <Link className={b.edit} href={edit} data-testid="studio-mEdit" aria-label={copy("mEdit")}>
+                <Pencil size={16} aria-hidden />
+                <span className={b.desk}>{copy("mEdit")}</span>
+                <span className={b.shortEdit}>{words.edit}</span>
+              </Link>
             )}
-          </section>
-          <section className={s.panel}>
-            <h2>{state.prepare ? ui.before : state.archive ? ui.details : ui.venue}</h2>
-            {state.internal &&
-              !state.draft &&
-              !state.prepare &&
-              row(ScanLine, t("checked"), scans, n(scanned) + " / " + n(eligible))}
-            {(state.prepare || state.live) &&
-              row(
-                UsersRound,
-                ui.team,
-                ops,
-                data && (data.scans.staff || data.cloakroom.staff ? t("assigned") : t("summaryUnassigned")),
-              )}
-            {!state.draft &&
-              row(
-                Shirt,
-                t(state.archive ? "unclaimed" : "cloakroom"),
-                desk,
-                state.archive ? (
-                  n(data?.cloakroom.storedItems)
-                ) : <span style={{ color: availability.color }}>{availability.label}</span>,
-              )}
-            {state.canPrepare &&
-              row(
-                CloudDownload,
-                t("offline"),
-                offline,
-                pending ? t("pending", { count: pending }) : prepared ? t("ready") : t("prepare"),
-              )}
-          </section>
-          {showScans && (
-            <section className={s.panel + " " + s.trend}>
-              <h2>{t("scans")}</h2>
-              <div className={s.amount}>
-                {data.chart.total} <small>{copy("period")}</small>
-              </div>
-              <ScanChart chart={data.chart} overview />
-              {data.scans.latest && <Link className={s.link} href={scans}>
-                <ScanLine /><strong>{copy("lastAdmission")}</strong>
-                {data.scans.latest.ticketType} · {new Date(data.scans.latest.at).toLocaleTimeString(i18n.language, { timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit" })}<ChevronRight />
-              </Link>}
-            </section>
-          )}
-          {failed && <RequestError onRetry={retry} />}
-        </div>
-      )}
-      {active === "tickets" && (
-        <DesktopTickets
-          key={id}
-          event={event}
-          editTypes={readOnly ? undefined : () => router.push(edit + "&section=tickets")}
-        />
-      )}
-      {active === "guests" && (
-        <div className={s.guestLists} key={id}>
-          <div className={s.switcher}>
-            {(["invites", "codes"] as const).map(value => <button key={value} type="button" disabled={busy}
-              data-testid={"studio-tab-" + value} aria-pressed={guestView === value} onClick={() => setGuestView(value)}>
-              {copy(value === "invites" ? "quickInvites" : "discountCodes")}
-            </button>)}
-          </div>
-          <StudioGuests key={guestView} {...part} invitations={guestView === "invites"} embedded />
-        </div>
-      )}
+            {actionMenu}
+          </>}/>
+        {failed && <RequestError onRetry={retry}/>}
+      </> : <>
+        <Trail event={event} title={pageTitle}/>
+        {active!=="guests" && active!=="tickets" && <div className={b.heading}><div><h1>{pageTitle}</h1><span className={b.sub}>{event.title} · {model.stamp}</span></div>
+          <button className={b.text} onClick={()=>select("summary")}>{words.summary}</button></div>}
+      </>}
+      {active==="tickets" && <EventOrders key={id} event={event} stamp={model.stamp} data={data}
+        edit={readOnly ? undefined : () => router.push(edit + "&section=tickets")}
+        invites={() => select("guests")} refresh={retry}>
+        <DesktopTickets event={event} editTypes={readOnly ? undefined : () => router.push(edit + "&section=tickets")}/>
+      </EventOrders>}
+      {active==="guests" && <StudioGuests key={guestView} {...part} invitations={guestView==="invites"} embedded
+        workspaceTabs={counts => <nav className={b.tabs}>{(["invites","codes"] as const).map(value=>
+          <button key={value} type="button" disabled={busy} data-testid={"studio-tab-"+value} aria-pressed={guestView===value}
+            onClick={()=>setGuestView(value)}>{copy(value==="invites"?"quickInvites":"discountCodes")}
+            {counts[value] != null && <span className={b.guestCount}>{counts[value]}</span>}</button>)}</nav>}/>}
       {active === "lineup" && (
         <>
           <header className={s.head}>
@@ -386,6 +253,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
       {active === "updates" && <StudioUpdates {...part} embedded />}
       {active === "social" &&
         (failed ? <RequestError onRetry={retry} /> : data ? <Social data={data} /> : <RequestProgress />)}
+      </div>
       {children}
     </main>
   );

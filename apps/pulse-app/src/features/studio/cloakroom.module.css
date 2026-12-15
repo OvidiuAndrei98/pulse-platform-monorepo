@@ -64,3 +64,19 @@
   .slots button { min-height:54px; }
   .page.page {gap:22px;}
 }
+.zones { display:flex; gap:4px; padding:4px; background:#212127; border-radius:24px; overflow-x:auto; }
+.zones button { flex:1 0 auto; padding:8px 14px; border-radius:20px; font-size:14px; }
+.zones button[aria-pressed=true] { background:#393940; color:white; }
+.expand { display:none; }
+@media(max-width:759px) {
+  .page.page { gap:16px; padding-bottom:max(110px,var(--floor)); }
+  .page .actions {gap:10px}
+  .actions button { position:relative; flex-direction:column; align-items:flex-start; min-height:148px; padding:14px; font-size:19px; text-align:left; gap:14px; }
+  .actions button > svg:last-child { position:absolute; top:14px; right:14px; width:17px; }
+  .actions button small { font-size:12px; }
+  .page .rack, .page .stock { padding:15px; gap:13px; }
+  .expand { display:flex; align-items:center; justify-content:space-between; min-height:40px; }
+  .expand[aria-expanded=true] svg { transform:rotate(90deg); }
+  .slots[data-expanded=false], .slots[data-expanded=false] + footer {display:none}
+  .page .slots { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+}

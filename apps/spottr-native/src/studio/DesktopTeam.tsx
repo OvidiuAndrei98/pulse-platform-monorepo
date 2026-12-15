@@ -9,6 +9,7 @@ import { usePreferences } from "../usePreferences";
 import type { DashboardEvent } from "../dashboard/data";
 import { StudioSearch } from "./StudioFilters";
 import { StudioFilterPanel } from "./StudioFilterPanel";
+import { MobileEventNav } from "./MobileEventNav";
 import { DesktopTableRow } from "./DesktopTableRow";
 import { GuestPager } from "./GuestTable";
 import { useFlowText } from "./FlowControls";
@@ -38,7 +39,7 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
   feedback, children, editable, onRevoke, linkFeedback }: Props) {
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
-  const { pad, inset, top, width } = useFlowLayout();
+  const { pad, inset, top, width, wide } = useFlowLayout();
   const compact = width < 1040;
   const edge = compact ? 12 : 18;
   const ro = language === "ro";
@@ -93,8 +94,9 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
     </Pressable>;
   };
   return <ScrollView {...studioScrollProps} testID="flow-team"
-    contentContainerStyle={{paddingHorizontal: pad, paddingTop: top, paddingBottom: inset + 6}}>
-    <View style={[s.row, s.trail]}>
+    contentContainerStyle={{paddingHorizontal: pad, paddingTop: top, paddingBottom: inset + (wide ? 6 : 110)}}>
+    <MobileEventNav page="team" disabled={busy}/>
+    {wide && <View style={[s.row, s.trail]}>
       <Pressable accessibilityRole="link" disabled={busy} onPress={list} hitSlop={6}><Text style={s.small}>{ui.events}</Text></Pressable>
       <ChevronRight size={13} color={c.muted} />
       <Pressable accessibilityRole="link" disabled={busy} onPress={overview} hitSlop={6} style={{flexShrink:1}}>
@@ -102,10 +104,10 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
       </Pressable>
       <ChevronRight size={13} color={c.muted} />
       <Text style={[s.strong,{fontSize:13}]}>{t("railAccess")}</Text>
-    </View>
+    </View>}
     <View style={s.row}>
       <View style={{flex:1, gap:5}}>
-        <Text accessibilityRole="header" style={s.title}>{t("railAccess")}</Text>
+        <Text accessibilityRole="header" style={[s.title,!wide && {fontSize:22, lineHeight:26}]}>{t("railAccess")}</Text>
         <Text style={s.small}>{event.title} · {date}</Text>
       </View>
       {action && <Pressable accessibilityRole="button" disabled={busy} testID={showLinks ? "flow-team-gate" : "flow-team-addTeammate"}
@@ -120,8 +122,8 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
         <StudioSearch query={query} placeholder={placeholder} onQueryChange={next => { search(next); setIndex(0); }}/>
       </View>
       {!event.externalTicketUrl && <Pressable ref={anchor} accessibilityRole="button" testID="team-filter"
-        accessibilityState={{expanded:filtering}} style={s.button} onPress={() => { Keyboard.dismiss(); filter(true); }}>
-        <SlidersHorizontal size={17} color={c.ink} /><Text style={s.strong}>{caption ?? copy("common.filters")}</Text>
+        accessibilityState={{expanded:filtering}} style={[s.button,!wide && {maxWidth:"38%",paddingHorizontal:10}]} onPress={() => { Keyboard.dismiss(); filter(true); }}>
+        <SlidersHorizontal size={17} color={c.ink} /><Text style={[s.strong,{flexShrink:1}]} numberOfLines={1}>{caption ?? copy("common.filters")}</Text>
       </Pressable>}
     </View>
     {filtering && <StudioFilterPanel anchor={anchor} groups={groups} title={name} values={filters} onApply={apply}
@@ -130,7 +132,7 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
     {showLinks && !links ? linkFeedback : <>
       <View style={s.panel} testID={showLinks ? "gate-history" : "team-directory"}>
         <View style={[s.row, {gap, minHeight:43, paddingHorizontal:edge}]}>
-          {columns.map((column, i) => <Text style={[s.column,layout[i]]} key={column}>{column}</Text>)}
+          {columns.map((column, i) => (wide || i === 0 || i === 3) && <Text style={[s.column,layout[i]]} key={column}>{column}</Text>)}
           <View style={{width:tail}}/>
         </View>
         {page.items.map(row => {
@@ -140,12 +142,16 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
             return <DesktopTableRow inset={edge} key={row.id} testID="team-member" disabled={busy}
               onPress={() => inspect(row.id)} style={{...s.line, gap}}>
               <View style={[s.person, s.row, {gap:compact ? 6 : 10}]}>
-                <View style={[s.avatar, {backgroundColor:avatar.backgroundColor}, compact && {width:30,height:30}]}>
+                {wide && <View style={[s.avatar, {backgroundColor:avatar.backgroundColor}, compact && {width:30,height:30}]}>
                   <Text style={[s.strong,{fontSize:12,color:avatar.color}]}>{teamInitials(row.name)}</Text>
+                </View>}
+                <View style={{flex:1,gap:3}}>
+                  <Text style={s.strong}>{row.name}</Text>
+                  {!wide && <Text style={s.small}>{row.assignments.map(item => item.supervisor ? t("deskLead") :
+                    item.role === "desk" ? t("wardrobe") : ui.scanAccess).join(" · ")}</Text>}
                 </View>
-                <Text style={[s.strong,{flex:1}]}>{row.name}</Text>
               </View>
-              <View style={[s.access, s.row, {flexWrap:"wrap",gap:6}]}>
+              {wide && <><View style={[s.access, s.row, {flexWrap:"wrap",gap:6}]}>
                 {row.assignments.map(item => {
                   const Icon = item.role === "desk" ? Shirt : ScanLine;
                   return <View style={[s.badge,compact && {paddingHorizontal:5}]} key={item.role}>
@@ -155,18 +161,19 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
                   </View>;
                 })}
               </View>
-              <Text style={[s.event, s.ink]}>{event.title}</Text>
+              <Text style={[s.event, s.ink]}>{event.title}</Text></>}
               <View style={layout[3]}><Status label={t(presence.label)} state={presence.state} /></View>
               <ChevronRight size={16} color={c.muted} />
             </DesktopTableRow>;
           }
           const state = gateState(row, now);
           return <View key={row.id} style={[s.row, s.line, {gap, paddingHorizontal:edge, borderTopColor:c.line, borderTopWidth:1}]}>
-            <View style={[s.person,s.row]}><Link2 size={16} color="#ff96ad"/><Text style={[s.strong,{flex:1}]}>{row.label}</Text></View>
-            <View style={s.access}><View style={s.badge}>
+            <View style={[s.person,s.row]}><Link2 size={16} color="#ff96ad"/><View style={{flex:1}}><Text style={s.strong}>{row.label}</Text>
+              {!wide && <Text style={s.small}>{gateTime(language, row.startsAt, row.endsAt)}</Text>}</View></View>
+            {wide && <><View style={s.access}><View style={s.badge}>
               <ScanLine size={14} color="#ff96ad" /><Text style={[s.ink,{flexShrink:1,fontSize:13}]}>{ui.scanAccess}</Text>
             </View></View>
-            <Text style={[s.event,s.ink]}>{gateTime(language, row.startsAt, row.endsAt)}</Text>
+            <Text style={[s.event,s.ink]}>{gateTime(language, row.startsAt, row.endsAt)}</Text></>}
             <View style={layout[3]}><Status label={t(state)} state={state} /></View>
             <View style={{width:tail}}>
               {(state === "gateActive" || state === "gateScheduled") &&

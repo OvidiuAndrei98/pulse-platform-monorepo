@@ -59,10 +59,22 @@ export function workspaceOptions(events: readonly WorkspaceEvent[], language: st
 
 export type MobileTab = EditionPage | "more";
 
-export function mobileTabs(pages: readonly WorkspacePage[]) {
+const eventActions = [
+  { value: "team", label: "railAccess" },
+  { value: "scans", label: "railScans" },
+  { value: "wardrobe", label: "wardrobe" },
+  { value: "edit", label: "mEdit" },
+] as const;
+export type MobileEventAction = typeof eventActions[number]["value"];
+
+export function mobileEventActions(pages: readonly WorkspacePage[], editable: boolean) {
+  return eventActions.filter(({ value }) => value === "edit" ? editable : pages.includes(value));
+}
+
+export function mobileTabs(pages: readonly WorkspacePage[], showMore = true) {
   const tabs: { value: MobileTab; label: string }[] = [{ value: "summary", label: "quickSummary" }];
   if (pages.includes("tickets")) tabs.push({ value: "tickets", label: "quickTickets" });
   if (pages.includes("guests")) tabs.push({ value: "guests", label: "quickInvites" });
-  tabs.push({ value: "more", label: "quickMore" });
+  if (showMore) tabs.push({ value: "more", label: "quickMore" });
   return tabs;
 }

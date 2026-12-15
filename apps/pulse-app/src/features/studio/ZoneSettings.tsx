@@ -42,14 +42,13 @@ export function ZoneSettings(props: ZoneSettingsProps & { fromDesk: boolean; ini
       <button className={s.circle} aria-label={c.refresh} disabled={loading || busy} onClick={() => void store.refresh(true)}>
         <RefreshCw size={17} />
       </button>
+    </header>
+    <div className={s.tabs}>
+      <h2>{team?c.team:c.zonesAndItems}</h2>
       <ActionButton data-testid="settings-add" disabled={disabled || limit} className={s.add}
         onClick={() => setEdit(startSettingsEdit(data, team))}>
         {team ? <UserPlus size={18} /> : <Plus size={18} />}{team ? c.addStaff : desk.addZone}
       </ActionButton>
-    </header>
-    <div className={s.tabs}>
-      <button aria-pressed={!team} disabled={busy} onClick={() => setTeam(false)}>{c.zonesAndItems}<span>{data.zones.length}</span></button>
-      <button aria-pressed={team} data-testid="settings-team" disabled={busy} onClick={() => setTeam(true)}>{c.team}<span>{data.staff.length}</span></button>
     </div>
     {!edit && message && <p className={s.error} role="alert">{message}</p>}
     {team ? <section className={s.list} aria-label={c.team}>
@@ -92,6 +91,11 @@ export function ZoneSettings(props: ZoneSettingsProps & { fromDesk: boolean; ini
       </div>
       <p className={s.hint}><Info size={16}/>{limit ? c.zoneLimit : c.pauseHint}</p>
     </section>}
+    <button className={s.team} type="button" data-testid={team?"settings-zones":"settings-team"} disabled={busy} onClick={()=>setTeam(!team)}>
+      <span className={s.icon}>{team?<Shirt size={19}/>:<Users size={19}/>}</span>
+      <div className={s.info}><strong>{team?c.zonesAndItems:c.team}</strong><span>{team?data.zones.length:data.staff.length} · {data.title}</span></div>
+      <span aria-hidden>›</span>
+    </button>
     {edit && <SettingsDialog {...props} edit={edit} update={setEdit} close={() => setEdit(undefined)} message={message} />}
   </main>;
 }

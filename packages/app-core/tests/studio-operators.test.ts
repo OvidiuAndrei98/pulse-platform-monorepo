@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studioOperatorStations } from "../src/studio/operators";
+import { profileShiftLinks, stationSchedule, studioOperatorStations } from "../src/studio/operators";
 
 const now = Date.parse("2030-10-27T01:00:00Z");
 const event = {
@@ -39,4 +39,25 @@ test("respect publication, exclusive closing time, early access and remaining pr
   const [station] = studioOperatorStations([{ ...gate, status: "completed" }], [closed], now);
   assert.ok(station.desk && !station.scan);
   assert.deepEqual(studioOperatorStations([], [{ ...closed, storedItems: 0 }], now), []);
+});
+
+test("profile separates personal access and a single shift link, including for dual-role staff", () => {
+  const personal = { deposits: [], staffAccess: false };
+  const assigned = { ...personal, staffAccess: true };
+  assert.equal(profileShiftLinks(false, personal).shiftHint, undefined);
+  assert.equal(profileShiftLinks(true).shiftHint, "studioFlow.scan");
+  assert.equal(profileShiftLinks(false, assigned).shiftHint, "studioFlow.wardrobe");
+  const dual = profileShiftLinks(true, assigned);
+  assert.equal(dual.shiftHint, "studioFlow.stationOptions");
+  assert.equal(dual.showBelongings, true);
+  assert.equal(dual.depositHint, undefined);
+});
+
+test("station hours use Bucharest time and the live badge stops at the closing time", () => {
+  const [station] = studioOperatorStations([gate], [desk], now);
+  const start = Date.parse(gate.startTime);
+  assert.equal(stationSchedule(station, "ro", now).live, false);
+  assert.equal(stationSchedule(station, "ro", start).live, true);
+  assert.match(stationSchedule(station, "en", start).date, /04:00/);
+  assert.equal(stationSchedule(station, "en", Date.parse(gate.endTime)).live, false);
 });

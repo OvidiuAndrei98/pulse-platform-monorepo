@@ -1,0 +1,17 @@
+.columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start }
+.group { padding-block:6px }
+.group h2 { margin:12px 0 4px }
+.group > :is(button,a) { border-radius:0; text-align:left }
+.group > :is(button,a):focus-visible { outline-offset:-2px; border-radius:10px }
+.group > :is(button,a):hover strong { color:var(--link) }
+.group > :is(button,a):disabled { opacity:.55 }
+.value { color:var(--sub); text-align:right; font-size:13px; max-width:42% }
+@media (max-width:999px) {
+  .columns { grid-template-columns:minmax(0,1fr) }
+  section.group { padding-block:5px }
+}
+@media (max-width:370px) {
+  section.group > :is(button,a) { gap:8px }
+  section.group i { width:32px; height:32px; border-radius:10px }
+  .value { font-size:12px }
+}

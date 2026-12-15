@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { studioEdition, studioHome, studioFlowTabs, studioUpNext, studioDateParts, studioOverview } from "../src/studio/flow";
 import { studioSegments } from "../src/studio/operations";
+import { entryCurve, loadTeamPreview, summaryCopy, summaryModel, teamPreview, teamPreviewKey } from "../src/studio/summary";
+import { operationsQuery, operationsSnapshot } from "../src/studio/scanReport";
 import { studioWardrobeCriteria, studioWardrobeFilterGroups } from "../src/studio/filters";
 import { registryFilters } from "../src/studio/registry";
 import { isOrganizerWorkspacePath } from "../src/navigation/organizerWorkspace";
@@ -131,6 +133,119 @@ test("Studio keeps sold, admitted, social and reserved totals separate", () => {
   assert.deepEqual(studioOverview(event, ops), {sold: 1, capacity: 50, scanned: 0, eligible: 1, revenue: 50, free: 17});
   assert.equal(studioOverview(event, {...ops, totalRevenueBani: undefined}).revenue, undefined);
   assert.equal(studioOverview(event).revenue, 500);
+});
+
+test("Studio shows unavailable counts on old snapshots and preserves explicit zeroes", () => {
+  const event = {
+    id: "show", title: "Test", status: "published", ticketTypes: [{capacity: 30}],
+    startTime: "2035-02-01T21:00:00Z", endTime: "2035-02-02T03:00:00Z",
+  };
+  const data = {
+    eventId: event.id, asOf: new Date(now).toISOString(), totalTicketsSold: 20, totalRevenueBani: 55025,
+    scans: { totalTickets: 25, totalScanned: 4, minutes: Array(15).fill(0), duplicates: 0, refusals: 0, staff: 3 },
+    cloakroom: { capacity: 100, occupied: 10, reserved: 2, storedItems: 10, staff: 0, zones: 2 },
+    social: { attributedTickets: 0, confirmations: 0, groups: 0, shares: 0, attributedRevenueBani: 0 },
+  };
+  const legacy = summaryModel(event, now, "en", data);
+  assert.equal(legacy.metrics[3]?.value, "—");
+  assert.equal(legacy.links, "—");
+  assert.equal(legacy.members, undefined);
+  assert.equal(entryCurve(data, true).full, false);
+  const current = { ...data, members: 0, scans: { ...data.scans, links: 0,
+    invitations: { issued: 5, used: 0 }, hour: Array(24).fill(0) } };
+  const model = summaryModel(event, now, "ro", current);
+  assert.deepEqual(model.metrics.map(m => m.value), ["4", "20", "550,25", "0"]);
+  assert.equal(model.members, 0);
+  const beforeOpening = Date.parse(event.startTime) - 86400000;
+  const assigned = (snapshot: typeof data) =>
+    summaryModel(event, beforeOpening, "en", snapshot).checks.find(item => item.to === "team")?.done;
+  assert.equal(assigned(data), true);
+  assert.equal(assigned(current), false);
+  assert.equal(model.links, "0");
+  assert.equal(model.free, "88");
+  assert.equal(entryCurve(current, true).full, true);
+  assert.doesNotMatch(entryCurve(current, true).path, /NaN|Infinity/);
+  current.scans.hour[0] = -1;
+  assert.equal(entryCurve(current, true).hasHour, false);
+  const external = summaryModel({ ...event, externalTicketUrl: "https://example.test/tickets" }, now, "ro");
+  assert.ok(!external.actions.some(action => action.to === "scanner"));
+});
+
+test("Live summary switches between minute counts and a full hour without relabelling a filtered report", () => {
+  const minutes = [2, ...Array(14).fill(0)];
+  const report = { gates: [], total: 10, minutes: [8, ...Array(13).fill(0), 2], duplicates: 0, refusals: 0 };
+  const data = {
+    eventId: "event", asOf: "2035-02-01T22:00:00Z", totalTicketsSold: 20, totalRevenueBani: 500,
+    scans: { totalTickets: 20, totalScanned: 10, minutes, report, duplicates: 0, refusals: 0, staff: 0 },
+    cloakroom: { capacity: 0, occupied: 0, reserved: 0, storedItems: 0, staff: 0, zones: 0 },
+    social: { attributedTickets: 0, confirmations: 0, groups: 0, shares: 0, attributedRevenueBani: 0 },
+  };
+  assert.deepEqual(operationsQuery("summary"), { entryMinutes: 60 });
+  const legacy = operationsSnapshot(data, "summary");
+  assert.equal(legacy.chart.total, 2);
+  const hour = entryCurve(legacy, true);
+  assert.equal(hour.full, true);
+  assert.equal(hour.bucketMinutes, 4);
+  assert.deepEqual(hour.times, ["23:00", "23:15", "23:30", "23:45", "00:00"]);
+  assert.deepEqual(hour.values, report.minutes);
+  assert.match(summaryCopy("ro").series(hour.bucketMinutes), /4 minute/);
+  const quarter = entryCurve(legacy, false);
+  assert.deepEqual(quarter.values, minutes);
+  assert.equal(quarter.bucketMinutes, 1);
+  assert.equal(quarter.hasHour, true);
+  const precise = entryCurve({ ...legacy, scans: { ...data.scans, hour: Array(24).fill(0) } }, true);
+  assert.equal(precise.bucketMinutes, 2.5);
+  assert.match(summaryCopy("en").series(precise.bucketMinutes), /2\.5 minutes/);
+  assert.equal(precise.values.length, 24);
+  const filtered = operationsSnapshot(data, { entryMinutes: 60, result: "refusals" });
+  assert.equal(entryCurve(filtered, true).hasHour, false);
+  for (const summaryHour of [undefined, [1, 2], [...Array(14).fill(0), -1]]) {
+    const invalid = entryCurve({ ...legacy, summaryHour }, true);
+    assert.equal(invalid.full, false);
+    assert.deepEqual(invalid.values, minutes);
+  }
+});
+
+test("Live team preview keeps only confirmed distinct initials and counts on old and current APIs", async () => {
+  const data = {
+    eventId: "event", asOf: new Date(now).toISOString(), totalTicketsSold: 1, totalRevenueBani: 500,
+    scans: { totalTickets: 1, totalScanned: 0, minutes: Array(15).fill(0), duplicates: 0, refusals: 0, staff: 6 },
+    cloakroom: { capacity: 10, occupied: 0, reserved: 0, storedItems: 0, staff: 1, zones: 1 },
+    social: { attributedTickets: 0, confirmations: 0, groups: 0, shares: 0, attributedRevenueBani: 0 },
+  };
+  const staff = Array.from({ length: 6 }, (_, index) => ({
+    id: String(index), username: "Alex Ion", email: index + "@example.test",
+  }));
+  const desk = { eventId: data.eventId, canManage: true, staff: [{id:"0",name:"Alex Ion"}] };
+  const source = {
+    entry: async () => [...staff, { ...staff[0]!, id: "owner" }],
+    desk: async () => desk,
+    links: async () => [{ id: "gate", label: "Gate", startsAt: data.asOf, endsAt: new Date(now + 1000).toISOString() }],
+  };
+  const preview = await loadTeamPreview(data, "owner", true, source);
+  assert.equal(preview.avatars.length, 5);
+  assert.equal(preview.avatars[0]?.initials, "AI");
+  assert.equal(preview.members, 6);
+  assert.doesNotMatch(JSON.stringify(preview), /@example|Alex Ion|Gate/);
+  assert.equal(teamPreview(data, preview, now).links, 1);
+  assert.equal(teamPreview(data, preview, now + 1000).links, 0);
+  assert.notEqual(teamPreviewKey(data, "owner", true), teamPreviewKey(data, "other", true));
+  assert.notEqual(teamPreviewKey(data, "owner", true), teamPreviewKey({...data,eventId:"other"}, "owner", true));
+  for (const invalid of [{...desk,canManage:false}, {...desk,eventId:"other"}]) {
+    const denied = await loadTeamPreview(data, "owner", true, {...source, desk:async () => invalid});
+    assert.equal(denied.members, undefined);
+    assert.deepEqual(denied.avatars, []);
+  }
+  const inactive = { ...data, scans: {...data.scans, staff: 5}, cloakroom: {...data.cloakroom, staff: 0} };
+  const mixed = await loadTeamPreview(inactive, "owner", true, source);
+  assert.deepEqual(mixed.avatars, []);
+  assert.equal(teamPreview(inactive, mixed, now).members, 5);
+  const empty = { ...inactive, members: 0, scans: {...data.scans, staff: 0, links: 0} };
+  let requests = 0;
+  const unexpected = async (): Promise<never> => { requests++; throw new Error("unexpected request"); };
+  const zero = await loadTeamPreview(empty, "owner", true, {entry:unexpected,desk:unexpected,links:unexpected});
+  assert.deepEqual(teamPreview(empty, zero, now), {avatars: [], members: 0, links: 0});
+  assert.equal(requests, 0);
 });
 
 test("Studio uses a single set of event actions across phone, tablet and desktop", () => {

@@ -1,5 +1,4 @@
 import { MobileEventContext } from "./MobileEventNav";
-import { StudioEventPicker } from "./StudioEventPicker";
 import React, { useEffect, useState } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, View } from "react-native";
 import { FlowPurchases } from "./FlowPurchases";
@@ -19,7 +18,7 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
-import { studioHome, type StudioFlowTab } from "@packages/app-core/studio/flow";
+import { studioEdition, studioHome, type StudioFlowTab } from "@packages/app-core/studio/flow";
 import { invoiceCollection } from "@packages/app-core/studio/documents";
 import { useOperations, accessLost } from "./useOperations";
 import { useAuth } from "../auth/AuthProvider";
@@ -71,7 +70,7 @@ export function StudioFlow(props: FlowProps) {
   const desktop = useStudioDesktop();
   const [start] = useState(() => {
     const route = entry(props.initialSection, props.initialEventId);
-    if (Platform.OS === "web" && route.detail && (desktop || route.detail.page === "finance")) {
+    if (Platform.OS === "web" && route.detail && (desktop || ["event", "team", "finance"].includes(route.detail.page))) {
       const params = new URLSearchParams(window.location.search);
       route.detail.section = params.get(route.detail.page === "finance" ? "view" : "section") || undefined;
       if (route.detail.page === "promotions" && !props.campaignId) {
@@ -160,13 +159,11 @@ function StudioPane({
   const workspace = studioWorkspace(owned, routed, picked, featured, now);
   const options = React.useMemo(() => workspaceOptions(owned, language), [owned, language]);
   const activeEvent = workspace.current?.id;
+  const mobileEdition = !wide && workspace.current && workspace.current.id === routed
+    ? studioEdition(workspace.current, now) : undefined;
   useEffect(() => {
     if (focused && routed && activeEvent === routed && picked !== routed) pick(routed);
   }, [focused, routed, activeEvent, pick, picked]);
-  const switchScanEvent = (next: string) => {
-    pick(next);
-    (replace ?? section)({ page: "scans", id: next });
-  };
   const history = (initialSection: "tickets" | "history") => {
     if (!selected || !navigation.isFocused()) return;
     navigation.navigate("ScannerHistory", {
@@ -243,16 +240,19 @@ function StudioPane({
               } else openWorkspace(target);
             }} />}
           <RailLock.Provider value={lock}>
-          <MobileEventContext.Provider value={!wide && routed && activeEvent === routed ? {
-            id:routed, pages:workspace.pages, options,
+          <MobileEventContext.Provider value={routed && mobileEdition ? {
+            id: routed, pages: workspace.pages, options, editable: mobileEdition.editable, draft: mobileEdition.draft,
             open(target, next) {
               if (!focused || locked) return;
-              const page = target === "more" ? target : workspace.destination(next, target);
+              if (target === "edit") {
+                if (next === routed && mobileEdition.editable) show({ page: "edit", id: next });
+                return;
+              }
+              const page = workspace.destination(next, target);
               if (!page) return;
               if (page === "summary") show({page:"event", id:next});
-              else if (page === "tickets" || page === "guests" || page === "more") {
-                show({page:"manage", id:next, section:page === "tickets" ? "tickets" : page === "guests" ? "mTickets" : undefined});
-              } else show({page, id:next});
+              else if (page === "tickets" || page === "guests") show({page:"event",id:next,section:page});
+              else show({page, id:next});
             },
           } : null}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -260,6 +260,7 @@ function StudioPane({
           {(tab === "studio" || hubVisited) && (
             <View style={{ flex: 1, display: tab === "studio" ? "flex" : "none" }}>
               <FlowProfile
+                documents={() => show({ page: "finance", section: "invoices" })}
                 active={active && tab === "studio"}
                 account={account}
                 tools={!!id && (isLive || mode === "upcoming") && !featured?.externalTicketUrl}
@@ -354,42 +355,21 @@ function StudioPane({
               </Pressable>
             </View>
           )
-        ) : desktop && selected && detail && (detail.page === "event" || detail.page === "manage" || (detail.page === "social" && !detail.method)) ? (
+        ) : selected && detail && (detail.page === "event" || desktop && (detail.page === "manage" || (detail.page === "social" && !detail.method))) ? (
           <FlowManage
-            key={selected.id} event={selected} active={focused} exit={pop}
+            key={selected.id} event={selected} active={focused} exit={pop} workspace prepared={prepared.data}
             initialSection={detail.page === "social" ? "social" : detail.section}
             list={() => { setTab("events"); if (!replace) root(); }}
             onSection={value => replace?.({ ...detail, page: "event", section: value })}
             onTemplate={() => show({ page: "new", id: selected.id, template: true })}
-            open={(page, initialStep) => show({ page, id: selected.id, initialStep })}
-          />
-        ) : detail?.page === "event" && selected ? (
-          <FlowEdition
-            key={selected.id}
-            event={selected}
-            active={focused}
-            prepared={prepared.data}
-            exit={pop}
-            open={(page) => push(page === "event" ? "manage" : page, selected.id)}
-            onTemplate={() =>
-              show({ page: "new", id: selected.id, template: true })
-            }
-            onUnclaimed={() => push("wardrobe", selected.id)}
-            onLive={() => {
-              pick(selected.id);
-              setTab("home");
-              if (!replace) root();
-            }}
-            onTickets={() => history("tickets")}
+            open={(page, initialStep, section) => show({ page, id: selected.id, initialStep, section })}
           />
         ) : (detail?.page === "social" || detail?.page === "scans") && selected ? (
           <FlowReports
             key={selected.id}
             page={detail.page}
-            eventPicker={desktop && detail.page === "scans" && user ? (
-              <StudioEventPicker event={selected} catalog={{ area: "scans", events: list, ownerId: user.id }}
-                onChange={switchScanEvent} />
-            ) : null}
+            list={() => { setTab("events"); if (!replace) root(); }}
+            links={() => show({page:"team",id:selected.id,section:"temporary"})}
             initialMethod={detail.method}
             history={history}
             event={selected}
@@ -435,7 +415,7 @@ function StudioPane({
         ) : detail?.page === "team" && selected ? (
           <FlowTeam
             initialSection={detail.section}
-            list={desktop ? () => { setTab("events"); if (!replace) root(); } : undefined}
+            list={() => { setTab("events"); if (!replace) root(); }}
             key={selected.id}
             event={selected}
             active={focused}
@@ -544,6 +524,8 @@ function StudioPane({
           ))
         )}
           </View>
+          {!wide && !keyboard && (page === "event" || page === "team" || page === "scans") && !locked &&
+            <FlowDock enabled={focused && !picker} tab="events" select={target => { setTab(target); if (!replace) root(); }} />}
           </MobileEventContext.Provider>
           </RailLock.Provider>
         </View>

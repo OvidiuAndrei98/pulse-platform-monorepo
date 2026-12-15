@@ -8,14 +8,15 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { Event } from "@/core/DataProvider";
-import { ApiClient, ApiError, ReadableSchema } from "@packages/api-client/client";
+import { ApiClient, ApiError } from "@packages/api-client/client";
 import { TicketPreview } from "@/components/tickets/TicketPreview";
 import { ProfileWalletRail } from "@/components/tickets/WalletSummary";
 import walletStyle from "@/components/tickets/wallet.module.css";
 import { useWallet } from "@/components/tickets/useWallet";
 import { walletGroups } from "@packages/app-core/tickets/wallet";
 import { ProfileConnectionQr } from "@/components/social/ProfileConnectionQr";
-import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
+import { useWardrobe } from "@/features/wardrobe/useWardrobe";
+import { profileShiftLinks } from "@packages/app-core/studio/operators";
 import { ProfileAvatarUpload } from "@/components/profile/ProfileAvatarUpload";
 import { PasswordResetRequest } from "@/components/profile/PasswordResetRequest";
 import { ProfileSettingsContent, ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
@@ -32,10 +33,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { ProfileLoadingState } from "@/components/ui/loading";
 import {
-  QrCode,
+  Shirt,
   Ticket,
   Receipt,
-  ChevronRight,
   User,
   Lock,
   Trash2,
@@ -50,8 +50,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type ValidationEvent = ReadableSchema<"ValidationEventResponse">;
-
 export default function MePage() {
   const { t } = useTranslation();
   const { user, loading, logout, isOrganizer, isAdmin, updateSessionUser, getToken } =
@@ -61,9 +59,8 @@ export default function MePage() {
   const { data: savedEvents, pending: savedEventsLoading } = savedQuery;
   const ticketsQuery=useWallet(user?.properties.id);
   const {tickets,pending:ticketsLoading,viewer}=ticketsQuery;
-  const [validationEvents, setValidationEvents] = useState<ValidationEvent[]>(
-    [],
-  );
+  const [scannerAccount, setScannerAccount] = useState<string>();
+  const { state: { mine } } = useWardrobe(false, 20000);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [hiddenCategoryCount, setHiddenCategoryCount] = useState<number | null>(null);
@@ -86,10 +83,14 @@ export default function MePage() {
 
   useEffect(() => {
     if (!user || isOrganizer) return;
-    ApiClient.instance
-      .get("/dashboard/ticket-validation/events")
-      .then((response: ValidationEvent[]) => setValidationEvents(response))
-      .catch(() => setValidationEvents([]));
+    const controller = new AbortController();
+    const { signal } = controller;
+    void ApiClient.instance.get("/dashboard/ticket-validation/events", { signal, cache: "no-store" })
+      .then(events => {
+        if (!signal.aborted) setScannerAccount(events.length ? user.properties.id : undefined);
+      })
+      .catch(() => { if (!signal.aborted) setScannerAccount(undefined); });
+    return () => controller.abort();
   }, [user, isOrganizer]);
 
 
@@ -140,6 +141,7 @@ export default function MePage() {
 
   if (!user) return null;
 
+  const { shiftHint, showBelongings, depositHint } = profileShiftLinks(scannerAccount === user.properties.id, mine);
   const activeTicketGroups=walletGroups(tickets,'active',ticketsQuery.now);
 
   const toggleRow = (rowId: string) => {
@@ -183,29 +185,22 @@ export default function MePage() {
               </div>
             )}
 
-            {!isOrganizer && validationEvents.length > 0 && (
-              <Link
-                href="/ticket-validation"
-                className="flex items-center gap-3 rounded-[26px] border border-primary/30 bg-primary/10 p-4 text-left transition hover:bg-primary/15"
-              >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
-                  <QrCode className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">
-                    {t("userProfile.ticketValidation")}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {t("userProfile.validationAccess", {
-                      count: validationEvents.length,
-                    })}
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-primary" />
-              </Link>
+            {!isOrganizer && (shiftHint || showBelongings) && (
+              <div className={settings.group}>
+                {shiftHint && (
+                  <Link href="/studio" data-testid="profile-shift" className={settings.row}>
+                    <ProfileSettingsContent icon={BriefcaseBusiness} tint="#ff477e"
+                      label={t("studioFlow.shift")} hint={t(shiftHint)} />
+                  </Link>
+                )}
+                {showBelongings && (
+                  <Link href="/wardrobe" data-testid="wardrobe-card" className={settings.row}>
+                    <ProfileSettingsContent icon={Shirt} tint="#42adff"
+                      label={t("wardrobe.mine")} hint={depositHint ?? t("wardrobe.code")} />
+                  </Link>
+                )}
+              </div>
             )}
-
-            <WardrobeCard />
 
             {/* Securitatea pe Desktop */}
             <section className="hidden md:block">

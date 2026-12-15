@@ -47,6 +47,7 @@ export type EditionProps = Props & {
   now: number;
   data?: StudioOperations;
   retry?(): void;
+  refreshOperations?(): void;
 };
 
 function EditionToolbar({ event, state, now, open, exit }: EditionProps) {
@@ -160,7 +161,7 @@ export function FlowEdition(props: Props) {
   const now = useEventClock(event);
   const state = studioEdition(event, now);
   const owner = user?.id === event.organizerId && (user?.role === "organizer" || user?.role === "admin");
-  const query = useOperations(event.id, active && owner, state.live);
+  const query = useOperations(event.id, active && owner, state.live, state.live && state.internal ? "summary" : undefined);
   // A missing statistics route does not establish access to the event itself.
   // Confirm it with the authenticated detail endpoint before showing a fallback.
   const check = useQuery({
@@ -191,6 +192,7 @@ export function FlowEdition(props: Props) {
         <FlowBack onPress={exit} /><Text style={s.note}>{t("edition.denied")}</Text>
       </View> : <Content {...props} event={verify && check.data ? check.data : event} data={data}
         state={verify && check.data ? studioEdition(check.data, now) : state} now={now}
+        refreshOperations={() => void query.refetch()}
         retry={query.isError ? () => void query.refetch() : undefined} />}
     </View>
   </StudioBackBoundary>;

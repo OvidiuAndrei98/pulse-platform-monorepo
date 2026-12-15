@@ -15,10 +15,8 @@ import {
   invoiceSelectionIssue,
   studioCopy,
 } from "@packages/app-core/dashboard/financialStudio";
-import {
-  financialRoot,
-  financialTitle,
-} from "../components/FinancialUi";
+import b from "@/features/studio/brief.module.css";
+import s from "./studioInvoicing.module.css";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -35,18 +33,7 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { StudioInvoicing } from "./StudioInvoicing";
 
-const defaultSettings: InvoicingSettingsPayload = {
-  provider: "oblio",
-  enabled: true,
-  accountEmail: "",
-  apiToken: "",
-  companyVatCode: "",
-  seriesName: "",
-  vatName: "",
-  vatPercentage: 0,
-  sendEmail: true,
-  sendToSpv: true,
-};
+const defaultSettings = invoiceDraft("oblio");
 
 export default function InvoicingPage() {
   return <Suspense fallback={<RequestProgress />}><InvoicingRoute /></Suspense>;
@@ -63,14 +50,12 @@ function InvoicingAccount() {
   const { user } = useDataProvider();
   const { t, i18n } = useTranslation();
   const labels = studioCopy(i18n.language);
-  const [savedProvider, setSavedProvider] = useState<string>();
   const [saved, remember] = useState<InvoicingSettings>();
   const [company, setCompany] = useState<OrganizerProfile>();
   const [editing, edit] = useState(false);
   const write = useRef(false);
   const [settings, setSettings] =
     useState<InvoicingSettingsPayload>(defaultSettings);
-  const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -93,21 +78,6 @@ function InvoicingAccount() {
         if (!active) return;
         setCompany(currentCompany);
         remember(current);
-        setConnected(current.connected);
-        setSavedProvider(current.connected ? current.provider : undefined);
-        const next: InvoicingSettingsPayload = {
-          provider: current.provider ?? "oblio",
-          enabled: current.connected ? current.enabled : true,
-          accountEmail: current.accountEmail ?? "",
-          apiToken: "",
-          companyVatCode: current.companyVatCode ?? "",
-          seriesName: current.seriesName ?? "",
-          vatName: current.vatName ?? "",
-          vatPercentage: current.vatPercentage ?? 0,
-          sendEmail: current.connected ? current.sendEmail : true,
-          sendToSpv: current.connected ? current.sendToSpv : true,
-        };
-        setSettings(next);
       })
       .catch(() => {
         if (active) setSettingsError(true);
@@ -127,7 +97,6 @@ function InvoicingAccount() {
     if (loadingOptions || saving || disconnecting || settings[key] === value)
       return;
     if (
-      key === "provider" ||
       key === "accountEmail" ||
       key === "apiToken" ||
       key === "companyVatCode"
@@ -138,9 +107,6 @@ function InvoicingAccount() {
       ...current,
       [key]: value,
       ...((key === "accountEmail" || key === "companyVatCode") ? { apiToken: "" } : {}),
-      ...(key === "provider"
-        ? { apiToken: "", seriesName: "", vatName: "", vatPercentage: 0 }
-        : {}),
     }));
   };
 
@@ -174,13 +140,8 @@ function InvoicingAccount() {
     try {
       const result = await user.saveInvoicingSettings(connection.payload);
       remember(result);
-      setConnected(result.connected);
-      setSettings((current) => ({
-        ...current,
-        apiToken: "",
-        enabled: result.enabled,
-      }));
-      setSavedProvider(result.connected ? settings.provider : undefined);
+      setSettings(defaultSettings);
+      setProviderOptions(null);
       edit(false);
       toast.success(t("invoicing.saved"));
     } catch {
@@ -197,10 +158,8 @@ function InvoicingAccount() {
     setDisconnecting(true);
     try {
       await user.disconnectInvoicing();
-      setConnected(false);
       remember(undefined);
       edit(false);
-      setSavedProvider(undefined);
       setSettings(defaultSettings);
       setProviderOptions(null);
       setConfirmDisconnect(false);
@@ -227,31 +186,18 @@ function InvoicingAccount() {
     }} />;
   }
   return (
-    <main className={financialRoot} data-studio-busy={busy}>
-      {editing && <button type="button" className="mb-4 flex min-h-11 items-center gap-3 text-sm" disabled={busy}
-        onClick={() => { edit(false); setSettings(defaultSettings); setProviderOptions(null); }}>
-        <ArrowLeft size={18} aria-hidden />{labels.integration}
-      </button>}
-      <header className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+    <main className={b.page + " " + s.editor} data-testid="studio-invoicing" data-studio-busy={busy} data-billing-edit={editing || undefined}>
+      <header className={s.head}>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">
-            {editing ? settings.provider === "oblio" ? "Oblio" : "SmartBill" : t("invoicing.title")}
-          </h1>
-          <p className="max-w-2xl text-sm leading-5 text-muted-foreground lg:mt-1">
-            {labels.buyerInvoices}
-          </p>
+          {editing && <button type="button" data-testid="billing-back" className={b.pill + " " + s.back} disabled={busy} aria-label={labels.integration}
+            onClick={() => { edit(false); setSettings(defaultSettings); setProviderOptions(null); }}>
+            <ArrowLeft size={18} aria-hidden />
+          </button>}
+          <div>
+            <h1>{editing ? settings.provider === "oblio" ? "Oblio" : "SmartBill" : t("invoicing.title")}</h1>
+            <small>{editing ? t("invoicing.title") : labels.buyerInvoices}</small>
+          </div>
         </div>
-        {connected && savedProvider === settings.provider && (
-          <button
-            type="button"
-            onClick={() => setConfirmDisconnect(true)}
-            disabled={busy}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm hover:bg-white/10 disabled:opacity-50"
-          >
-            <Link2Off size={16} /> {t("invoicing.disconnect")}{" "}
-            {savedProvider === "oblio" ? "Oblio" : "SmartBill"}
-          </button>
-        )}
       </header>
       {(loading ? (
           <div className="mt-7 h-72 animate-pulse rounded-2xl border border-white/10 bg-white/[0.03]" />
@@ -264,9 +210,9 @@ function InvoicingAccount() {
         ) : !connection.verified ? (
           <p role="status">{t("studioFlow.billing.verified")}</p>
         ) : (
-          <section className="mt-4 grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <fieldset disabled={busy} className="min-w-0">
-              <h2 className={financialTitle + " mt-5"}>{labels.credentials}</h2>
+          <section className={s.columns}>
+            <fieldset disabled={busy} className={b.panel}>
+              <h2>{labels.credentials}</h2>
               <div className="mt-4 grid items-end gap-4 sm:grid-cols-2">
                 <Input
                   label={t("invoicing.accountEmail")}
@@ -274,6 +220,11 @@ function InvoicingAccount() {
                   value={settings.accountEmail}
                   onChange={(value) => update("accountEmail", value)}
                   autoComplete="username"
+                />
+                <Input
+                  label={t("invoicing.companyVatCode")}
+                  value={settings.companyVatCode}
+                  onChange={(value) => update("companyVatCode", value)}
                 />
                 <Input
                   label={
@@ -286,14 +237,10 @@ function InvoicingAccount() {
                   onChange={(value) => update("apiToken", value)}
                   autoComplete="new-password"
                 />
-                <Input
-                  label={t("invoicing.companyVatCode")}
-                  value={settings.companyVatCode}
-                  onChange={(value) => update("companyVatCode", value)}
-                />
                 <div className="flex items-end">
                   <button
                     type="button"
+                    data-testid="billing-options"
                     onClick={() => void loadProviderOptions()}
                     disabled={busy || !canLoad}
                     className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-white/10 bg-[#1c1c1e] px-4 text-sm font-semibold hover:bg-white/15 disabled:opacity-50"
@@ -357,9 +304,9 @@ function InvoicingAccount() {
                 </p>
               )}
             </fieldset>
-            <div>
-              <h2 className={financialTitle}>{labels.automation}</h2>
-              <div className="mt-4 divide-y divide-white/10 rounded-[20px] border border-white/10 bg-[#121214] px-4">
+            <div className={b.panel}>
+              <h2>{labels.automation}</h2>
+              <div className="mt-2 divide-y divide-white/10">
                 <Toggle
                   disabled={busy}
                   checked={settings.enabled}
@@ -392,10 +339,11 @@ function InvoicingAccount() {
               <p className="mt-4 text-sm leading-5 text-muted-foreground">
                 {t("invoicing.integrationHint")} {t("invoicing.subtitle")}
               </p>
-              {<p className="mt-3 text-sm text-muted-foreground">{t("studioFlow.billing.card")}</p>}
+              <p className="mt-3 text-sm text-muted-foreground">{t("studioFlow.billing.card")}</p>
               <div className="mt-5 flex flex-col">
                 <UIActionButton
                   type="button"
+                  data-testid="billing-save"
                   onClick={save}
                   disabled={busy || !canSave}
                   className="inline-flex min-h-12 items-center justify-center gap-2 px-5 text-sm font-semibold transition hover:brightness-110 disabled:opacity-50"
@@ -414,6 +362,18 @@ function InvoicingAccount() {
             </div>
           </section>
         ))}
+
+      {editing && saved?.connected && saved.provider === settings.provider && (
+        <button
+          type="button"
+          onClick={() => setConfirmDisconnect(true)}
+          disabled={busy}
+          className="self-end inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm hover:bg-white/10 disabled:opacity-50"
+        >
+          <Link2Off size={16} /> {t("invoicing.disconnect")}{" "}
+          {saved.provider === "oblio" ? "Oblio" : "SmartBill"}
+        </button>
+      )}
 
       <ModalFrame sheet
         open={confirmDisconnect}

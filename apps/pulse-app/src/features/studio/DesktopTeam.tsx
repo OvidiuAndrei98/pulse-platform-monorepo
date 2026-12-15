@@ -12,6 +12,7 @@ import { manageLink } from "./edition";
 import { RequestProgress } from "@/components/ui/RequestFeedback";
 import { OperationsFilters } from "./OperationsFilters";
 import { Pager } from "./StudioPager";
+import { MobileEventNav } from "./StudioWorkspace";
 import d from "./desktopEvent.module.css";
 import s from "./desktopTeam.module.css";
 
@@ -74,6 +75,7 @@ export function DesktopTeam({ event, members, history, showHistory, links, gate,
 
   return (
     <main className={d.page + " " + s.page} data-testid="studio-team" data-studio-busy={busy}>
+      <MobileEventNav page="team" disabled={busy}/>
       <nav className={s.trail} aria-label={ui.events}>
         <Link href="/studio/events">{ui.events}</Link><ChevronRight />
         <Link href={manageLink(event.id, "studio-events")}>{event.title}</Link><ChevronRight />

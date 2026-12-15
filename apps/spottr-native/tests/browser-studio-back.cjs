@@ -8,7 +8,7 @@ withBrowser(async ({call, evaluate, until, delay, errors, capture}) => {
   const {el, wait, act, back, field, scroll} = await launchStudio({call, evaluate, until, delay});
   try {
     await act("flow-tab-studio");
-    await act("flow-profile-settings");
+    await act("flow-profile-actions");
     await wait("dev-touch-switch");
     await evaluate(`${el("dev-touch-switch")}.querySelector('input').click()`);
     await until("document.querySelector('[data-testid=dev-touch-point]')");

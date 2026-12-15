@@ -2,7 +2,7 @@ import { pageLayout } from "../ui/pageLayout";
 import React from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { ArrowRight, CalendarDays, Check, MapPin, Search } from "lucide-react-native";
-import { desktopLedger } from "@packages/app-core/studio/finance";
+import { promotionLabels } from "@packages/app-core/studio/promotions";
 import type { promotionEventChoices } from "@packages/app-core/studio/promotions";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
@@ -18,10 +18,9 @@ type HeadingProps = { step: 0 | 1 | 2; horizontal: boolean; back(): void };
 
 export function PromotionHeading({ step, horizontal, back }: HeadingProps) {
   const { t, language } = useFlowText();
-  const words = desktopLedger(language);
   const { width, fontScale } = useWindowDimensions();
   const small = width < 360 * fontScale;
-  const labels = [words.event, t("advOptions"), t("advReview")];
+  const labels = promotionLabels(language).steps;
   return <View style={[s.head, horizontal && s.across]}>
     <View style={studioTitleRow}>
       <FlowBack onPress={back} />

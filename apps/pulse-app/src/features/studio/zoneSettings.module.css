@@ -1,5 +1,5 @@
 .page {
-  max-width: 1220px;
+  max-width: 818px;
   margin-inline: auto;
   width: 100%;
   container-type: inline-size;
@@ -72,7 +72,7 @@
   .circle:hover, .revoke:hover { background: #ffffff1e; }
   .tabs button:hover { color: white; }
 }
-@container (max-width: 760px) {
+@container (max-width: 818px) {
   .labels { display: none; }
   .list { background: transparent; display: grid; gap: 12px; }
   .zone, .member, .member + .member, .empty { background: #19191d; border: 0; padding: 16px; border-radius: 18px; }
@@ -86,7 +86,7 @@
 @container (max-width: 520px) {
   .title h1 { font-size: 1.45rem; }
   .header { gap: 10px; row-gap: 18px; }
-  .header .add { width: 100%; }
+  .tabs .add { padding-inline:12px; font-size:13px; }
   .tabs { gap: 18px; }
   .member { flex-wrap: wrap; }
   .revoke { font-size: .8125rem; }
@@ -94,3 +94,10 @@
 @media (max-width: 767px) {
   .page { padding-top: var(--page-top); padding-bottom: max(120px,var(--floor)); gap: 16px; }
 }
+.tabs { align-items:center; border-bottom:0; justify-content:space-between; }
+.tabs h2 { font-size:17px; font-weight:650; }
+.tabs .add { border:0; color:white; padding:10px 16px; }
+.page .team { display:flex; align-items:center; gap:12px; text-align:left; min-height:56px; width:100%; }
+.team .info span {display:block}
+.page .meter progress::-webkit-progress-value {background:#61d9b6}
+.page .zone {background:#151519; border:1px solid #2b2b32; gap:12px;}

@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Building2, Pencil, Laptop, KeyRound, Languages, ArrowLeft, ChevronRight, Megaphone, Settings, ShoppingBag, UsersRound, Wallet, FileText, MonitorSmartphone, ReceiptText,
-  Settings2, Shield, ShieldCheck, type LucideIcon,
+  ArrowLeft, Building2, FileText, KeyRound, Languages, Laptop, Megaphone, ReceiptText,
+  Shield, ShieldCheck, ShoppingBag, UsersRound, Wallet,
 } from "lucide-react";
 import { useStudioScroll } from "@/app/dashboard/components/useStudioScroll";
 import { useDataProvider } from "@/core/DataProviderContext";
-import { ProfileSettingsContent, ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
-import settings from "@/components/profile/ProfileSettings.module.css";
+import { AccountGroup, AccountRow } from "./AccountSections";
+import layout from "./accountSections.module.css";
 import { LanguagePreferenceRow } from "@/components/profile/LanguagePreferenceRow";
 import { OrganizerAccountClosure } from "@/components/profile/OrganizerAccountClosure";
 import { PasswordResetRequest } from "@/components/profile/PasswordResetRequest";
@@ -23,40 +23,25 @@ import { useOrganizerCompany } from "@/features/scanner/useOrganizerCompany";
 import { ORGANIZER_AGREEMENT_VERSION } from "@/features/scanner/useTicketValidation.contracts";
 import { Avatar } from "./StudioShift";
 import { entryLink } from "./edition";
-import { studioAccountLink } from "./studioAccountLink";
+import { studioAccountLink, studioInvoicesLink } from "./studioAccountLink";
 import { StudioSignOut } from "./StudioSignOut";
 import { useStudio } from "./StudioWorkspace";
-import { desktopLedger } from "@packages/app-core/studio/finance";
+import b from "./brief.module.css";
+import { financeOverviewCopy, desktopLedger } from "@packages/app-core/studio/finance";
 import { AgreementAcceptance } from "@/components/organizer/AgreementAcceptance";
 import { TranslatedLegalDocument } from "@/features/legal/TranslatedLegalDocument";
 import { useStudioDesktop } from "./useStudioDesktop";
 import d from "./desktopLedger.module.css";
 import s from "./profile.module.css";
 
-type Panel = "agreement" | "settings" | "edit" | "company" | "devices" | "actions";
-type RowProps = {
-  id: string; icon: LucideIcon; tint: string; label: string; value?: string; loading?: boolean;
-} & ({ href: string } | { onClick(): void });
-
-function Row(props: RowProps) {
-  const { id, icon, tint, label, value, loading } = props;
-  const item = { icon, tint, label, value: loading ? undefined : value,
-    trailing: loading ? <span className={s.loading} aria-busy="true" /> : undefined };
-  const testId = (["invoicing", "purchases", "finance", "promotions"].includes(id) ? "studio-account-" : "studio-profile-") + id;
-  return "href" in props ? (
-    <Link data-testid={testId} className={settings.row} data-studio-drilldown="" href={props.href}>
-      <ProfileSettingsContent {...item} />
-    </Link>
-  ) : (
-    <ProfileSettingsRow data-testid={testId} aria-haspopup="dialog" {...item} onClick={props.onClick} />
-  );
-}
+type Panel = "agreement" | "edit" | "company" | "devices" | "actions";
 
 export function StudioProfile() {
   const { t } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const { t: copy, i18n } = useTranslation();
   const desktop = useStudioDesktop();
   const words = desktopLedger(i18n.language);
+  const finance = financeOverviewCopy(i18n.language);
   const [accepting, setAccepting] = useState(false);
   const { user, featured, mode } = useStudio();
   const team = (mode === "live" || mode === "upcoming") && !featured?.externalTicketUrl ? featured?.id : undefined;
@@ -84,102 +69,53 @@ export function StudioProfile() {
     }
     show(undefined);
   };
-  const title = panel === "settings" ? t("railSettings") : panel === "actions" ? t("hub.actions") : panel ? label(panel) : "";
+  const title = panel === "actions" ? t("hub.actions") : panel ? label(panel) : "";
   useStudioScroll(id, "studio-account", true);
-  const options = <>
-    <section>
-      <h2>{label("organization")}</h2>
-      <div className={settings.group}>
-        <Row id="company" icon={FileText} tint="#42adff" label={label("company")} loading={profileLoading}
-          value={check ? label(check) : undefined} onClick={() => show("company")} />
-        <Row id="agreement" icon={ShieldCheck} tint="#53d98a" label={label("agreement")} loading={profileLoading}
-          value={accepted ? label("accepted") : undefined} href="/organizers/agreement?returnTo=%2Fstudio%2Faccount" />
-      </div>
-      {error && <RequestError onRetry={retryCompanyVerification} />}
-    </section>
-    <section>
-      <h2>{label("account")}</h2>
-      <div className={settings.group}>
-        <Row id="devices" icon={MonitorSmartphone} tint="#bf9aff" label={label("devices")} value={label("device")} onClick={() => show("devices")} />
-        <Row id="actions" icon={Settings2} tint="#bac2d0" label={t("hub.actions")} onClick={() => show("actions")} />
-      </div>
-    </section>
-  </>;
-  const accountRow = (name: string, Icon: LucideIcon, label: string, press: () => void, value?: string, success?: boolean, busy = false) =>
-    <button type="button" data-testid={"studio-profile-" + name} disabled={busy} onClick={press}>
-      <Icon aria-hidden size={19} /><span>{label}</span>
-      {value && <small data-verified={success}>{value}</small>}<ChevronRight size={14} aria-hidden />
-    </button>;
-  return <main className={desktop ? d.page : s.page} data-testid="studio-account">
-    {desktop ? <>
-      <header className={d.head}><h1>{t("railSettings")}</h1></header>
-      <button className={d.profile} type="button" data-testid="studio-profile-edit" aria-haspopup="dialog" onClick={() => show("edit")}>
-        <Avatar user={user} />
-        <span><strong>{username || t("account")}</strong><small>{t("organizer")}</small></span>
-        <b><Pencil size={15} aria-hidden />{label("edit")}</b>
-      </button>
-      <div className={d.settings}>
-        <section>
-          <h2>{label("organization")}</h2>
-          <div>
-            {accountRow("company", Building2, label("company"), () => show("company"), check ? label(check) : undefined, verified)}
-            {accountRow("agreement", FileText, label("agreement"), () => show("agreement"), accepted ? label("accepted") : undefined, accepted)}
-          </div>
+  return <main className={b.page + " " + b.stack} data-testid="studio-account">
+    <h1>{t("railSettings")}</h1>
+    <AccountGroup title={copy("nav.profile")}>
+      <AccountRow testId="studio-profile-edit" image={<Avatar user={user} />} title={username || t("account")}
+        detail={email} value={desktop ? label("edit") : undefined} dialog onClick={() => show("edit")} />
+    </AccountGroup>
+    <div className={layout.columns}>
+      <div className={b.stack}>
+        {!desktop && <AccountGroup title={t("hub.workspace")}>
+          {team && <AccountRow testId="studio-profile-team" icon={UsersRound} title={t("railTeam")} href={entryLink(team, "team")} />}
+          <AccountRow testId="studio-account-promotions" icon={Megaphone} title={t("hub.promotions")} href={studioAccountLink("promotions")} />
+          <AccountRow testId="studio-account-finance" icon={Wallet} title={t("hub.finance")} href={studioAccountLink("finance")} />
+        </AccountGroup>}
+        <AccountGroup title={finance.billing}>
+          <AccountRow testId={desktop ? "studio-hub-invoicing" : "studio-account-invoicing"} icon={ReceiptText}
+            title={t("hub.invoicing")} href={studioAccountLink("invoicing")} />
+          <AccountRow testId={desktop ? "studio-hub-documents" : "studio-profile-documents"} icon={FileText}
+            title={finance.all} href={studioInvoicesLink()} />
+          <AccountRow testId="studio-account-purchases" icon={ShoppingBag} title={t("hub.purchases")} href={studioAccountLink("purchases")} />
+        </AccountGroup>
+        <AccountGroup title={label("organization")}>
+          <AccountRow testId="studio-profile-company" icon={Building2} title={label("company")} dialog
+            value={check ? label(check) : undefined} success={verified} onClick={() => show("company")} />
+          <AccountRow testId="studio-profile-agreement" icon={ShieldCheck} title={label("agreement")} dialog
+            value={accepted ? label("accepted") : undefined} success={accepted} onClick={() => show("agreement")} />
           {error && <RequestError onRetry={retryCompanyVerification} />}
-        </section>
-        <section>
-          <h2>{label("account")}</h2>
-          <div>
-            <LanguagePreferenceRow render={(value, busy, change) => accountRow("language", Languages, copy("profile.language"), change, value, false, busy)} />
-            {accountRow("devices", Laptop, label("device"), () => show("devices"), words.signedIn)}
-            {accountRow("actions", KeyRound, words.password, () => show("actions"))}
-            <Link href="/" replace data-testid="studio-profile-close">
-              <ArrowLeft aria-hidden size={19} /><span>{t("hub.spottr")}</span><ChevronRight aria-hidden size={14} />
-            </Link>
-            <StudioSignOut variant="desktop" />
-          </div>
-        </section>
+        </AccountGroup>
       </div>
-    </> : <div className={s.content}>
-      <header>
-        <h1><span className={s.mobile}>{t("studio")}</span><span className={s.wide}>{t("railSettings")}</span></h1>
-        <button type="button" aria-label={t("railSettings")} data-testid="studio-profile-settings" aria-haspopup="dialog" onClick={() => show("settings")}><Settings size={19} /></button>
-      </header>
-      <button className={s.edit} type="button" data-testid="studio-profile-edit" aria-haspopup="dialog" onClick={() => show("edit")}>
-        <Avatar user={user} />
-        <span><strong>{username || t("account")}</strong><small>{t("organizer")}</small></span>
-        <b className={s.wide}>{label("edit")}</b>
-        <ChevronRight aria-hidden size={16} />
-      </button>
-      <div className={s.grid}>
-        <section>
-          <h2>{t("hub.workspace")}</h2>
-          <div className={settings.group}>
-            {team && <Row id="team" icon={UsersRound} tint="#ff3266" label={t("railTeam")} href={entryLink(team,"team")} />}
-            <Row id="promotions" icon={Megaphone} tint="#ff3266" label={t("hub.promotions")} href={studioAccountLink("promotions")} />
-            <Row id="finance" icon={Wallet} tint="#ff3266" label={t("hub.finance")} href={studioAccountLink("finance")} />
-          </div>
-        </section>
-        <section>
-          <h2><span className={s.mobile}>{t("account")}</span><span className={s.wide}>{t("hub.organize")}</span></h2>
-          <div className={settings.group}>
-            <Row id="invoicing" icon={ReceiptText} tint="#ff3266" label={t("hub.invoicing")} href={studioAccountLink("invoicing")} />
-            <Row id="purchases" icon={ShoppingBag} tint="#ff3266" label={t("hub.purchases")} href={studioAccountLink("purchases")} />
-          </div>
-        </section>
-        {panel !== "settings" && <div className={s.inlineSettings}>{options}</div>}
+      <div className={b.stack}>
+        <AccountGroup title={label("account")}>
+          <LanguagePreferenceRow render={(value, busy, change) => <AccountRow testId="studio-profile-language" icon={Languages}
+            title={copy("profile.language")} value={value} onClick={change} disabled={busy} />} />
+          <AccountRow testId="studio-profile-devices" icon={Laptop} title={label("devices")} value={label("device")}
+            dialog onClick={() => show("devices")} />
+          <AccountRow testId="studio-profile-actions" icon={KeyRound} title={words.password} dialog onClick={() => show("actions")} />
+        </AccountGroup>
+        <AccountGroup>
+          <AccountRow testId="studio-profile-close" icon={ArrowLeft} title={t("hub.spottr")} href="/" replace />
+          <StudioSignOut variant="studio" />
+        </AccountGroup>
       </div>
-      <div className={`${settings.group} ${s.sessionActions}`}>
-        <Link href="/" replace className={settings.row} data-testid="studio-profile-close">
-          <ProfileSettingsContent icon={ArrowLeft} tint="#ff3266" label={t("hub.spottr")} trailing={false} />
-        </Link>
-        <StudioSignOut variant="profile" />
-      </div>
-    </div>}
+    </div>
     {panel && <ModalFrame open label={title} onClose={dismiss} dismissible={!submittingProfile && !accepting} sheet={!desktop} placement={desktop ? "side" : undefined} testId="studio-profile-panel">
       <ModalHeader title={title} onClose={dismiss} disabled={submittingProfile || accepting} />
       <div className={s.panel}>
-        {panel === "settings" && options}
         {panel === "agreement" && <div className={d.agreement} data-testid="organizer-agreement">
           <TranslatedLegalDocument documentKey="agreement">
             {error ? <RequestError onRetry={retryCompanyVerification} /> : profileLoading ? null : accepted ?
@@ -203,7 +139,6 @@ export function StudioProfile() {
           <StudioSignOut variant="device" />
         </>}
         {panel === "actions" && <>
-          {!desktop && <LanguagePreferenceRow />}
           <PasswordResetRequest email={email} />
           {isAdmin && <Link href="/admin"><Shield aria-hidden size={19} />{t("hub.admin")}</Link>}
           <OrganizerAccountClosure email={email} />

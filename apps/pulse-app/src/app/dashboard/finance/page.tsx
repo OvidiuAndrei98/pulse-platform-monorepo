@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import type { StripeAccess } from "@packages/app-core/dashboard/financialStudio";
 import { refundNotice } from "@packages/app-core/studio/finance";
 import type { OrganizerFinanceEvent } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
@@ -21,7 +20,6 @@ function FinanceAccount() {
   const [items, setItems] = useState<OrganizerFinanceEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [stripeAccess, setStripeAccess] = useState<StripeAccess>("setup");
   const [stripeDashboardLoading, setStripeDashboardLoading] = useState(false);
   const [stripeDashboardError, setStripeDashboardError] = useState("");
   const [reconcilingOrderId, setReconcilingOrderId] = useState<string>();
@@ -94,8 +92,7 @@ function FinanceAccount() {
   return <StudioFinance sales={error ? [] : revenueRows}
     salesLoading={loading} salesError={error}
     refreshSales={() => void loadFinance()}
-    stripeAccess={stripeAccess} stripeBusy={stripeDashboardLoading} stripeError={stripeDashboardError}
-    openStripe={() => void openStripeDashboard()} stripe={<StripeAccountPanel onAccessChange={setStripeAccess}
+    stripe={<StripeAccountPanel
       openDashboard={() => void openStripeDashboard()} dashboardBusy={stripeDashboardLoading} dashboardError={stripeDashboardError} />}
     checking={reconcilingOrderId} check={reconcileRefund} />;
 }

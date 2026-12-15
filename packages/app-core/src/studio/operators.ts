@@ -1,4 +1,18 @@
 import type { components } from "@packages/api-client/schema";
+import type { Mine } from "../wardrobe/model";
+
+// These are navigation hints only. Studio reloads the authorized stations for each event.
+export function profileShiftLinks(scan: boolean, mine?: Mine) {
+  const deposit = mine?.deposits[0];
+  const desk = !!mine?.staffAccess;
+  return {
+    shiftHint: scan ? desk ? "studioFlow.stationOptions" : "studioFlow.scan" : desk ? "studioFlow.wardrobe" : undefined,
+    showBelongings: !!deposit || desk,
+    depositHint: deposit && mine
+      ? `${deposit.eventTitle} · ${deposit.number}${mine.deposits.length > 1 ? ` +${mine.deposits.length - 1}` : ""}`
+      : undefined,
+  } as const;
+}
 
 type ScannerEvent = components["schemas"]["ValidationEventResponse"];
 type WardrobeEvent = components["schemas"]["WardrobeEvent"];
@@ -13,6 +27,17 @@ export type StudioOperatorStation = {
   scan: boolean;
   desk: boolean;
 };
+
+export function stationSchedule(event: StudioOperatorStation, language: string, now: number) {
+  const start = Date.parse(event.startTime ?? "");
+  const end = Date.parse(event.endTime ?? "");
+  return {
+    live: start <= now && now < end,
+    date: Number.isFinite(start) ? new Date(start).toLocaleString(language.startsWith("ro") ? "ro-RO" : "en-GB", {
+      timeZone: "Europe/Bucharest", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+    }) : "",
+  };
+}
 
 function open(event: ScannerEvent | WardrobeEvent, now: number) {
   // Named staff can admit early. The API does not impose a start-time gate.

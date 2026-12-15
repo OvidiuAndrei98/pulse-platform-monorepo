@@ -89,7 +89,7 @@ function SheetContent({title, onClose, dismissible, children, header, height, bo
     </AppSheetScrollView>
   </AppSheet>;
 }
-export function AppSideMenu({open,onClose,title,children}:{open:boolean;onClose:()=>void;title:string;children:React.ReactNode}) {
+export function AppSideMenu({open,onClose,title,children,scrollable=true}:{scrollable?:boolean;open:boolean;onClose:()=>void;title:string;children:React.ReactNode}) {
   const {copy}=usePreferences('copy');
   const reduced=useReducedMotionPreference();
   const insets=useSafeAreaInsets();
@@ -160,9 +160,9 @@ export function AppSideMenu({open,onClose,title,children}:{open:boolean;onClose:
           <ActionButton ref={close} testID="dashboard-menu-close" tone="secondary" accessibilityLabel={copy('common.close')}
             onPress={onClose} style={{width:44,paddingHorizontal:10}} icon={<X size={18}/>} />
         </View>
-        <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:24,gap:16}}>
+        {scrollable ? <ScrollView style={{flex:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:24,gap:16}}>
           {children}
-        </ScrollView>
+        </ScrollView> : children}
       </Animated.View>
     </View>
   </Modal>;

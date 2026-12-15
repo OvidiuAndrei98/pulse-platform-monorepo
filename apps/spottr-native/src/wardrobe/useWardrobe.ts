@@ -25,8 +25,8 @@ export function useWardrobe(staff = false, interval = 5000, visible = true) {
   const store = useMemo(
     () =>
       new WardrobeStore(((path, options) =>
-        accountApi(path, { ...options, token })) as Request, { personal: !operatorAccount(auth.user?.role), autoSelectFirst:false }),
-    [id, token, auth.user?.role],
+        accountApi(path, { ...options, token })) as Request, { personal: !staff && !operatorAccount(auth.user?.role), autoSelectFirst:false }),
+    [id, token, auth.user?.role, staff],
   );
   const state = useSyncExternalStore(
     store.subscribe,

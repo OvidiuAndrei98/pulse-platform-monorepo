@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, CalendarDays, Check, ChevronLeft, MapPin, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { desktopLedger } from "@packages/app-core/studio/finance";
+import { promotionLabels } from "@packages/app-core/studio/promotions";
 import type { promotionEventChoices } from "@packages/app-core/studio/promotions";
 import { shiftCalendarDay } from "@packages/app-core/events/discoveryFilters";
 import type { Event, PromotionPlan } from "@/core/DataProvider";
@@ -30,9 +30,9 @@ export function PromotionHeading({ title, step, back }: HeadingProps) {
 
 function PromotionSteps({ step }: Pick<HeadingProps, "step">) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
-  const words = desktopLedger(i18n.language);
+  const { steps } = promotionLabels(i18n.language);
   return <ol className={s.steps} aria-label={t("mNewPromo")}>
-    {[words.event, t("advOptions"), t("advReview")].map((label, index) => (
+    {steps.map((label, index) => (
       <li key={label} aria-current={index === step ? "step" : undefined} data-done={index < step || undefined}>
         <span>{index < step ? <Check size={14} aria-hidden /> : index + 1}</span>{label}
       </li>

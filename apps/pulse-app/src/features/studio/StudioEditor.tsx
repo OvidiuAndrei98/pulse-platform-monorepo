@@ -19,7 +19,7 @@ import { useBackLayer } from "@/lib/navigation/useBackLayer";
 import { useStudio } from "./StudioWorkspace";
 import { adminLink, editionOrigin, manageLink, returnToEdition } from "./edition";
 import { draftValues, editorPayload, editorValidation, readEditorDraft, type Draft, type Panel } from "./editorData";
-import { EditorMenu } from "./StudioEditorMenu";
+import { LockedEditor } from "./StudioEditorMenu";
 import { EditorFields } from "./StudioEditorFields";
 import s from "./editor.module.css";
 
@@ -73,7 +73,7 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
   const locked = !!original && !dashboardEventCapabilities(original, now).editable;
   const [initial] = useState(() => draftValues(original,template));
   const form = useForm<Draft>({defaultValues:initial});
-  const [panel, setPanel] = useState<Panel>(section ?? (editing ? "menu" : "details"));
+  const [panel, setPanel] = useState<Panel>(section ?? "details");
   const [busy, saving] = useState(false);
   const [leaving, confirm] = useState("");
   const [error, fail] = useState("");
@@ -136,7 +136,7 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
     return check.data;
   }
   async function submit(draft = false) {
-    if (locked || busy || latch.current || editing && panel !== "check") return;
+    if (locked || busy || latch.current || editing && (panel !== "review" || !dirty || draft)) return;
     if (draft && !editing) form.setValue("status","draft",{shouldDirty:true});
     if (draft && editorValidation(form.getValues(),original).issues.length) return saveLocally(back);
     const data = validate();
@@ -187,9 +187,9 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
   }
   const props = {busy, error, go, leave, submit, validate, values, panel, dirty};
   return <>
-    {original && (locked || panel === "menu" || panel === "check") ?
-      <EditorMenu {...props} event={original} initial={initial} locked={locked}/> :
-      <EditorFields {...props} editing={editing} form={form} original={original} source={source} choose={useTemplate}
+    {original && locked ?
+      <LockedEditor event={original} leave={leave} busy={busy}/> :
+      <EditorFields {...props} initial={initial} editing={editing} form={form} original={original} source={source} choose={useTemplate}
         templates={events.filter(item => item.organizerId === user.properties.id && dashboardEventCapabilities(item,now).canUseTemplate)}/>}
     {resume && <ModalFrame open label={t("resume")} onClose={()=>offer(undefined)}>
       <ModalHeader title={t("resume")} onClose={()=>offer(undefined)}/>

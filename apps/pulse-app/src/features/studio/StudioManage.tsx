@@ -1,21 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
   BadgePercent, ChevronLeft, CircleAlert, CloudDownload, Ellipsis, History, Home, ImagePlus, LineChart, Link2, Megaphone,
   MicVocal, Pencil, ScanLine, Settings2, Share2, Shirt, Ticket, TicketPlus, UsersRound, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { ApiError } from "@packages/api-client/client";
+import { useStudioCancellation } from "./useStudioCancellation";
 import { dashboardEventCapabilities, studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
 import { editionSummary, isEditionSection, type EditionSection } from "@packages/app-core/studio/editionSummary";
 import { studioEdition } from "@packages/app-core/studio/flow";
-import type { Event, EventCancellationRequest } from "@/core/DataProvider";
+import type { Event } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { ValidationHistoryDrawer } from "@/features/scanner/presentation/ValidationHistoryDrawer";
-import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { StudioCancellation, StudioUpdates } from "./StudioPublishing";
 import { StudioGuests } from "./StudioGuests";
 import { useStudio } from "./StudioWorkspace";
@@ -44,8 +43,9 @@ function Manage({event}: {event: Event}) {
   const [cancelOpen, showCancel] = useState(false);
   const [busy, setBusy] = useState(false);
   const desktop = useStudioDesktop();
+  const workspace = usePathname() === "/studio/event" || desktop;
   const viewName = params.get("view");
-  const child: Child | undefined = viewName === "cancellation" || (desktop && cancelOpen) ? "mCancel" :
+  const child: Child | undefined = viewName === "cancellation" || (workspace && cancelOpen) ? "mCancel" :
     viewName === "invitations" ? "mTickets" : viewName === "codes" ? "mPromo" : viewName === "updates" ? "mUpdates" : undefined;
   const [viewDetails, view] = useState(false);
   const [history, showHistory] = useState(false);
@@ -62,23 +62,16 @@ function Manage({event}: {event: Event}) {
   const entryOrigin = "&from=entry-settings&origin=" + origin;
   const summaryLink = (target: EditionSection) => management + "&section=" + target;
   const promotion = "/studio/promotions?from=manage&eventId=" + encodeURIComponent(id) + "&origin=" + origin;
-  const status = useCachedClientQuery<EventCancellationRequest | null>(
-    event.status !== "draft" ? "studio:cancel:" + user.properties.id + ":" + id : null,
-    async () => {
-      try { return (await user.getEventCancellationRequest(id)) ?? null; }
-      catch (error) { if (error instanceof ApiError && error.status === 404) return null; throw error; }
-    }, null, {staleTimeMs:0},
-  );
+  const { request: status, blocked } = useStudioCancellation(user, event);
   const caps = dashboardEventCapabilities(event, now);
-  const ongoing = status.data && ["pending","refunding","failed"].includes(status.data.status);
-  const readOnly = !caps.editable || !!ongoing || !!status.error || !!status.refreshError || !!status.pending;
+  const readOnly = !caps.editable || blocked;
   const showRequest = !!status.data || !readOnly && ["published","scheduled"].includes(event.status);
   const stats = studioEventMetrics(event);
   const external = !!event.externalTicketUrl;
-  const canPromote = !readOnly && studioEdition(event, now).promote && (!desktop || !caps.live);
+  const canPromote = !readOnly && studioEdition(event, now).promote && (!workspace || !caps.live);
   function exit() {
     if (busy) return;
-    if (desktop && cancelOpen) return showCancel(false);
+    if (workspace && cancelOpen) return showCancel(false);
     returnToEdition(router, child && !quick ? management : details);
   }
   const link = (name: string, icon: LucideIcon, target: string | (() => void), value?: string) =>
@@ -121,7 +114,7 @@ function Manage({event}: {event: Event}) {
       </button>}
   </>;
   const part = { event, readOnly, busy, setBusy, extra, exit };
-  if (desktop) return <DesktopEvent {...part} details={()=>view(true)}
+  if (workspace) return <DesktopEvent {...part} details={()=>view(true)}
     cancel={showRequest ? ()=>showCancel(true) : undefined}
     cancelLabel={t(status.data ? "mRequest" : "mCancel")}
     promotion={canPromote ? promotion : undefined}>

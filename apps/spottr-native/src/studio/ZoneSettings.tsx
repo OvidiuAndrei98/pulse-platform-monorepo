@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { ArrowLeft, BriefcaseBusiness, Info, Pencil, Plus, RefreshCw, Shirt, UserPlus, Users } from "lucide-react-native";
 import { wardrobeError, wardrobeText } from "@packages/app-core/wardrobe/model";
 import { wardrobeDeskText, zoneAvailability } from "@packages/app-core/wardrobe/flow";
@@ -17,9 +17,7 @@ export function ZoneSettings(props: ZoneSettingsProps & { initialTeam: boolean }
   const { data, ro, busy, loading, store, error, syncError, initialTeam, onBack } = props;
   const [team, setTeam] = useState(initialTeam);
   const [edit, setEdit] = useState<SettingsEdit>();
-  const { pad, top, bottom, wide, width } = useFlowLayout();
-  const { fontScale } = useWindowDimensions();
-  const columns = width >= 1050 * Math.max(fontScale, 1);
+  const { pad, top, bottom, wide } = useFlowLayout();
   const c = wardrobeText(ro);
   const desk = wardrobeDeskText(ro);
   const limit = !team && data.zones.length >= maxZones;
@@ -40,18 +38,10 @@ export function ZoneSettings(props: ZoneSettingsProps & { initialTeam: boolean }
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={c.refresh} disabled={loading || busy}
         style={s.circle} onPress={() => void store.refresh(true)}><RefreshCw size={17} color={colors.ink} /></Pressable>
-      {wide && add}
     </View>
-    {!wide && add}
-    <View style={s.tabs}>
-      {[false, true].map(isTeam => <Pressable key={String(isTeam)} accessibilityRole="tab"
-        aria-selected={isTeam === team} testID={isTeam ? "settings-team" : "settings-zones"}
-        disabled={busy} onPress={() => setTeam(isTeam)} style={[s.tab, isTeam === team && s.selectedTab]}>
-        <Text style={[s.label, { flexShrink: 1 }, isTeam !== team && s.note]}>{isTeam ? c.team : c.zonesAndItems}</Text>
-        <View style={[s.count, isTeam === team && s.tint]}>
-          <Text style={[s.note, isTeam === team && s.accent]}>{isTeam ? data.staff.length : data.zones.length}</Text>
-        </View>
-      </Pressable>)}
+    <View style={[s.row,s.between]}>
+      <Text style={[s.name,{flexShrink:1}]}>{team?c.team:c.zonesAndItems}</Text>
+      {add}
     </View>
     {!edit && !!message && <Text accessibilityRole="alert" style={s.error}>{message}</Text>}
     {team ? <View style={s.panel}>
@@ -63,13 +53,7 @@ export function ZoneSettings(props: ZoneSettingsProps & { initialTeam: boolean }
           style={s.revoke} onPress={() => setEdit({ mode: "remove", member })}><Text style={s.label}>{c.remove}</Text></Pressable>
       </View>)}
     </View> : <>
-      <View style={columns ? s.panel : { gap: 12 }}>
-        {columns && <View style={[s.row, s.columns]}>
-          <Text style={[s.note, s.first]}>{c.zoneName}</Text>
-          <Text style={[s.note, s.numbers]}>{c.placesRange}</Text>
-          <Text style={[s.note, s.occupancy]}>{desk.occupied}</Text>
-          <Text style={[s.note, s.switchColumn]}>{c.newDeposits}</Text><View style={{ width: 44 }} />
-        </View>}
+      <View style={{gap:12}}>
         {data.zones.map(zone => {
           const Icon = zone.kind === "bag" ? BriefcaseBusiness : Shirt;
           const availability = zoneAvailability(zone, ro);
@@ -77,17 +61,17 @@ export function ZoneSettings(props: ZoneSettingsProps & { initialTeam: boolean }
             disabled={disabled} style={s.circle} onPress={() => setEdit({ mode: "rename", zone, name: zone.name })}>
             <Pencil size={16} color={colors.ink} />
           </Pressable>;
-          return <View key={zone.id} testID="settings-zone" style={columns ? [s.row, s.columns, s.separator] : s.card}>
-            <View style={[s.row, columns && s.first]}>
+          return <View key={zone.id} testID="settings-zone" style={s.card}>
+            <View style={s.row}>
               <View style={s.icon}><Icon size={20} color="#ff4777" /></View>
               <View style={s.content}><Text style={s.name}>{zone.name}</Text><Text style={s.note}>{c[zone.kind]}</Text></View>
-              {!columns && rename}
+              {rename}
             </View>
-            <View style={[s.row, s.between, columns && s.numbers]}>
-              {!columns && <Text style={s.note}>{c.placesRange}</Text>}
+            <View style={[s.row, s.between]}>
+              <Text style={s.note}>{c.placesRange}</Text>
               <Text style={[s.label, { flexShrink: 1 }]}>{placeRange(zone.prefix, zone.capacity)}</Text>
             </View>
-            <View style={columns && s.occupancy}>
+            <View>
               <View style={[s.row, s.between, { flexWrap: "wrap", gap: 6 }]}>
                 <Text style={s.label}>{zone.occupied} / {zone.capacity}</Text>
                 <Text style={[s.note, { color: availability.color }]}>{availability.label}</Text>
@@ -98,12 +82,12 @@ export function ZoneSettings(props: ZoneSettingsProps & { initialTeam: boolean }
               </View>
             </View>
             <Pressable accessibilityRole="switch" aria-checked={zone.enabled} disabled={disabled}
-              accessibilityLabel={c.newDeposits + " · " + zone.name} style={[s.row, s.toggle, columns ? s.switchColumn : [s.separator, s.between, {paddingTop: 10}]]}
+              accessibilityLabel={c.newDeposits + " · " + zone.name} style={[s.row, s.toggle, [s.separator, s.between, {paddingTop: 10}]]}
               onPress={() => void saveSettingsEdit(store, data.eventId, { mode: "toggle", zone }, ro)}>
-              {!columns && <Text style={s.note}>{c.newDeposits}</Text>}
+              <Text style={s.note}>{c.newDeposits}</Text>
               <View style={[s.switch, zone.enabled && s.on]}><View style={s.thumb} /></View>
             </Pressable>
-            {columns && rename}
+
           </View>;
         })}
       </View>
@@ -111,6 +95,11 @@ export function ZoneSettings(props: ZoneSettingsProps & { initialTeam: boolean }
         <Info size={16} color={colors.muted}/><Text style={[s.note, {flex: 1}]}>{limit ? c.zoneLimit : c.pauseHint}</Text>
       </View>
     </>}
+    <Pressable accessibilityRole="button" testID={team?"settings-zones":"settings-team"} disabled={busy} onPress={()=>setTeam(!team)} style={s.row}>
+      <View style={s.icon}>{team?<Shirt size={19} color="#ff7394"/>:<Users size={19} color="#ff7394"/>}</View>
+      <View style={s.content}><Text style={s.name}>{team?c.zonesAndItems:c.team}</Text><Text style={s.note}>{team?data.zones.length:data.staff.length} · {data.title}</Text></View>
+      <Text style={s.note}>›</Text>
+    </Pressable>
     {edit && <SettingsDialog {...props} edit={edit} update={setEdit} close={() => setEdit(undefined)} message={message} />}
   </ScrollView>;
 }
@@ -178,7 +167,7 @@ function SettingsDialog({ edit, update, close, data, store, busy, ro, message, s
 }
 
 const s = StyleSheet.create({
-  page: { width: "100%", alignSelf: "center", maxWidth: 1220 },
+  page: { width: "100%", alignSelf: "center", maxWidth: 818 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   between: { justifyContent: "space-between" },
   content: { flex: 1, gap: 4 },
@@ -202,10 +191,10 @@ const s = StyleSheet.create({
   occupancy: { flex: 1.1 },
   switchColumn: { width: 126, textAlign: "center" },
   separator: { borderTopWidth: 1, borderColor: colors.line },
-  card: { padding: 16, gap: 16, borderRadius: 18, backgroundColor: colors.panel },
+  card: { padding: 16, gap: 12, borderRadius: 18, backgroundColor: "#151519",borderWidth:1,borderColor:"#2b2b32" },
   icon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#ff044619" },
   track: { height: 6, marginTop: 10, borderRadius: 6, overflow: "hidden", backgroundColor: "#ffffff17" },
-  fill: { height: 6, borderRadius: 6, backgroundColor: "#ff4777" },
+  fill: { height: 6, borderRadius: 6, backgroundColor: "#61d9b6" },
   toggle: { justifyContent: "center", minHeight: 44 },
   switch: { width: 46, padding: 3, borderRadius: 24, backgroundColor: "#64646c" },
   on: { backgroundColor: colors.pink, alignItems: "flex-end" },

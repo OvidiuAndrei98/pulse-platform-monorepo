@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { OrganizerPromotions } from "@/features/promotions/OrganizerPromotions";
 import { useRouter, useSearchParams } from "next/navigation";
 import { desktopLedger } from "@packages/app-core/studio/finance";
 import { useStudioDesktop } from "./useStudioDesktop";
+import b from "./brief.module.css";
 import d from "./desktopLedger.module.css";
 import { StudioChoice } from "./StudioChoice";
 import { useTranslation } from "react-i18next";
@@ -13,9 +14,7 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  GalleryHorizontalEnd,
   History,
-  PanelsTopLeft,
   Plus,
   Search,
 } from "lucide-react";
@@ -26,7 +25,7 @@ import {
   type CampaignFilter,
 } from "@packages/app-core/dashboard/financialStudio";
 import {
-  promotionEventChoices,
+  promotionEventChoices, promotionFormats, promotionLabels,
   studioCampaignDays,
   studioCampaigns,
   studioPromotionEligibility,
@@ -67,6 +66,8 @@ export function StudioPromotions() {
   const external = parent === "event" || parent === "manage";
   const id = params.get("choice") ?? wanted;
   const event = events.find((e) => e.id === id);
+  const [picked, pick] = useState<Placement>();
+  const ui = promotionLabels(lang);
   const place = placements.find((p) => p === params.get("placement"));
   const insights = params.get("view") === "insights";
   const picker = params.get("view") === "picker";
@@ -80,7 +81,7 @@ export function StudioPromotions() {
     [],
   );
   const plans = useCachedClientQuery<PromotionPlan[]>(
-    !browse ? "studio:plans:" + account : null,
+    !insights ? "studio:plans:" + account : null,
     () => user.listPromotionPlans(),
     [],
   );
@@ -113,7 +114,7 @@ export function StudioPromotions() {
         : external && !params.has("choice")
           ? from
           : route({ view: "picker", choice: null });
-  const historyView = insights || (desktop && browse);
+  const historyView = insights;
   const query = historyView || picker ? (params.get(picker ? "find" : "q") ?? "") : "";
   function replace(key: string, value: string) {
     const target = route({ [key]: value || null });
@@ -225,8 +226,8 @@ export function StudioPromotions() {
     );
   }
   function configure(selected: Event, choices: ReactNode) {
-    return <div className={setup.configure}>
-      {cover(selected)}
+    return <div className={setup.simple}>
+      <p>{selected.title} · {date(selected.startTime)}</p>
       <div className={setup.choices}>{choices}</div>
     </div>;
   }
@@ -336,55 +337,57 @@ export function StudioPromotions() {
         </>
       );
     }
-    return configure(event,
-      <>
-        <h2>{t("advWhere")}</h2>
-        <div className={s.group}>
-          {placements.map((p, i) => {
-            const prices = plans.data
-              .filter((a) => a.placement === p && promotionDates(a, event.endTime, new Date(now)).length)
-              .map((a) => a.amountRon);
-            const Icon = i ? GalleryHorizontalEnd : PanelsTopLeft;
-            const content = (
-              <>
-                <Icon size={20} />
-                <span>
-                  <strong>{label(p)}</strong>
-                  <small>{t(i ? "advListings" : "advCarousel")}</small>
-                </span>
-                <small>
-                  {prices.length
-                    ? t("advFrom", { price: Math.min(...prices) })
-                    : copy("promotions.eventTooSoon")}
-                </small>
-              </>
-            );
-            return prices.length ? (
-              <Link
-                className={s.option}
-                key={p}
-                data-testid={"studio-placement-" + p}
-                href={route({ placement: p, plan: null })}
-              >
-                {content}
-                <ChevronRight size={16} />
-              </Link>
-            ) : (
-              <div key={p} className={s.option} aria-disabled>
-                {content}
-              </div>
-            );
-          })}
-        </div>
-        <p>{t("advExplain")}</p>
-      </>
-    );
+    const formats = promotionFormats(plans.data, event.endTime, now);
+    const selected = formats.find(item => item.placement === picked && item.price != null) ?? formats.find(item => item.price != null);
+    return configure(event, <>
+      <fieldset className={setup.formats}>
+        <legend className="sr-only">{t("advWhere")}</legend>
+        {formats.map(({placement,price}) =>
+          <label key={placement} data-selected={selected?.placement === placement} aria-disabled={price == null}>
+            <input type="radio" name="placement" value={placement} data-testid={"studio-placement-"+placement}
+              disabled={price == null} checked={selected?.placement === placement} onChange={()=>pick(placement)} />
+            <span><strong>{label(placement)}</strong><small>{t(placement==="feed"?"advListings":"advCarousel")} · {price == null ? copy("promotions.eventTooSoon") : t("advFrom",{price})}</small></span>
+          </label>)}
+      </fieldset>
+      <div className={setup.advance}>
+        <Link href={external?from:url}>{ui.cancel}</Link>
+        <button type="button" data-testid="studio-format-continue" disabled={!selected} onClick={()=>{
+          if (selected) router.push(route({placement:selected.placement,plan:null}));
+        }}>{ui.continue}</button>
+      </div>
+    </>);
   }
   useStudioScroll(user.properties.id, "studio-promotion-" + (desktop && browse ? "all" : params.toString()), !info.pending);
   const plan = preview && place && plans.data.find(item => item.placement === place && item.id === params.get("plan"));
   if (plan && event && !issue && !info.error && !info.refreshError) {
     return <OrganizerPromotions key={[id, place, plan.id].join(":")}
       selection={{ event, plan, back: () => router.replace(route({ plan: null })) }} />;
+  }
+  if (browse && !insights) {
+    const eligible = promotionEventChoices(events,plans.data,now,"",lang);
+    return <main className={b.page+" "+b.dashboard} data-testid="studio-promotion">
+      <header className={b.heading} style={{flexWrap:"wrap"}}>
+        <div><h1>{t("hub.promotions")}</h1><small>{ui.subtitle}</small></div>
+        <Link data-testid="studio-adv-action" className={b.pill+" "+b.primary} href={route({view:"picker",find:null})}><Plus/>{labels.create}</Link>
+      </header>
+      <section className={b.panel}>
+        <div className={b.heading}><h2>{ui.campaigns}</h2><Link className={b.text} data-testid="studio-all-campaigns" href={url+"?view=insights"}>{t("advAll")}<ChevronRight/></Link></div>
+        {info.pending || info.error || info.refreshError ? body() : !rows.length ? <p className={setup.empty}>{t("advEmpty")}</p> :
+          rows.slice(0,5).map(item=><Link className={b.line} key={item.id} data-testid="studio-campaign" href={checkout+"&receipt="+encodeURIComponent(item.id)}>
+            <i><CalendarDays/></i><strong>{item.eventTitle}<small>{label(item.placement)} · {campaignPeriod(item,lang)}</small></strong>
+            <small>{campaignName(item.status)}</small><ChevronRight/>
+          </Link>)}
+      </section>
+      <section className={b.panel}>
+        <h2>{ui.eligible}</h2>
+        {plans.pending ? <RequestProgress/> : plans.error || plans.refreshError ? <RequestError onRetry={plans.retry}/> :
+          !eligible.length ? <p className={setup.empty}>{labels.noMatch}</p> :
+          eligible.map(item=><Link key={item.id} className={b.line} href={route({choice:item.id,view:null,placement:null,plan:null})}>
+            {item.bannerUrl ? <img className={setup.thumb} src={item.bannerUrl} alt=""/> : <i><CalendarDays/></i>}
+            <strong>{item.title}<small>{item.venue} · {item.schedule}</small></strong><small>{ui.promote}</small><ChevronRight/>
+          </Link>)}
+      </section>
+    </main>;
   }
   if (desktop && browse) {
     const allCampaigns = studioCampaigns(campaigns.data, { now });
@@ -452,10 +455,10 @@ export function StudioPromotions() {
     </main>;
   }
   return (
-    <main className={browse ? s.page : s.page + " " + setup.page} data-testid="studio-promotion" data-no-period={noPeriod || undefined}>
+    <main className={browse ? s.page : s.page + " " + setup.page} data-testid="studio-promotion" data-no-period={noPeriod || undefined} data-setup={preview || undefined}>
       <section className={s.panel}>
         {!browse ? (
-          <PromotionHeading title={title} back={back} step={picker ? 0 : 1} />
+          <PromotionHeading title={title} back={back} step={place ? 1 : 0} />
         ) : (
           <header>
             <Link data-testid="studio-promotion-back" data-root={!insights && !external} className={s.back} href={back} aria-label={t("goBack")}>
@@ -489,7 +492,7 @@ export function StudioPromotions() {
           </div>
         )}
         <div className={browse || noPeriod ? s.body : setup.content}>{body()}</div>
-        {!picker && <div className={browse || noPeriod ? s.foot : setup.secondary}>
+        {!picker && (browse || noPeriod || !!place) && <div className={browse || noPeriod ? s.foot : setup.secondary}>
           {browse ? (
             <Link
               data-testid="studio-adv-action"

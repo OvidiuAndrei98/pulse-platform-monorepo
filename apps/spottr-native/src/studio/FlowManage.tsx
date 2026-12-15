@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { usePreventRemove } from "@react-navigation/native";
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { useStudioCancellation } from "./useStudioCancellation";
 import {
   AlertCircle,
   BadgePercent,
@@ -27,8 +28,8 @@ import {
 import type { components } from "@packages/api-client/schema";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { editionSummary, isEditionSection, type EditionSection } from "@packages/app-core/studio/editionSummary";
-import { accountApi, useAuth } from "../auth/AuthProvider";
-import { eventPath, type DashboardEvent } from "../dashboard/data";
+import { useAuth } from "../auth/AuthProvider";
+import type { DashboardEvent } from "../dashboard/data";
 import { useDashboardQuery } from "../dashboard/common";
 import { useGateExperience } from "../scanner/useGateExperience";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
@@ -56,6 +57,8 @@ type ManagePage = { child?: Child };
 type Target =
   "finance" | "event" | "edit" | "promotions" | "scanner" | "wardrobe" | "team" | "scans" | "offline" | "social";
 export type ManageProps = {
+  workspace?: boolean;
+  prepared?: boolean;
   initialSection?: string;
   onSection?(section:string):void;
   list?():void;
@@ -76,7 +79,7 @@ export type ManagementPart = {
 type Row = [string, LucideIcon, () => void, string?, boolean?];
 export function FlowManage(props: ManageProps) {
   const desktop = useStudioDesktop();
-  if (desktop) return <FlowEdition event={props.event} active={props.active} exit={props.exit}
+  if (desktop || props.workspace) return <FlowEdition prepared={props.prepared} event={props.event} active={props.active} exit={props.exit}
     open={page => { if (page !== "social") props.open(page); }}
     content={DesktopEvent} workspace={props} />;
   return <ManagePages {...props} />;
@@ -86,24 +89,19 @@ function ManagePages(props: ManageProps) {
   const { event, active, exit } = props;
   const { user } = useAuth("account");
   const owner = user?.id === event.organizerId && !!user && ["admin", "organizer"].includes(user.role);
-  const path = eventPath(event.id) + "/cancellation-request";
-  const cancel = useQuery({
-    queryKey: ["dashboard", user?.id, path],
-    enabled: active && owner && event.status !== "draft",
-    retry: false,
-    queryFn: async ({ signal }) => (await accountApi<Cancellation | null>(path, { signal })) ?? null,
-  });
+  const { request: cancel, blocked } = useStudioCancellation(event.id, event.status === "draft", active && owner);
   const shortcut = !event.externalTicketUrl && (props.initialSection === "mTickets" ||
     (props.initialSection === "tickets" && event.status !== "draft")) ? props.initialSection : undefined;
   return <StudioPages<ManagePage> initial={{ child: shortcut }} exit={exit}>
-    {pages => <ManageContent {...props} pages={pages} active={active && pages.focused} owner={owner} cancel={cancel} />}
+    {pages => <ManageContent {...props} pages={pages} active={active && pages.focused} owner={owner} cancel={cancel} blocked={blocked} />}
   </StudioPages>;
 }
 
-function ManageContent({ event, active, open, pages, owner, cancel }: ManageProps & {
+function ManageContent({ event, active, open, pages, owner, cancel, blocked }: ManageProps & {
   pages: PageActions<ManagePage>;
   owner: boolean;
   cancel: UseQueryResult<Cancellation | null>;
+  blocked: boolean;
 }) {
   const { t } = useFlowText();
   const { copy, language } = usePreferences("copy");
@@ -115,8 +113,7 @@ function ManageContent({ event, active, open, pages, owner, cancel }: ManageProp
   const back = useStudioBack(active, exit);
   usePreventRemove(busy, () => {});
   const caps = dashboardEventCapabilities(event, Date.now());
-  const ongoing = !!cancel.data && ["pending", "refunding", "failed"].includes(cancel.data.status);
-  const readOnly = !caps.editable || ongoing || (event.status !== "draft" && !cancel.isSuccess);
+  const readOnly = !caps.editable || blocked;
   const showRequest = !!cancel.data || (!readOnly && ["published", "scheduled"].includes(event.status));
   const external = !!event.externalTicketUrl;
   const posts = useDashboardQuery<components["schemas"]["OrganizerEventUpdateResponse"][] | null>(

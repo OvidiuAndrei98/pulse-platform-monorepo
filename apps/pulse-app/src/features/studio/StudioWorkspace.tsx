@@ -21,8 +21,9 @@ import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useDashboardClock } from "@/features/events/useDashboardClock";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
 import { mobileTabs, type MobileTab, editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
-import { adminLink, editionOrigin, deskLink, entryLink, manageLink, reportLink } from "./edition";
+import { editionOrigin, deskLink, entryLink, manageLink, reportLink } from "./edition";
 import { stripeGuidePath, studioAccountLink, studioFinancialSection } from "./studioAccountLink";
+import { MobileEventMore } from "./MobileEventMore";
 import { StudioChoice } from "./StudioChoice";
 import { StudioShift } from "./StudioShift";
 import { useStudioDesktop } from "./useStudioDesktop";
@@ -36,6 +37,7 @@ const destinations = {
 
 type Workspace = ReturnType<typeof studioHome<Event>> & {
   user: User;
+  workspaceEvent?: Event;
   events: readonly Event[];
   now: number;
   openSwitcher: () => void;
@@ -56,13 +58,19 @@ export function StudioWorkspace({ children }: { children: ReactNode }) {
   const path = usePathname();
   const wide = useStudioDesktop();
   if (!user) return null;
-  if ((path === "/studio/scan" && (!wide || !isOrganizer)) || (path === "/studio/desk" && !isOrganizer)) return <div className={s.root} style={{ paddingBottom: 0 }}>{children}</div>;
+  if (path === "/studio/scan" && !wide && isOrganizer) return <div className={s.root} style={{ paddingBottom: 0 }}>{children}</div>;
   return <Suspense fallback={<RequestProgress />}><WorkspaceRoute user={user} organizer={isOrganizer}>{children}</WorkspaceRoute></Suspense>;
 }
 
 function WorkspaceRoute({ user, organizer, children }: { user:User; organizer:boolean; children:ReactNode }) {
   const params = useSearchParams();
-  const desk = usePathname() === "/studio" && params.get("station") === "desk";
+  const path = usePathname();
+  const station = path === "/studio/desk" || path === "/studio/scan";
+  if (!organizer && station && params.get("eventId")) {
+    return <div className={s.root} style={{ paddingBottom: 0 }}>{children}</div>;
+  }
+  const desk = organizer && (path === "/studio" && params.get("station") === "desk" ||
+    path === "/studio/desk" && !params.get("eventId"));
   if (!organizer || desk) return <div className={s.root} style={{ paddingBottom: 0 }}>
     <StudioShift key={user.properties.id} user={user} deskOnly={desk}/>
   </div>;
@@ -106,8 +114,9 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
   const interval = overviewInterval(events, now);
   const financial = studioFinancialSection(path);
   const stripe = financial === "finance" && (path === stripeGuidePath || params.get("view") === "stripe" || params.has("stripe"));
+  const scopedFinance = financial === "finance" && !!legacyId && !stripe && params.get("view") !== "invoices";
   const fromFinance = ((financial === "invoicing" || financial === "purchases") && params.get("from") === "finance")
-    || (financial === "finance" && params.get("view") === "invoices");
+    || (financial === "finance" && ["invoices", "revenue", "refunds"].includes(params.get("view") ?? ""));
   const returnLabel = fromFinance ? t("studioFlow.hub.finance", { ns: "translation" }) : t("studio");
   const editing = path === "/studio/scan" || path === "/studio/editor" || !!financial || path === "/studio/profile" || path === "/studio/desk";
   useEffect(() => editing ? undefined : startVisiblePolling(retryResult, interval), [retryResult, interval, editing]);
@@ -120,7 +129,7 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
     query.setData(items => items.filter(item => item.id !== eventId));
     void retryResult();
   }
-  const routeId = ["/studio/event", "/studio/manage", "/studio/team", "/studio/report", "/studio/desk", "/studio/scan", "/studio/editor"].includes(path) ? legacyId : null;
+  const routeId = ["/studio/event", "/studio/manage", "/studio/team", "/studio/report", "/studio/desk", "/studio/scan", "/studio/editor", "/studio/finance"].includes(path) ? legacyId : null;
   const validId = events.find(event => event.id === routeId)?.id;
   useEffect(() => {
     if (!validId) return;
@@ -128,6 +137,7 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
     try { sessionStorage.setItem(workspaceKey, validId); } catch { /* Memory only. */ }
   }, [validId, workspaceKey]);
   const home = studioHome(events, selected, now);
+  const workspaceEvent = events.find(event => event.id === remembered && event.organizerId === id);
   const root = studioFlowTabs.find(key => destinations[key].href === path);
   const rail = path === "/studio/scan" ? "scans" : fromFinance && !wide ? "finance" : root ?? financial ?? (path === "/studio/profile" ? "profile" :
     path === "/studio/promotions" ? "promotions" : path === "/studio/team" ? "team" :
@@ -143,19 +153,20 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
     close();
   }
   return <div className={s.root} data-root={rail} data-wide-studio={wide || undefined} data-profile={!root || undefined} data-studio-section={financial}>
-    <Context.Provider value={{ ...home, user, events, now, choose, savedEvent, removedEvent, openSwitcher: () => setSwitching(true) }}>
+    <Context.Provider value={{ ...home, workspaceEvent, user, events, now, choose, savedEvent, removedEvent, openSwitcher: () => setSwitching(true) }}>
       <WorkspaceRail tab={rail} remembered={remembered} requested={routeId} />
       {legacy ? <RequestProgress /> : financial ? <div className={s.workspace}>
         <section>
           {!(wide && (financial === "finance" || financial === "invoicing")) && financial !== "promotions" && !stripe && <Link className={s.return} href={fromFinance ? studioAccountLink("finance") : "/studio/account"} aria-label={returnLabel} data-testid="studio-account-return">
             <ChevronLeft size={20} /><span>{returnLabel}</span>
           </Link>}
-          {children}
+          {scopedFinance && query.pending ? <RequestProgress /> :
+            scopedFinance && query.error ? <RequestError className="m-5" busy={query.refreshing} onRetry={query.retry} /> : children}
         </section>
       </div> : independent ? children : query.pending ? <RequestProgress className="min-h-[65dvh] justify-center" /> :
         query.error || query.refreshError ? <RequestError className="m-5" busy={query.refreshing} onRetry={query.retry} /> :
           children}
-      {root && !wide && <StudioDock />}
+      {!wide && (root || path==="/studio/event" || path==="/studio/team" || path==="/studio/report") && <StudioDock selection={root ? undefined : "events"}/>}
       {switching && <ModalFrame open onClose={close} label={t("switch")} sheet>
         <ModalHeader title={t("switch")} onClose={close} />
         <div className={s.options}>
@@ -190,7 +201,9 @@ function workspaceLink(id: string, page: WorkspacePage) {
   return manageLink(id, "studio-events") + "&section=" + page;
 }
 
-export function MobileEventNav({ page, disabled = false }: { page: WorkspacePage | "more"; disabled?: boolean }) {
+export function MobileEventNav({ page, disabled = false, readOnly }: {
+  page: WorkspacePage | "more"; disabled?: boolean; readOnly?: boolean;
+}) {
   const data = useContext(Context);
   const params = useSearchParams();
   const router = useRouter();
@@ -204,12 +217,9 @@ export function MobileEventNav({ page, disabled = false }: { page: WorkspacePage
   const { current, pages, destination } = studioWorkspace(owned, eventId, undefined, undefined, data.now);
   if (!current) return null;
   const origin = editionOrigin(params.get("origin") ?? params.get("from"));
-  const link = (id: string, key: WorkspacePage | "more") => {
-    const manage = adminLink(id, origin);
+  const link = (id: string, key: WorkspacePage) => {
     if (key === "summary") return manageLink(id, origin);
-    if (key === "more") return manage;
-    if (key === "tickets") return manage + "&section=tickets&quick=1";
-    if (key === "guests") return manage + "&view=invitations&quick=1";
+    if (key === "tickets" || key === "guests") return manageLink(id, origin) + "&section=" + key;
     // Keep the entry point when switching between events in an operational screen.
     const from = params.get("from");
     const route = key === "team" ? entryLink(id, key, from === "event" || from === "scans" ? from : undefined)
@@ -222,7 +232,7 @@ export function MobileEventNav({ page, disabled = false }: { page: WorkspacePage
       <StudioBrand className={s.mobileLogo} />
       <StudioChoice eventPicker placeholder={t("railEvent")} testId="studio-mobile-event"
         value={current.id} options={options} onChange={next => {
-          const target = page === "more" ? page : destination(next, page);
+          const target = destination(next, page);
           if (next === current.id || !target) return;
           // The picker already owns an entry. Replace it instead of popping the new destination.
           window.dispatchEvent(new window.Event("spottr:layer-navigation"));
@@ -230,9 +240,11 @@ export function MobileEventNav({ page, disabled = false }: { page: WorkspacePage
         }} />
     </div>
     <nav aria-label={current.title}>
-      {mobileTabs(pages).map(item =>
+      {mobileTabs(pages).map(item => item.value === "more" ?
+        <MobileEventMore key={current.id} event={current} page={page} pages={pages} origin={origin}
+          active={tab === "more"} disabled={disabled} readOnly={readOnly}/> :
         <Link key={item.value} aria-current={tab === item.value ? "page" : undefined}
-          href={link(current.id, item.value)} data-testid={item.value === "more" ? "studio-edition-manage" : "studio-shortcut-" + item.value}>
+          href={link(current.id, item.value)} data-testid={"studio-shortcut-" + item.value}>
           {t(item.label)}
         </Link>)}
     </nav>
@@ -287,7 +299,7 @@ function WorkspaceRail({ tab, remembered, requested }: { tab: RailPage; remember
 }
 
 export function StudioDock({ selection }: { selection?: keyof typeof destinations }) {
-  const { t } = useTranslation("studio");
+  const { t } = useTranslation(undefined, {keyPrefix:"studioFlow"});
   const path = usePathname();
   const active = selection ?? studioFlowTabs.find(tab => destinations[tab].href === path) ?? (path === "/studio/promotions" || path === "/studio/profile" ? "studio" : "home");
   const router = useRouter();
@@ -295,7 +307,9 @@ export function StudioDock({ selection }: { selection?: keyof typeof destination
   const [index, highlight] = useOptimistic(studioFlowTabs.indexOf(active));
   const items = studioFlowTabs.map(key => {
     const { href, icon: Icon } = destinations[key];
-    return { label: t(key), url: href, testId: "studio-" + key, icon: <Icon size={24} color="white" aria-hidden /> };
+    const label = t(key === "studio" ? "account" : key);
+    return { label, url: href, testId: "studio-" + key,
+      icon: <span className={s.navItem} aria-hidden><Icon size={19} color="white"/>{label}</span> };
   });
   useEffect(() => {
     const timer = window.setTimeout(() => {

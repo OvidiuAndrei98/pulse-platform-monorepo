@@ -4,8 +4,6 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronRight,
-  PanelsTopLeft,
-  GalleryHorizontalEnd,
   History,
   Plus,
 } from "lucide-react-native";
@@ -17,7 +15,7 @@ import {
   type CampaignFilter,
 } from "@packages/app-core/dashboard/financialStudio";
 import {
-  promotionEventChoices,
+  promotionEventChoices, promotionLabels, promotionFormats,
   studioCampaignDays,
   studioCampaigns,
   studioPromotionEligibility,
@@ -46,6 +44,7 @@ import { useStudioDesktop } from "./useStudioDesktop";
 import { LedgerRow, d } from "./DesktopLedger";
 import { StudioPicker } from "./StudioPicker";
 import { StudioSearch, StudioFilters, StudioFilterChips } from "./StudioFilters";
+import { brief as b } from "./EventBrief";
 import { PromotionEventPicker, PromotionHeading } from "./PromotionSetup";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { useRailLock } from "./StudioRail";
@@ -194,6 +193,8 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   const expandedLayout = useStudioDesktop();
   const [search, query] = useState(""),
     [eventSearch, find] = useState("");
+  const [format, chooseFormat] = useState<Plan["placement"]>();
+  const ui = promotionLabels(language);
   const [values, apply] = useState<StudioFilterValues>({});
   const list = useRef<ScrollViewInstance>(null);
   const [receiptTitle, setReceiptTitle] = useState<string>();
@@ -236,7 +237,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   const campaigns = useDashboardQuery<Campaign[] | null>("/dashboard/promotions", active && summary);
   const catalog = useDashboardQuery<Plan[] | null>(
     "/dashboard/promotions/plans",
-    active && !summary && !payment,
+    active && page !== "insights" && !payment,
   );
   const profile = useDashboardQuery<OrganizerProfile>(
     "/dashboard/organizer/profile/" + user?.id,
@@ -419,7 +420,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
       onPress={footer[2]}
       style={[s.line, s.action, {
         alignSelf: horizontal && inlineAction ? "flex-start" : "stretch",
-        minHeight: inlineAction ? 44 : wide ? 59 : 53,
+        minHeight: inlineAction || summary ? 44 : 53,
         backgroundColor: summary || noPeriod ? c.pink : "#242428",
       }]}
     >
@@ -429,16 +430,10 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   );
 
   function configure(event: DashboardEvent, choices: React.ReactNode) {
-    return <>
-      <View style={[s.setup, horizontal && s.across]}>
-        <View style={horizontal && s.preview}>
-          {eventPoster(event)}
-          {horizontal && action}
-        </View>
-        <View style={[s.setup, horizontal && s.choices]}>{choices}</View>
-      </View>
-      {!horizontal && action}
-    </>;
+    return <View style={s.setup}>
+      <Text style={b.sub}>{event.title} · {day(event.startTime)}</Text>
+      {choices}
+    </View>;
   }
 
   function body() {
@@ -556,47 +551,28 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
       </Text>
       {action}
     </>;
-    if (screen.page === "placement")
-      return configure(edition,
-        <>
-          <Text style={s.name}>{t("advWhere")}</Text>
-          <View style={s.menu}>
-            {placements.map((p, i) => {
-              const prices = plans
-                .filter(
-                  (item) =>
-                    item.placement === p && promotionDates(item, edition.endTime, new Date(now)).length,
-                )
-                .map((item) => item.amountRon);
-              const Icon = i ? GalleryHorizontalEnd : PanelsTopLeft;
-              return (
-                <Pressable
-                  key={p}
-                  testID={"flow-adv-" + p}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !prices.length }}
-                  disabled={!prices.length}
-                  onPress={() => push({ page: "period", id: edition.id, placement: p })}
-                  style={[s.line, s.option, { borderTopWidth: i, opacity: prices.length ? 1 : 0.6 }]}
-                >
-                  <Icon color={c.pink} size={20} />
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text style={s.label}>{label(p)}</Text>
-                    <Text style={s.note}>{t(i ? "advListings" : "advCarousel")}</Text>
-                  </View>
-                  <Text style={[s.note, { maxWidth: "38%" }]}>
-                    {prices.length
-                      ? t("advFrom", { price: Math.min(...prices) })
-                      : copy("promotions.eventTooSoon")}
-                  </Text>
-                  {!!prices.length && <ChevronRight color={c.muted} size={16} />}
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={s.note}>{t("advExplain")}</Text>
-        </>
-      );
+    if (screen.page === "placement") {
+      const formats = promotionFormats(plans,edition.endTime,now);
+      const selected = formats.find(item => item.placement === format && item.price != null) ?? formats.find(item => item.price != null);
+      return configure(edition, <>
+        {formats.map(({placement,price})=>{
+          const checked=selected?.placement===placement;
+          return <Pressable key={placement} testID={"flow-adv-"+placement} accessibilityRole="radio"
+            accessibilityState={{checked,disabled:price==null}} disabled={price==null} onPress={()=>chooseFormat(placement)}
+            style={[b.panel,b.row,{gap:14,opacity:price == null ? .55 : 1},checked&&{backgroundColor:"#32131e",borderColor:"#a8415b"}]}>
+            <View style={{width:18,height:18,borderRadius:9,borderColor:checked?c.pink:"#65656c",borderWidth:checked?5:1,backgroundColor:checked?"white":"#242429"}}/>
+            <View style={{flex:1,gap:5}}><Text style={b.text}>{label(placement)}</Text>
+              <Text style={b.sub}>{t(placement==="feed"?"advListings":"advCarousel")} · {price==null?copy("promotions.eventTooSoon"):t("advFrom",{price})}</Text>
+            </View>
+          </Pressable>;
+        })}
+        <View style={[b.row,{justifyContent:"flex-end",paddingTop:10}]}>
+          <Pressable accessibilityRole="button" onPress={back} style={[b.pill,!wide&&{flex:1}]}><Text style={b.text}>{ui.cancel}</Text></Pressable>
+          <Pressable testID="flow-format-continue" accessibilityRole="button" disabled={!selected} style={[b.pill,{backgroundColor:c.pink},!wide&&{flex:1}]}
+            onPress={()=>selected && push({page:"period",id:edition.id,placement:selected.placement})}><Text style={b.text}>{ui.continue}</Text></Pressable>
+        </View>
+      </>);
+    }
     if (screen.page === "period") {
       const offers = plans.filter((p) => p.placement === screen.placement);
       const hold = offers[0]?.reservationSeconds;
@@ -649,6 +625,43 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
       );
     }
     return null;
+  }
+  if (page === "overview") {
+    const eligible = promotionEventChoices(events,plans,now,"",language);
+    return <StudioBackBoundary {...boundary} enabled={active}>
+      <View style={{flex:1}}>
+      <ScrollView testID="flow-adv-overview" contentContainerStyle={[b.stack,{paddingHorizontal:pad,paddingTop:top,paddingBottom:wide?bottom:110}]}>
+        <View style={[b.split,{flexWrap:"wrap"}]}>
+          <View style={{gap:4}}><Text accessibilityRole="header" style={[b.title,!wide&&{fontSize:24}]}>{titles.overview}</Text>
+            <Text style={b.sub}>{ui.subtitle}</Text></View>
+          {action}
+        </View>
+        <View style={b.panel}>
+          <View style={b.split}><Text style={b.h2}>{ui.campaigns}</Text>
+            <Pressable testID="flow-adv-all" accessibilityRole="button" onPress={()=>push({page:"insights"})}><Text style={b.link}>{t("advAll")} ›</Text></Pressable>
+          </View>
+          {source.isPending || source.isError ? body() : !rows.length ? <Text style={[b.sub,{textAlign:"center",paddingVertical:56}]}>{t("advEmpty")}</Text> :
+            rows.slice(0,5).map((item,i)=><Pressable key={item.id} testID="flow-adv-campaign" accessibilityRole="button" onPress={()=>see(item)} style={[b.line,i>0&&b.border]}>
+              <View style={b.icon}><CalendarDays size={18} color="#ff7394"/></View>
+              <View style={{flex:1}}><Text style={b.text}>{item.eventTitle}</Text>
+                <Text style={b.sub}>{label(item.placement)} · {campaignPeriod(item,locale)}</Text></View>
+              <Text style={b.sub}>{copy("promotions.status."+item.status)}</Text><ChevronRight size={16} color={c.muted}/>
+            </Pressable>)}
+        </View>
+        <View style={b.panel}>
+          <Text style={b.h2}>{ui.eligible}</Text>
+          {catalog.isPending ? <Loading/> : catalog.isError ? <Feedback title={t("loadError")} retry={()=>void catalog.refetch()}/> :
+            !eligible.length ? <Text style={b.sub}>{labels.noMatch}</Text> :
+            eligible.map((item,i)=><Pressable key={item.id} accessibilityRole="button" onPress={()=>push({page:"placement",id:item.id})} style={[b.line,i>0&&b.border]}>
+              <EventImage style={{width:44,height:44,borderRadius:10}} uri={item.bannerUrl} fallback="neutral"/>
+              <View style={{flex:1}}><Text style={b.text}>{item.title}</Text><Text style={b.sub}>{item.venue} · {item.schedule}</Text></View>
+              <Text style={b.sub}>{ui.promote}</Text><ChevronRight size={16} color={c.muted}/>
+            </Pressable>)}
+        </View>
+      </ScrollView>
+      {!wide && dock}
+      </View>
+    </StudioBackBoundary>;
   }
   if (expandedLayout && summary) {
     const words = desktopLedger(language);
@@ -747,7 +760,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
           style={{
             flex: 1,
             flexDirection: "row",
-            ...(configuring ? { alignSelf: "center", maxWidth: 1160, width: "100%" } : {}),
+            ...(configuring ? { alignSelf: "center", maxWidth: 820, width: "100%" } : {}),
             paddingHorizontal: pad,
             paddingTop: top,
             paddingBottom: foot,
@@ -755,10 +768,10 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
           }}
         >
           <View style={{ flex: 1, minWidth: 0, gap: pageLayout.sectionGap }}>
-            {configuring && !showingReceipt ? <PromotionHeading step={page === "picker" ? 0 : page === "checkout" ? 2 : 1}
+            {configuring && !showingReceipt ? <PromotionHeading step={page === "period" ? 1 : page === "checkout" ? 2 : 0}
               horizontal={horizontal} back={boundary.back} /> :
             <View style={studioTitleRow}>
-              {(!wide || page !== "overview") && <FlowBack onPress={boundary.back} />}
+              <FlowBack onPress={boundary.back} />
               <View style={{ flex: 1, gap: 4 }}>
                 <Text
                   testID="flow-adv-title"
@@ -770,16 +783,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
                 </Text>
                 {!!subtitle && <Text style={s.note}>{subtitle}</Text>}
               </View>
-              {page === "overview" && (
-                <Pressable
-                  testID="flow-adv-all"
-                  accessibilityRole="button"
-                  onPress={() => push({ page: "insights" })}
-                  style={{ justifyContent: "center", minHeight: 44, maxWidth: "33%" }}
-                >
-                  <Text style={{ color: "#FF476D", fontWeight: "600", fontSize: 14 }}>{t("advAll")}</Text>
-                </Pressable>
-              )}
+
             </View>}
             {page === "insights" && (
               <>

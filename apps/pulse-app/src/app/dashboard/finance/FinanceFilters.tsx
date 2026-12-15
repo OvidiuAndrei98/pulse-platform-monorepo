@@ -12,6 +12,8 @@ import sheet from "@/features/studio/events.module.css";
 import s from "./documents.module.css";
 
 type Props = {
+  filterLabel?: string;
+  resultLabel?: (total: number) => string;
   subtitle?: string;
   testPrefix?: string;
   searchRef?: React.RefObject<HTMLInputElement | null>;
@@ -26,7 +28,7 @@ type Props = {
   onCancelPreview?: () => void;
 };
 
-export function FinanceFilters({ query, placeholder, onSearch, groups, values, onApply, count, onPreview, onCancelPreview, subtitle, testPrefix="finance", searchRef }: Props) {
+export function FinanceFilters({ query, placeholder, onSearch, groups, values, onApply, count, onPreview, onCancelPreview, subtitle, filterLabel, resultLabel, testPrefix="finance", searchRef }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<StudioFilterValues>();
   const [optionQuery, findOption] = useState("");
@@ -67,7 +69,7 @@ export function FinanceFilters({ query, placeholder, onSearch, groups, values, o
       <button ref={opener} type="button" data-testid={testPrefix+"-filters"} aria-haspopup="dialog" aria-expanded={!!draft}
         aria-label={t("common.filters") + " · " + selected.length} className={sheet.filters}
         onClick={() => { input.current?.blur(); setDraft(values); }}>
-        <SlidersHorizontal aria-hidden size={19} />{!!selected.length && <span>{selected.length}</span>}
+        <SlidersHorizontal aria-hidden size={19} />{filterLabel && <strong>{filterLabel}</strong>}{!!selected.length && <span>{selected.length}</span>}
       </button>
     </div>
     {!!selected.length && <div className={sheet.chips}>
@@ -127,7 +129,7 @@ export function FinanceFilters({ query, placeholder, onSearch, groups, values, o
         <button type="button" disabled={incomplete || total === 0 || total === "loading"} aria-live="polite" data-testid={testPrefix+"-apply"}
           onClick={() => { if (total === "error") return onPreview?.(draft); onApply(draft); close(); }}>
           {incomplete ? t("studioFlow.docs.check") : total === "loading" ? t("common.loading") : total === "error" ? t("common.retry")
-            : total === 0 ? t("studioFlow.filter.noResults") : t("studioFlow.filter.show", { count: total })}
+            : total === 0 ? t("studioFlow.filter.noResults") : resultLabel?.(total) ?? t("studioFlow.filter.show", { count: total })}
         </button>
       </footer>}
     </ModalFrame>}

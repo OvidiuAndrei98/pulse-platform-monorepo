@@ -1,6 +1,9 @@
 import type { components, paths } from "@packages/api-client/schema";
 
-export type StudioOperations = components["schemas"]["StudioOperations"];
+export type StudioOperations = components["schemas"]["StudioOperations"] & {
+  /** Set locally only for the unfiltered 60-minute report requested by the summary. */
+  summaryHour?: number[];
+};
 
 // Unlike individual zones, the operations summary lists active holds separately.
 export function studioFreePlaces(desk?: StudioOperations["cloakroom"]) {

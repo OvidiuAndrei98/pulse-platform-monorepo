@@ -36,8 +36,8 @@ export function useWardrobe(staff = false, interval = 5000, readingList = false)
       }
       return response.json();
     };
-    return {request,store:new WardrobeStore(request,{personal:!operatorAccount(user?.properties.role),autoSelectFirst:false})};
-  }, [id, getToken, user?.properties.role]);
+    return {request,store:new WardrobeStore(request,{personal:!staff && !operatorAccount(user?.properties.role),autoSelectFirst:false})};
+  }, [id, getToken, user?.properties.role, staff]);
   const state = useSyncExternalStore(
     store.subscribe,
     store.snapshot,

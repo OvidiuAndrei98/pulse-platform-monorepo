@@ -46,12 +46,25 @@ export function wardrobeZoneIssues(zone: ZoneInput, zones: ZoneInput[]) {
   };
 }
 
+// Sample only the first labels and the last one, even for a full 2,000-place zone.
+export function wardrobeLabelSample(zone: ZoneInput, zones: ZoneInput[]) {
+  const issues = wardrobeZoneIssues(zone, zones);
+  if (issues.prefix || issues.capacity) return [];
+  const count = Number(zone.capacity);
+  const numbers = count === 1 ? [1] : count === 2 ? [1, 2] : [1, 2, count];
+  const prefix = zone.prefix.trim().toUpperCase();
+  return numbers.map(number => prefix + String(number).padStart(3, "0"));
+}
+
+export function wardrobeMemberValid({ email }: StaffInput, index: number, staff: StaffInput[]) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && email.trim().length <= 254 &&
+    staff.findIndex(member => member.email.trim().toLowerCase() === email.trim().toLowerCase()) === index;
+}
+
 export function wardrobeSetupCanContinue(draft: WardrobeSetupDraft): boolean {
   if (draft.step === 0) return draft.zones.length > 0 && draft.zones.every(zone =>
     !Object.values(wardrobeZoneIssues(zone, draft.zones)).some(Boolean));
-  if (draft.step === 1) return draft.staff.every(({ email }, index) =>
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && email.trim().length <= 254 &&
-    draft.staff.findIndex(member => member.email.trim().toLowerCase() === email.trim().toLowerCase()) === index);
+  if (draft.step === 1) return draft.staff.every(wardrobeMemberValid);
   return wardrobeSetupCanContinue({ ...draft, step: 0 }) && wardrobeSetupCanContinue({ ...draft, step: 1 });
 }
 

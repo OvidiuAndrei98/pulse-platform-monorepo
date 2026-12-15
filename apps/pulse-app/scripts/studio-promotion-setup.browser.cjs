@@ -107,6 +107,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
       await shot("placement");
       assert.deepEqual(await heading(), start, name + " placement header");
       await tap(feed);
+      await tap(el(native ? "flow-format-continue" : "studio-format-continue"));
       await until(el(page + "plan-one_day"));
       await shot("period");
       assert.deepEqual(await heading(), start, name + " period header");

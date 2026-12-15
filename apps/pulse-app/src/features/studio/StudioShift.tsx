@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, ChevronRight, ScanLine, Shirt } from "lucide-react";
+import { CalendarDays, ChevronLeft, MapPin, ScanLine, Shirt } from "lucide-react";
 import { ApiClient, ApiError } from "@packages/api-client/client";
 import { type User } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { getOfflineValidationEvents } from "@/features/tickets/offlineValidationStore";
-import { studioOperatorStations, type StudioOperatorStation } from "@packages/app-core/studio/operators";
+import { stationSchedule, studioOperatorStations, type StudioOperatorStation } from "@packages/app-core/studio/operators";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
 import { deskLink, entryLink } from "./edition";
+import { StudioEventImage } from "./StudioEventImage";
 import s from "./shift.module.css";
 
 type Station = Omit<StudioOperatorStation, "desk" | "scan">;
@@ -28,17 +29,40 @@ async function loadShifts(user: User, signal: AbortSignal, deskOnly: boolean) {
   ]);
   return {
     items: studioOperatorStations(
-      entry.status === "fulfilled" ? entry.value : [],
-      desk.status === "fulfilled" ? desk.value : [],
+      entry.status === "fulfilled" ? entry.value ?? [] : [],
+      desk.status === "fulfilled" ? desk.value ?? [] : [],
       Date.now(),
     ),
     failed: entry.status === "rejected" || desk.status === "rejected",
   };
 }
 
-function stationLink(item: StudioOperatorStation) {
-  if (item.scan && item.desk) return "/studio?choose=1&eventId=" + encodeURIComponent(item.id);
-  return item.scan ? entryLink(item.id, "scan") : deskLink(item.id);
+function StationCard({ item }: { item: StudioOperatorStation }) {
+  const { t, i18n } = useTranslation("studio");
+  const { live, date } = stationSchedule(item, i18n.language, Date.now());
+  return <article className={s.station} data-testid="shift-station">
+    <div className={s.summary}>
+      <StudioEventImage src={item.bannerUrl} />
+      <div>
+        <div className={s.title}>
+          <h2>{item.title}</h2>
+          {live && <span>{t("liveShort")}</span>}
+        </div>
+        {date && <p><CalendarDays size={14} />{date}</p>}
+        {item.locationName && <p><MapPin size={14} />{item.locationName}</p>}
+      </div>
+    </div>
+    <div className={s.actions}>
+      {item.scan && <Link href={entryLink(item.id, "scan")} data-operation="scan"
+        aria-label={t("scan") + " · " + item.title}>
+        <ScanLine size={18} />{t("scan")}
+      </Link>}
+      {item.desk && <Link href={deskLink(item.id)} data-operation="desk"
+        aria-label={t("cloakroom") + " · " + item.title}>
+        <Shirt size={18} />{t("cloakroom")}
+      </Link>}
+    </div>
+  </article>;
 }
 
 export function StudioShift({ user, deskOnly = false }: { user: User; deskOnly?: boolean }) {
@@ -49,9 +73,10 @@ export function StudioShift({ user, deskOnly = false }: { user: User; deskOnly?:
   const [attempt, retry] = useState(0);
   const items = data?.items ?? [];
   const selected = params.get("eventId");
-  const item = selected ? items.find(row => row.id === selected) :
-    items.length === 1 && params.get("choose") !== "all" ? items[0] : undefined;
-  const redirect = item && !params.has("choose") && !data?.failed && !(item.scan && item.desk) ? stationLink(item) : "";
+  const item = selected ? items.find(row => row.id === selected) : items.length === 1 ? items[0] : undefined;
+  const redirect = item && !params.has("choose") && !data?.failed && item.scan !== item.desk
+    ? item.scan ? entryLink(item.id, "scan") : deskLink(item.id)
+    : "";
   useEffect(() => {
     if (redirect) router.replace(redirect);
   }, [router, redirect]);
@@ -71,40 +96,22 @@ export function StudioShift({ user, deskOnly = false }: { user: User; deskOnly?:
     };
   }, [user, attempt, deskOnly]);
   if (!data || redirect) return <RequestProgress className="min-h-dvh justify-center" />;
-  const heading = <header><div><h1>{t("shift")}</h1>
-    <p>{item ? t(item.scan ? item.desk ? "dual" : "entry" : "cloakroom") : t("myEvents")}</p></div>
-    <Link href="/users/me" aria-label={user.properties.username}><Avatar user={user} /></Link>
-  </header>;
-  const failure = data.failed && <RequestError onRetry={() => retry(n => n + 1)} />;
-  if (!item) return <main className={s.list} data-testid="studio-assignments">
-    {heading}{failure}
-    {items.map(row => <Link key={row.id} href={stationLink(row)}>
-      <div>{row.title}<p>{label(row)}</p></div><ChevronRight size={20} />
-    </Link>)}
-    {!data.failed && !items.length && <p>{t("noAssignments")}</p>}
-    <Link href={deskOnly ? "/studio" : "/users/me"}>{t(deskOnly ? "back" : "account")}</Link>
-  </main>;
-  const links = <>
-    {item.scan && <Link href={entryLink(item.id, "scan")} data-operation="scan">
-      <span><ScanLine /></span><div>{t("entry")}<p>{t("scan")}</p></div><ChevronRight size={20} />
-    </Link>}
-    {item.desk && <Link href={deskLink(item.id)} data-operation="desk">
-      <span><Shirt /></span><div>{t("cloakroom")}<p>{t("intakeReturn")}</p></div><ChevronRight size={20} />
-    </Link>}
-  </>;
-  const myEvents = <Link className={s.events} href="/studio?choose=all"><CalendarDays size={20} />{t("myEvents")}</Link>;
-  return <main className={s.shift} data-testid="studio-shift">
-    {heading}
-    <Poster item={item} />
-    <aside><div className={s.name}><Avatar user={user} /><div>{user.properties.username}<p>{t(item.scan ? item.desk ? "dual" : "entry" : "cloakroom")}</p></div></div>
-      {links}{myEvents}
-    </aside>
-    <div className={s.options}>
-      {heading}
-      <h2>{item.title}</h2>
-      <h3>{t("station")}</h3>
-      {failure}
-      {links}{myEvents}
+  const visible = selected && item ? [item] : items;
+  const back = selected ? "/studio?choose=all" : deskOnly ? "/studio" : "/users/me";
+  return <main className={s.list} data-testid="studio-assignments">
+    <header>
+      <Link href={back} aria-label={t("back")} className={s.back}><ChevronLeft size={22} /></Link>
+      <div>
+        <h1>{t("shift")}</h1>
+        <p>{t(visible.length === 1 && item?.scan && item.desk ? "station" : "myEvents")}</p>
+      </div>
+      <Link href="/users/me" aria-label={t("account")}><Avatar user={user} /></Link>
+    </header>
+    {data.failed && <RequestError message={visible.length ? t("studioFlow.shiftPartial", { ns: "translation" }) : undefined}
+      onRetry={() => retry(n => n + 1)} />}
+    {!data.failed && !visible.length && <p className={s.empty}>{t("noAssignments")}</p>}
+    <div className={s.grid} data-testid="studio-shift">
+      {visible.map(row => <StationCard key={row.id} item={row} />)}
     </div>
   </main>;
 }

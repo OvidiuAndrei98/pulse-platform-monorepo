@@ -4,21 +4,21 @@ import { useEffect } from "react";
 import { ApiClient } from "@packages/api-client/client";
 import type { Event } from "@/core/DataProvider";
 import { STUDIO_OPERATIONS_PATH, type StudioOperations } from "@packages/app-core/studio/operations";
-import { scanReportChart, type ScanReportQuery } from "@packages/app-core/studio/scanReport";
+import { operationsQuery, operationsSnapshot, type OperationsView } from "@packages/app-core/studio/scanReport";
 import { getOfflineValidationState } from "@/features/tickets/offlineValidationStore";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { useStudio } from "./StudioWorkspace";
 
-export async function readOperations(id: string, report?: ScanReportQuery) {
+export async function readOperations(id: string, report?: OperationsView) {
   const data: StudioOperations = await ApiClient.instance.get(STUDIO_OPERATIONS_PATH, {
-    params: { path: { id }, query: report }, cache: "no-store",
+    params: { path: { id }, query: operationsQuery(report) }, cache: "no-store",
   });
   if (data.eventId !== id) throw new Error("STUDIO_EVENT_MISMATCH");
-  return { ...data, chart: scanReportChart(data, report) };
+  return operationsSnapshot(data, report);
 }
 
-export function useOperations(edition?: Event, report?: ScanReportQuery) {
+export function useOperations(edition?: Event, report?: OperationsView) {
   const { featured: selected, mode: selectedMode, user, now } = useStudio();
   const featured = edition ?? selected;
   const mode = !edition ? selectedMode : edition.status === "draft" ? "draft" :

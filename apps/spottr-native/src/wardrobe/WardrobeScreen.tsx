@@ -34,7 +34,7 @@ import { GroupBack } from "../groups/GroupBack";
 import { GroupGlassButton } from "../groups/GroupGlassControls";
 import { Action } from "../dashboard/common";
 import { usePreferences } from "../usePreferences";
-import { useAuth } from '../auth/AuthProvider';
+import { profileShiftLinks } from "@packages/app-core/studio/operators";
 import { zoneAvailability, operatorAccount, wardrobeEventPhase, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
 import { WardrobeTabs } from "./WardrobeTabs";
 import { useStudioPresence } from "../studio/useStudioPresence";
@@ -61,30 +61,25 @@ import {
 
 export function WardrobeCard() {
   const { state, user } = useWardrobe(false, 20000),
-    { language } = usePreferences(),
+    { language, copy } = usePreferences(),
     navigation = useNavigation<any>(),
     c = wardrobeText(language === "ro");
-  if (
-    !user ||
-    (!operatorAccount(user.role) && (!state.mine || (!state.mine.deposits.length && !state.mine.staffAccess)))
-  )
-    return null;
-  const deposit = operatorAccount(user.role) ? undefined : state.mine?.deposits[0];
+  if (!user) return null;
+  const owner = operatorAccount(user.role);
+  const { depositHint } = profileShiftLinks(false, state.mine);
+  if (!owner && !depositHint && !state.mine?.staffAccess) return null;
   return (
     <Pressable
       accessibilityRole="button"
       testID="wardrobe-card"
-      onPress={() => navigation.navigate("Wardrobe", { staff: !deposit })}
+      onPress={() => depositHint ? navigation.navigate("Wardrobe") :
+        navigation.navigate("Dashboard", owner ? { section: "wardrobe" } : undefined)}
       style={[s.card, s.active, s.row, { marginVertical: 12 }]}
     >
       <Shirt size={24} color="#ff0044" />
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={s.bold}>{deposit ? c.active : c.staff}</Text>
-        <Text style={s.small}>
-          {deposit
-            ? `${deposit.eventTitle} · ${deposit.number}${(state.mine?.deposits.length ?? 0) > 1 ? ` +${state.mine!.deposits.length - 1}` : ""}`
-            : c.open}
-        </Text>
+        <Text style={s.bold}>{depositHint ? c.active : owner ? c.title : copy("studioFlow.shift")}</Text>
+        <Text style={s.small}>{depositHint ?? (owner ? c.open : copy("studioFlow.myEvents"))}</Text>
       </View>
       <ChevronRight size={18} color="#9ca89e" />
     </Pressable>
@@ -152,7 +147,6 @@ export type WardrobeDeskProps = {
 };
 
 export function WardrobeScreen({
-  route,
   embedded = false,
   visible = true,
   onExit,
@@ -164,7 +158,6 @@ export function WardrobeScreen({
   renderDesk,
 }: {
   renderDesk?: (props: WardrobeDeskProps) => React.ReactElement;
-  route?: { params?: { staff?: boolean } };
   embedded?: boolean;
   visible?: boolean;
   onExit?: () => void;
@@ -174,8 +167,7 @@ export function WardrobeScreen({
   onEventSelectedChange?: (selected: boolean) => void;
   onWorkspaceBusyChange?: (busy: boolean) => void;
 }) {
-  const {user:sessionUser}=useAuth('account'),operatorOnly=operatorAccount(sessionUser?.role);
-  const [staffChoice, setStaff] = useState(embedded || !!route?.params?.staff),staff=operatorOnly||staffChoice;
+  const staff = embedded;
   const { store, state, user, active } = useWardrobe(staff, 5000, visible),
     { language, copy } = usePreferences(),
     navigation = useNavigation<any>(),
@@ -578,8 +570,8 @@ export function WardrobeScreen({
           >
             <ActionIcon name="back" size={20} color="white" />
           </IconButton>
-          <Shirt color="#ff0044" />
-          <Text style={s.title}>{c.title}</Text>
+          <Text style={[s.title, { flex: 1, fontSize: 24 }]}>{c.mine}</Text>
+          {refreshControl}
         </View>
       )}
       <FormScrollView
@@ -589,24 +581,12 @@ export function WardrobeScreen({
         contentContainerStyle={{ flexGrow: 1, paddingBottom: safe.bottom + (embedded && state.eventId ? 0 : 110) }}
       >
         <View style={[s.page,{flexGrow:1, paddingHorizontal:pageGutter(width, safe)},embedded && staff && !state.eventId && {paddingTop:16,gap:8}]}>
-          {!staff&&<Text style={s.small}>{c.hint}</Text>}
-          {!operatorOnly && (state.mine?.staffAccess || embedded) && (
-            <View style={s.tabs}>
-              <View style={{ flex: 1 }}>
-                {button(c.mine, () => setStaff(false), staff)}
-              </View>
-              <View style={{ flex: 1 }}>
-                {button(c.staff, () => setStaff(true), !staff)}
-              </View>
-            </View>
-          )}
           {!!state.error && (
             <Text accessibilityRole="alert" style={s.error}>
               {wardrobeError(state.error, ro)}
             </Text>
           )}
           <Text accessibilityLiveRegion="polite" style={state.syncError&&!state.error?s.small:s.syncStatusEmpty}>{state.syncError&&!state.error?c.syncPaused:''}</Text>
-          {!staff&&<View style={{alignItems:'flex-end'}}>{refreshControl}</View>}
           {!staff ? (
             <>
               {state.mine?.deposits.length === 0 && (
@@ -1394,23 +1374,6 @@ const s = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 10,
     backgroundColor: "#ff004419",
-  },
-  tabs: {
-    flexDirection: "row",
-    gap: 4,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: "#ffffff16",
-    borderRadius: 28,
-    backgroundColor: "#0d0d0e",
-  },
-  tab: {
-    flex: 1,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 24,
   },
   counter: {
     height: 44,

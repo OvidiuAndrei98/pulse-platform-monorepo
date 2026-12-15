@@ -57,7 +57,57 @@
 .details { padding: 14px 16px; font-size: 14px; background: #101013; overflow-wrap: anywhere; }
 .details strong { display: block; margin-bottom: 6px; }
 .actions, .ticket, .bottom, .summary { flex-wrap: wrap; gap: 0 14px; }
-.ticket { justify-content: space-between; }
+.ticket { min-height: 64px; gap: 4px; flex-wrap: nowrap; }
+.ticket:first-child { border-top: 0; }
+.ticket button { display: flex; align-items: center; justify-content: center; min-height: 44px; }
+.ticket button:first-child { flex: 1; min-width: 0; gap: 12px; text-align: left; }
+.ticket button:first-child:disabled { opacity: 1; cursor: default; }
+.ticket i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #ff31551a; color: #ff718e; flex-shrink: 0; }
+.ticket strong { margin-right: auto; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.ticket [data-status] { background: #ffffff10; color: #cdced7; border-radius: 99px; font-weight: 600; font-size: 12px; padding: 5px 10px; }
+.ticket [data-status="active"] { color: #62e2bc; background: #0cbf911c; }
+.ticket button + button { width: 44px; color: var(--studio-muted); border-radius: 50%; }
+.ticket button + button:hover { color: #ff829c; background: #ff31551a; }
+dialog.batch[open] {
+  --studio-muted: #acacb7;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px 0 0 20px;
+}
+dialog.batch:focus { outline: none; }
+.batch h2, .batch header p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tickets {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 20px;
+}
+.tickets > button { display: block; min-height: 44px; font-size: 14px; font-weight: 600; color: #ff829c; }
+.batch > footer { flex: none; display: grid; gap: 8px; padding: 12px 20px max(16px, var(--ui-safe-bottom)); border-top: 1px solid var(--ui-border); }
+.exports { display: flex; gap: 8px; }
+.exports button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 6px; min-height: 44px; border-radius: 99px; background: #ffffff10; font-size: 14px; font-weight: 600; }
+.exports button:first-child { background: var(--color-primary, #db183e); color: white; }
+.exports button:hover:enabled { filter: brightness(1.15); }
+.exports button:disabled { opacity: .5; }
+dialog.batch[open]:global(.ui-modal--center) {
+  inset: auto 0 0;
+  margin: auto auto 0;
+  width: 100%;
+  max-height: min(90dvh, calc(100dvh - var(--ui-safe-top)));
+  border-radius: 24px 24px 0 0;
+}
+@media (max-width: 370px) {
+  .tickets, .batch > footer { padding-inline: 12px; }
+  .ticket button:first-child { gap: 6px; }
+  .exports svg { display: none; }
+}
+@media (max-height: 480px) {
+  .batch > header { padding-block: 8px; }
+  .batch > footer { padding-block: 6px max(6px, var(--ui-safe-bottom)); gap: 4px; }
+}
 .details button { min-height: 44px; font-weight: 550; }
 .details button[data-testid] { color: #ff829c; }
 .details button:disabled { color: var(--studio-muted); }
@@ -79,4 +129,68 @@
   .summary { font-size: 12px; gap: 4px 10px; }
   .pager button { min-width: 44px; min-height: 44px; }
   .toolbar label input[type=search] { font-size: 16px; }
+}
+.filter, .overview button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 99px;
+  background: #25252b;
+  padding-inline: 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.filter[data-active=true] { color: #ff829c; background: #ff31551a; }
+.table[data-kind=guest-batches] { padding: 2px 16px; background: #141418; }
+.table[data-kind=guest-batches] :is(.columns, .entry) {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(100px, .85fr) 16px;
+  background: transparent;
+  text-align: left;
+  padding-inline: 0;
+}
+.table[data-kind=guest-batches] .entry { min-height: 65px; }
+.table[data-kind=guest-batches] .entry:hover { color: #ff829c; }
+.table[data-kind=guest-batches] .entry[aria-expanded=true] { color: #ff829c; }
+.table[data-kind=guest-batches] .wide { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.table[data-kind=guest-batches] .name i {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #ff31551a;
+  flex: none;
+}
+.table[data-kind=guest-batches] .name svg { color: #ff718e; }
+.table[data-kind=guest-batches] .status {
+  justify-self: start;
+  border-radius: 99px;
+  padding: 5px 10px;
+  font-size: 12px;
+  background: #ffffff10;
+}
+.table[data-kind=guest-batches] .status[data-positive=true] { color: #67e6bf; background: #0cbf911c; }
+.overview { display: grid; gap: 10px; padding: 16px; background: #1d1d23; border-radius: 16px; margin-bottom: 12px; }
+.overview > div:first-child, .overview small { display: flex; gap: 8px; align-items: center; }
+.overview > div:first-child { justify-content: space-between; flex-wrap: wrap; font-size: 15px; }
+.overview > div button { background: transparent; padding: 0; color: #ff718e; }
+.overview > button { justify-self: start; }
+.overview small { color: var(--studio-muted); font-size: 13px; overflow-wrap: anywhere; }
+.overview svg { flex: none; }
+.track { height: 5px; background: #ffffff1a; border-radius: 4px; }
+.track span { display: block; height: 100%; background: #65dfb9; border-radius: inherit; }
+.table[data-kind=guest-batches] + .bottom { color: var(--studio-muted); font-size: 13px; }
+.table[data-kind=guest-batches] + .bottom .pager { margin-left: 0; flex: 1; }
+@container (max-width: 580px) {
+  .table[data-kind=guest-batches] { padding-inline: 12px; }
+  .table[data-kind=guest-batches] :is(.columns, .entry) { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; }
+  .table[data-kind=guest-batches] .columns > :is(:nth-child(2), :nth-child(3)),
+  .table[data-kind=guest-batches] .wide { display: none; }
+  .table[data-kind=guest-batches] .columns > :last-child { min-width: 78px; }
+  .table[data-kind=guest-batches] .entry small.compact { display: block; }
+  .overview { padding: 12px; }
+  .overview > div:first-child, .overview > div button { font-size: 13px; }
+  .filter { padding-inline: 14px; }
 }

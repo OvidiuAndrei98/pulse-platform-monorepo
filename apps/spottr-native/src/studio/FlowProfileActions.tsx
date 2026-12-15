@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
-import { Camera, Check, Globe2, KeyRound, LogOut, MonitorSmartphone, Shield } from "lucide-react-native";
+import { Camera, Check, KeyRound, LogOut, MonitorSmartphone, Shield } from "lucide-react-native";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import { Action, Field, useAction } from "../dashboard/common";
 import { uploadProfileAvatar } from "../profile/avatar";
@@ -100,22 +100,16 @@ export function SignOut({ cancel, close }: { cancel(): void; close(): void }) {
   </>;
 }
 
-export function AccountActions({ devices, dismiss, close, admin, compact }: {
-  compact?: boolean; devices: boolean; dismiss(): void; close(): void; admin?(): void;
+export function AccountActions({ devices, dismiss, close, admin }: {
+  devices: boolean; dismiss(): void; close(): void; admin?(): void;
 }) {
-  const { controller, user } = useAuth("account");
-  const { language, setLanguage, copy } = usePreferences();
+  const { user } = useAuth("account");
+  const { copy } = usePreferences("copy");
   const { t } = useFlowText();
-  const lang = useAction(), password = useAction();
+  const password = useAction();
   const [sent, setSent] = useState(false);
   const [logout, setLogout] = useState(false);
-  const busy = lang.busy || password.busy;
-  const changeLanguage = () => {
-    const next = language === "ro" ? "en" : "ro";
-    void lang.run(() => controller.update({ preferredLanguage: next }), undefined, updated => {
-      if (updated?.preferredLanguage === next) setLanguage(next);
-    });
-  };
+  const busy = password.busy;
   const requestReset = () => {
     if (!user?.email || sent || busy) return;
     void password.run(() => accountApi("/auth/forgot-password", {
@@ -134,10 +128,7 @@ export function AccountActions({ devices, dismiss, close, admin, compact }: {
         <Text style={s.body}>{t("profileSettings.local")}</Text>
         <Text selectable style={s.title}>{user?.email}</Text>
       </> : <>
-        {!compact && <Action secondary testID="flow-profile-language" icon={Globe2} disabled={busy}
-          title={copy("profile.language") + " · " + copy(language === "ro" ? "profile.romanian" : "profile.english")}
-          onPress={changeLanguage} />}
-        {lang.feedback}
+        {__DEV__ && React.createElement(require("../dev/TouchSetting").TouchSetting)}
         <Text style={s.body}>{copy("profile.resetHint", { email: user?.email || copy("profile.yourAccount") })}</Text>
         <Action secondary testID="flow-profile-reset" icon={sent ? Check : KeyRound}
           title={copy(password.busy ? "profile.sending" : sent ? "profile.linkSent" : "profile.resetPassword")}

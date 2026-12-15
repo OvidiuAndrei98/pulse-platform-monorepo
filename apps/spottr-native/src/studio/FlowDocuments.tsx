@@ -17,13 +17,15 @@ import { usePreferences } from "../usePreferences";
 import { EventImage, useOpenLink } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
-import { AppSideMenu } from "../ui/AppModal";
+import { brief as b } from "./EventBrief";
+import { AppSideMenu, AppModal } from "../ui/AppModal";
 import { d, LedgerRow } from "./DesktopLedger";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Props = {
+  preview?: boolean;
   inline?: boolean;
   collection?: Collection;
   onCollectionChange?(kind?: Collection): void;
@@ -139,7 +141,7 @@ export function FlowDocuments(props: Props) {
     {...props} />;
 }
 
-function DocumentWorkspace({ exit, inline, active = true, dock, open, events, collection: initial, onCollectionChange }: Props) {
+function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, events, collection: initial, onCollectionChange }: Props) {
   const { wide, desktop, top, bottom, pad, width, inset, height } = useFlowLayout();
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -205,6 +207,26 @@ function DocumentWorkspace({ exit, inline, active = true, dock, open, events, co
     </View>
   </View>;
   const recentVisible = !criteria && recent.length > 0;
+  if (preview) {
+    const Detail = wide ? AppSideMenu : AppModal;
+    return <View>
+      {page?.items.slice(0, 5).map((doc, index) =>
+        <MotionPressable key={doc.id} accessibilityRole="button" style={[b.line, index > 0 && b.border]} onPress={() => select(doc.id)}>
+          <View style={b.icon}><ReceiptText color="#ff7394" size={18}/></View>
+          <View style={{ flex: 1 }}>
+            <Text style={b.text}>{t(doc.kind === "credit_note" ? "docs.credit" : "docs.invoice")} {documentNumber(doc)}</Text>
+            <Text style={b.sub}>{doc.eventTitle || documentProvider(doc)}</Text>
+          </View>
+          <Text style={b.text}>{documentAmount(doc.amountBani, language)}</Text><ChevronRight size={16} color={c.muted}/>
+        </MotionPressable>)}
+      {error && <Pressable onPress={feed.refresh} accessibilityRole="button"><Text style={b.link}>{t("docs.failed")} · {t("retry")}</Text></Pressable>}
+      {busy && <ActivityIndicator color={c.pink} />}
+      {!busy && !error && !page?.total && <Text style={b.sub}>{t("docs.empty")}</Text>}
+      {item && <Detail open title={heading} onClose={() => { if (!retryPending.current) back(); }}>
+        <DocumentDetail key={item.id} item={item} feed={feed} pending={retryPending} event={events?.find(e => e.id === item.eventId)} />
+      </Detail>}
+    </View>;
+  }
   if (inline) {
     const labels = desktopLedger(language);
     const kind = width < 1000 ? "narrowInvoices" : "invoices";

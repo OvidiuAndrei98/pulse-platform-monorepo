@@ -1,10 +1,10 @@
 "use client";
 
-import { OrganizerEventPicker } from "./StudioEventPicker";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CloudDownload, ScanLine, UsersRound, X } from "lucide-react";
+import { ArrowLeft, CloudDownload, ScanLine, UsersRound, X } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
@@ -43,7 +43,7 @@ export function AdmissionLookup({event, pane, show, close}: {
   return <main className={s.page} data-testid="studio-admission-lookup">
     <header className={s.head}>
       <h1>{t("scan")}</h1><span>{event.title}</span>
-      <button type="button" className={s.circle} aria-label={t("back")} onClick={close}><X size={20}/></button>
+      <button type="button" className={s.circle} data-testid="studio-lookup-close" aria-label={t("back")} onClick={close}><X size={20}/></button>
     </header>
     <nav className={s.tabs}>
       <button type="button" aria-pressed={pane==="search"} onClick={()=>show("search")}>{t("findTicket")}</button>
@@ -54,15 +54,16 @@ export function AdmissionLookup({event, pane, show, close}: {
   </main>;
 }
 
-export function DesktopScans({ event, data, canScan, failed, retry }: {
-  event: Event; data?:Data; canScan:boolean; failed:boolean; retry():void;
+export function DesktopScans({ event, data, canScan, failed, retry, back }: {
+  event: Event; data?:Data; canScan:boolean; failed:boolean; retry():void; back():void;
 }) {
   const { t, i18n } = useTranslation("studio");
   const ro = i18n.language.startsWith("ro");
   const [pane, show] = useState<Pane | "live">("live");
   return <main className={s.page} data-testid="studio-scans" data-report="scans">
     <header className={s.head}>
-      <h1>{ro?"Scanări bilete":"Ticket scans"}</h1><OrganizerEventPicker area="scans" event={event} />
+      <button type="button" className={s.circle} aria-label={t("back")} onClick={back}><ArrowLeft/></button>
+      <h1>{ro?"Statistici de acces":"Entry statistics"}</h1><span>{event.title}</span>
       {canScan && <div className={s.row}>
         <Link className={s.pill} href={entryLink(event.id,"offline","scans")}><CloudDownload size={18}/>{t("offline")}</Link>
         <Link className={s.primary} href={entryLink(event.id,"scan","scans")}><ScanLine size={18}/>{t("scan")}</Link>

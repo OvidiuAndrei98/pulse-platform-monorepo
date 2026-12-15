@@ -1,0 +1,66 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useTranslation } from "react-i18next";
+import { ChevronRight, Pencil, ScanLine, Shirt, UsersRound, X } from "lucide-react";
+import { studioEdition } from "@packages/app-core/studio/flow";
+import { mobileEventActions, type MobileEventAction, type WorkspacePage } from "@packages/app-core/studio/workspace";
+import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import type { Event } from "@/core/DataProvider";
+import { deskLink, editLink, entryLink, reportLink, type EditionOrigin } from "./edition";
+import { useStudio } from "./StudioWorkspace";
+import { useStudioCancellation } from "./useStudioCancellation";
+import s from "./mobileEventMore.module.css";
+
+const icons = { team: UsersRound, scans: ScanLine, wardrobe: Shirt, edit: Pencil };
+
+export function MobileEventMore({ event, pages, page, origin, active, disabled, readOnly }: {
+  event: Event; pages: WorkspacePage[]; page: WorkspacePage | "more"; origin: EditionOrigin;
+  active: boolean; disabled: boolean; readOnly?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { user, now } = useStudio();
+  const params = useSearchParams();
+  const [open, setOpen] = useState(false);
+  const { id } = event;
+  const { editable } = studioEdition(event, now);
+  // The edition already checks cancellation. Other tools only need it when the menu opens.
+  const { blocked } = useStudioCancellation(user, event, open && editable && readOnly === undefined);
+  const actions = mobileEventActions(pages, editable && !(readOnly ?? blocked));
+  if (!actions.length) return null;
+
+  function href(action: MobileEventAction) {
+    const suffix = "&origin=" + origin;
+    if (action === "team") return entryLink(id, "team", "event") + suffix;
+    if (action === "scans") return reportLink(id, "scans", true) + suffix;
+    if (action === "wardrobe") return deskLink(id, true) + suffix;
+    const section = params.get("section");
+    return editLink(id) + suffix + (section ? "&returnTab=" + encodeURIComponent(section) : "");
+  }
+
+  return <Drawer open={open && !disabled} onOpenChange={setOpen} historyBack autoFocus>
+    <DrawerTrigger asChild>
+      <button type="button" disabled={disabled} data-testid="studio-edition-manage"
+        aria-current={active ? "page" : undefined}>{t("studioFlow.quickMore")}</button>
+    </DrawerTrigger>
+    <DrawerContent className={s.sheet} overlayProps={{ className: s.shade }} aria-describedby={undefined}>
+      <header className={s.header}>
+        <DrawerTitle>{t("studioFlow.mEvent")}</DrawerTitle>
+        <button type="button" data-testid="studio-more-close" aria-label={t("common.close")} onClick={() => setOpen(false)}><X size={18}/></button>
+      </header>
+      <div className={s.actions}>
+        {actions.map(({ value, label }) => {
+          const Icon = icons[value];
+          const content = <><span><Icon size={19} aria-hidden/></span>{t("studioFlow." + label)}<ChevronRight size={16} aria-hidden/></>;
+          const props = { className: s.row, "data-testid": "event-more-" + value };
+          // The drawer added a history entry. Reuse it so Back goes straight to the source.
+          return value === page
+            ? <button key={value} type="button" aria-current="page" {...props} onClick={() => setOpen(false)}>{content}</button>
+            : <Link key={value} {...props} href={href(value)} replace onNavigate={() => setOpen(false)}>{content}</Link>;
+        })}
+      </div>
+    </DrawerContent>
+  </Drawer>;
+}

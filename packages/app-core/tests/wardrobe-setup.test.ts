@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { WardrobeStore, type Command, type Overview, type Request, type Zone } from "@packages/app-core/wardrobe/model";
-import { emptyWardrobeSetup, readWardrobeSetupDraft, saveWardrobeSetup, wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
+import { emptyWardrobeSetup, readWardrobeSetupDraft, saveWardrobeSetup, wardrobeInitialView, wardrobeLabelSample, wardrobeMemberValid, wardrobeSetupCanContinue } from "@packages/app-core/wardrobe/setup";
 
 const eventId = "fixture-event";
 const overview = (patch: Partial<Overview> = {}): Overview => ({
@@ -16,6 +16,25 @@ const firstZone: Zone = {
 const draft = () => ({
   ...emptyWardrobeSetup(),
   zones: [{ name: firstZone.name, prefix: firstZone.prefix, kind: firstZone.kind, enabled: true, capacity: "120" }],
+});
+
+test("label preview uses real place numbers only, without listing the entire zone", () => {
+  const zone = draft().zones[0];
+  const sample = (capacity: string) => wardrobeLabelSample({ ...zone, prefix: " ab ", capacity }, []);
+  assert.deepEqual(sample("1"), ["AB001"]);
+  assert.deepEqual(sample("2"), ["AB001", "AB002"]);
+  assert.deepEqual(sample("0120"), ["AB001", "AB002", "AB120"]);
+  assert.deepEqual(sample("2000"), ["AB001", "AB002", "AB2000"]);
+  for (const invalid of ["", "0", "-5", "1.5", "2001", "10000"]) assert.deepEqual(sample(invalid), []);
+  assert.deepEqual(wardrobeLabelSample(zone, [zone, { ...zone, prefix: "a" }]), []);
+});
+
+test("the team step highlights the repeated email and blocks review until corrected", () => {
+  const staff = [" team@example.test ", "TEAM@example.test"].map(email => ({ email, role: "operator" as const }));
+  assert.deepEqual(staff.map(wardrobeMemberValid), [true, false]);
+  assert.equal(wardrobeSetupCanContinue({ ...draft(), staff, step: 1 }), false);
+  staff[1].email = "second@example.test";
+  assert.equal(wardrobeSetupCanContinue({ ...draft(), staff, step: 2 }), true);
 });
 
 async function fixture(initial: Overview, loseStaffResponse = false) {

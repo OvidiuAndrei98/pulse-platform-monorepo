@@ -1,12 +1,15 @@
 "use client";
 
+import { summaryModel } from "@packages/app-core/studio/summary";
+import { Counters, Trail, RecentEntries } from "./EventBrief";
+import b from "./brief.module.css";
 import { useState } from "react";
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import {
-  CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, History, Home, ScanLine, Settings2, Share2,
+  Link2, CloudDownload, CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, History, Home, ScanLine, Settings2, Share2,
   ShieldCheck, Ticket, UserCheck, UsersRound,
 } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
@@ -24,7 +27,7 @@ import { MobileEventNav, eventLabel, useStudio } from "./StudioWorkspace";
 import { useOperations, type Operations } from "./useOperations";
 import { ScanChart } from "./LiveCards";
 import { useStudioDesktop } from "./useStudioDesktop";
-import { DesktopScans } from "./DesktopScans";
+import { AdmissionLookup, DesktopScans } from "./DesktopScans";
 import { OperationsFilters } from "./OperationsFilters";
 import s from "./report.module.css";
 
@@ -46,9 +49,11 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
   const { t } = useTranslation("studio");
   const { t: copy } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const desktop = useStudioDesktop();
+  const [statistics, showStatistics] = useState(false);
+  const { i18n } = useTranslation();
   const [values, apply] = useState<StudioFilterValues>({});
   const query = scanReportQuery(values);
-  const { data, failed, retry } = useOperations(event, !desktop && view === "scans" ? query : undefined);
+  const { data, failed, retry } = useOperations(event, !desktop && statistics && view === "scans" ? query : undefined);
   const [dialog, open] = useState<"history" | "tickets">();
   const router = useRouter();
   const method = view === "method";
@@ -70,7 +75,38 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
   const tickets = () => open("tickets");
   const scan = () => router.push(entryLink(event.id, "scan", "scans"));
   const close = () => open(undefined);
-  if (desktop && admissions) return <DesktopScans {...{event, data, canScan, failed, retry}}/>;
+  if (admissions && !statistics) {
+    const model = summaryModel(event, Date.now(), i18n.language, data);
+    const words = model.copy;
+    const team = entryLink(event.id, "team", "scans");
+    if (dialog && desktop) return <AdmissionLookup event={event} pane={dialog==="tickets"?"search":"history"}
+      show={next=>open(next==="search"?"tickets":"history")} close={close}/>;
+    return <main className={b.page+" "+b.dashboard} data-testid="studio-scans" data-report="scans">
+      <MobileEventNav page="scans"/>
+      <Trail event={event} title={words.admissions}/>
+      <div className={b.heading}>
+        <div><h1>{words.admissions}</h1><small>{event.title}</small></div>
+        {canScan && <button className={b.pill+" "+b.primary} type="button" onClick={scan}><ScanLine/>{t("scan")}</button>}
+      </div>
+      {failed ? <RequestError onRetry={retry}/> : !data ? <RequestProgress/> : <>
+        <Counters model={model}/>
+        <div className={b.columns}>
+          <RecentEntries event={event} data={data} history={history} search={tickets} limit={5}/>
+          <section className={b.panel}>
+            <h2>{words.prepare}</h2>
+            <Link className={b.line} href={team+"&tab=links"}><i><Link2/></i><strong>{words.links}<small>{words.scanOnly}</small></strong><ChevronRight/></Link>
+            <Link className={b.line} href={team}><i><UsersRound/></i><strong>{words.staff}</strong><small>{model.members == null ? "—" : words.members(model.members)}</small><ChevronRight/></Link>
+            {canScan && <Link className={b.line} href={entryLink(event.id,"offline","scans")}><i><CloudDownload/></i><strong>{words.offline}</strong><ChevronRight/></Link>}
+            <button type="button" className={b.text} onClick={()=>showStatistics(true)}>{words.statistics}<ChevronRight/></button>
+          </section>
+        </div>
+      </>}
+      {dialog === "history" && !desktop && <ValidationHistoryDrawer eventId={event.id} title={event.title} startTime={event.startTime}
+        totals={data?.scans} onClose={close} onScan={canScan ? scan : undefined} />}
+      {dialog === "tickets" && !desktop && <StudioTickets event={event} close={close}/>}
+    </main>;
+  }
+  if (desktop && admissions) return <DesktopScans {...{event, data, canScan, failed, retry}} back={()=>showStatistics(false)}/>;
   return <main className={s.report} data-report={view} data-testid={"studio-" + view}>
     {admissions && <MobileEventNav page="scans" />}
     {method && <aside>
@@ -87,7 +123,7 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
       </nav>
     </aside>}
     <header>
-      {exit}<div><h1>{copy(view)}</h1><p>{event.title}</p></div>
+      {statistics ? <button type="button" className={s.circle} aria-label={t("back")} onClick={()=>showStatistics(false)}><ChevronLeft/></button> : exit}<div><h1>{copy(view)}</h1><p>{event.title}</p></div>
       {view === "social" && <Link className={s.circle} aria-label={copy("method")} href={how}><CircleHelp size={20} /></Link>}
       {admissions && <>
         {data?.scans.report && <OperationsFilters id="studio-report-filter" title={copy("scans")} className={s.circle}

@@ -10,7 +10,7 @@
   color: #fbfbfc;
   letter-spacing: -.025em;
 }
-.page > header, .primary, .back, .sales button, .money > div, .metrics {
+.page > header, .sales button, .money > div, .metrics {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -21,7 +21,7 @@
 }
 .page > header.stripeHeader { justify-content: flex-start; }
 .stripeHeader a { flex: 0 0 44px; }
-.stripeHeader a, .page .groups h2 a {
+.stripeHeader a {
   width: 44px;
   height: 44px;
   display: grid;
@@ -53,45 +53,26 @@
   position: relative;
   padding: 19px;
   gap: 8px;
-  min-height: 267px;
+  margin-bottom: 20px;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
-  background: linear-gradient(110deg, #211b25, #2b1f29, #60182d);
+  background: #141418;
 }
-.money::before {
-  content: "";
-  width: 272px;
-  height: 272px;
-  pointer-events: none;
-  border-radius: 100%;
-  position: absolute;
-  right: -112px;
-  top: -170px;
-  background: repeating-radial-gradient(circle, transparent 0 11px, #ffffff17 11px 12px);
-}
-.money h2 { font-size: 42px; letter-spacing: -.05em; font-weight: 700; line-height: 1.15; }
+.money h2 { font-size: 25px; letter-spacing: -.05em; font-weight: 700; line-height: 1.15; }
 .money small { font-size: 16px; letter-spacing: normal; }
 .money > div { justify-content: space-between; }
 .money > p { color: #ebe0e7; font-size: 14px; }
 .money strong { font-weight: 600; }
-.money .bar { background: #f786ab; border-radius: 8px; margin-block: 4px; }
-.bar span { display: block; height: 8px; background: var(--studio-pink); border-radius: 8px; }
-.money[data-compact=true] { min-height: 0; margin-bottom: 20px; }
-.money[data-compact=true] h2 { font-size: 25px; }
-.groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-block: 16px 24px; }
-.accounts { margin-top: 16px; }
-.groups h2 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 44px;
-  margin-bottom: 8px;
-  font-size: 18px;
-  font-weight: 600;
-}
-@media (min-width: 760px) {
-  .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+main.ledger { --surface:#141418; --line:#2b2b32; --sub:#b1b1bd }
+.desktopHead > div > span { font-size:13px; color:var(--secondary) }
+main.overview { padding-top:0 }
+.overview header { display:flex; flex-direction:column; justify-content:center }
+.overview h2 + a { min-height:44px; text-align:right; justify-content:flex-end }
+.balance { padding:12px 0 16px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums }
+.balance > strong { display:block; font-size:28px; letter-spacing:-.04em; margin-bottom:10px }
+.balance > div { display:flex; justify-content:space-between; align-items:center; gap:8px; padding-block:2px }
+.collections { display:flex; gap:6px; flex-wrap:wrap; padding-block:4px 8px }
+.collections a { flex:auto; display:grid; place-items:center; padding:6px 9px; font-size:12px; min-height:40px; border-radius:24px; background:#24242b }
 .sales button {
   width: 100%;
   font-size: 15px;
@@ -102,21 +83,9 @@
 }
 .sales svg { flex: none; color: var(--studio-muted); }
 .sales svg:first-child { color: var(--studio-pink); }
-.page .groups h2 a svg { color: var(--studio-muted); }
 .sales button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sales button strong { max-width: 32%; font-size: 14px; font-weight: 500; }
-.page .primary, .page .back {
-  justify-content: center;
-  margin-top: auto;
-  min-height: 54px;
-  border-radius: 28px;
-  padding: 9px 16px;
-  font-weight: 600;
-  gap: 8px;
-  background: #24242a;
-}
-.page .primary { color: #08080b; background: #f7f7fa; }
-.sales { margin-block: 48px 26px; }
+.sales { margin-block: 24px 26px; }
 .sales h2 { margin-block: 0 28px; }
 .sales img { width: 72px; height: 96px; border-radius: 15px; object-fit: cover; }
 .sales small { display: block; margin-top: 8px; font-weight: 500; }
@@ -132,7 +101,6 @@
 }
 @media (min-width: 1024px) and (max-width: 1280px) {
   .page > h2 { margin-block: 18px 12px; }
-  .money { min-height: 228px; gap: 3px; }
   .sales img { height: 84px; }
   .metrics { min-height: 104px; }
 }

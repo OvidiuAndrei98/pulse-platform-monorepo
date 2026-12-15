@@ -17,7 +17,7 @@ import {
   type RefundQuote,
 } from "@packages/app-core/studio/finance";
 
-export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: string; admin?: boolean; action?: RefundAction; onSubmitted?(): void }) {
+export function OrderRefund({ id, admin = false, action, prepareLabel, onSubmitted }: { id: string; prepareLabel?: string; admin?: boolean; action?: RefundAction; onSubmitted?(): void }) {
   const ro = usePreferences().language.startsWith("ro");
   const organizer = useAuth("account").user?.role === "organizer";
   const t = refundCopy(ro);
@@ -29,6 +29,7 @@ export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: st
   const decision = refundDecision(quote, draft, admin);
   const controls = quote && refundControls(quote, ro);
   const entry = refundEntry(action ?? "details", ro, organizer, quote);
+  const prepare = entry.primary && action === "start" ? prepareLabel : undefined;
   const update = (patch: Partial<typeof draft>) => set((prev) => ({ ...prev, confirmed: false, ...patch }));
   async function run(submit = false) {
     if (lock.current || !validOrderId(id) || (submit && (!decision || quote?.orderId !== id))) return;
@@ -71,8 +72,8 @@ export function OrderRefund({ id, admin = false, action, onSubmitted }: { id: st
   return (
     <View style={s.box}>
       {!entry.preview && <Pressable accessibilityRole="button" testID={entry.primary ? "payment-start-refund" : "payment-refund-details"}
-        style={[s.button, entry.primary && { backgroundColor: flowColors.pink }, busy && { opacity: 0.5 }]} disabled={busy} onPress={() => void run()}>
-        <Text style={[s.label, entry.primary && { color: "#fff", fontWeight: "700" }]}>{admin ? t.admin : entry.label}</Text>
+        style={[s.button, entry.primary && { backgroundColor: prepare ? "#24242b" : flowColors.pink }, busy && { opacity: 0.5 }]} disabled={busy} onPress={() => void run()}>
+        <Text style={[s.label, entry.primary && { color: "#fff", fontWeight: "700" }]}>{admin ? t.admin : prepare ?? entry.label}</Text>
       </Pressable>}
       {!admin && entry.hint && <Text style={s.detail} accessibilityLiveRegion="polite">{entry.hint}</Text>}
       {!!message && <Text style={s.label} accessibilityLiveRegion="polite">{message}</Text>}

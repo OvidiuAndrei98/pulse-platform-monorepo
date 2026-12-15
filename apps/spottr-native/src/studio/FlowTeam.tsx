@@ -70,7 +70,7 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     user?.id === event.organizerId && !!token && (user.role === "organizer" || user.role === "admin");
   const directLink = initialSection === "temporary" && !event.externalTicketUrl && !list;
   const [page, show] = useState<"team" | "link" | "member">(directLink ? "link" : "team");
-  const [history, showHistory] = useState(false);
+  const [history, showHistory] = useState(initialSection === "temporary");
   const [query, search] = useState("");
   const [searching, expand] = useState(false);
   function closeSearch() { Keyboard.dismiss(); search(""); expand(false); }
@@ -123,7 +123,7 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     queryFn: () => scannerApi.accesses(id, token!),
   });
   const external = !!event.externalTicketUrl;
-  const watchTeam = read && !list && page === "team" && Date.parse(event.endTime) > Date.now();
+  const watchTeam = read && !wide && page === "team" && Date.parse(event.endTime) > Date.now();
   useDashboardPolling(entry.refetch, watchTeam && !external, 30_000);
   useDashboardPolling(desk.refetch, watchTeam, 30_000);
   const canEntry = !external && entry.isSuccess,
@@ -436,7 +436,7 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
       partial={(!external && !canEntry) || !canDesk} busy={busy} error={error}
       onClose={dismissDialog} onRevoke={erase} />
   ) : dialog && (
-    <AppModal title={t("memberRemove")} presentation={list ? "dialog" : "sheet"}
+    <AppModal title={t("memberRemove")} presentation={wide ? "dialog" : "sheet"}
       dismissible={!busy} open onClose={dismissDialog}>
       <View style={{ gap: 14 }}>
         <Text style={s.text}>{t("gateRevoke", { name: dialog.name })}</Text>
@@ -448,6 +448,7 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     </AppModal>
   );
   if(list && owner){
+    const Form = wide ? AppSideMenu : AppModal;
     const dismiss=()=>{
       if(busy)return;
       if(email || (!!label&&!link)){
@@ -467,9 +468,9 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
         rows={rows}
         add={editable&&(canDesk||canEntry)?()=>go("member"):undefined} gate={canEntry?()=>go("link"):undefined}
         inspect={inspect}>
-        {page!=="team" && <AppSideMenu open title={title} onClose={dismiss}>
+        {page!=="team" && <Form open title={title} presentation="sheet" onClose={dismiss} dismissible={!busy}>
           <View style={{gap:20}}>{page==="member"?member:temporary}{!dialog && problem}{footer}</View>
-        </AppSideMenu>}
+        </Form>}
         {accessDialog}
       </DesktopTeam>
     </StudioBackBoundary>;

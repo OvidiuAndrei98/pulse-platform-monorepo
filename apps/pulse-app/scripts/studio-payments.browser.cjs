@@ -17,6 +17,10 @@ function fixture(seed, lang) {
       eventId, eventTitle: titles[0], startTime: "2026-12-24T20:00:00Z", ticketsSold: 20,
       platformFeeBani: 600, grossCollectedBani: 90000, refundedBani: 9000, refundsNeedingAttention: 1,
     }]);
+    // The mobile Finance overview also loads a preview of recent documents.
+    if (route === "dashboard/finance/documents/search" && (init?.method ?? input.method) === "POST") {
+      return Response.json({ items: [], total: 0, unfilteredTotal: 0, providers: [] });
+    }
     if (route === "dashboard/finance/payments/search") {
       const body = JSON.parse(init?.body ?? await input.clone().text());
       window.ledger.requests.push(body);

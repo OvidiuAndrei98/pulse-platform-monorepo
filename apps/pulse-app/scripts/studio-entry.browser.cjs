@@ -7,9 +7,23 @@ const mock = require("./studio-account-fixture.cjs");
 withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors }) => {
   await call("Network.enable");
   await call("Network.setBlockedURLs", { urls: ["https://*", "http://127.0.0.1:8080/*", "http://localhost:8080/*"] });
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: "(" + mock.toString() + ")()" });
+  function fixture(seed) {
+    seed();
+    const request = window.fetch;
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (sessionStorage.qaRole === "admin" && url.pathname === "/api/v1/admin/access") {
+        return Promise.resolve(Response.json({
+          state: "verified", environment: "test", stagingSession: true, permissions: [],
+          expires: new Date(Date.now() + 600000).toISOString(),
+        }));
+      }
+      return request(input, init);
+    };
+  }
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: "(" + fixture + ")(" + mock + ")" });
   const test = name => "document.querySelector('[data-testid=" + name + "]')";
-  for (const [client, port] of [["expo", 8083], ["next", 8085]]) {
+  for (const [client, port] of [["next", 8085], ["expo", 8083]]) {
     const open = async (path, role) => {
       const url = new URL(path, "http://127.0.0.1:" + port);
       url.searchParams.set("qaRole", role);
@@ -39,11 +53,7 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
           await until(test(client === "expo" ? "flow-tab-events" : "studio-events"));
           assert.equal(await evaluate(`!!document.querySelector('[data-testid="${prefix}events"],[data-testid="flow-hub-events"],[data-testid="studio-account-events"]')`), false);
         }
-        if (width < 760 && !await evaluate("!!" + test(client === "expo" ? "app-modal-sheet" : "studio-profile-panel"))) {
-          await click(prefix + "settings");
-          await delay(450);
-        }
-        for (const key of ["company", "agreement", "devices", "actions"]) {
+        for (const key of ["company", "agreement", "language", "devices", "actions"]) {
           const row = test(prefix + key);
           await until(row);
           const fits = await evaluate(`{const el=${row}, r=el.getBoundingClientRect();
@@ -53,10 +63,18 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
         await capture("studio-settings-" + client + "-" + width);
       }
     };
+    const studioEntry = "Array.from(document.querySelectorAll('[data-testid=admin-organizer-account]')).find(el => el.offsetWidth)";
+    const adminMenu = async () => {
+      const more = "Array.from(document.querySelectorAll('[role=button], .ops-tabs a')).find(el => el.innerText.trim() === 'More' && el.offsetWidth)";
+      await until(studioEntry + "?.offsetWidth || " + more, 35000);
+      if (!await evaluate(studioEntry + "?.offsetWidth")) await evaluate(more + ".click()");
+      await until(studioEntry + "?.offsetWidth");
+    };
+    await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     console.log(client, "Admin → Studio");
     await open("/admin", "admin");
-    await until(test("admin-organizer-account"), 35000);
-    await click("admin-organizer-account");
+    await adminMenu();
+    await evaluate(studioEntry + ".click()");
     await until(studio + " || " + test("organizer-dashboard"), 30000);
     assert.ok(await evaluate("!!" + studio), client + " still opened the old dashboard");
     await delay(700);
@@ -98,12 +116,10 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
         await click("flow-back");
         await until("!" + test("studio-detail"));
       }
-      await click("flow-profile-settings");
-      await delay(450);
       await click("flow-profile-actions");
       await delay(450);
       await click("flow-profile-admin");
-      await until(test("admin-organizer-account"));
+      await adminMenu();
     } else {
       await click("studio-studio");
       await until(test("studio-account"));
@@ -113,7 +129,7 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
       await click("studio-profile-actions");
       await until("document.querySelector('a[href=\"/admin\"]')");
       await evaluate("document.querySelector('a[href=\"/admin\"]').click()");
-      await until(test("admin-organizer-account"));
+      await adminMenu();
     }
     console.log(client, "organizer legacy link");
     await open("/dashboard", "organizer");
@@ -121,8 +137,6 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
     if (client === "expo") {
       await click("flow-tab-studio");
       await until(test("flow-hub"));
-      await click("flow-profile-settings");
-      await delay(450);
       await click("flow-profile-actions");
       await until(test("flow-profile-reset"));
       assert.equal(await evaluate("!!" + test("flow-profile-admin")), false);
@@ -133,7 +147,11 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
       await until(test("home-list"));
       await delay(700);
       await click("tab-Profile");
-      await until(studio);
+      await until(test("profile-studio") + "?.offsetWidth");
+      await delay(450);
+      await click("profile-studio");
+      await until("location.pathname.startsWith('/studio') && " + studio + "?.offsetWidth");
+      await delay(450);
       console.log("Expo organizer → create → category → lineup");
       await click("flow-primary");
       await until(test("flow-editor"));
@@ -195,7 +213,6 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
     } else {
       await click("studio-studio");
       await until(test("studio-account"));
-      await click("studio-profile-settings");
       await click("studio-profile-actions");
       await until(test("studio-profile-panel"));
       assert.equal(await evaluate("!!document.querySelector('a[href=\"/admin\"]')"), false);

@@ -52,7 +52,7 @@ export function DesktopScans(props:Props) {
     <View style={[s.row,{flexWrap:"wrap"}]}>
       <Text accessibilityRole="header" style={[s.heading,{fontSize:width<1010?26:31}]}>{t(props.lookup?"scan":"scans")}</Text>
       {!props.lookup && props.eventPicker ? props.eventPicker : <Text numberOfLines={1} style={[s.note, s.link,{marginRight:"auto",marginLeft:width>1000?20:0,maxWidth:"33%"}]}>•  {event.title}</Text>}
-      {props.lookup ? <Pressable accessibilityRole="button" accessibilityLabel={t("goBack")} onPress={props.close}
+      {props.lookup ? <Pressable accessibilityRole="button" testID="studio-lookup-close" accessibilityLabel={t("goBack")} onPress={props.close}
         style={[s.pill,{width:44,paddingHorizontal:0}]}><X size={20} color={c.ink}/></Pressable> : <View style={s.row}>
         {props.offline && <Pressable testID="flow-report-offline" accessibilityRole="button" onPress={()=>props.open("offline")} style={s.pill}>
           <CloudDownload size={17} color={c.ink}/><Text style={s.text}>{t("offline")}</Text>

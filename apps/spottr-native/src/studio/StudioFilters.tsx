@@ -61,14 +61,16 @@ export function StudioFilterTabs<T extends string>({ options, value, onChange, v
 }
 
 export const StudioFilterButton = React.forwardRef<ViewInstance, {
-  label: string; icon: LucideIcon; size?: number; badge?: number; id?: string; onPress(): void;
-}>(function StudioFilterButton({ label, icon: Icon, size = 44, badge = 0, id, onPress }, ref) {
+  label: string; showLabel?: boolean; icon: LucideIcon; size?: number; badge?: number; id?: string; onPress(): void;
+}>(function StudioFilterButton({ label, showLabel, icon: Icon, size = 44, badge = 0, id, onPress }, ref) {
   const Control = useReducedTransparencyPreference() ? MotionPressable : GlassPressable;
-  return <View style={{ width: size, height: size }}>
+  const width = showLabel ? 96 : size;
+  return <View style={{ width, height: size }}>
     <Control ref={ref} testID={id} accessibilityRole="button"
       accessibilityLabel={badge ? label + ", " + badge : label} onPress={onPress}
-      style={[s.round, { width: size, height: size }, badge > 0 && s.active]}>
-      <Icon color={c.ink} size={21} strokeWidth={1.85} />
+      style={[s.round, { width, height: size }, showLabel && {flexDirection:"row",gap:7}, badge > 0 && s.active]}>
+      <Icon color={c.ink} size={showLabel ? 18 : 21} strokeWidth={1.85} />
+      {showLabel && <Text style={{color:c.ink,fontSize:14,fontWeight:"600"}}>{label}</Text>}
     </Control>
     {badge > 0 && <View pointerEvents="none" style={s.badge}>
       <Text style={s.badgeText}>{badge}</Text>
@@ -129,10 +131,10 @@ export function StudioFilterChips({ values, groups, onApply, resultLabel, wrap }
       keyboardShouldPersistTaps="handled" contentContainerStyle={s.chips}>{chips}</ScrollView>;
 }
 
-export function StudioFilters({ query, onQueryChange, placeholder, buttonOnly, autoFocus, opener, searchRef, ...panel }:
+export function StudioFilters({ query, onQueryChange, placeholder, buttonOnly, showLabel, autoFocus, opener, searchRef, ...panel }:
   Selection & Pick<StudioFilterPanelProps, "title" | "count" | "resultLabel" | "onRetry" | "onPreview" | "onCancelPreview"> & {
     placeholder: string; query: string; onQueryChange(next: string): void;
-    buttonOnly?: boolean; autoFocus?: boolean;
+    buttonOnly?: boolean; showLabel?: boolean; autoFocus?: boolean;
     opener?: React.Ref<() => void>;
     searchRef?: React.RefObject<TextInputInstance | null>;
   }) {
@@ -141,7 +143,7 @@ export function StudioFilters({ query, onQueryChange, placeholder, buttonOnly, a
   const [open, setOpen] = useState(false);
   React.useImperativeHandle(opener, () => () => { Keyboard.dismiss(); setOpen(true); }, []);
   const { width } = useWindowDimensions();
-  const button = panel.groups.length > 0 && <StudioFilterButton ref={anchor} id="studio-filters"
+  const button = panel.groups.length > 0 && <StudioFilterButton ref={anchor} id="studio-filters" showLabel={showLabel}
     label={copy("common.filters")} icon={SlidersHorizontal} size={buttonOnly ? 44 : width < 700 ? 49 : 46}
     badge={studioFilterSelection(panel.groups, panel.values).length}
     onPress={() => { Keyboard.dismiss(); setOpen(true); }} />;

@@ -39,7 +39,8 @@ export function DetailsStep({ draft, update, error, source, cover, lineup }: Ste
   source?: string; cover?: React.ReactNode; lineup?(): void;
 }) {
   const { t, copy, language } = useEditorText();
-  const { wide, desktop, width } = useFlowLayout();
+  const { wide, desktop, width, height } = useFlowLayout();
+  const compact = wide && height < 850;
   const filter = (id: "category" | "vibe", options: readonly string[], label: string) =>
     <EditorTarget field={id} style={{ flex: 1, minWidth: 130, gap: 7 }}>
       <Text style={e.label}>{label}</Text>
@@ -48,7 +49,7 @@ export function DetailsStep({ draft, update, error, source, cover, lineup }: Ste
         onChange={value => update({ [id]: value })}
         triggerStyle={e.control} error={error(id)} placeholder={copy("eventEditor.select")} />
     </EditorTarget>;
-  return <View style={{ gap: wide ? desktop ? 44 : 28 : 14 }}>
+  return <View style={{ gap: compact ? 18 : wide ? 24 : 14 }}>
     {!wide ? <EditorTarget field="bannerUrl" style={{ marginBottom: 3 }}>
       <EditorPoster title={draft.title || t("newEvent")} uri={draft.bannerUrl} size={width < 360 ? 26 : 35} height={146}
         caption={source ? summary(draft.locationName, t("newEdition")) : summary(draft.category, draft.vibe)} cover={cover} />
@@ -61,11 +62,11 @@ export function DetailsStep({ draft, update, error, source, cover, lineup }: Ste
       {filter("category", categories, copy("eventForm.category"))}
       {filter("vibe", eventVibes, copy("eventEditor.atmosphere"))}
     </View>
-    <EditorField id="description" label={copy("eventForm.description")} multiline={desktop ? 144 : wide ? 126 : 97}
+    <EditorField id="description" label={copy("eventForm.description")} multiline={compact ? 100 : desktop ? 126 : wide ? 110 : 97}
       value={draft.description} onChange={description => update({ description })} error={error("description")} />
     {!!source && <Text style={e.label}>{t("freshHint")}</Text>}
     {lineup && <EditorCard id="flow-lineup" icon={Mic2} label={t("lineup")}
-      style={{ marginTop: wide ? 10 : 12, minHeight: wide ? 84 : 73 }}
+      style={{ marginTop: wide ? 0 : 12, minHeight: wide ? 72 : 73 }}
       hint={summary(artistCount(language, draft.lineup?.length ?? 0), t("artists"))} onPress={lineup} />}
   </View>;
 }
@@ -143,6 +144,22 @@ export function VenueStep({ draft, update, error }: StepProps) {
   </View>;
 }
 
+export function PublishTime({ draft, update, error, previous }: StepProps & { previous?: string }) {
+  const { t, copy, language } = useEditorText();
+  return <EditorTarget field="publishAt" testID="flow-publishAt" style={{ marginTop: 20, gap: 8 }}>
+    {previous !== undefined && <Text style={e.label}>{copy("eventForm.publishAt")}{previous && previous !== draft.publishAt
+      ? " · " + summary(displayDate(previous, language), previous.slice(11)) + " →" : ""}</Text>}
+    <DateTimeField hideLabel label={t("zone")} value={draft.publishAt ?? ""} triggerHeight={72}
+      triggerStyle={[e.option, { minHeight: 72, paddingHorizontal: 15, gap: 14 }]}
+      triggerContent={<><CalendarClock color={c.ink} size={21} strokeWidth={1.8} />
+        <View style={{ flex: 1, gap: 7 }}>
+          <Text style={e.strong}>{draft.publishAt ? summary(displayDate(draft.publishAt, language), draft.publishAt.slice(11)) : t("enterDate")}</Text>
+          <Text style={e.label}>{t("zone")}</Text>
+        </View><ChevronRight size={16} color="#898994" /></>}
+      onChange={publishAt => update({ publishAt })} error={error("publishAt")} />
+  </EditorTarget>;
+}
+
 export function ReviewStep({ draft, update, error, navigate, external, cover }: StepProps & {
   navigate(step: number): void; external: boolean; cover?: React.ReactNode;
 }) {
@@ -165,16 +182,7 @@ export function ReviewStep({ draft, update, error, navigate, external, cover }: 
     <Text style={[e.section, { marginTop: 20, marginBottom: 12 }]}>{t("timing")}</Text>
     <StudioFilterTabs variant="editor" options={[{ value: "published", label: t("publishNow") }, { value: "scheduled", label: t("scheduled") }]}
       value={draft.status === "scheduled" ? "scheduled" : "published"} onChange={status => update({ status })} />
-    {draft.status === "scheduled" ? <EditorTarget field="publishAt" style={{ marginTop: 20 }}>
-      <DateTimeField hideLabel label={t("zone")} value={draft.publishAt ?? ""} triggerHeight={72}
-        triggerStyle={[e.option, { minHeight: 72, paddingHorizontal: 15, gap: 14 }]}
-        triggerContent={<><CalendarClock color={c.ink} size={21} strokeWidth={1.8} />
-          <View style={{ flex: 1, gap: 7 }}>
-            <Text style={e.strong}>{draft.publishAt ? summary(displayDate(draft.publishAt, language), draft.publishAt.slice(11)) : t("enterDate")}</Text>
-            <Text style={e.label}>{t("zone")}</Text>
-          </View><ChevronRight size={16} color="#898994" /></>}
-        onChange={publishAt => update({ publishAt })} error={error("publishAt")} />
-    </EditorTarget> :
+    {draft.status === "scheduled" ? <PublishTime draft={draft} update={update} error={error} /> :
       <Text style={[e.label, { marginTop: 20 }]}>{t("publishHint")}</Text>}
   </View>;
 }

@@ -132,7 +132,10 @@
 .refresh { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; border-radius: 22px; color: var(--primary-foreground); }
 .refreshGlyph { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ffffff1a; border-radius: 18px; background: var(--ui-profile-panel); color: var(--ui-text); pointer-events: none; }
 .refresh svg { width: 16px; height: 16px; }
-.refreshRow { display: flex; justify-content: flex-end; }
+.personalHeader { display: flex; align-items: center; gap: 12px; }
+.personalHeader h1 { flex: 1; font-size: 1.5rem; letter-spacing: -.04em; }
+.personalHeader > button:first-child { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--ui-profile-panel); }
+.page:has(.personalHeader) { max-width: 580px; }
 .syncStatusEmpty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .refresh:disabled { opacity: .4; }
 .page .eventMeta { margin-block: -8px 0; overflow-wrap: anywhere; }
@@ -152,23 +155,6 @@
 .tabArrow:disabled { opacity: .3; }
 .tabButton:focus-visible, .tabArrow:focus-visible, .refresh:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
 @media(forced-colors:active) { .eventRow:focus-visible,.backEvents:focus-visible,.otherEvents:focus-visible,.tabButton:focus-visible,.tabArrow:focus-visible,.refresh:focus-visible { outline-color:Highlight; } }
-.tabs {
-  display: flex;
-  gap: 5px;
-  border: 1px solid #ffffff16;
-  background: #0d0d0e;
-  padding: 4px;
-  border-radius: 28px;
-  overflow: auto;
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
-  display: none;
-}
-.tabs .button {
-  flex: 1;
-  white-space: nowrap;
-}
 .field {
   display: flex;
   flex-direction: column;

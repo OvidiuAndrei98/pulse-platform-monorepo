@@ -1,14 +1,11 @@
 "use client";
 
-import { PagedRows } from "./StudioPager";
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, ScanLine, Shirt, UserPlus, X } from "lucide-react";
+import { ScanLine, Shirt, UserPlus } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
-import { changeStudioFilter, studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
-import { matchesTeamMember, teamFilterGroups, teamStatus } from "@packages/app-core/studio/scanReport";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import type { Event } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
@@ -17,16 +14,13 @@ import { toDateTimeLocal, type ScannerAccess } from "@/features/scanner/useTicke
 import { editionParent, entryLink, reportLink, returnToEdition } from "./edition";
 import { EventTool, OwnedEvent } from "./EventTool";
 import { DesktopTeam } from "./DesktopTeam";
-import { StudioSearchControls } from "./StudioSearchControls";
 import { TeamMemberAccess } from "./TeamMemberAccess";
-import { desktopCopy, teamInitials, teamPeople, teamPresence, toggleTeamRole, type Assignment as Member, type TeamRole as Role } from "@packages/app-core/studio/desktopEvent";
+import { desktopCopy, toggleTeamRole, type Assignment as Member, type TeamRole as Role } from "@packages/app-core/studio/desktopEvent";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { GateAccess } from "./GateAccess";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { OperationsFilters } from "./OperationsFilters";
 import choice from "./choice.module.css";
 import s from "./tool.module.css";
-import filters from "./events.module.css";
 
 type Gate = { id: string; name: string; role: "gate" };
 type Panel = "team" | "member" | "gate";
@@ -44,7 +38,6 @@ function Team({ event }: {event: Event}) {
   const ui=desktopCopy(i18n.language.startsWith("ro"));
 
   const [partial,partialGrant]=useState(false);
-  const { t: local } = useTranslation("studio");
   const api = ApiClient.instance;
   const router = useRouter();
   const params = useSearchParams();
@@ -58,7 +51,6 @@ function Team({ event }: {event: Event}) {
   const [retry, refresh] = useState(0);
   const section = from === "entry-settings" && !external && !desktop ? params.get("section") : null;
   const [panel, show] = useState<Panel>(section === "temporary" ? "gate" : "team");
-  const [searchState, setSearchState] = useState({ query: "", searching: false });
   const [grant, assign] = useState<Role[]>([]);
   const both = grant.length === 2;
   const grantReady = editable && grant.length > 0 && grant.every(key => !failed[key] && !(external && key === "entry"));
@@ -70,7 +62,6 @@ function Team({ event }: {event: Event}) {
   const [link, reveal] = useState("");
   const [copied, mark] = useState(false);
   const [dialog, setDialog] = useState<Gate | { role: "member"; id: string }>();
-  const [filter, apply] = useState<StudioFilterValues>(section === "entry" ? { role: "entry" } : {});
   const [busy, lock] = useState(false);
   const [error, fail] = useState(false);
   const latch = useRef(false);
@@ -83,10 +74,7 @@ function Team({ event }: {event: Event}) {
   const endsAt = wireDate(end, event.endTime);
   const valid = !!startsAt && !!endsAt && Date.parse(startsAt) >= Date.parse(event.startTime) &&
     Date.parse(endsAt) <= Date.parse(event.endTime) && Date.parse(startsAt) < Date.parse(endsAt) && Date.parse(endsAt) > Date.now();
-  const groups = teamFilterGroups(external, !!filter.availability || !!members?.some(item => typeof item.online === "boolean"), t);
-  const selected = studioFilterSelection(groups, filter);
-  const [history, showHistory] = useState(false);
-  const slot = panel === "gate" || desktop;
+  const [history, showHistory] = useState(params.get("tab") === "links" || section === "temporary");
   const watchTeam = !desktop && panel === "team" && Date.parse(event.endTime) > Date.now();
   useEffect(() => {
     mounted.current = true;
@@ -97,7 +85,7 @@ function Team({ event }: {event: Event}) {
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
-    if (slot && !external) {
+    if (!external) {
       // The links badge should not delay the member list.
       void api.get(linkPath, {params:{path:{id}}, signal, cache:"no-store"}).then(data => {
         if (signal.aborted) return;
@@ -133,7 +121,7 @@ function Team({ event }: {event: Event}) {
     void load();
     const stop = watchTeam ? startVisiblePolling(load, 30_000) : undefined;
     return () => { stop?.(); controller.abort(); };
-  }, [api, id, external, retry, slot, watchTeam]);
+  }, [api, id, external, retry, watchTeam]);
 
   function go(next: Panel) {
     copyRevision.current++;
@@ -188,7 +176,7 @@ function Team({ event }: {event: Event}) {
           throw error;
         }
       }
-    }, () => { apply({}); setSearchState({ query: "", searching: false }); go("team"); });
+    }, () => { go("team"); });
   }
   function create() {
     if (link || !valid || !label.trim() || !editable || external || !access || failed.entry || failed.gate) return;
@@ -215,7 +203,6 @@ function Team({ event }: {event: Event}) {
     </button>;
   const issue = error && <p role="alert">{partial ? ui.partial : panel !== "gate" ? t("teamFailure") :
     t(dialog ? "gateRemoveError" : link ? "gateClipboard" : "gateFailure")}</p>;
-  const canAdd = editable && members && roles.some(key => !failed[key]);
   const footer = panel === "team" ? null :
     panel === "member" ? action("addTeammate", add, !grantReady || !/^\S+@\S+\.\S+$/.test(email.trim())) :
       null;
@@ -235,49 +222,12 @@ function Team({ event }: {event: Event}) {
     {members && (failed.entry || failed.desk || ((history || panel === "gate") && failed.gate)) && <RequestError onRetry={() => refresh(n => n+1)} />}
     {!dialog && issue}
   </>;
-  const people = teamPeople(members ?? [], "all", searchState.query).filter(person =>
-    person.assignments.some(item => matchesTeamMember(item, filter)));
-  const teamPage = !desktop && panel !== "gate" && (
-    <EventTool id="team" workspace="team" title={t("edition.team")} event={event} exit={exit} busy={busy}
-      control={<OperationsFilters id="studio-role-filter" title={t("edition.team")}
-        className={s.circle} groups={groups} values={filter} onApply={apply} />}>
-      {panel === "team" && feedback}
-      {selected.length > 0 && <div className={filters.chips} style={{ paddingTop: 0 }}>
-        {selected.map(({ label, key }) => <button key={key} type="button" aria-label={t("filter.remove", { label })}
-          onClick={() => apply(changeStudioFilter(filter, key, ""))}>{label}<X size={15} aria-hidden /></button>)}
-        <button type="button" onClick={() => apply({})}>{local("clearAll")}</button>
-      </div>}
-      <section data-searching={searchState.searching}>
-        {canAdd && <div className={filters.toolbar + " " + filters.inline}>
-          <div className={filters.searchTitle}>{t("membersTab")} · {people.length}</div>
-          <StudioSearchControls {...searchState} placeholder={ui.teamSearch} createLabel={t("addTeammate")}
-            createId="studio-addTeammate" onCreate={() => go("member")}
-            onChange={patch => setSearchState(current => ({ ...current, ...patch }))} />
-        </div>}
-        {!external && members && !failed.entry && <h2><button type="button" data-testid="studio-gate" onClick={() => go("gate")}>{t("linksTab")}</button></h2>}
-        {members && !people.length && !failed.entry && !failed.desk && <p>{t(selected.length || searchState.query ? "filter.noResults" : "unassigned")}</p>}
-        <PagedRows key={JSON.stringify([searchState.query, filter])} rows={people} id="team-members" name={t("membersTab")}>{person => {
-          const online = teamPresence(person.assignments);
-          return <button type="button" key={person.id} className={s.row} disabled={busy}
-            data-testid={"studio-member-" + person.assignments[0].role} aria-haspopup="dialog" onClick={() => inspect(person.id)}>
-            <b>{teamInitials(person.name)}</b>
-            <div>{person.name}<small>{person.assignments.map(item => t(item.role === "entry" ? "scans" : "wardrobe")).join(" · ")}</small></div>
-            <span className={s.presence} data-online={online}>
-              {typeof online === "boolean" ? t(teamStatus(online)) : <><span aria-hidden>—</span><span className="sr-only">{t("teamUnknown")}</span></>}
-              <span className="sr-only">{ui.eventAccess}</span><ChevronRight size={14} aria-hidden />
-            </span>
-          </button>;
-        }}</PagedRows>
-      </section>
-      {panel === "team" && confirmation}
-    </EventTool>
-  );
   const confirmLink = (item: { id: string; label: string }) => {
     fail(false);
     setDialog({ role: "gate", id: item.id, name: item.label });
   };
   const form = panel !== "team" && <EventTool id="team" title={title} event={event} exit={exit} busy={busy} footer={footer}
-    embedded={desktop || panel === "member"} sheet={!desktop} dialog dirty={desktop && (!!email || (!!label && !link))}>
+    embedded sheet={!desktop} dialog dirty={desktop && (!!email || (!!label && !link))}>
     {feedback}
     {panel === "member" ? <>
       <label>{t("memberEmail")}<input data-testid="flow-member-email" type="email" autoComplete="off" disabled={busy||partial} value={email} onChange={e => contact(e.target.value)} maxLength={254}/></label>
@@ -304,7 +254,6 @@ function Team({ event }: {event: Event}) {
       onReset={() => go("gate")} onRevoke={confirmLink} />}
     {confirmation}
   </EventTool>;
-  if (!desktop) return <>{teamPage}{form}</>;
   return <DesktopTeam event={event} members={members} busy={busy} failed={failed} feedback={panel==="team"?feedback:null}
     gate={members && !external && !failed.entry ? () => go("gate") : undefined}
     showHistory={showHistory} history={history}

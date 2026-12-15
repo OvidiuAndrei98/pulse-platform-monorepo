@@ -44,8 +44,14 @@ function seed(account, switchEvents, settings) {
     const path=url.pathname.split("/api/v1")[1];
     if(!path) return previous(input,init);
     qa.requests.push(path);
+    if(path==="/wardrobe/mine")return Response.json({
+      deposits:station==="customer" ? [{...stock[0],userId:id(1)}] : [],
+      staffAccess:["both","desk","mixed","customer"].includes(station),
+    });
     if(path==="/dashboard/events")return Response.json(station ? [] : switchEvents ? [...events, empty] : events);
-    if(path==="/dashboard/ticket-validation/events") return Response.json(station==="desk"?[]:[event]);
+    if(path==="/dashboard/ticket-validation/events" && station==="scan-failed" && !qa.recovered)
+      return Response.json({error:"FAILED"},{status:503});
+    if(path==="/dashboard/ticket-validation/events") return Response.json(station==="desk" || station==="guest"?[]:[event]);
     const active = path.includes(second.id) ? second : event;
     if(path==="/dashboard/events/"+active.id) return Response.json(active);
     if(path.endsWith("/operations")) return Response.json({eventId:active.id,asOf:seconds(0),
@@ -56,10 +62,12 @@ function seed(account, switchEvents, settings) {
     if(path.endsWith("/tickets/search"))return Response.json({totalTickets:324,totalScanned:184,tickets:[]});
     if(path==="/wardrobe/events"){
       await new Promise(resolve=>setTimeout(resolve,570));
+      if(station==="desk-failed" && !qa.recovered) return Response.json({error:"FAILED"},{status:503});
       if(qa.fault) return Response.json({error:qa.fault===403?"WARDROBE_FORBIDDEN":"FAILED"},{status:qa.fault});
+      if(station==="mixed") return Response.json([event,second].map(row=>({...row,location:row.locationName,configured:true})));
       const desks=events.map(row=>({...row,location:row.locationName,configured:true}));
       if(switchEvents) desks.push({...empty,location:empty.locationName});
-      return Response.json(station==="gate"?[]:desks);
+      return Response.json(station==="gate" || station==="guest"?[]:desks);
     }
     if(path==="/wardrobe/events/"+empty.id) return Response.json({eventId:empty.id,title:empty.title,canManage:true,canRecover:true,accepting:true,eventEnded:false,
       unclaimedCount:0,unclaimedItems:0,storedItems:0,zones:[],staff:[],deposits:[],nextCursor:"",audit:[]});
@@ -123,6 +131,78 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
       if(widths.length>1)await size(1320,766);
     };
     await size(1320,766);
+    if (process.env.STUDIO_SHIFT) {
+      const profile = role => base.replace("/studio?qaRole=organizer","/users/me?qaRole=user&qaStation="+role);
+      await size(390,844);
+      await visit(profile("mixed"));
+      await until(el("wardrobe-card"),70000);
+      assert.ok(await evaluate("!!"+el("profile-shift")), "Profile should have one My shift shortcut");
+      await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
+      await capture("staff-"+client+"-profile");
+      await click("profile-shift");
+      await until(el("shift-station"),50000);
+      const count = selector => evaluate("document.querySelectorAll('"+selector+"').length");
+      assert.equal(await count("[data-testid=shift-station]"),2);
+      const scan = rn ? "[data-testid^=flow-shift-scanner-]" : "[data-operation=scan]";
+      const desk = rn ? "[data-testid^=flow-shift-desk-]" : "[data-operation=desk]";
+      assert.equal(await count(scan),1);
+      assert.equal(await count(desk),2);
+      assert.equal(await evaluate("__desk.camera"),0);
+      for(const width of [390,320,1280]){
+        await size(width,844);
+        await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
+        await capture("staff-"+client+"-"+width);
+        assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1"));
+      }
+      await size(390,844);
+      await evaluate("document.querySelector('"+desk+"').click()");
+      await until(el(rn?"flow-desk-receive":"studio-drop"),50000);
+      assert.equal(await count("[data-testid=wardrobe-event-picker]"),0);
+      await rail(rn?"flow-back":"studio-desk-back");
+      await until(el("shift-station"),30000);
+      await evaluate("document.querySelector('"+scan+"').click()");
+      await until(el(rn?"flow-camera-page":"studio-entry"),50000);
+      await rail(rn?"flow-camera-back":"studio-entry-back");
+      await until(el("shift-station"),30000);
+      await visit(profile("desk"));
+      await until(el("wardrobe-card")+" && "+el("profile-shift"),40000);
+      await click("wardrobe-card");
+      await until(el("wardrobe-page")+" && document.body.innerText.includes('Account QR')",40000);
+      assert.ok(await evaluate("!document.body.innerText.includes('Cloakroom staff') && !"+el("wardrobe-event-picker")));
+      await capture("staff-"+client+"-personal");
+      await visit(profile("customer"));
+      await until(el("wardrobe-card")+"?.textContent.includes('A014') && "+el("profile-shift"),40000);
+      await click("wardrobe-card");
+      await until(el("wardrobe-deposit")+"?.textContent.includes('A014')",30000);
+      assert.ok(await evaluate("!__desk.requests.includes('/wardrobe/events')"));
+      await visit(profile("guest"));
+      await until("__desk.requests.includes('/wardrobe/mine') && __desk.requests.includes('/dashboard/ticket-validation/events')",40000);
+      await delay(350);
+      assert.equal(await count("[data-testid=profile-shift]"),0);
+      for (const failed of ["scan","desk"]) {
+        await visit(base.replace("organizer","user")+"&qaStation="+failed+"-failed");
+        await until(el("shift-station")+" && document.body.innerText.includes('Some assignments')",35000);
+        assert.equal(await count(scan),failed==="scan"?0:1);
+        assert.equal(await count(desk),failed==="desk"?0:1);
+        assert.equal(await evaluate("__desk.camera"),0);
+        await evaluate("__desk.recovered=true");
+        const retry = "Array.from(document.querySelectorAll('button,[role=button]')).find(el=>el.offsetWidth && /retry|try again/i.test(el.getAttribute('aria-label')||el.innerText))";
+        await until(retry);
+        await evaluate(retry+".click()");
+        await until("document.querySelector('"+scan+"') && document.querySelector('"+desk+"') && !document.body.innerText.includes('Some assignments')",30000);
+        assert.equal(await evaluate("__desk.camera"),0);
+      }
+      await visit(profile("mixed").replace("/users/me", "/wardrobe")+"&staff=true&qaLang=ro");
+      await until(el("shift-station"),40000);
+      assert.equal(await count(scan),1);
+      assert.equal(await count(desk),2);
+      assert.ok(await evaluate("document.body.innerText.includes('Tura mea')"));
+      await delay(400);
+      await evaluate("document.querySelector('nextjs-portal')?.setAttribute('style','display:none')");
+      await capture("staff-"+client+"-ro");
+      console.log("PASS",client,"profile, dual access, scan/desk return, personal deposit and QR, no assignments, partial failure, legacy link");
+      continue;
+    }
     if (process.env.STUDIO_STAFF) {
       const station=id=>rn?el("flow-shift-"+id+"-00000000-0000-4000-8000-000000000002"):
         "document.querySelector('[data-operation="+(id==="desk"?"desk":"scan")+"]')";
@@ -275,7 +355,7 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
       const first="00000000-0000-4000-8000-000000000002", second="00000000-0000-4000-8000-000000000005";
       const empty="00000000-0000-4000-8000-000000000007";
       for (const area of ["scans","wardrobe"]) {
-        const trigger=area==="wardrobe" ? (rn?"flow-workspace-event":"studio-workspace-event") : "scans-event-picker";
+        const trigger=rn?"flow-workspace-event":"studio-workspace-event";
         const checkDeskPicker=async(title,setup=false)=>{
           if(area!=="wardrobe") return;
           const desk=el(rn?"flow-desk":setup?"studio-setup":"studio-desk");
@@ -380,17 +460,20 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
       continue;
     }
     await rail(nav("scans"));
-    await until(el("studio-entry-table"),45000);
+    await until(el(rn?"flow-report-scans":"studio-scans"),45000);
+    await until("document.body.innerText.includes('View history')");
+    assert.ok(await evaluate("!"+el("scans-event-picker")));
+    const picker=rn?"flow-workspace-event":"studio-workspace-event";
     // Even the only eligible event can be opened to check the venue and date.
-    await until(el("scans-event-picker")+"?.innerText.includes('After Dark')");
-    await rail("scans-event-picker");
+    await until(el(picker)+"?.innerText.includes('After Dark')");
+    await rail(picker);
     const current = "document.querySelector('[role=option][data-value=\"00000000-0000-4000-8000-000000000002\"]')";
     await until(current+"?.innerText.includes('Hala Laminor')");
     await evaluate(current+".click()");
     await until("!"+current);
     await take("report");
     assert.equal(await evaluate("__desk.camera"),0);
-    await press("Entry history");
+    await press("View history");
     await until(el("studio-entry-table"));
     await take("history");
     await evaluate(el("studio-entry-table")+".querySelector('button,[role=button]').click()");
@@ -405,6 +488,8 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
     }
     await until("!document.body.innerText.includes('00000000-0000-4000-8000-000000000010')");
     assert.equal(await evaluate("__desk.camera"),0);
+    if(await evaluate("!!"+el("studio-lookup-close"))) await click("studio-lookup-close");
+    await until("!"+el("studio-admission-lookup"));
     await press("Scan tickets");
     const find=rn?"flow-camera-find":"studio-entry-find";
     await until(el(find),45000);await delay(500);

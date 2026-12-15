@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Switch, useWindowDimensions, View, type ViewInstance } from "react-native";
-import { CalendarDays, Minus, Plus, SlidersHorizontal, Ticket } from "lucide-react-native";
+import { CalendarDays, Minus, Plus, SlidersHorizontal, Ticket, Trash2 } from "lucide-react-native";
 import { studioDateParts } from "@packages/app-core/studio/flow";
 import { promoIssues, stepInvitationCount, validInvitationCount } from "@packages/app-core/studio/guestForms";
 import type { components } from "@packages/api-client/schema";
-import { GuestColumns, GuestPager, GuestRow } from "./GuestTable";
-import { filterInvitations, filterPromos, invitationResults, guestPage, phaseLabel, promoPhase, promoResults } from "@packages/app-core/studio/guestLists";
+import { BatchOverview, GuestColumns, GuestPager, GuestRow } from "./GuestTable";
+import { filterInvitations, filterPromos, invitationBatches, invitationResults, guestPage, phaseLabel, promoPhase, promoResults } from "@packages/app-core/studio/guestLists";
 import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { useStudioBackStep } from "../dashboard/StudioBack";
 import { usePreferences } from "../usePreferences";
@@ -14,6 +14,7 @@ import { eventPath, promoPayload } from "../dashboard/data";
 import { useDashboardQuery, Field, Select, useAction } from "../dashboard/common";
 import { invitationTickets } from "../dashboard/managementData";
 import { useInvitationExport } from "../dashboard/useInvitationExport";
+import { InvitationBatchPanel } from "./InvitationBatchPanel";
 import { InvitationPreview } from "./InvitationPreview";
 import { DateTimeField } from "../dashboard/DateTimeField";
 import { Text } from "../ui/Text";
@@ -24,7 +25,7 @@ import { DesktopForm } from "./DesktopForm";
 import { MobileEventNav } from "./MobileEventNav";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { studioPageHeading, flowColors as c } from "./flowTheme";
-import { StudioFilterButton, StudioFilterChips, StudioSearch } from "./StudioFilters";
+import { StudioFilterChips, StudioSearch } from "./StudioFilters";
 import { StudioFilterPanel } from "./StudioFilterPanel";
 import type { ManagementPart } from "./FlowManage";
 type Schema = components["schemas"];
@@ -33,18 +34,19 @@ type Promo = Schema["PromoCodeResponse"];
 type Confirmation = { title: string; items: Invitation[]; permanent?: boolean; promo?: Promo };
 
 export function GuestList({
+  workspaceTabs,
   embedded,
   event,
   readOnly,
   busy,
   exit,
   invitations,
-}: ManagementPart & { invitations: boolean }) {
+}: ManagementPart & { invitations: boolean; workspaceTabs?:(counts: {invites?: number; codes?: number}) => React.ReactNode }) {
   const { t, language } = useFlowText(),
     { copy } = usePreferences("copy");
   const path = eventPath(event.id) + (invitations ? "/invitations" : "/promo-codes");
-  const guests = useDashboardQuery<Invitation[] | null>(eventPath(event.id) + "/invitations", invitations);
-  const codes = useDashboardQuery<Promo[] | null>(eventPath(event.id) + "/promo-codes", !invitations);
+  const guests = useDashboardQuery<Invitation[] | null>(eventPath(event.id) + "/invitations", invitations || !!workspaceTabs);
+  const codes = useDashboardQuery<Promo[] | null>(eventPath(event.id) + "/promo-codes", !invitations || !!workspaceTabs);
   const current = invitations ? guests : codes;
   const action = useAction(),
     pdf = useInvitationExport();
@@ -54,9 +56,10 @@ export function GuestList({
   const [selectedTicket, type] = useState("");
   const ticket = event.ticketTypes.length === 1 ? event.ticketTypes[0]?.id ?? "" : selectedTicket;
   const [page, setPage] = useState(0);
+  const [viewing, setViewing] = useState(false);
   const [ticketPage, setTicketPage] = useState(0);
-  const { fontScale } = useWindowDimensions();
-  const compact = !embedded || fontScale > 1.1;
+  const { fontScale, width } = useWindowDimensions();
+  const compact = !embedded || width<760 || fontScale > 1.1;
   const [expanded, setExpanded] = useState<string>(),
     [preview, display] = useState<Invitation>();
   const [code, setCode] = useState(""),
@@ -70,7 +73,7 @@ export function GuestList({
   const [query, search] = useState(""),
     [panel, show] = useState(false),
     [filters, setFilters] = useState<StudioFilterValues>({});
-  const expand = (key?: string) => { setExpanded(key); setTicketPage(0); };
+  const expand = (key?: string) => { setExpanded(key); setViewing(false); setTicketPage(0); };
   const changePage = (index: number) => { setPage(index); expand(); };
   const filter = (values: StudioFilterValues) => { setFilters(values); changePage(0); };
   const anchor = useRef<ViewInstance>(null);
@@ -95,10 +98,12 @@ export function GuestList({
     if (panel) return show(false);
     if (preview) return display(undefined);
     if (confirm) return ask(undefined);
+    if (viewing) return setViewing(false);
+    if (invitations && expanded) return expand();
     if (creating) return embedded ? resetForm() : create(false);
     exit();
   };
-  useStudioBackStep(panel || preview || confirm || creating || action.busy ? back : undefined);
+  useStudioBackStep(panel || preview || confirm || (invitations && expanded) || creating || action.busy ? back : undefined);
   const title = t(invitations ? "mTickets" : "mPromo"),
     button = t(invitations ? "mNewInv" : "mNewCode");
   const all = { value: "", label: t("teamEveryone") };
@@ -139,7 +144,7 @@ export function GuestList({
   const promoList = guestPage(codesList.rows, page);
   const list = invitations ? batches : promoList;
   const listId = invitations ? "guest-batches" : "guest-codes";
-  const counts = invitations ? invitationsList.metrics : codesList.metrics;
+  const batchCount = useMemo(() => invitationBatches(guests.data ?? []).length, [guests.data]);
   let body: Schema["CreatePromoCodePayload"] | undefined;
   const duplicate = codes.data?.some((row) => row.code.toUpperCase() === code.trim().toUpperCase());
   const issues = promoIssues(code, percent, limit, !!duplicate, period ? { start, end } : undefined);
@@ -194,19 +199,23 @@ export function GuestList({
         if (rejected) report(true);
       },
       undefined,
-      () => ask(undefined),
+      () => {
+        ask(undefined);
+        if (!value.promo) expand();
+      },
     );
   };
   const primary = (id: string, label: string, run: () => void, disabled = false) => (
     <Pressable
       testID={"flow-guests-" + id}
+      accessibilityLabel={id === "add" ? button : label}
       accessibilityRole="button"
       disabled={action.busy || disabled}
       onPress={run}
       style={[s.button, embedded && id === "add" && s.add, { opacity: action.busy || disabled ? 0.45 : 1 }]}
     >
       {id === "add" && <Plus color={c.ink} size={19} />}
-      <Text style={s.text}>{label}</Text>
+      {!!label && <Text style={[s.text, compact && id==="add" && { fontSize:13 }]}>{label}</Text>}
     </Pressable>
   );
   const secondary = (id: string, label: string, run: () => void) => (
@@ -323,41 +332,49 @@ export function GuestList({
           values={[batch.items.length, used.length, active.length]}
           label={[batch.label, batch.ticketType || general, t("mIssue")+" "+batch.items.length,
             t("mUsed")+" "+used.length, t("mActive")+" "+active.length].join(", ")} />
-        {isOpen && (
-          <View style={s.details}>
-            <Text style={s.text}>{batch.label} · {batch.ticketType || general}</Text>
-            {!!active.length && (
-              <View style={[s.row, { flexWrap: "wrap" }]}>
-                {secondary("pdf", copy("invitations.downloadPdf"), () => download(false))}
-                {secondary("share", copy("invitations.share"), () => download(true))}
-              </View>
-            )}
-            {detail.items.map((row, i) => (
-              <View key={row.id} style={[s.row, s.line]}>
-                <Pressable
-                  accessibilityRole="button"
-                  style={[s.row, { flex: 1 }]}
-                  onPress={() => display(row)}
-                >
-                  <Ticket size={17} color={c.ink} />
-                  <Text style={s.text}>
-                    #{row.batchIndex ?? detail.start + i + 1} · {copy("invitations.status." + row.status)}
-                  </Text>
-                </Pressable>
-                {!readOnly &&
-                  row.status !== "used" &&
-                  secondary(
-                    "remove",
-                    copy(row.status === "active" ? "invitations.revoke" : "invitations.remove"),
-                    () =>
-                      ask({
+        {isOpen && <BatchOverview used={used.length} total={batch.items.length} tier={batch.ticketType || general}
+          busy={action.busy} onExport={active.length ? () => download(false) : undefined} onView={() => setViewing(true)}/>}
+        {isOpen && viewing && (
+          <InvitationBatchPanel
+            page={detail.index}
+            hidden={Platform.OS !== "web" && (!!preview || !!confirm)}
+            title={batch.label}
+            subtitle={(batch.ticketType || general) + " · " + copy("invitations.count", { count: batch.items.length })}
+            busy={action.busy}
+            onClose={() => setViewing(false)}
+            onExport={active.length ? download : undefined}
+            pager={detail.pages > 1 && <GuestPager page={detail} name={batch.label} id="guest-tickets" onChange={setTicketPage}/>}
+          >
+            {action.feedback}
+            {detail.items.map((row, i) => {
+              const name = copy("invitations.numbered", { number: row.batchIndex ?? detail.start + i + 1 });
+              const available = row.status === "active";
+              return (
+                <View key={row.id} style={[s.row, s.invitation, i > 0 && s.line]}>
+                  <Pressable accessibilityRole="button" disabled={action.busy}
+                    style={[s.row, { flex: 1 }]} onPress={() => display(row)}>
+                    <View style={s.ticketIcon}><Ticket size={18} color="#ff718e" /></View>
+                    <Text style={[s.text,{ flex: 1, fontSize: 14 }]}>{name}</Text>
+                    <View style={[s.badge, available && {backgroundColor:"#0cbf911c"}]}>
+                      <Text style={[s.badgeText, available && {color:c.green}]}>
+                        {copy("invitations.batchStatus." + row.status)}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  {!readOnly && row.status !== "used" && (
+                    <Pressable testID="flow-guests-remove" accessibilityRole="button" disabled={action.busy}
+                      accessibilityLabel={copy(available ? "invitations.revoke" : "invitations.remove") + " · " + name}
+                      style={s.remove} onPress={() => ask({
                         title: batch.label + " #" + row.batchIndex,
                         items: [row],
                         permanent: row.status === "revoked",
-                      }),
+                      })}>
+                      <Trash2 size={16} color={c.muted} />
+                    </Pressable>
                   )}
-              </View>
-            ))}
+                </View>
+              );
+            })}
             {!readOnly &&
               (active.length > 1 || (!active.length && revoked.length > 1)) &&
               secondary(
@@ -372,8 +389,7 @@ export function GuestList({
                     permanent: !active.length,
                   }),
               )}
-            <GuestPager page={detail} name={batch.label} id="guest-tickets" onChange={setTicketPage}/>
-          </View>
+          </InvitationBatchPanel>
         )}
       </View>
     );
@@ -390,11 +406,15 @@ export function GuestList({
       <View style={embedded ? [s.row, { marginBottom: 12 }] : studioPageHeading}>
         {!embedded && <FlowBack onPress={back} />}
         <View style={{ flex: 1, gap: 4 }}>
-          <Text style={[s.heading,embedded&&{fontSize:18}]}>{creating ? button : title}</Text>
-          {!embedded && <Text style={s.note}>{event.title}</Text>}
+          <Text style={[s.heading,embedded&&{fontSize:workspaceTabs?compact?23:32:18}]}>{creating ? button : workspaceTabs ? language==="ro"?"Invitații și reduceri":"Invitations and discounts" : title}</Text>
+          {(!embedded || !!workspaceTabs) && <Text style={s.note}>{event.title}{workspaceTabs ? " · " + date.day + " " + date.month : ""}</Text>}
         </View>
-        {embedded && !readOnly && current.isSuccess && <View style={{minWidth:162}}>{primary("add",button,()=>create(true))}</View>}
+        {embedded && !readOnly && current.isSuccess && <View style={{minWidth:compact?78:162}}>{primary("add",width<360?"":button,()=>create(true))}</View>}
       </View>
+      {workspaceTabs?.({
+        invites: guests.isSuccess ? batchCount : undefined,
+        codes: codes.isSuccess ? codes.data?.length ?? 0 : undefined,
+      })}
       {current.isPending ? (
         <Loading />
       ) : current.isError ? (
@@ -404,16 +424,19 @@ export function GuestList({
       ) : (
         <View testID={listId} style={{ gap: 12 }}>
           {(!!current.data?.length || !!query || !!Object.keys(filters).length) && <View style={s.row}>
-            <StudioSearch testID={listId+"-search"} placeholder={t(invitations ? "mFindBatch" : "mFindCode")}
+            <StudioSearch testID={listId+"-search"} placeholder={invitations ? copy("invitations.batchSearch") : t("mFindCode")}
               query={query} onQueryChange={text => { search(text); changePage(0); }} />
-            <StudioFilterButton ref={anchor} id="flow-guest-filter" label={copy("common.filters")+" · "+title}
-              icon={SlidersHorizontal} onPress={() => show(true)} badge={Object.keys(filters).length} />
+            <Pressable ref={anchor} testID="flow-guest-filter" accessibilityRole="button"
+              accessibilityLabel={copy("common.filters")+" · "+title} onPress={() => show(true)}
+              style={[s.row,{ paddingHorizontal:16, borderRadius:24, backgroundColor:"#25252b", gap:6 }]}>
+              <SlidersHorizontal color={c.ink} size={17}/><Text style={s.text}>{copy("common.filters")}</Text>
+            </Pressable>
           </View>}
           <StudioFilterChips groups={groups} values={filters} onApply={filter} />
           {partial && <Text style={s.note}>{t("mBatchError")}</Text>}
           {list.total > 0 ? <>
             <View style={s.table}>
-              {!compact && <GuestColumns invitations={invitations} />}
+              <GuestColumns invitations={invitations} compact={compact} />
               {batches.items.map(batchRows)}
               {promoList.items.map(row => {
                 const status = promoPhase(row);
@@ -450,12 +473,13 @@ export function GuestList({
               })}
             </View>
             <View style={s.bottom}>
-              <View style={s.summary}>
-                {counts.map(([key, value]) => <Text style={s.stat} key={key}>
+              {!invitations && <View style={s.summary}>
+                {codesList.metrics.map(([key, value]) => <Text style={s.stat} key={key}>
                   {t(key)} <Text style={s.amount}>{value}</Text>
                 </Text>)}
-              </View>
-              <GuestPager page={list} name={title} id={listId} onChange={changePage} />
+              </View>}
+              <GuestPager page={list} name={title} id={listId} onChange={changePage}
+                summary={invitations ? copy("invitations.range",{start:list.start+1,end:list.end,count:list.total}) : undefined}/>
             </View>
           </> : <View style={[s.table, {padding: 24}]}>
             <Text style={[s.note,{ textAlign: "center" }]}>
@@ -464,7 +488,7 @@ export function GuestList({
           </View>}
         </View>
       )}
-      {!confirm && action.feedback}
+      {!confirm && !viewing && action.feedback}
       {!embedded && !readOnly && current.isSuccess && (
         <View style={{ flexGrow: 1, justifyContent: "flex-end", paddingTop:24 }}>
           {creating
@@ -538,6 +562,11 @@ const s = StyleSheet.create({
   error: { color:"#FF7294" },
   add: { minHeight: 42, paddingVertical: 9, paddingHorizontal: 16 },
   table: { backgroundColor: c.panel, borderRadius: 17, borderCurve: "continuous", overflow: "hidden", borderWidth: 1, borderColor: c.line },
+  invitation: { minHeight: 64, gap: 4 },
+  ticketIcon: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: "#ff31551a" },
+  badge: { borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: "#ffffff10" },
+  badgeText: { fontSize: 12, fontWeight: "600", color: c.muted },
+  remove: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   details: { backgroundColor: "#101013", gap: 8, padding: 14 },
   bottom: { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" },
   summary: { flexDirection: "row", gap: 12, flexWrap: "wrap" },

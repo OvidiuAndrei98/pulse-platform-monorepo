@@ -4,7 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, FileText,
-  MicVocal, Pencil, Send, Tickets,
+  Pencil, Send, Tickets,
 } from "lucide-react-native";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
@@ -22,12 +22,11 @@ import { FlowBack } from "./FlowControls";
 import { StudioEditorWorkspace } from "./StudioEditorWorkspace";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { studioDraftPrefix } from "./editorDraftKey";
-import { artistCount, editionPayload, editorDraft, editorKeyboard, orderedIssues, restoreDraft, stepForError, templateSources, validateEdition } from "./editorDraft";
+import { editionPayload, editorDraft, editorKeyboard, orderedIssues, restoreDraft, stepForError, templateSources, validateEdition } from "./editorDraft";
 import { displayDate, e, EditorAction, EditorFocus, EditorPoster, summary, useEditorText, type FocusRequest } from "./StudioEditorControls";
-import { DetailsStep, ReviewStep, VenueStep } from "./StudioEditorSteps";
+import { DetailsStep, PublishTime, ReviewStep, VenueStep } from "./StudioEditorSteps";
 import { StudioCreate } from "./StudioCreate";
 import { FeeStep, TicketStep, TierStep } from "./StudioEditorTickets";
-import { DesktopEditorSections } from "./DesktopEditorSections";
 import { StudioEditorReview } from "./StudioEditorReview";
 import { StudioPages, type PageActions } from "./StudioPages";
 
@@ -43,7 +42,7 @@ type Props = {
   dock?: React.ReactNode;
   open?(page: "event" | "promotions"): void;
 };
-type Panel = "lineup" | "fees" | "menu" | "review" | number;
+type Panel = "lineup" | "fees" | number;
 type Dialog = "exit" | "resume" | "saved" | "remove";
 
 export function FlowEditor(props: Props) {
@@ -80,7 +79,7 @@ export function FlowEditor(props: Props) {
 type WorkspaceProps = Props & { account: string; identity: string };
 type EditPage = { step: number; panel?: Panel };
 
-// The menu and its child routes edit one draft. Popping a route only discards
+// The steps and their child routes edit one draft. Popping a route only discards
 // its presentation state (keyboard, scroll refs, validation focus).
 function useEditorSession({ identity, event, template, account, active = true }: WorkspaceProps) {
   // Keep the original revision fixed while the user is editing, even after a query refresh.
@@ -126,10 +125,9 @@ function EditorWorkspace(props: WorkspaceProps) {
   const { initialStep } = props;
   if (!session.original || session.original.status === "draft" || session.locked)
     return <EditorPage {...props} session={session} />;
-  const child: EditPage | undefined = initialStep && {
-    step: initialStep === "tickets" ? 2 : 0, panel: initialStep === "lineup" ? "lineup" : undefined,
-  };
-  return <StudioPages<EditPage> initial={{ step: 0, panel: "menu" }} child={child} exit={props.exit}>
+  const initial = { step: initialStep === "tickets" ? 2 : 0 };
+  const child: EditPage | undefined = initialStep === "lineup" ? { step: 0, panel: "lineup" } : undefined;
+  return <StudioPages<EditPage> initial={initial} child={child} exit={props.exit}>
     {pages => <EditorPage {...props} session={session} pages={pages} active={props.active !== false && pages.focused} />}
   </StudioPages>;
 }
@@ -141,12 +139,12 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
   const { original, initial, source, draft, setDraft, external, setExternal, locked, dirty,
     dialog, show, loading, uploading, setUploading, picking, saved, pendingTier, setPendingTier, action, profile, completed } = session;
   const editing = !!original && original.status !== "draft";
-  const compact = editing && wide && width < 1024;
   const [creation, setCreation] = useState<EditPage>(() => ({
     step: initialStep === "tickets" ? 2 : 0,
     panel: initialStep === "lineup" ? "lineup" : undefined,
   }));
   const { step, panel } = pages?.current ?? creation;
+  const compact = locked && wide && width < 1024;
   const [failed, setFailed] = useState("");
   const [validated, setValidated] = useState(false);
   const [footer, setFooter] = useState(70);
@@ -159,8 +157,8 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
   const artist = useRef<ViewInstance>(null);
   const [focus, requestFocus] = useState<FocusRequest>();
   const busy = action.busy || loading || uploading;
-  const currentPanel = locked ? "menu" : panel;
-  const menu = currentPanel === "menu" || currentPanel === "review";
+  const reviewing = editing && step === 3;
+  const canReview = dirty || original?.status === "scheduled";
   const issues = React.useMemo(() => validated || (wide && !editing && step > 0) ?
     validateEdition(draft, external, original).errors : {}, [validated, wide, editing, step, draft, external, original]);
   const errors = validated ? issues : {};
@@ -183,10 +181,10 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
       pages.replace(destination);
     } else if (pages) {
       if (pages.parent && pages.parent.step === next && pages.parent.panel === nextPanel) return pages.back();
-      if (nextPanel === "menu") return pages.replace(destination, "root");
-      if (panel === "menu" || (panel === undefined && nextPanel !== undefined && nextPanel !== "review" && !(wide && nextPanel === "lineup")))
+      if (panel === undefined && nextPanel !== undefined && !(wide && nextPanel === "lineup"))
         return pages.push(destination);
-      pages.replace(destination);
+      pages.replace(destination, pages.parent && nextPanel === undefined ? "root" : "current");
+      scroll.current?.scrollTo({ y: 0, animated: false });
     } else if (step !== next || panel !== nextPanel) {
       setCreation(destination);
       const y = forValidation ? 0 : offsets.current.get(next + "/" + nextPanel) ?? 0;
@@ -204,12 +202,11 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     if (dialog) return show(undefined);
     if (locked) return exit();
     if (pages?.parent) return pages.back();
-    if (panel === "menu") return close();
     if (panel !== undefined) return go(step);
     if (step > 0) return go(step - 1);
     close();
   };
-  const guard = busy || !!dialog || (!locked && (pages ? !pages.parent && dirty : dirty || panel !== undefined || step > 0));
+  const guard = busy || !!dialog || (!locked && !pages?.parent && (dirty || panel !== undefined || step > 0));
   const boundary = useStudioBack(active, back, guard);
   useEffect(() => {
     if (!focus?.field.startsWith("lineup.")) return;
@@ -252,7 +249,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     if (!ticket || !/\.(startSales|endSales)$/.test(key)) setFailed(copy(issues[key]!));
   };
   const save = (asDraft = false) => {
-    if (busy || locked || completed.current || (editing && asDraft)) return;
+    if (busy || locked || completed.current || (editing && (asDraft || !reviewing || !dirty))) return;
     const status = asDraft ? "draft" : editing ? original.status : draft.status === "scheduled" ? "scheduled" : "published";
     const outgoing = { ...draft, status };
     const issues = validateEdition(outgoing, external, original).errors;
@@ -285,16 +282,13 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
   };
   const advance = () => {
     if (locked) return event?.status === "cancel_pending" && open ? open("event") : exit();
-    if (panel === "menu") return dirty ? go(3, "review") : exit();
-    if (panel === "review") return save();
-    if (!editing && step === 3 && panel === undefined) return save();
+    if (step === 3 && panel === undefined) return save();
     const issues = validateEdition(draft, external, original).errors;
     const first = orderedIssues(issues).find(key => typeof panel === "number" ? key.startsWith("ticketTypes." + panel + ".") :
       panel === "fees" ? key === "vatPercentage" : panel === "lineup" ? key.startsWith("lineup") :
       stepForError(key) === step);
     if (first) return report(first, issues);
-    if (panel !== undefined && !(editing && panel === "lineup")) return go(step);
-    if (editing) return dirty ? go(3, "review") : go(0, "menu");
+    if (panel !== undefined) return go(step);
     go(step + 1);
   };
   const remove = () => {
@@ -306,18 +300,18 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     go(2);
   };
   const steps = ["details", "date", "tickets", "review"] as const;
-  const stepTitles = steps.map(key => t(key));
+  const stepTitles = steps.map(key => t(editing && key === "review" ? "check" : key));
   const scheduled = draft.status === "scheduled";
-  const heading = locked ? t("blocked") : panel === "menu" ? t("edit") : panel === "review" ? t("check") :
+  const heading = locked ? t("blocked") : reviewing ? t("check") :
     panel === "lineup" ? t("lineup") : panel === "fees" ? t("fees") :
     typeof panel === "number" ? t(panel === pendingTier ? "tier" : "editTier") :
     source && step === 0 ? t("asTemplate") : scheduled && step === 3 ? t("schedule") : stepTitles[step];
   const missingDates = typeof panel === "number" && (!draft.ticketTypes?.[panel]?.startSales || !draft.ticketTypes[panel]?.endSales);
-  const hasFooter = locked ? event?.status === "cancel_pending" && !!open : panel !== "menu" || dirty;
+  const hasFooter = !locked || event?.status === "cancel_pending" && !!open;
   const next = locked ? t("request") :
-    panel === "menu" ? t("check") : panel === "review" ? t("save") :
+    reviewing ? t("save") :
     missingDates ? t("dates") : panel !== undefined ? copy("common.confirm") :
-    editing ? dirty ? t("check") : copy("datePicker.done") : step === 3 ? t(scheduled ? "schedule" : "publish") : step === 2 ? t("reviewEvent") : stepTitles[step + 1]!;
+    editing && step === 2 ? t("check") : step === 3 ? t(scheduled ? "schedule" : "publish") : step === 2 ? t("reviewEvent") : stepTitles[step + 1]!;
   const date = displayDate(draft.startTime, language);
   const caption = summary(date, draft.startTime.slice(11), draft.locationName);
   const shared = { draft, update, error };
@@ -334,45 +328,28 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     t("count", { count: draft.ticketTypes?.reduce((sum, item) => sum + (item.capacity || 0), 0) ?? 0 }));
   const info = [summary(draft.title, draft.category, draft.vibe), summary(date, editing ? draft.startTime.slice(11, 16) : undefined, draft.locationName) || t("fresh"),
     ticketSummary,
-    scheduled && draft.publishAt ? summary(displayDate(draft.publishAt, language), draft.publishAt.slice(11)) : t("chooseWhen")];
-  const body = menu && event ? <StudioEditorReview event={event} initial={initial} draft={draft} locked={locked} review={panel === "review"} go={go}
+    editing ? t("changes") : scheduled && draft.publishAt ? summary(displayDate(draft.publishAt, language), draft.publishAt.slice(11)) : t("chooseWhen")];
+  const body = (locked || reviewing) && event ? <StudioEditorReview event={event} initial={initial} draft={draft} locked={locked} review={reviewing} go={go}
     busy={busy} ticketSummary={ticketSummary} cover={!wide && photo()} /> :
     panel === "lineup" ? <StudioLineup starts={draft.startTime} value={draft.lineup ?? []} onChange={lineup => update({ lineup })}
       target={focus?.field.startsWith("lineup.") ? { index: Number(focus.field.split(".")[1]), ref: artist } : undefined}
       disabled={busy} onBusy={setUploading} errors={errors} /> :
     panel === "fees" ? <FeeStep {...shared} /> :
     typeof panel === "number" ? <TierStep {...shared} index={panel} remove={panel === pendingTier ? undefined : () => show("remove")} /> :
-    step === 0 ? <DetailsStep {...shared} source={source} cover={photo()} lineup={editing ? undefined : () => go(0, "lineup")} /> :
+    step === 0 ? <DetailsStep {...shared} source={source} cover={photo()} lineup={() => go(0, "lineup")} /> :
     step === 1 ? <VenueStep {...shared} /> :
     step === 2 ? <TicketStep {...shared} external={external} edit={i => go(2, i)} add={add} fees={() => go(2, "fees")}
       setExternal={value => { setExternal(value); clear(); }} /> :
     <ReviewStep {...shared} external={external} navigate={go} cover={photo()} />;
-  const sections = [
-    { key: "details", icon: Pencil, step: 0 }, { key: "date", icon: CalendarDays, step: 1 },
-    { key: "lineup", icon: MicVocal, step: 0 }, { key: "ticketsAccess", icon: Tickets, step: 2 },
-  ] as const;
-  const workspace = wide && editing ? <StudioEditorWorkspace compact={compact} event={{ ...original, title: draft.title || original.title, bannerUrl: draft.bannerUrl }}
-      caption={summary(draft.locationName, date, draft.startTime.slice(11))} back={boundary.back} disabled={busy}
-      promote={open && !dirty && !locked && original.status === "published" && !dashboardEventCapabilities(original, Date.now()).live
-        ? () => open("promotions") : undefined} cover={photo()}>
-      {!menu ? <DesktopEditorSections layout="navigation" compact={compact} disabled={busy}
-        rows={sections.map(({ key, icon, step: target }) => {
-          const lineup = key === "lineup";
-          return {
-            id: key, icon, title: t(key), testID: "flow-edit-link-" + key,
-            hint: lineup ? artistCount(language, draft.lineup?.length ?? 0) : info[target],
-            current: lineup ? panel === "lineup" : step === target && panel !== "lineup",
-            onPress: () => go(target, lineup ? "lineup" : undefined),
-          };
-        })} /> : undefined}
-    </StudioEditorWorkspace> : null;
-  const sidebar = wide && !compact && <ScrollView ref={sidebarScroll} showsVerticalScrollIndicator={false} style={editing ? { flex: .92, minWidth: 0 } : { width: (width - 2 * pad) * .433, flexGrow: 0 }}
+  const workspace = wide && locked && original ? <StudioEditorWorkspace compact={compact} event={original}
+    caption={summary(draft.locationName, date, draft.startTime.slice(11))} back={boundary.back} disabled={busy} /> : null;
+  const sidebar = wide && !compact && <ScrollView ref={sidebarScroll} showsVerticalScrollIndicator={false} style={editing ? { flex: .86, minWidth: 0 } : { width: (width - 2 * pad) * .433, flexGrow: 0 }}
     contentContainerStyle={{ gap: 20, flexGrow: 1 }}>
     {workspace ?? <>
     <EditorPoster title={draft.title || t("newEvent")} uri={draft.bannerUrl} size={desktop ? 69 : 60} cover={photo()}
-      caption={step === 0 ? summary(draft.category, draft.vibe) : caption} height={desktop ? 396 : 318}>
+      caption={step === 0 ? summary(draft.category, draft.vibe) : caption} height={editing ? Math.max(220, Math.min(height * .38, 410)) : desktop ? 396 : 318}>
       <FlowBack onPress={boundary.back} />
-      {width > 1020 && <Text style={[e.strong, { fontSize: 17, marginRight: 178 }]}>{t(source ? "fromPast" : "newEvent")}</Text>}
+      {width > 1020 && !editing && <Text style={[e.strong, { fontSize: 17, marginRight: 178 }]}>{t(source ? "fromPast" : "newEvent")}</Text>}
     </EditorPoster>
     <View style={{ gap: 4 }}>
       {stepTitles.map((label, index) => {
@@ -380,34 +357,34 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
         const complete = index < step && !Object.keys(issues).some(key => stepForError(key) === index);
         const Icon = complete ? Check : [Pencil, CalendarDays, Tickets, Send][index]!;
         return <Pressable key={label} testID={"flow-step-" + index} accessibilityRole="button"
-          accessibilityState={{ selected: chosen }} onPress={() => go(index)}
-          style={[e.line, { minHeight: desktop ? 118 : 108, borderRadius: 21, borderWidth: 1, borderColor: chosen ? "#782237" : "transparent",
-            paddingHorizontal: 18, gap: 15, backgroundColor: chosen ? "#2B111E" : "transparent" }]}>
+          accessibilityState={{ selected: chosen }} disabled={busy || (editing && index === 3 && !canReview)} onPress={() => go(index)}
+          style={[e.line, { minHeight: editing ? Math.min(height * .13, 110) : desktop ? 118 : 108, borderRadius: 21, borderWidth: 1, borderColor: chosen ? "#782237" : "transparent",
+            paddingHorizontal: 18, gap: 15, opacity: editing && index === 3 && !canReview ? .58 : 1, backgroundColor: chosen ? "#2B111E" : "transparent" }]}>
           <View style={{ backgroundColor: chosen ? c.pink : complete ? "#103930" : "#1C1C21",
             borderRadius: 15, padding: 13 }}><Icon size={20} color={chosen ? c.ink : complete ? c.green : c.muted} /></View>
-          <View style={{ flex: 1, gap: 6 }}><Text style={[e.section, { fontSize: 20, lineHeight: 25 }]}>{label}</Text><Text style={e.label}>{info[index]}</Text></View>
+          <View style={{ flex: 1, gap: 6 }}><Text style={[e.section, { fontSize: 20, lineHeight: 25 }]}>{label}</Text><Text style={e.label} numberOfLines={2}>{info[index]}</Text></View>
           {!chosen && !complete && <ChevronRight color={c.muted} size={18} />}
         </Pressable>;
       })}
     </View></>}
   </ScrollView>;
   const stepText = copy("checkout.stepOf", { step: step + 1, total: 4 });
-  const sub = editing ? original.title :
+  const sub = locked ? original?.title :
     typeof panel === "number" ? summary(stepText, t("tickets")) :
     source && step === 0 ? summary(t("newEdition"), stepText) : stepText;
   const bottomPad = wide ? pad : inset + (height > 700 ? editing ? 5 : 10 : 0);
-  const framed = wide && !compact && !menu;
+  const framed = wide && !locked;
   const panelPad = framed ? editing ? 25 : pad : 0;
   const keyboard = editorKeyboard(bottomPad + panelPad + (framed ? 1 : 0), footer);
   const contentPadding = compact ? 0 : editing ? wide ? 18 : 22 : wide ? 16 : 23;
-  const inlineAction = wide && menu;
+  const inlineAction = wide && locked;
   const actionBar = hasFooter && <View onLayout={inlineAction ? undefined : event => setFooter(event.nativeEvent.layout.height)}
     style={[{ gap: 8, backgroundColor: framed ? editing ? "#101014" : "#111115" : c.bg },
       inlineAction && { marginTop: 20, paddingTop: 16, borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}>
     {failed ? <Text style={e.error} accessibilityLiveRegion="polite">{failed}</Text> : action.feedback}
     <EditorAction id="flow-advance" label={next} icon={locked ? FileText :
-      missingDates ? CalendarDays : panel !== undefined ? Check : step === 3 ? scheduled ? CalendarClock : Send : ArrowRight}
-      onPress={advance} secondary={locked} disabled={busy} />
+      missingDates ? CalendarDays : panel !== undefined || reviewing ? Check : step === 3 ? scheduled ? CalendarClock : Send : ArrowRight}
+      onPress={advance} secondary={locked} disabled={busy || (editing && panel === undefined && (step === 2 && !canReview || reviewing && !dirty))} />
   </View>;
   // Place search, lineup and date pickers manage their own keyboard in a sheet.
   const keyboardForm = active && !dialog && !locked && (typeof panel === "number" ||
@@ -424,14 +401,18 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
           <View style={{ flex: 1, gap: editing ? wide ? 9 : 2 : 5 }}>
             <Text accessibilityRole="header" style={[e.title, editing && { fontSize: 23, lineHeight: 29 },
               wide && { fontSize: editing ? 28 : desktop ? 30 : 27, lineHeight: editing ? 34 : desktop ? 38 : 34 }]}>{heading}</Text>
-            {!(wide && editing) && <Text style={[e.label, wide && { fontSize: 14, lineHeight: 18 }]}>{sub}</Text>}
+            {!(wide && locked) && <Text style={[e.label, wide && { fontSize: 14, lineHeight: 18 }]}>{sub}</Text>}
           </View>
+          {editing && !locked && dirty && !reviewing && panel === undefined && <Pressable testID="flow-check-changes" accessibilityRole="button" accessibilityLabel={t("check")}
+            disabled={busy} style={{ minHeight: 44, maxWidth: "35%", justifyContent: "center" }} onPress={() => go(3)}>
+            <Text style={e.link}>{t("checkShort")}</Text>
+          </Pressable>}
           {!editing && !locked && <Pressable testID="flow-save-draft" accessibilityRole="button" disabled={busy}
             style={{ minHeight: 44, maxWidth: "35%", justifyContent: "center" }} onPress={() => save(true)}>
             <Text style={[e.link, wide && { fontSize: 16 }]}>{t("saveDraft")}</Text>
           </Pressable>}
         </View>}
-        {!wide && !editing && <View style={[e.line, { gap: 6, marginTop: 3, marginBottom: -13 }]}>
+        {!wide && !locked && <View style={[e.line, { gap: 6, marginTop: 3, marginBottom: -13 }]}>
           {steps.map((key, index) => <Pressable key={key} disabled={busy || index >= step} accessibilityRole="button"
             accessibilityLabel={stepTitles[index]} testID={"flow-step-" + index}
             onPress={() => go(index)} style={{ flex: 1, paddingVertical: 13 }}>
@@ -449,11 +430,15 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
           }}
           scrollEventThrottle={32}
           contentContainerStyle={{ paddingTop: contentPadding, paddingBottom: 14 }}>
-          {loading ? <ActivityIndicator color={c.pink} /> : <View ref={content} collapsable={false} pointerEvents={action.busy || locked && !menu ? "none" : "auto"}>
+          {loading ? <ActivityIndicator color={c.pink} /> : <View ref={content} collapsable={false} pointerEvents={action.busy ? "none" : "auto"}>
             {compact && workspace}
-            <View style={compact && [{ marginTop: 24 }, !menu && [e.box, { padding: 22, borderRadius: 22, backgroundColor: "#101014" }]]}>
+            <View style={compact && { marginTop: 24 }}>
               {compact && <Text accessibilityRole="header" style={[e.title, { fontSize: 28, lineHeight: 34, marginBottom: 18 }]}>{heading}</Text>}
-              <EditorFocus.Provider value={focus}>{body}</EditorFocus.Provider>
+              <EditorFocus.Provider value={focus}>
+                {body}
+                {reviewing && !locked && original.status === "scheduled" &&
+                  <PublishTime {...shared} previous={initial.publishAt ?? ""} />}
+              </EditorFocus.Provider>
               {inlineAction && actionBar}
             </View>
             {step === 3 && !editing && !!profile.data && profile.data.organizerAgreementVersion !== AGREEMENT_VERSION &&

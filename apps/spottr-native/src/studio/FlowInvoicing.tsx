@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
-import { Check, Files, Link2Off, ReceiptText, RefreshCw } from "lucide-react-native";
+import { financeOverviewCopy, invoiceProviders } from "@packages/app-core/studio/finance";
+import { AccountGroup, AccountRow } from "./AccountSections";
+import { brief as b } from "./EventBrief";
+import { Check, FileText, Link2Off, ReceiptText, RefreshCw } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import {
   invoiceConnection, invoiceDraft, invoiceSelection, invoiceSelectionIssue, studioCopy,
@@ -11,10 +13,7 @@ import { accountApi, useAuth } from "../auth/AuthProvider";
 import { Action, Confirm, Field, Select, Toggle, useAction, useDashboardQuery } from "../dashboard/common";
 import type { InvoiceSettings, OrganizerProfile } from "../dashboard/data";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
-import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
-import { profilePanel } from "../profile/settingsStyles";
 import { Feedback } from "../ui/common";
-import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
 import { FlowBack, useFlowText } from "./FlowControls";
@@ -41,7 +40,8 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const labels = studioCopy(language);
-  const { wide } = useFlowLayout();
+  const { width } = useFlowLayout();
+  const columns = width >= 1040;
   const [draft, update] = useState(() => invoiceDraft(provider, saved, company));
   const [options, setOptions] = useState<Options>();
   const [disconnect, confirm] = useState(false);
@@ -86,9 +86,9 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
       <Text style={s.label}>{t("billing.verified")}</Text>
       <Action title={t("hub.profile")} secondary onPress={profile} />
     </View> : <>
-      <View style={{ flexDirection: wide ? "row" : "column", gap: 22 }}>
-        <View style={{ flex: wide ? 1 : undefined, gap: 14 }}>
-          <Text style={s.heading}>{labels.credentials}</Text>
+      <View style={{ flexDirection: columns ? "row" : "column", gap: 16, alignItems: columns ? "flex-start" : "stretch" }}>
+        <View style={[b.panel, { flex: columns ? 1 : undefined, gap: 14 }]}>
+          <Text style={b.h2}>{labels.credentials}</Text>
           {credential("accountEmail")}
           {credential("companyVatCode")}
           {credential("apiToken")}
@@ -106,11 +106,11 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
               onChange={changeRate} />
           </>}
           {issue && <Text style={s.label} accessibilityLiveRegion="polite">{labels[issue]}</Text>}
-          {!options && draft.seriesName && <Text style={s.muted}>{[draft.seriesName, draft.vatName, draft.vatPercentage + "%"].filter(Boolean).join(" · ")}</Text>}
+          {!options && !!draft.seriesName && <Text style={s.muted}>{[draft.seriesName, draft.vatName, draft.vatPercentage + "%"].filter(Boolean).join(" · ")}</Text>}
         </View>
-        <View style={{ flex: wide ? 1 : undefined, gap: 14 }}>
-          <Text style={s.heading}>{labels.automation}</Text>
-          <View style={[s.box, { gap: 18, padding: 16 }]}>
+        <View style={[b.panel, { flex: columns ? 1 : undefined, gap: 14 }]}>
+          <Text style={b.h2}>{labels.automation}</Text>
+          <View style={{ gap: 18 }}>
             {toggle("enabled")}
             {toggle("sendEmail")}
             {provider === "oblio" ? toggle("sendToSpv") : <Text style={s.muted}>{copy("invoicing.smartBillSpvHint")}</Text>}
@@ -130,7 +130,7 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
 }
 
 function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props & { id: string }) {
-  const { wide, desktop, width, top, bottom, pad, inset, height } = useFlowLayout();
+  const { wide, desktop, top, bottom, pad, inset, width } = useFlowLayout();
   const { language, t } = useFlowText();
   const { copy } = usePreferences("copy");
   const labels = studioCopy(language);
@@ -148,47 +148,35 @@ function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props &
   const failed = settings.isError || !!provider && company.isError;
   const invoices = () => onDocuments("buyer");
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
-  const tablet = wide && !desktop;
-  const content = <>
-    <View style={s.line}>
-      <Text style={[s.heading, { flex: 1 }]}>{labels.integration}</Text>
-      <MotionPressable accessibilityRole="button" testID="flow-billing-history" style={s.link} onPress={invoices}>
-        <Text style={[s.label, { color: "#FF3663" }]}>{labels.history}</Text>
-      </MotionPressable>
+  const words = financeOverviewCopy(language);
+  const columns = width >= 1040;
+  const content = <View style={[b.stack, columns && b.columns]}>
+    <View style={columns && { flex: 3 }}>
+      <AccountGroup title={words.providers}>
+        {invoiceProviders(language, settings.data).map(({ provider, title, detail, value, active }, index) =>
+          <AccountRow key={provider} first={index === 0} testID={"flow-billing-" + provider}
+            icon={ReceiptText} title={title} detail={detail} value={value} success={active}
+            onPress={() => { action.clear(); choose(provider); }} />)}
+      </AccountGroup>
     </View>
-    <LinearGradient colors={["#211B25", "#2B1F29", "#60182D"]} start={{ x: 0, y: .2 }} end={{ x: 1, y: .55 }}
-      style={[s.box, { minHeight: tablet ? 148 : 171, marginTop: 16, padding: 19, justifyContent: "space-between", gap: 12 }]}>
-      {Array.from({ length: 7 }, (_, i) => <View key={i} style={{ position: "absolute", top: -98 - i * 12,
-        right: -40 - i * 12, width: 130 + i * 24, height: 130 + i * 24, borderRadius: 180, borderWidth: 1, borderColor: "#FFFFFF15" }} />)}
-      <ReceiptText color={c.pink} size={34} />
-      <Text style={[s.heading, { fontSize: wide ? 25 : 20 }]}>{t("billing.issue")}</Text>
-      <Text style={[s.muted, { color: "#EBE0E7", fontSize: 14 }]}>{t("billing.after")}</Text>
-    </LinearGradient>
-    <Text style={[s.heading, { marginTop: tablet ? 20 : 24, marginBottom: 12 }]}>{t("billing.choose")}</Text>
-    <View style={profilePanel}>
-      {(["oblio", "smartbill"] as const).map(item => {
-        const Icon = item === "oblio" ? Files : ReceiptText;
-        const connected = settings.data?.connected && item === settings.data.provider;
-        return <ProfileSettingsRow key={item} testID={"flow-billing-" + item} title={name(item)}
-          tileColor={c.pink} icon={Icon} hint={t("billing." + item)} separator={item === "smartbill"}
-          value={connected ? settings.data?.enabled ? copy("invoicing.connected") : t("billing.paused") : undefined}
-          valueColor={c.green} onPress={() => { action.clear(); choose(item); }} />;
-      })}
+    <View style={columns && { flex: 2 }}>
+      <AccountGroup title={labels.history}>
+        <AccountRow first testID="flow-billing-history" icon={FileText} title={words.buyerHistory} onPress={invoices} />
+      </AccountGroup>
     </View>
-    <Text style={[s.muted, { marginTop: 16 }]}>{t("billing.hint")}</Text>
-  </>;
+  </View>;
   return <StudioBackBoundary {...back} enabled={active}>
     <KeyboardAvoidingView testID="flow-invoicing" style={{ flex: 1, backgroundColor: c.bg }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
+      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26, width:"100%", alignSelf:"center", maxWidth:1334 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={studioHeader}>
             {(!wide || provider) && <FlowBack onPress={back.back} />}
             <View style={{ flex: 1, gap: 4 }}>
-              <Text accessibilityRole="header" style={[s.heading, { fontSize: desktop ? 37 : wide ? 33 : 23 }]}>
+              <Text accessibilityRole="header" style={[b.title, !wide && { fontSize: 24, lineHeight: 30 }]}>
                 {provider ? name(provider) : copy("invoicing.title")}
               </Text>
-              <Text style={s.muted}>{labels.buyerInvoices}</Text>
+              <Text style={b.sub}>{provider ? copy("invoicing.title") : settings.data?.connected ? labels.buyerInvoices : words.setup}</Text>
             </View>
           </View>
           <ScrollView key={provider ?? "integration"} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
@@ -214,10 +202,6 @@ export function FlowInvoicing(props: Props) {
 }
 
 const s = StyleSheet.create({
-  line: { flexDirection: "row", alignItems: "center", gap: 15 },
-  link: { minHeight: 44, justifyContent: "center" },
-  box: { borderWidth: 1, borderColor: c.line, borderRadius: 19, overflow: "hidden", backgroundColor: c.panel },
-  heading: { color: c.ink, fontSize: 20, fontWeight: "700", letterSpacing: -.85, flexShrink: 1 },
   label: { color: c.ink, fontSize: 15, fontWeight: "600", lineHeight: 20, letterSpacing: -.4, flexShrink: 1 },
   muted: { color: c.muted, fontSize: 13.5, lineHeight: 18, letterSpacing: -.23, flexShrink: 1 },
 });

@@ -8,7 +8,9 @@ import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
 import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { RequestError } from "@/components/ui/RequestFeedback";
-import { StudioChoice } from "./StudioChoice";
+import { Trail } from "./EventBrief";
+import { MobileEventNav } from "./StudioWorkspace";
+import b from "./brief.module.css";
 import type { DeskProps } from "./StudioDesk";
 import base from "./admissions.module.css";
 import s from "./cloakroom.module.css";
@@ -20,20 +22,26 @@ export function DesktopRack({overview, zone, choose, open, current}:{
   const ro = i18n.language.startsWith("ro");
   const {capacity, occupied, enabled}=zone;
   const availability = zoneAvailability(zone, ro);
+  const [expanded, expand] = useState(false);
   const places=cloakroomMap(overview,zone);
   const items=overview.zones.length===1 ? overview.storedItems : undefined;
   return <section className={s.rack} data-testid="studio-rack">
+    {choose && overview.zones.length > 1 && <div className={s.zones} aria-label={ro?"Zonă":"Zone"} role="group">
+      {overview.zones.map(row=><button type="button" key={row.id} aria-pressed={zone.id===row.id}
+        onClick={()=>choose(row.id)}>{row.prefix} · {row.name}</button>)}
+    </div>}
     <div className={s.row}>
-      {choose && overview.zones.length>1 ? <StudioChoice value={zone.id} placeholder={ro?"Zonă":"Zone"}
-        options={overview.zones.map(row=>({value:row.id,label:row.name}))} onChange={choose}/> :
-        <h2>{zone.name}</h2>}
+      <h2>{zone.name}</h2>
       <span className={s.free} style={{ color: availability.color }}>{availability.label}</span>
     </div>
     <div className={s.row}><span><strong>{occupied}</strong> / {capacity} {t("occupied")}</span>
       {items!=null && <span>{t("items",{count:items})}</span>}
     </div>
     {places ? <>
-      <div className={s.slots}>
+      <button type="button" className={s.expand} aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+        {ro?"Harta locurilor":"Place map"}<ChevronRight size={16}/>
+      </button>
+      <div className={s.slots} data-expanded={expanded}>
         {places.map(({number,deposit})=><button type="button" key={number} data-taken={!!deposit}
           data-selected={current===number} disabled={!open || deposit?.status!=="stored"}
           aria-label={number+" · "+(deposit?t("occupied"):!enabled?ro?"Închisă":"Closed":ro?"Liber":"Available")}
@@ -49,13 +57,18 @@ export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zone
   const { t: copy } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const ro=i18n.language.startsWith("ro");
   const [query,search]=useState("");
-  const zone=overview.zones.find(row=>row.id===zoneId)??overview.zones[0];
+  const [localZone, pick] = useState("");
+  const zone=overview.zones.find(row=>row.id===(chooseZone?zoneId:localZone))??overview.zones[0];
   const stored=zone ? matchStored(overview,zone,query) : [];
   const hint=overview.nextCursor ? (ro?"Caută în locurile încărcate":"Search loaded places") : (ro?"Caută numele sau locul":"Search name or place number");
   const drop=overview.accepting && overview.zones.some(row=>row.enabled && row.capacity>row.occupied);
   const settings=ro?"Setări zone":"Zone settings";
   const openItem=(item:Deposit)=>open("stored",item);
   return <main className={base.page+" "+s.page} data-testid="studio-desk" data-studio-busy={switchLocked}>
+    {overview.canManage && <>
+      <MobileEventNav page="wardrobe" disabled={switchLocked}/>
+      <Trail event={edition} title={t("cloakroom")}/>
+    </>}
     <header className={base.head}>
       <div className={s.heading}>
         <h1>{t("cloakroom")}</h1>
@@ -74,7 +87,7 @@ export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zone
       </button>
     </div>
     <div className={s.grid}>
-      {zone && <DesktopRack overview={overview} zone={zone} open={failed?undefined:openItem} choose={id=>{chooseZone?.(id);search("");}}/>}
+      {zone && <DesktopRack overview={overview} zone={zone} open={failed?undefined:openItem} choose={id=>{(chooseZone ?? pick)(id);search("");}}/>}
       <section className={s.stock}>
         <div className={s.row}><h2>{t("stored")}</h2>
           <button type="button" className={s.more} data-testid="studio-stock" onClick={()=>open("stored")}>{t("viewAll")}</button>

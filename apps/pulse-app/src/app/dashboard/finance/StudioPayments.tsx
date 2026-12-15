@@ -19,9 +19,10 @@ import s from "./payments.module.css";
 
 type Props = {
   sales: OrganizerFinanceEvent[];
+  eventId?: string;
   refreshSales(): void;
   checking?: string;
-  check(id: string): Promise<boolean | undefined>;
+  check?(id: string): Promise<boolean | undefined>;
 };
 
 function PaymentDetails({ item, close, checking, check, changed }: Pick<Props, "check" | "checking"> & {
@@ -47,7 +48,7 @@ function PaymentDetails({ item, close, checking, check, changed }: Pick<Props, "
       </dl>
       {item.errorMessage && <p className={s.error}>{t("refundAttention.operationError", { message: item.errorMessage })}</p>}
       {fields.reviewNotice && <p className={s.notice}>{t(fields.reviewNotice)}</p>}
-      {fields.canReconcile && <div className={s.review}>
+      {fields.canReconcile && check && <div className={s.review}>
         <button type="button" disabled={!!checking} data-testid="payment-check" onClick={async () => {
           if (await check(item.orderId)) changed();
         }}>
@@ -61,21 +62,21 @@ function PaymentDetails({ item, close, checking, check, changed }: Pick<Props, "
   </ModalFrame>;
 }
 
-export function StudioPayments({ sales, checking, check, refreshSales }: Props) {
+export function StudioPayments({ eventId, sales, checking, check, refreshSales }: Props) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const copy = paymentCopy(lang);
   const [feed] = useState(() => new PaymentFeed((body, signal) =>
-    ApiClient.instance.post(STUDIO_PAYMENTS_PATH, { body, signal })));
+    ApiClient.instance.post(STUDIO_PAYMENTS_PATH, { body, signal }), eventId));
   const { page, index, total, values, query, error, busy, reviewing } = useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getSnapshot);
   const [selected, select] = useState<string>();
   const active = useRef(false);
   const rows = page?.items ?? [];
   const item = rows.find(row => row.orderId === selected);
   const filtered = !!query.trim() || !!Object.keys(values).length;
-  const orderLookup = !reviewing && !Object.keys(values).length && validOrderId(query.trim());
+  const orderLookup = !eventId && !reviewing && !Object.keys(values).length && validOrderId(query.trim());
   const first = index * PAYMENT_PAGE_SIZE;
-  const groups = paymentFilters(lang, sales, values, reviewing);
+  const groups = paymentFilters(lang, sales, values, reviewing, !!eventId);
   useEffect(() => {
     let mounted = true;
     active.current = true;
@@ -96,16 +97,16 @@ export function StudioPayments({ sales, checking, check, refreshSales }: Props) 
   };
   return <section className={s.payments} aria-label={copy.title}>
     <div className={s.toolbar}>
-      <div className={s.switcher}>
+      {!eventId && <div className={s.switcher}>
         {([false, true] as const).map(review =>
           <button type="button" key={String(review)} aria-pressed={review === reviewing} aria-label={review ? copy.attention : undefined}
             data-testid={review ? "payments-attention" : "payments-all"} onClick={() => feed.showReview(review)}>
             {review ? copy.review : copy.all}
           </button>)}
-      </div>
-      <div className={s.filters}>
+      </div>}
+      <div style={eventId ? {width:"100%",maxWidth:"none",flex:1}:undefined} className={s.filters}>
         <FinanceFilters query={query} values={values} groups={groups} count={feed.count} onPreview={feed.previewCount}
-          onCancelPreview={feed.cancelPreview} onSearch={feed.search} onApply={feed.apply} placeholder={copy.search} />
+          onCancelPreview={feed.cancelPreview} onSearch={feed.search} onApply={feed.apply} placeholder={eventId ? copy.id : copy.search} />
       </div>
     </div>
     {error ? <RequestError message={copy.failed} onRetry={feed.refresh} /> :
@@ -115,15 +116,15 @@ export function StudioPayments({ sales, checking, check, refreshSales }: Props) 
         </div> :
         <div className={s.table} aria-busy={busy}>
           <div className={s.columns} aria-hidden>
-            <span>{copy.event}</span><span>{copy.order}</span><span>{reviewing ? copy.updated : copy.date}</span>
+            <span>{eventId ? copy.order : copy.event}</span><span>{eventId ? copy.tickets : copy.order}</span><span>{reviewing ? copy.updated : copy.date}</span>
             <span>{copy.status}</span><span>{copy.amount}</span>
           </div>
           {rows.map(row => {
             const field = paymentFields(row, lang);
             return <button type="button" key={row.orderId} className={s.row} aria-haspopup="dialog" disabled={busy}
               data-testid={"studio-refund-" + row.orderId} onClick={() => select(row.orderId)}>
-              <strong className={s.event}>{row.eventTitle}</strong>
-              <span className={s.order}>#{field.shortId}</span>
+              <strong className={s.event}>{eventId ? "#"+field.shortId : row.eventTitle}</strong>
+              <span className={s.order}>{eventId ? row.ticketCount : "#"+field.shortId}</span>
               <span className={s.date}>{paymentDate(reviewing ? row.updatedAt : row.purchasedAt, lang)}</span>
               <span className={s.state} style={{ color: field.color }}>{field.status}</span>
               <strong className={s.amount}>{field.amount}</strong>

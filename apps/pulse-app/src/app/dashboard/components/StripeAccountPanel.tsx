@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useStudioDesktop } from "@/features/studio/useStudioDesktop";
 import { stripeGuidePath } from "@/features/studio/studioAccountLink";
 import { useEffect, useRef, useState } from "react";
-import { studioCopy, type StripeAccess } from "@packages/app-core/dashboard/financialStudio";
+import { studioCopy } from "@packages/app-core/dashboard/financialStudio";
 import { ArrowUpRight, Building2, ChevronRight, CircleHelp, CreditCard, FileText,
   Landmark, RefreshCw, Unplug, Wallet, type LucideIcon } from "lucide-react";
 import { studioStripeAccount } from "@packages/app-core/studio/finance";
@@ -20,12 +20,11 @@ import { ActionButton, ActionLink } from "@/components/ui/ActionButton";
 import { StripeCompanyDialog, type CompanyPanel } from "./StripeCompanyDialog";
 
 export function StripeAccountPanel({
-  onAccessChange, openDashboard, dashboardBusy, dashboardError,
+  openDashboard, dashboardBusy, dashboardError,
 }: {
   openDashboard(): void;
   dashboardBusy: boolean;
   dashboardError: string;
-  onAccessChange(access: StripeAccess): void;
 }) {
   const { user } = useDataProvider();
   const desktop = useStudioDesktop();
@@ -136,9 +135,6 @@ export function StripeAccountPanel({
 
   const state = studioStripeAccount(profile, ORGANIZER_AGREEMENT_VERSION);
   const busy = stripeLoading || disconnectLoading || dashboardBusy;
-  useEffect(() => {
-    onAccessChange(state.access);
-  }, [state.access, onAccessChange]);
 
   const details = "/studio/account?panel=company";
   const agreement = "/organizers/agreement?returnTo=" + encodeURIComponent("/studio/finance?view=stripe");

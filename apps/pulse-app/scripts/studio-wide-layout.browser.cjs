@@ -119,25 +119,26 @@ withBrowser(async ({ call, evaluate, until, delay, capture, errors }) => {
     }
     await viewport(1440);
     await tap(test((native ? "flow-event-row-" : "poster-") + id));
-    const edit = native ? "[...document.querySelectorAll('[role=button]')].find(n=>n.offsetWidth && /Editeaz|Edit event/.test(n.innerText))" : test("studio-mEdit");
-    await tap(edit);
-    const editor = test(native ? "flow-editor" : "studio-editor");
+    await tap(test("studio-mEdit"));
+    const editor = test(native ? "flow-editor" : "studio-editor-details");
     await until(editor);
     await delay(400);
     await capture("wide-" + name + "-editor");
     const posters = await evaluate(`[...${editor}.querySelectorAll('img')].filter(n=>n.getBoundingClientRect().width>100).length`);
     check(posters === 1, "visible editor covers "+posters);
-    await tap(test(native ? "flow-edit-0" : "studio-edit-details"));
-    for (const key of ["date","lineup","tickets","details"]) {
-      const link = test(native ? "flow-edit-link-"+(key==="tickets"?"ticketsAccess":key) : "studio-edit-"+key);
+    for (const [index, key] of [[1, "date"], [2, "tickets"], [0, "details"]]) {
+      const link = test(native ? "flow-step-" + index : "studio-step-" + key);
       await tap(link);
       if (!native) await until(test("studio-editor-"+key));
-      check(await evaluate(link+(native?".getAttribute('aria-pressed')==='true'":".getAttribute('aria-current')==='page'")),key+" selected");
+      check(await evaluate(native ? `document.body.innerText.includes("Pasul ${index + 1} din 4")`
+        : link + ".getAttribute('aria-current')==='step'"), key+" selected");
     }
+    await tap(test(native ? "flow-lineup" : "studio-open-lineup"));
     await capture("wide-"+name+"-editing");
-    console.log("checking", name, failures);
+    await tap(test(native ? "flow-advance" : "studio-editor-next"));
+    await until(test(native ? "flow-input-name" : "studio-editor-details"));
     await tap(native ? test("flow-back") : visible('[data-testid="studio-editor-details"] > aside > button'));
-    await until(test(native ? "flow-edit-0" : "studio-edit-details"));
+    await until(test("studio-mEdit"));
     console.log(name, failures);
   }
   assert.deepEqual(failures, []);

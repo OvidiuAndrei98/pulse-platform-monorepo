@@ -6,7 +6,7 @@ import { useRailLock } from "./StudioRail";
 import { DesktopCloakroom } from "./DesktopCloakroom";
 import { DeskOperation } from "./DeskOperation";
 import React, { useState } from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { usePreventRemove } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
@@ -17,16 +17,14 @@ import {
   Shirt,
   SlidersHorizontal,
   Tag,
-  UsersRound,
 } from "lucide-react-native";
-import { newWardrobeZone, wardrobeZoneIssues, wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
+import { newWardrobeZone, wardrobeInitialView } from "@packages/app-core/wardrobe/setup";
 import { occupiedPlaces, wardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { itemsText, wardrobeError } from "@packages/app-core/wardrobe/model";
 import { WardrobeScreen, type WardrobeDeskProps } from "../wardrobe/WardrobeScreen";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import { Loading, Feedback } from "../ui/common";
-import { FormInput } from "../ui/FormInput";
-import { FormScrollView } from "../ui/KeyboardForms";
+import { DeskSetup } from "./DeskSetup";
 import { Text } from "../ui/Text";
 import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { FlowBack, RoundControl, useFlowText } from "./FlowControls";
@@ -59,170 +57,6 @@ export function FlowDesk(props: Props) {
         />
       </View>
     </StudioBackBoundary>
-  );
-}
-
-type ZoneDraft = ReturnType<typeof newWardrobeZone>;
-function Setup({ event, store, state, dock, team, zone, edit }: Props & WardrobeDeskProps & {
-  zone: ZoneDraft;
-  edit(value: ZoneDraft): void;
-}) {
-  const { t, language } = useFlowText();
-  const { wide, bottom, inset } = useFlowLayout();
-  const [details, expand] = useState(false);
-  const issues = wardrobeZoneIssues(zone, [zone]);
-  const valid = !Object.values(issues).some(Boolean);
-  const labels = { coat: "zoneCoat", bag: "zoneBag", any: "zoneType" } as const;
-  const save = async () => {
-    Keyboard.dismiss();
-    if (!valid || state.busy || !state.overview?.canManage || state.overview.zones.length) return;
-    await store.command({
-      action: "zone",
-      name: zone.name.trim(),
-      prefix: zone.prefix.trim().toUpperCase(),
-      capacity: Number(zone.capacity),
-      kind: zone.kind,
-      enabled: true,
-    });
-  };
-  return (
-    <>
-      <FormScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingTop: 20,
-          paddingBottom: wide && dock ? bottom : inset,
-          flexDirection: wide ? "row" : "column",
-          gap: 24,
-        }}
-      >
-        {wide && event && (
-          <View style={{ flex: 1 }}>
-            <StationCover event={{ ...event, locationName: event.location }} />
-          </View>
-        )}
-        <View style={wide ? [s.panel, { flex: 1, padding: 26, gap: 20 }] : { gap: 20, flexGrow: 1 }}>
-          <Text style={s.heading}>{t("firstCapacity")}</Text>
-          <Text style={s.note}>{t("capacityHint")}</Text>
-          <Pressable
-            onPress={() => Keyboard.dismiss()}
-            accessible={false}
-            style={[s.panel, { backgroundColor: "#202026", alignItems: "center", paddingVertical: 16 }]}
-          >
-            <FormInput
-              variant="bare"
-              testID="flow-capacity"
-              accessibilityLabel={t("firstCapacity")}
-              placeholder="0"
-              value={zone.capacity}
-              keyboardType="number-pad"
-              returnKeyType="done"
-              onSubmitEditing={Keyboard.dismiss}
-              onChangeText={(value) => edit({ ...zone, capacity: value })}
-              style={{
-                width: "100%",
-                fontSize: 42,
-                fontWeight: "600",
-                color: c.ink,
-                textAlign: "center",
-                minHeight: 55,
-              }}
-            />
-            <Text style={s.note}>{t("places")}</Text>
-          </Pressable>
-          <Text accessibilityLiveRegion="polite" style={s.note}>
-            {!zone.capacity
-              ? t("rangeHint")
-              : issues.capacity
-                ? t("maxCapacity")
-                : !valid
-                  ? t("zoneInvalid")
-                  : zone.prefix + "001  —  " + zone.prefix + String(+zone.capacity).padStart(3, "0")}
-          </Text>
-          <View style={[s.panel, { backgroundColor: "#202026", gap: 14 }]}>
-            <Pressable
-              accessibilityRole="button"
-              testID="flow-zone-details"
-              accessibilityState={{ expanded: details }}
-              onPress={() => expand(!details)}
-              style={s.row}
-            >
-              <SlidersHorizontal color={c.pink} size={20} />
-              <View style={{ flex: 1, gap: 5 }}>
-                <Text style={s.text}>{t("zoneDetails")}</Text>
-                <Text style={s.note}>{[zone.name, zone.prefix, t(labels[zone.kind])].join(" · ")}</Text>
-              </View>
-              <ChevronRight color={c.muted} size={18} />
-            </Pressable>
-            {details && (
-              <>
-                {(["name", "prefix"] as const).map((field) => (
-                  <FormInput
-                    key={field}
-                    accessibilityLabel={t(field === "name" ? "zoneName" : "prefix")}
-                    testID={"flow-zone-" + field}
-                    value={zone[field]}
-                    placeholder={t(field === "name" ? "zoneName" : "prefix")}
-                    maxLength={field === "name" ? 60 : 8}
-                    onChangeText={(value) =>
-                      edit({ ...zone, [field]: field === "prefix" ? value.toUpperCase() : value })
-                    }
-                  />
-                ))}
-                <View style={[s.row, { flexWrap: "wrap" }]}>
-                  {(["any", "coat", "bag"] as const).map((kind) => (
-                    <Pressable
-                      key={kind}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: kind === zone.kind }}
-                      style={[
-                        s.button,
-                        { paddingHorizontal: 15, backgroundColor: kind === zone.kind ? c.ink : c.bg },
-                      ]}
-                      onPress={() => edit({ ...zone, kind })}
-                    >
-                      <Text style={[s.text, { color: kind === zone.kind ? c.bg : c.ink }]}>
-                        {t(labels[kind])}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </>
-            )}
-            {team && (
-              <Pressable
-                accessibilityRole="button"
-                style={[s.row, s.line, { paddingTop: 14 }]}
-                onPress={team}
-              >
-                <UsersRound color={c.pink} size={20} />
-                <Text style={[s.text, { flex: 1 }]}>{t("teamMember")}</Text>
-                <ChevronRight color={c.muted} size={18} />
-              </Pressable>
-            )}
-          </View>
-          {!!state.error && (
-            <Text accessibilityLiveRegion="polite" style={s.note}>
-              {wardrobeError(state.error, language === "ro")}
-            </Text>
-          )}
-          <View style={{ flexGrow: 1 }} />
-          <Pressable
-            testID="flow-zone-save"
-            accessibilityRole="button"
-            disabled={!valid || state.busy}
-            style={[s.button, { backgroundColor: c.pink, opacity: valid && !state.busy ? 1 : 0.4 }]}
-            onPress={() => void save()}
-          >
-            <Shirt size={19} color={c.ink} />
-            <Text style={s.text}>{t("saveZone")}</Text>
-          </Pressable>
-        </View>
-      </FormScrollView>
-      {wide && dock}
-    </>
   );
 }
 
@@ -467,7 +301,8 @@ function DeskHome(
   const title = t(view === "setup" ? "addZone" : "wardrobe");
   return (
     <View style={{ flex: 1, paddingTop: top, paddingHorizontal: pad }} testID="flow-desk">
-      {redesigned && data && zone && !job && view==="operations" ? <>
+      {data && (redesigned || (!staff && data.canManage)) && zone && !job && view==="operations" ? <>
+        {!staff && data.canManage && <MobileEventNav page="wardrobe" disabled={state.busy || props.locked} />}
         {!!state.syncError&&<Feedback title={wardrobeError(state.syncError, language==="ro")} retry={reload}/>}
         <DesktopCloakroom data={data} zone={zone} chooseZone={chooseZone} exit={exit} available={available}
           list={list} start={start} operation={choose}/>
@@ -476,7 +311,7 @@ function DeskHome(
           key={job}
           {...props}
           mode={job}
-          initialZone={redesigned?zone?.id:undefined}
+          initialZone={redesigned || (!staff && data?.canManage) ? zone?.id : undefined}
           exit={() => {
             choose(undefined);
             if (state.search || state.cursor) void store.change({ search: "" });
@@ -491,8 +326,8 @@ function DeskHome(
       ) : (
         <>
           {!staff && data?.canManage && view === "operations" && <MobileEventNav page="wardrobe" disabled={state.busy || props.locked} />}
-          <View style={studioPageHeading}>
-            {(!redesigned || staff) && <FlowBack onPress={exit} />}
+          <View style={[studioPageHeading, view === "setup" && { width: "100%", maxWidth: 1080, alignSelf: "center" }]}>
+            {(!redesigned || staff || view === "setup") && <FlowBack onPress={exit} />}
             <View style={{ flex: 1, gap: 3 }}>
               <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
                 {title}
@@ -520,7 +355,7 @@ function DeskHome(
               <Loading />
             )
           ) : view === "setup" ? (
-            <Setup {...props} zone={draft} edit={edit} />
+            <DeskSetup {...props} zone={draft} edit={edit} />
           ) : view === "not-ready" ? (
             <View
               style={{

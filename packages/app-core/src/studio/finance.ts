@@ -9,6 +9,42 @@ export function ledgerSection(view?: string | null): LedgerSection {
   return ledgerSections.find(key => key === view) ?? "revenue";
 }
 
+export function financeOverviewCopy(language: string) {
+  return language.startsWith("ro") ? {
+    documents: "Documente recente", all: "Toate documentele",
+    payments: "Plăți și rambursări", billing: "Plăți și documente", accounts: "Cont și achiziții",
+    missingEvent: "Acest eveniment nu este disponibil în contul tău.",
+    providers: "Furnizor de facturare", buyerHistory: "Facturile cumpărătorilor",
+    setup: "Alege furnizorul pentru a configura emiterea facturilor după plată.",
+    active: "Activă", paused: "În pauză", series: "Seria", setupProvider: "Configurează",
+    delivery: "Trimitere prin e-mail", eInvoice: "RO e-Factura",
+  } : {
+    documents: "Recent documents", all: "All documents",
+    payments: "Payments and refunds", billing: "Payments and documents", accounts: "Account and purchases",
+    missingEvent: "This event is unavailable in your account.",
+    providers: "Invoicing provider", buyerHistory: "Buyer invoices",
+    setup: "Choose a provider to set up automatic invoicing after payment.",
+    active: "Active", paused: "Paused", series: "Series", setupProvider: "Set up",
+    delivery: "Email delivery", eInvoice: "RO e-Factura",
+  };
+}
+
+export function invoiceProviders(language: string, saved?: components["schemas"]["InvoicingSettingsResponse"]) {
+  const words = financeOverviewCopy(language);
+  return (["oblio", "smartbill"] as const).map(provider => {
+    const current = saved?.connected && saved.provider === provider;
+    const delivery = [words.delivery, ...(provider === "oblio" ? [words.eInvoice] : [])];
+    return {
+      provider,
+      title: provider === "oblio" ? "Oblio" : "SmartBill",
+      detail: current ? [saved.accountEmail, saved.seriesName && words.series + " " + saved.seriesName].filter(Boolean).join(" · ")
+        : delivery.join(" · "),
+      value: current ? (saved.enabled ? words.active : words.paused) : words.setupProvider,
+      active: !!current && saved.enabled,
+    };
+  });
+}
+
 export function desktopLedger(language: string) {
   return language.startsWith("ro") ? {
     event: "Eveniment", sold: "Vândute", all: "Toate", events: "Toate evenimentele", fee: "Comision SPOTTR",

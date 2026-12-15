@@ -5,8 +5,7 @@ import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, CheckCircle2, ChevronLeft, CloudDownload, Keyboard, ScanLine, Search, Settings2 } from "lucide-react";
-import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
+import { CalendarDays, ChevronLeft, CloudDownload, Keyboard, ScanLine, Search, Settings2 } from "lucide-react";
 import { useStudioPresence } from "./useStudioPresence";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import { useDataProvider } from "@/core/DataProviderContext";
@@ -21,7 +20,6 @@ import { ValidationStaffPanel } from "@/features/scanner/presentation/Validation
 import { StudioOffline } from "./StudioOffline";
 import { ScannerResultFeedback } from "@/features/scanner/presentation/ScannerResultFeedback";
 import { StudioRoster } from "./StudioRoster";
-import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
 import { EntryCamera } from "./EntryCamera";
 import { editionParent, entryLink, reportLink, returnToEdition } from "./edition";
@@ -49,7 +47,7 @@ function Entry({ id }: { id: string }) {
   const [expired, setExpired] = useState(false);
   const params = useSearchParams();
   const from = params.get("from");
-  const back = from === "picker" ? "/studio/scan" : !isOrganizer ? "/studio?choose=1" : editionParent(id, params) ??
+  const back = !isOrganizer ? "/studio?choose=1" : from === "picker" ? "/studio/scan" : editionParent(id, params) ??
     (from === "scans" ? reportLink(id, "scans") : "/studio");
   useEffect(() => {
     function pause() { setActive(false); }
@@ -148,14 +146,6 @@ function Viewfinder({ model, back, openLookup }: {
   const find = () => openLookup ? openLookup("search") : show("search");
   const connection = isOnline ? model.t("validation.online") : model.t("validation.offline");
   const progress = isOnline && totals ? totals.totalScanned + " / " + totals.totalTickets : "—";
-  const scope = event.canManage ? "all" : "mine";
-  const recent = useCachedClientQuery<ReadableSchema<"ValidationScanHistoryResponse"> | null>(
-    isOnline && !panel && totals?.totalScanned && event.canManage ?
-      "studio:gate:" + user?.properties.id + ":" + event.id + ":" + totals.totalScanned : null,
-    () => ApiClient.instance.get("/dashboard/ticket-validation/events/{id}/scans", {
-      params: { path: { id: event.id }, query: { scope, limit: 5 } }, cache: "no-store",
-    }), null,
-  );
   const status = <span className={s.status} data-online={isOnline}>{connection}</span>;
   if (panel === "offline") {
     return <StudioOffline model={model} back={() => action === "offline" ? returnToEdition(router, back) : close()} />;
@@ -163,7 +153,7 @@ function Viewfinder({ model, back, openLookup }: {
   const lookup = <button type="button" data-testid="studio-entry-find" onClick={find} className={s.find} disabled={!isOnline || busy}>
     <Search size={19} aria-hidden />{t("findTicket")}
   </button>;
-  const backControl = <BackLink canReturnTo={path => path === back} aria-label={model.t("common.back")} href={back} className={s.circle}
+  const backControl = <BackLink data-testid="studio-entry-back" canReturnTo={path => path === back} aria-label={model.t("common.back")} href={back} className={s.circle}
     aria-disabled={busy} onClick={e => { if (busy) e.preventDefault(); }}><ChevronLeft size={24} /></BackLink>;
   const heading = <header className={s.header}>
     {backControl}<h1>{t("scan")}</h1>
@@ -203,10 +193,11 @@ function Viewfinder({ model, back, openLookup }: {
           <div className={s.hint}><h2>{event.canManage ? t("scanHint") : labels.scan}</h2><p>{t("positionQR")}</p></div>
         </div>
         {desktop && !event.canManage && isOnline && <div className={s.staffLookups}>{lookup}<button type="button" disabled={busy} onClick={history}>{labels.viewHistory}</button></div>}
-        {event.canManage ? !desktop && lookup : <div className={s.station}>{event.locationName} {status}</div>}
+        {event.canManage ? lookup : <div className={s.station}>{event.locationName} {status}</div>}
+        {event.canManage && <label className={s.manual} htmlFor="studio-ticket-code">{t("enterCode")}</label>}
         <form className={s.code + " ui-input-shell ui-input-shell--brand"} onSubmit={e => { e.preventDefault(); e.currentTarget.querySelector("input")?.blur(); }}>
           <Keyboard size={22} aria-hidden />
-          <Input bare data-testid="scanner-code-input" value={model.validationHash} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+          <Input bare id="studio-ticket-code" data-testid="scanner-code-input" value={model.validationHash} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
             onChange={e => model.setValidationHash(e.target.value)} aria-label={t("enterCode")} placeholder={t("enterCode")}
             enterKeyHint="done" onKeyDown={e => {
               if (!e.nativeEvent.isComposing && (e.key === "Escape" || e.key === "Enter")) {
@@ -226,19 +217,6 @@ function Viewfinder({ model, back, openLookup }: {
       </div>
       {!!offlinePendingCount && <p role="status">{t("pending", { count: offlinePendingCount })}</p>}
     </section>
-    {event.canManage && <aside className={s.summary}>
-      <h2>{event.locationName || t("entry")}</h2>
-      <p><strong>{isOnline ? totals?.totalScanned ?? "—" : "—"}</strong> / {isOnline ? totals?.totalTickets ?? "—" : "—"} {t("checked")}</p>
-      {isOnline && totals && totals.totalTickets > 0 && <progress max={totals.totalTickets} value={totals.totalScanned} />}
-      <div><h3>{t("recentEntries")}</h3><button type="button" onClick={history} disabled={!isOnline}>{t("viewAll")}</button></div>
-      {recent.error || recent.refreshError ? <RequestError onRetry={recent.retry} /> :
-        isOnline && totals?.totalScanned === 0 ? <p>{t("noScans")}</p> :
-          isOnline && recent.data?.scans?.map(item => <article key={item.ticketId}>
-            <span>{item.ticketType}<small>{item.scannedBy?.name}</small></span>
-            <CheckCircle2 size={17} aria-hidden /><time>{formatEventTime(item.validatedAt)}</time>
-          </article>)}
-      {lookup}
-    </aside>}
     {panel === "history" && <ValidationHistoryDrawer eventId={event.id} title={event.title} startTime={event.startTime}
       totals={totals} onClose={close} onScan={close} />}
     {panel === "search" && <StudioRoster event={event} close={close} scan={close} history={history} />}

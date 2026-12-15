@@ -8,7 +8,7 @@ import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { Text } from "../ui/Text";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFlowText } from "./FlowControls";
-import { StudioPicker } from "./StudioPicker";
+import { brief as b } from "./EventBrief";
 import { Meter } from "./FlowHome";
 import { flowColors as c, useFlowLayout, studioScrollProps } from "./flowTheme";
 
@@ -19,21 +19,28 @@ export function DesktopRack({overview, zone, choose, open, current}:{
   const ro = language==="ro";
   const {capacity, occupied, enabled}=zone;
   const availability = zoneAvailability(zone, ro);
-  const {height,width}=useFlowLayout();
+  const {height,width,wide}=useFlowLayout();
+  const [expanded, expand]=useState(false);
   const places=cloakroomMap(overview,zone);
   const items=overview.zones.length===1 ? overview.storedItems : undefined;
   const label=ro?"Zonă":"Zone";
   return <View style={[s.card,{flexGrow:1}]} testID="studio-rack">
+    {choose && overview.zones.length>1 && <View accessibilityLabel={label} style={{flexDirection:"row",flexWrap:"wrap",padding:4,borderRadius:22,backgroundColor:"#212127"}}>
+      {overview.zones.map(row=><Pressable accessibilityRole="button" accessibilityState={{selected:row.id===zone.id}}
+        key={row.id} onPress={()=>choose(row.id)} style={{flexGrow:1,padding:10,borderRadius:20,alignItems:"center",backgroundColor:row.id===zone.id?"#393940":"transparent"}}>
+        <Text style={s.text}>{row.prefix} · {row.name}</Text></Pressable>)}
+    </View>}
     <View style={s.row}>
-      {choose && overview.zones.length>1 ? <View style={{flex:1}}><StudioPicker hideLabel label={label} value={zone.id} placeholder={label}
-        options={overview.zones.map(row=>({value:row.id,label:row.name}))} onChange={choose}/></View> :
-        <Text style={s.head}>{zone.name}</Text>}
+      <Text style={s.head}>{zone.name}</Text>
       <Text style={[s.text, { color: availability.color }]}>{availability.label}</Text>
     </View>
     <View style={s.row}><Text style={s.note}><Text style={s.count}>{occupied} </Text> / {capacity} {t("used")}</Text>
       {items!=null && <Text style={s.note}>{items} {ro?"obiecte":"items"}</Text>}
     </View>
-    {places ? <>
+    {!wide && !!places && <Pressable accessibilityRole="button" accessibilityState={{expanded}} style={s.row} onPress={()=>expand(!expanded)}>
+      <Text style={s.text}>{ro?"Harta locurilor":"Place map"}</Text><ChevronRight size={16} color={c.muted} style={{transform:[{rotate:expanded?"90deg":"0deg"}]}}/>
+    </Pressable>}
+    {places ? (wide || expanded) && <>
       <View style={s.grid}>
         {places.map(({number,deposit})=><Pressable accessibilityRole="button" key={number}
           style={[s.slot,{minHeight:width<980?54:Math.max(54,Math.min(86,height*.1))},!!deposit&&{backgroundColor:"#2A2A31"},current===number&&{borderColor:"#FF4777"}]}
@@ -60,7 +67,7 @@ type Props={
 export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start,operation}:Props) {
   const { t,language }=useFlowText();
   const ro=language==="ro";
-  const {width,inset}=useFlowLayout();
+  const {width,inset,wide}=useFlowLayout();
   const stack=width<980;
   const [query,search]=useState("");
   const stored=matchStored(data,zone,query);
@@ -69,6 +76,8 @@ export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start
   const settings=ro?"Setări zone":"Zone settings";
   const openItem=(item:Deposit)=>start("stored",item);
   return <>
+    {wide && data.canManage && <View style={[b.row,{paddingBottom:20}]}><Text style={b.sub}>{t("events")}</Text><ChevronRight size={14} color={c.muted}/>
+      <Text style={[b.sub,{flexShrink:1}]} numberOfLines={1}>{data.title}</Text><ChevronRight size={14} color={c.muted}/><Text style={b.text}>{t("wardrobe")}</Text></View>}
     <View style={[s.row,{flexWrap:"wrap",paddingBottom:20}]}>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         <Text accessibilityRole="header" style={[s.head,{fontSize:stack?26:31,letterSpacing:-1.3}]}>{t("wardrobe")}</Text>
@@ -79,23 +88,23 @@ export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start
       </Pressable>
     </View>
     <ScrollView {...studioScrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{
-        flexGrow:1, gap:20,paddingBottom:inset+8}}>
-      <View style={{ flexDirection: "row", gap: 20 }}>
+        flexGrow:1, gap:wide?20:14,paddingBottom:inset+ (wide?8:105)}}>
+      <View style={{ flexDirection: "row", gap: wide?20:10 }}>
         {(["receive", "pickup"] as const).map(mode => {
           const receive = mode === "receive";
           const Icon = receive ? ScanFace : Tag;
           const disabled = !available || (receive && !drop);
           return <Pressable key={mode} accessibilityRole="button" disabled={disabled}
             testID={"flow-desk-" + mode} onPress={() => operation(mode)}
-            style={({ pressed }) => [s.operation, { opacity: disabled ? .5 : pressed ? .85 : 1 }]}>
+            style={({ pressed }) => [s.operation, !wide && {flexDirection:"column",alignItems:"flex-start",padding:14,minHeight:150}, { opacity: disabled ? .5 : pressed ? .85 : 1 }]}>
             <LinearGradient style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:1}}
               colors={receive ? ["#ee0046", "#c50038"] : ["#303037", "#202026"]} />
             <View style={s.operationIcon}><Icon size={stack ? 21 : 30} color={c.ink} /></View>
-            <View style={{ flex: 1, gap: 4 }}>
+            <View style={[{ gap: 4 },wide&&{flex:1}]}>
               <Text style={[s.head, { fontSize: stack ? 20 : 26 }]}>{t(receive ? "drop" : "pickup")}</Text>
               <Text style={s.text}>{t(receive ? "dropHint" : "pickupHint")}</Text>
             </View>
-            <ArrowUpRight color={c.ink} size={22} />
+            <ArrowUpRight style={!wide ? {position:"absolute",top:14,right:14} : undefined} color={c.ink} size={wide?22:17} />
           </Pressable>;
         })}
       </View>

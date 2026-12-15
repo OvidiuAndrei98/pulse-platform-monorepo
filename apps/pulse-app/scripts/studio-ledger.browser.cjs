@@ -140,11 +140,12 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
       }
       await viewport(1320,766);
       await navTo(nav+"promotions");
+      await navTo(native ? "flow-adv-all" : "studio-all-campaigns");
       await until(el(native?"flow-campaign-feature":"studio-campaign-feature"),20000);
       await screenshot("promotions");
       await tablet("promotions");
       const campaignStatus = native ? "flow-campaign-status" : "studio-campaign-status";
-      const campaignCount = "document.querySelectorAll('[data-testid=" + (native?"flow-adv-campaign":"studio-campaign") + "]').length";
+      const campaignCount = "[...document.querySelectorAll('[data-testid=" + (native?"flow-adv-campaign":"studio-campaign") + "]')].filter(n => n.offsetWidth).length";
       for (const [key,code,count] of [["End",35,1],["Home",36,5]]) {
         await click(campaignStatus);
         await until("document.querySelector('[role=listbox] [role=option]')");
@@ -168,7 +169,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
         await until("!location.search.includes('receipt=') && " + row + "?.offsetWidth>0");
       }
       console.log("PASS",name,"completed and pending receipts, return to campaigns");
-      await click(native?"flow-adv-action":"studio-adv-action");
+      await navTo(native?"flow-adv-action":"studio-adv-action");
       await until(el(native?"flow-adv-picker":"studio-promotion-back"),20000);
       await navTo(nav+"studio");
       await until(el(native?"flow-profile-agreement":"studio-profile-agreement"),20000);

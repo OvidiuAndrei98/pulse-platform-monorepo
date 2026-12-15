@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, ChevronLeft, ChevronRight, CircleUserRound, ScanFace, Settings2, Shirt, Tag } from "lucide-react";
+import { ChevronLeft, ChevronRight, Shirt, Tag } from "lucide-react";
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import { useTranslation } from "react-i18next";
@@ -14,7 +14,6 @@ import { SegmentRow, segmentPosition } from "./SegmentRow";
 import shift from "./shift.module.css";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { DesktopCloakroom } from "./DesktopCloakroom";
-import { MobileEventNav } from "./StudioWorkspace";
 import s from "./desk.module.css";
 
 export type DeskProps = {
@@ -32,7 +31,7 @@ export function StudioDesk({ overview, edition, switchLocked, back, open, failed
   const { t, i18n } = useTranslation("studio");
   const { user } = useDataProvider();
   const desktop = useStudioDesktop();
-  if (desktop) return <DesktopCloakroom {...{overview,edition,switchLocked,back,open,failed,refresh,zoneId,chooseZone}}/>;
+  if (desktop || overview.canManage) return <DesktopCloakroom {...{overview,edition,switchLocked,back,open,failed,refresh,zoneId,chooseZone}}/>;
   const { zones, canManage } = overview;
   const { capacity, occupied } = occupiedPlaces(zones);
   const availability = wardrobeAvailability(zones, i18n.language.startsWith("ro"));
@@ -44,25 +43,22 @@ export function StudioDesk({ overview, edition, switchLocked, back, open, failed
   const heading = <header className={s.header}>
     <BackLink href={back} canReturnTo={path => path === back} aria-label={t("back")} data-testid="studio-desk-back"><ChevronLeft /></BackLink>
     <div><h1>{t("cloakroom")}</h1><p>{edition.title}{!canManage && "　·　" + name}</p></div>
-    {canManage && <>
-      <span><img src="/spottr-logo.svg" alt="" width={20} height={20} />{edition.title}</span>
-      <button type="button" aria-label={t("deskOptions")} onClick={() => open("setup")}><Settings2 size={20} /></button>
-    </>}
+
   </header>;
   const actions = <section className={s.actions}>
     <button type="button" disabled={failed || !overview.accepting || availability.free === 0} onClick={() => open("receive")} data-testid="studio-drop">
-      <span>{canManage ? <ScanFace /> : <Shirt />}</span>
-      <div>{t("drop")}<small>{t(canManage ? "profile" : "guestProfile")}</small></div>
-      {canManage ? <ArrowUpRight /> : <ChevronRight />}
+      <span>{<Shirt />}</span>
+      <div>{t("drop")}<small>{t("guestProfile")}</small></div>
+      <ChevronRight />
     </button>
     <button type="button" disabled={failed} onClick={() => open("pickup")} data-testid="studio-pickup">
       <span><Tag /></span>
       <div>{t("pickup")}<small>{t("findItem")}</small></div>
-      {canManage ? <ArrowUpRight /> : <ChevronRight />}
+      <ChevronRight />
     </button>
   </section>;
   const error = failed && <RequestError onRetry={refresh} />;
-  if (!canManage) return <main className={shift.shift + " " + s.staff} data-testid="studio-desk">
+  return <main className={shift.shift + " " + s.staff} data-testid="studio-desk">
     <Poster item={{ ...edition, locationName: edition.location }} />
     <aside>
       {user && <div className={shift.name}><Avatar user={user} /><div>{user.properties.username}<p>{t("cloakroom")}</p></div></div>}
@@ -77,16 +73,9 @@ export function StudioDesk({ overview, edition, switchLocked, back, open, failed
       </section>
       {actions}
       <button type="button" className={shift.events} data-testid="studio-stock" onClick={()=>open("stored")}>{t("stock")} · {t("journal")}</button>
-      <Link className={shift.events} href={back}><CircleUserRound size={20} />{t("shift")}</Link>
     </div>
   </main>;
 
-  return <main className={s.owner} data-testid="studio-desk">
-    <MobileEventNav page="wardrobe" disabled={switchLocked} />
-    {heading}
-    {actions}
-    <DeskInventory overview={overview} failed={failed} refresh={refresh} open={open} />
-  </main>;
 }
 
 export function DeskInventory({ overview, failed, refresh, open, current, blocked, compact }: Pick<DeskProps, "overview" | "failed" | "refresh" | "open"> & {

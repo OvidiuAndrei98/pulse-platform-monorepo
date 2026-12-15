@@ -25,13 +25,13 @@ export function OwnedEvent({ children }: { children(event: Event): ReactNode }) 
 }
 
 type Props = {
-  embedded?: boolean; dialog?: boolean; dirty?: boolean;
+  subtitle?: string; workspaceTabs?: ReactNode; embedded?: boolean; dialog?: boolean; dirty?: boolean;
   workspace?: "team" | "tickets" | "guests" | "more";
   extra?: ReactNode; wideEditor?: boolean; sheet?: boolean;
   title: string; event: Event; id: "team" | "manage" | "editor"; busy: boolean;
   exit(): void; children: ReactNode; control?: ReactNode; footer?: ReactNode;
 };
-export function EventTool({title, event, id, workspace, busy, exit, control, children, footer, extra, embedded, dialog, dirty, wideEditor, sheet}: Props) {
+export function EventTool({workspaceTabs,subtitle,title, event, id, workspace, busy, exit, control, children, footer, extra, embedded, dialog, dirty, wideEditor, sheet}: Props) {
   const { t } = useTranslation("studio");
   const { t: copy } = useTranslation(undefined, {keyPrefix: "studioFlow"});
   const [tickets, open] = useState(false);
@@ -43,6 +43,10 @@ export function EventTool({title, event, id, workspace, busy, exit, control, chi
       <ModalHeader title={title} onClose={close} disabled={busy}/>
       <div className={s.page+" "+s.embedded} data-drawer-keyboard-scroll><section>{children}{footer && <footer>{footer}</footer>}</section></div>
     </ModalFrame>;
+    if (workspaceTabs) return <div className={s.page+" "+s.embedded}><section>
+      <header><div><h1 style={{fontSize:"clamp(23px,3vw,32px)",letterSpacing:"-.05em"}}>{title}</h1><p>{subtitle ?? event.title}</p></div>{footer}</header>
+      {workspaceTabs}{children}
+    </section></div>;
     return <div className={s.page+" "+s.embedded}><section>
       <header><h2>{title}</h2>{control}{footer}</header>{children}
     </section></div>;

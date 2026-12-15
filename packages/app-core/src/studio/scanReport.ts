@@ -7,6 +7,21 @@ type Report = NonNullable<StudioOperations["scans"]["report"]>;
 
 type OperationsQuery = NonNullable<operations["DashboardOperations_getStudioOperations"]["parameters"]["query"]>;
 export type ScanReportQuery = OperationsQuery & Required<Pick<OperationsQuery, "entryMinutes">>;
+export type OperationsView = ScanReportQuery | "summary";
+
+export function operationsQuery(view?: OperationsView): ScanReportQuery | undefined {
+  return view === "summary" ? { entryMinutes: 60 } : view;
+}
+
+// The summary needs both periods in one snapshot. Keep the 15-minute chart
+// for its KPI and accept the optional hourly report only for this request.
+export function operationsSnapshot(data: StudioOperations, view?: OperationsView) {
+  return {
+    ...data,
+    chart: scanReportChart(data, view === "summary" ? undefined : view),
+    summaryHour: view === "summary" ? data.scans.report?.minutes : undefined,
+  };
+}
 
 /** Unset options select the default 15-minute admissions graph. */
 export function scanReportQuery({ entryMinutes, gateId, result }: StudioFilterValues): ScanReportQuery {

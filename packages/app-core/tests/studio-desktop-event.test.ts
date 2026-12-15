@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { availableSections, compactTicketId, directoryPresence, teamDirectory, teamMemberAccess, teamPeople, teamPresence, toggleTeamRole, type Assignment } from "../src/studio/desktopEvent";
-import { mobileTabs, studioWorkspace, workspacePages } from "../src/studio/workspace";
+import { mobileEventActions, mobileTabs, studioWorkspace, workspacePages } from "../src/studio/workspace";
 
 test("short ticket IDs stay intact and UUID references preserve both ends", () => {
   assert.equal(compactTicketId("QR-123"), "QR-123");
@@ -81,6 +81,16 @@ test("phone shortcuts keep operational tools under more and skip unavailable sec
   assert.deepEqual(mobileTabs(["summary", "team", "wardrobe"]).map(tab => tab.value), ["summary", "more"]);
   assert.deepEqual(mobileTabs(["summary", "tickets", "guests", "scans"]).map(tab => tab.value),
     ["summary", "tickets", "guests", "more"]);
+});
+
+test("More keeps the prototype order and respects the edition's available tools", () => {
+  const pages = ["summary", "tickets", "guests", "team", "scans", "wardrobe"] as const;
+  assert.deepEqual(mobileEventActions(pages, true).map(a => a.value), ["team", "scans", "wardrobe", "edit"]);
+  assert.deepEqual(mobileEventActions(["summary", "team", "wardrobe"], true).map(a => a.value), ["team", "wardrobe", "edit"]);
+  assert.deepEqual(mobileEventActions(pages, false).map(a => a.value), ["team", "scans", "wardrobe"]);
+  assert.deepEqual(mobileEventActions(["summary"], true).map(a => a.value), ["edit"]);
+  assert.deepEqual(mobileEventActions(["summary"], false), []);
+  assert.deepEqual(mobileTabs(["summary", "tickets"], false).map(tab => tab.value), ["summary", "tickets"]);
 });
 
 test("team directory filters both grants before paging and keeps unknown presence distinct", () => {

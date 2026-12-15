@@ -227,7 +227,7 @@ const linking: LinkingOptions<RootParamList> = {
         : {}),
       Scanner: "ticket-validation",
       ScannerHistory: "ticket-validation/:eventId/history",
-      Wardrobe: "wardrobe",
+      Wardrobe: { path: "wardrobe", parse: { staff: value => value === "true" || value === "1" } },
       QuickScanner: "scan",
       Legal: "legal/:document",
       Auth: {
@@ -499,7 +499,8 @@ function DashboardContent() {
         open={section => navigation.push("Dashboard", { section })}
         signIn={() => navigation.navigate("Auth", { returnDashboard: true, returnDashboardParams: params })} />
     );
-    return user ? <FlowStaff key={user.id} initialEventId={params?.eventId} exit={home} /> : null;
+    return user ? <FlowStaff key={user.id} initialEventId={params?.eventId}
+      exit={() => navigation.canGoBack() ? navigation.goBack() : home()} /> : null;
   }
   const section = studioSection(params?.section, params?.organizerReturn);
   const campaignId = params?.organizerReturn === "promotion" && isEventId(params.campaignId)
@@ -517,6 +518,16 @@ function DashboardContent() {
     />
   );
 }
+function WardrobeRoute({ route, navigation }: NativeStackScreenProps<RootParamList, "Wardrobe">) {
+  const { user, ready } = useAuth("account");
+  const owner = user?.role === "organizer" || user?.role === "admin";
+  const work = owner || route.params?.staff === true;
+  useEffect(() => {
+    if (ready && work) navigation.replace("Dashboard", owner ? { section: "wardrobe" } : undefined);
+  }, [ready, work, navigation, owner]);
+  return ready && !work ? <WardrobeScreen /> : null;
+}
+
 function ScannerDashboardRoute({
   route,
   navigation,
@@ -792,7 +803,7 @@ const MainNavigationScreens = React.memo(function MainNavigationScreens() {
       />
       <Root.Screen
         name="Wardrobe"
-        component={WardrobeScreen}
+        component={WardrobeRoute}
         options={{ ...nativeBackOptions, presentation: "card" }}
       />
       <Root.Screen name="QuickScanner" component={QuickScannerScreen} />

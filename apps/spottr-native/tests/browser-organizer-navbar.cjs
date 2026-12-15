@@ -231,8 +231,6 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   await openStudioFromProfile();
   await enterStudio();
   await click('flow-tab-studio');
-  await click('flow-profile-settings');
-  await delay(450);
   await click('flow-profile-actions');
   await delay(450);
   await click('flow-profile-admin');

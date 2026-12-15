@@ -1,4 +1,6 @@
 import React, { useRef, useState } from "react";
+import { summaryModel } from "@packages/app-core/studio/summary";
+import { brief as b, Counters, RecentEntries, Trail } from "./EventBrief";
 import { DesktopScans } from "./DesktopScans";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { StudioPages } from "./StudioPages";
@@ -11,7 +13,7 @@ import {
   ChevronRight,
   CircleCheck,
   CircleHelp,
-  CloudOff,
+  CloudOff, CloudDownload, Link2,
   History,
   House,
   ScanLine,
@@ -43,7 +45,8 @@ import { studioPageHeading, flowColors as c, studioScrollProps, useFlowLayout } 
 
 type Props = {
   event: DashboardEvent;
-  eventPicker?: React.ReactNode;
+  list(): void;
+  links(): void;
   page: "social" | "scans";
   initialMethod?: boolean;
   exit: () => void;
@@ -472,15 +475,58 @@ function ReportPage(props: Omit<Content, "data">) {
   const [panel, show] = useState<StudioFilterGroup[]>();
   const query = scanReportQuery(values);
   const scan = page === "scans";
+  const [lookup, setLookup] = useState<"history" | "tickets">();
+  const [statistics, showStatistics] = useState(false);
+  const { language } = useFlowText();
   const live = event.status === "published" && Date.parse(event.endTime) > Date.now();
-  const ops = useOperations(event.id, active, live && !details, scan && !desktop ? query : undefined);
+  const ops = useOperations(event.id, active, live && !details, scan && statistics && !desktop ? query : undefined);
   const report = ops.data?.scans.report;
-  const back = useStudioBack(active, () => panel ? show(undefined) : exit(), !!panel);
+  const back = useStudioBack(active, () => panel ? show(undefined) : lookup ? setLookup(undefined) : statistics ? showStatistics(false) : exit(), !!panel || !!lookup || statistics);
   const canScan = scan && live && !event.externalTicketUrl && !ops.denied && !ops.missing;
+  if (desktop && scan && lookup) return <StudioBackBoundary enabled={active} {...back}>
+    <DesktopScans event={event} lookup pane={lookup} change={setLookup} close={back.back}/>
+  </StudioBackBoundary>;
+  if (scan && !statistics) {
+    const model = summaryModel(event, Date.now(), language, ops.data);
+    const words = model.copy;
+    const item = (Icon: typeof UsersRound, name:string, press:()=>void, detail?:string, id?:string) =>
+      <Pressable testID={id} accessibilityRole="button" style={b.line} onPress={press}>
+        <View style={b.icon}><Icon size={18} color="#ff7394"/></View>
+        <View style={{flex:1}}><Text style={b.text}>{name}</Text>{detail && <Text style={b.sub}>{detail}</Text>}</View>
+        <ChevronRight size={16} color={c.muted}/>
+      </Pressable>;
+    return <StudioBackBoundary enabled={active} {...back}>
+      <ScrollView {...studioScrollProps} testID="flow-report-scans" contentContainerStyle={[b.stack,{paddingTop:top,paddingHorizontal:pad,paddingBottom:wide?bottom:110}]}>
+        <MobileEventNav page="scans"/>
+        <Trail model={model} event={event.title} title={words.admissions} list={props.list}/>
+        <View style={b.split}>
+          <View style={{flex:1}}><Text style={[b.title,!wide && {fontSize:21,lineHeight:26}]}>{words.admissions}</Text><Text style={b.sub}>{event.title}</Text></View>
+          {canScan && <FlowButton squircle id="flow-report-scan" label={t("scan")} icon={ScanLine}
+            compactStyle={{minHeight:44,paddingHorizontal:wide?20:12}} onPress={()=>open("scanner")}/>}
+        </View>
+        {ops.isError ? <Feedback title={ops.denied ? t("edition.denied") : t("opsError")} retry={()=>void ops.refetch()}/> : !ops.data ? <Loading/> : <>
+          <Counters model={model}/>
+          <View style={desktop ? b.columns : b.stack}>
+            <View style={desktop && {flex:1.8}}><RecentEntries id={event.id} data={ops.data} model={model}
+              history={()=>desktop ? setLookup("history") : props.history("history")} search={()=>desktop ? setLookup("tickets") : props.history("tickets")}/></View>
+            <View style={[b.panel, desktop && {flex:1}]}>
+              <Text style={b.h2}>{words.prepare}</Text>
+              {item(Link2, words.links, props.links, words.scanOnly)}
+              {item(UsersRound, words.staff, ()=>open("team"), model.members == null ? "—" : words.members(model.members))}
+              {canScan && item(CloudDownload, words.offline, ()=>open("offline"),undefined,"flow-report-offline")}
+              <Pressable accessibilityRole="button" onPress={()=>showStatistics(true)} style={b.row}>
+                <Text style={b.link}>{words.statistics}</Text><ChevronRight size={15} color={c.pink}/>
+              </Pressable>
+            </View>
+          </View>
+        </>}
+      </ScrollView>
+    </StudioBackBoundary>;
+  }
   if (desktop && scan) return <StudioBackBoundary enabled={active} {...back}>
     <View style={{flex:1, backgroundColor:c.bg}}>
       {ops.isError && <Feedback title={ops.denied ? t("edition.denied") : t("opsError")} retry={()=>void ops.refetch()}/>}
-      {ops.data ? <DesktopScans eventPicker={props.eventPicker} event={event} data={ops.data} canScan={canScan} offline={!event.externalTicketUrl && !ops.denied && !ops.missing} open={open}/> : ops.isPending ? <Loading/> : null}
+      {ops.data ? <DesktopScans eventPicker={<FlowBack onPress={back.back}/>} event={event} data={ops.data} canScan={canScan} offline={!event.externalTicketUrl && !ops.denied && !ops.missing} open={open}/> : ops.isPending ? <Loading/> : null}
     </View>
   </StudioBackBoundary>;
   return (

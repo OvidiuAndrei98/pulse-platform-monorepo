@@ -24,6 +24,7 @@ type Props = {
   events: Parameters<typeof paymentFilters>[1];
   active: boolean;
   eventId?: string;
+  compact?: boolean;
   top(): void;
   onRefresh(): void;
 };
@@ -95,7 +96,7 @@ function Details({ item, close, changed }: { item: StudioPayment; close(): void;
     <AppModal open presentation="sheet" title={labels.details} onClose={() => close()} dismissible={!busy}>{content}</AppModal>;
 }
 
-export function FlowPayments({ events, eventId, active, top, onRefresh }: Props) {
+export function FlowPayments({ compact, events, eventId, active, top, onRefresh }: Props) {
   const { t, language } = useFlowText();
   const { width } = useFlowLayout();
   const desktop = useStudioDesktop();
@@ -131,7 +132,7 @@ export function FlowPayments({ events, eventId, active, top, onRefresh }: Props)
   };
   return <View style={{ gap: 16 }}>
     <View style={[d.head, { marginBottom: 0 }]}>
-      <View style={[s.switcher, !desktop && { width: "100%" }]}>
+      {!compact&&<View style={[s.switcher, !desktop && { width: "100%" }]}>
         {[false, true].map(review => {
           const chosen = review === reviewing;
           return <Pressable key={String(review)} accessibilityRole="button" accessibilityState={{ selected: chosen }}
@@ -141,10 +142,10 @@ export function FlowPayments({ events, eventId, active, top, onRefresh }: Props)
             <Text style={[d.caption, chosen && { color: c.ink }, { textAlign: "center" }]}>{review ? labels.review : labels.all}</Text>
           </Pressable>;
         })}
-      </View>
-      <View style={{ width: desktop ? (table ? 365 : 320) : "100%", maxWidth: "100%" }}>
+      </View>}
+      <View style={{ width: desktop && !compact ? (table ? 365 : 320) : "100%", maxWidth: "100%" }}>
         <StudioFilters {...selection} count={feed.count} onPreview={feed.previewCount} onRetry={feed.previewCount}
-          onCancelPreview={feed.cancelPreview} title={labels.title} query={query} onQueryChange={feed.search} placeholder={labels.search} />
+          onCancelPreview={feed.cancelPreview} title={labels.title} query={query} onQueryChange={feed.search} placeholder={compact ? labels.id : labels.search} />
       </View>
     </View>
     {!!Object.keys(values).length && <StudioFilterChips {...selection} wrap />}
@@ -155,18 +156,18 @@ export function FlowPayments({ events, eventId, active, top, onRefresh }: Props)
         {!eventId && !reviewing && !Object.keys(values).length && validOrderId(query.trim()) &&
           <OrderRefund key={query} id={query.trim().toLowerCase()} onSubmitted={feed.refresh} />}
       </View> : <View style={[d.panel, d.table]}>
-        {table && <LedgerRow kind="payments" cells={[labels.event, labels.order, reviewing ? labels.updated : labels.date, labels.status, labels.amount]} />}
+        {table && <LedgerRow kind="payments" cells={[compact?labels.order:labels.event, compact?labels.tickets:labels.order, reviewing ? labels.updated : labels.date, labels.status, labels.amount]} />}
         {rows.map((row, i) => {
           const field = paymentFields(row, language);
           const date = paymentDate(reviewing ? row.updatedAt : row.purchasedAt, language);
           const props = { testID: "flow-refund-" + row.orderId, onPress: () => { if (!busy) select(row.orderId); } };
           return table ? <LedgerRow kind="payments" key={row.orderId} {...props} cells={[
-            <Text key="name" style={d.strong} numberOfLines={2}>{row.eventTitle}</Text>, "#" + field.shortId, date,
+            <Text key="name" style={d.strong} numberOfLines={2}>{compact?"#"+field.shortId:row.eventTitle}</Text>, compact ? String(row.ticketCount) : "#" + field.shortId, date,
             <Status item={field} key="state" />, <Text key="amount" style={[d.strong, { textAlign: "right" }]}>{field.amount}</Text>,
           ]} /> : <DesktopTableRow key={row.orderId} {...props} inset={14} first={i === 0} style={{ gap: 10, paddingVertical: 15 }}>
             <View style={[d.float, { gap: 5 }]}>
-              <Text style={d.strong} numberOfLines={2}>{row.eventTitle}</Text>
-              <Text style={d.caption}>#{field.shortId}</Text><Text style={d.caption}>{date}</Text>
+              <Text style={d.strong} numberOfLines={2}>{compact?"#"+field.shortId:row.eventTitle}</Text>
+              <Text style={d.caption}>{compact ? labels.tickets+" · "+row.ticketCount : "#"+field.shortId}</Text><Text style={d.caption}>{date}</Text>
             </View>
             <View style={{ alignItems: "flex-end", gap: 7, maxWidth: "44%" }}>
               <Text style={d.strong}>{field.amount}</Text><Status item={field} />

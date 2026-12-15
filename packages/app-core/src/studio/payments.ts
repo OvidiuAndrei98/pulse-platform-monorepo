@@ -11,7 +11,7 @@ export type StudioPayment = components["schemas"]["StudioPayment"];
 type Query = components["schemas"]["StudioPaymentQuery"];
 export type StudioPaymentPage = components["schemas"]["StudioPaymentPage"];
 type Page = StudioPaymentPage;
-type Read = (body: Query, signal: AbortSignal) => Promise<Page>;
+export type PaymentReader = (body: Query, signal: AbortSignal) => Promise<Page>;
 
 export function paymentCopy(language: string) {
   return language.startsWith("ro") ? {
@@ -84,7 +84,7 @@ export function paymentFields(item: StudioPayment, language: string) {
 
 type Snapshot = {
   query: string; values: StudioFilterValues; reviewing: boolean; busy: boolean; error: boolean;
-  page?: Page; index: number; total?: number; preview?: { key: string; count: DocumentCount };
+  orderTotal?: number; page?: Page; index: number; total?: number; preview?: { key: string; count: DocumentCount };
 };
 
 // Per account and event. Keep only the current page and a stack of opaque boundaries.
@@ -96,7 +96,9 @@ export class PaymentFeed {
   private preview?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
   private countTimer?: ReturnType<typeof setTimeout>;
-  constructor(private readonly read: Read, private readonly eventId?: string) {}
+  constructor(private readonly read: PaymentReader, private readonly eventId?: string, private readonly orderView = false) {}
+  get pageSize() { return this.orderView ? 7 : PAYMENT_PAGE_SIZE; }
+  currentQuery = () => this.body(this.snapshot.values);
   getSnapshot = () => this.snapshot;
   subscribe = (notify: () => void) => {
     this.subscribers.add(notify);
@@ -116,7 +118,10 @@ export class PaymentFeed {
     this.cancelPreview();
   };
   private body(values: StudioFilterValues): Query {
-    return { ...studioPeriod(values), query: this.snapshot.query.trim() || undefined,
+    const orderFilters = this.orderView ? {
+      orderView: true, ticketTypeId: values.ticketTypeId || undefined, access: values.access as Query["access"] || undefined,
+    } : {};
+    return { ...orderFilters, ...studioPeriod(values), query: this.snapshot.query.trim() || undefined,
       state: (values.state || (this.snapshot.reviewing ? "attention" : undefined)) as Query["state"],
       eventId: this.eventId || values.eventId || undefined };
   }
@@ -143,6 +148,14 @@ export class PaymentFeed {
     this.reset(this.snapshot.query, values);
     this.refresh();
   };
+  filterOrders = (ticketTypeId: string) => {
+    this.reset("", { ticketTypeId });
+    this.refresh();
+  };
+  clear = () => {
+    this.reset("", {});
+    this.refresh();
+  };
   refresh = () => { void this.load(this.snapshot.index); };
   next = () => {
     if (!this.snapshot.busy && this.snapshot.page?.nextCursor) void this.load(this.snapshot.index + 1);
@@ -157,12 +170,15 @@ export class PaymentFeed {
     const cursor = index > this.snapshot.index ? page?.nextCursor : this.cursors[index - 1];
     this.update({ busy: true, error: false, preview: undefined });
     try {
-      const result = await this.read({ ...this.body(values), cursor, limit: PAYMENT_PAGE_SIZE }, signal);
+      const result = await this.read({ ...this.body(values), cursor, limit: this.pageSize }, signal);
       if (signal.aborted) return;
-      if (!Array.isArray(result?.items) || result.items.length > PAYMENT_PAGE_SIZE) throw new Error("Invalid payment page");
+      if (!Array.isArray(result?.items) || result.items.length > this.pageSize) throw new Error("Invalid payment page");
       if (index && !result.items.length) { void this.load(0); return; }
       this.cursors.length = index;
       if (cursor) this.cursors[index - 1] = cursor;
+      if (this.orderView && !this.snapshot.query.trim() && !Object.keys(values).length && result.total !== undefined) {
+        this.snapshot = { ...this.snapshot, orderTotal: result.total };
+      }
       this.update({ page: result, total: result.total ?? total, index, busy: false });
     } catch {
       if (!signal.aborted) this.update({ page: undefined, total: index ? total : undefined, busy: false, error: true });

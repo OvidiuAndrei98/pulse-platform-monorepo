@@ -191,7 +191,12 @@ export function FlowDock({
     state={{ routes: studioFlowTabs.map(name => ({ name, key: name })), index: studioFlowTabs.indexOf(tab) }}
     artwork={studioFlowTabs.map(name => {
       const Icon = icons[name];
-      return { testID: "flow-tab-" + name, label: t(name), icon: <Icon size={24} color="white" /> };
+      const label = t(name === "studio" ? "account" : name);
+      return { testID: "flow-tab-" + name, label, icon:
+        <View pointerEvents="none" style={{ alignItems: "center", gap: 2 }}>
+          <Icon size={19} color="white"/>
+          <Text numberOfLines={1} style={{ color: "white", fontSize: 10, lineHeight: 12, fontWeight: "600" }}>{label}</Text>
+        </View> };
     })}
     onSelectTab={name => {
       const target = studioFlowTabs.find(item => item === name);

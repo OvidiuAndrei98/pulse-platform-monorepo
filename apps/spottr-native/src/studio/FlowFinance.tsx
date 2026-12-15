@@ -1,24 +1,21 @@
-import { stripeAccess } from "@packages/app-core/dashboard/financialStudio";
 import { FlowPayments } from "./FlowPayments";
-import { paymentCopy } from "@packages/app-core/studio/payments";
+import { AccountGroup, AccountRow } from "./AccountSections";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import {
-  Files, Megaphone, ShoppingBag, Tickets, CalendarDays, ChartSpline, ChevronLeft, ChevronRight, ExternalLink, ReceiptText, RotateCcw, Search, Wallet, type LucideIcon,
+  ShoppingBag, CalendarDays, ChartSpline, ChevronRight, ReceiptText, RotateCcw, Wallet,
 } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
-import { desktopLedger, ledgerSection, ledgerSections, studioRevenue, type LedgerSection } from "@packages/app-core/studio/finance";
+import { brief as b } from "./EventBrief";
+import { financeOverviewCopy, desktopLedger, ledgerSection, ledgerSections, studioRevenue, type LedgerSection } from "@packages/app-core/studio/finance";
 import { invoiceCollections, documentAmount, filterFinance, financeFilters, type Collection } from "@packages/app-core/studio/documents";
 import { studioFilterSelection, type StudioFilterValues } from "@packages/app-core/studio/filters";
-import { accountApi, useAuth } from "../auth/AuthProvider";
-import { useAction, useDashboardQuery } from "../dashboard/common";
-import type { DashboardEvent, OrganizerProfile } from "../dashboard/data";
+import { useAuth } from "../auth/AuthProvider";
+import { useDashboardQuery } from "../dashboard/common";
+import type { DashboardEvent } from "../dashboard/data";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
-import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
-import { profilePanel, settingsStyles } from "../profile/settingsStyles";
-import { EventImage, Feedback, useOpenLink } from "../ui/common";
+import { EventImage, Feedback } from "../ui/common";
 import { Text } from "../ui/Text";
 import { AppSideMenu } from "../ui/AppModal";
 import { StripeAccountPanel } from "../dashboard/StripeAccountPanel";
@@ -27,7 +24,7 @@ import { useStudioProfile } from "./FlowProfile";
 import { FlowDocuments } from "./FlowDocuments";
 import { d, LedgerRow } from "./DesktopLedger";
 import { usePreferences } from "../usePreferences";
-import { FlowBack, RoundControl, useFlowText } from "./FlowControls";
+import { FlowBack, useFlowText } from "./FlowControls";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
 
@@ -54,16 +51,12 @@ function useMoney() {
   return (value: number | null) => value === null ? "—" : documentAmount(value, language);
 }
 
-function Breakdown({ rows, compact }: { rows: Sales[]; compact?: boolean }) {
+function Breakdown({ rows }: { rows: Sales[] }) {
   const { t } = useFlowText();
   const { copy } = usePreferences("copy");
-  const { wide, desktop } = useFlowLayout();
   const money = useMoney();
-  const tablet = wide && !desktop;
   const totals = studioRevenue(rows);
   const historic = rows.reduce((sum, item) => sum + (item.invoiceServiceFeeBani ?? 0), 0);
-  const bar = totals.grossCollectedBani && totals.beforeProcessorBani != null ?
-    Math.max(0, Math.min(1, totals.beforeProcessorBani / totals.grossCollectedBani)) : undefined;
   const lines = [
     { key: "gross", value: totals.grossCollectedBani },
     { key: "ticketValue", value: totals.ticketValueBani },
@@ -72,47 +65,38 @@ function Breakdown({ rows, compact }: { rows: Sales[]; compact?: boolean }) {
     ...(historic > 0 ? [{ key: "historic", value: historic }] : []),
     { key: "returned", value: totals.refundedBani },
   ];
-  return <LinearGradient colors={["#211B25", "#2B1F29", "#60182D"]} start={{ x: 0, y: .2 }} end={{ x: 1, y: .55 }}
-    style={[s.box, { padding: compact ? 14 : 19, minHeight: compact ? undefined : wide && !desktop ? 228 : 267,
-      justifyContent: "space-between", gap: tablet ? 3 : 8 }]}>
-    {!compact && Array.from({ length: 7 }, (_, i) => <View key={i} style={{ position: "absolute", top: -98 - i * 12,
-      right: -40 - i * 12, width: 130 + i * 24, height: 130 + i * 24, borderRadius: 180, borderWidth: 1, borderColor: "#FFFFFF15" }} />)}
+  return <View style={[b.panel, { gap: 8, padding: 14, marginBottom: 16 }]}>
     <Text style={s.name}>{t("ledger.net")}</Text>
-    <Text style={[s.section, { fontSize: compact ? 25 : wide ? 43 : 39, letterSpacing: -1.6, fontVariant: ["tabular-nums"] }]}>
+    <Text style={[s.section, { fontSize: 25, letterSpacing: -1.6, fontVariant: ["tabular-nums"] }]}>
       {money(totals.beforeProcessorBani).replace(" RON", "")}
       {totals.beforeProcessorBani !== null && <Text style={s.name}>  RON</Text>}
     </Text>
-    {bar != null && !compact && <View style={{ backgroundColor: "#F786AB", borderRadius: 9, overflow: "hidden", marginVertical: 5 }}>
-      <View style={{ height: 8, width: (bar * 100 + "%") as `${number}%`, backgroundColor: c.pink, borderRadius: 9 }} />
-    </View>}
     {lines.map(({ key, value }) => <View key={key} style={[s.line, { gap: 8, justifyContent: "space-between" }]}>
       <Text style={s.label}>{key === "historic" ? copy("finance.invoiceServiceFee") : t("ledger." + key)}</Text>
       <Text style={s.name}>{value && ["fee", "returned", "historic"].includes(key) ? "−" : ""}{money(value)}</Text>
     </View>)}
     <Text style={s.label}>{t("ledger.estimated")}</Text>
-  </LinearGradient>;
+  </View>;
 }
 
 function FinanceWorkspace({ events, eventId, initialPage, initialSection, initialCollection, onSection, onService, active = true, onDocuments, onAccount, onStripe, exit, dock }: Props) {
-  const { wide, desktop, top, bottom, pad, inset, height, width } = useFlowLayout();
+  const { wide, desktop, top, bottom, pad, inset, width } = useFlowLayout();
   const { language, t } = useFlowText();
   const { copy } = usePreferences("copy");
   const money = useMoney();
   const expandedLayout = useStudioDesktop();
   const [selectedTab, selectTab] = useState<LedgerSection>(() => ledgerSection(initialSection ?? initialPage));
   const tab = onSection && initialSection ? ledgerSection(initialSection) : selectedTab;
-  const [phonePage, changePage] = useState(initialPage);
-  const page = expandedLayout ? tab === "refunds" ? "refunds" : "revenue" : phonePage;
+  const [phonePage, changePage] = useState<Page | undefined>(
+    initialPage ?? (initialSection === "refunds" || initialSection === "revenue" ? initialSection : undefined),
+  );
+  const page = expandedLayout ? tab === "refunds" ? "refunds" : "revenue" : phonePage ?? (eventId ? "revenue" : undefined);
   const company = useStudioProfile(expandedLayout && active && tab === "stripe");
   const [criteria, setCriteria] = useState<Partial<Record<Page, { query: string; values: StudioFilterValues }>>>({});
   const [expanded, expand] = useState<string>();
   const [allSales, showAllSales] = useState(false);
   const list = useRef<ScrollViewInstance>(null);
-  const action = useAction();
-  const link = useOpenLink();
   const sales = useDashboardQuery<Sales[] | null>("/dashboard/finance", active);
-  const stripe = useDashboardQuery<OrganizerProfile>("/dashboard/stripe/status", active && !page);
-  const access = stripeAccess(stripe.data);
   const date = (value: string) => new Date(value).toLocaleDateString(language === "ro" ? "ro-RO" : "en-GB",
     { year: "numeric", day: "numeric", month: "short", timeZone: DISCOVERY_TIME_ZONE });
   const salesRows = (sales.isError ? [] : sales.data ?? []).filter(row => (!eventId || row.eventId === eventId) &&
@@ -123,13 +107,15 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
   const activeSales = filterFinance(salesRows, query, values, eventId);
   const count = (draft: StudioFilterValues) => filterFinance(salesRows, query, draft, eventId).length;
   const filtered = !!query.trim() || !!Object.keys(values).length;
-  const scope = eventId && events.find(event => event.id === eventId)?.title;
+  const scopedEvent = eventId ? events.find(event => event.id === eventId) : undefined;
+  const scope = scopedEvent?.title;
+  const missingEvent = !!eventId && !scopedEvent;
   const tickets = activeSales.reduce((n, item) => n + item.ticketsSold, 0);
   const totals = studioRevenue(activeSales);
   const rest = activeSales.slice(2);
   const navigate = (next?: Page) => {
     list.current?.scrollTo({ y: 0, animated: false });
-    changePage(next); expand(undefined); action.clear();
+    changePage(next); expand(undefined);
   };
   const change = (query: string, values: StudioFilterValues) => {
     if (!page) return;
@@ -140,68 +126,20 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
   const selection = { groups, values, onApply: (next: StudioFilterValues) => change(query, next) };
   const boundary = useStudioBack(active, () => {
     if (expanded) expand(undefined);
-    else if (expandedLayout || !page || page === initialPage) exit();
+    else if (expandedLayout || eventId || !page || page === initialPage) exit();
     else navigate();
-  }, !!expanded || (!expandedLayout && !!page && page !== initialPage));
-  const goStripe = () => {
-    if (access === "setup") return onStripe();
-    void action.run(() => accountApi<{ url: string }>("/dashboard/stripe/login-link", { method: "POST" }),
-      undefined, result => void link.open(result.url));
-  };
+  }, !!expanded || (!expandedLayout && !eventId && !!page && page !== initialPage));
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const title = t("ledger." + (currentRefund ? "payments" : page ?? "title"));
   const period = studioFilterSelection(groups, values).find(item => item.key === "period")?.label ?? t("ledger.anytime");
-  const subtitle = scope || (currentRefund || sales.isPending || sales.isError ? "" : period + "   ·   " + t("editor.count", { count: tickets }));
-  const button = (id: string, text: string, Icon: LucideIcon, press: () => void, light = false) =>
-    <Pressable testID={id} accessibilityRole="button" onPress={press} disabled={action.busy}
-      style={[s.line, s.button, light && { backgroundColor: "#F7F7FA" }]}>
-      <Icon color={light ? c.bg : c.ink} size={19} /><Text style={[s.name, light && { color: c.bg }]}>{text}</Text>
-    </Pressable>;
-  const accountRows = (separator: boolean) => <>
-    <ProfileSettingsRow icon={Tickets} title={t("hub.invoicing")} testID="flow-finance-invoicing"
-      tileColor={c.pink} separator={separator} onPress={() => onAccount("invoicing")} />
-    <ProfileSettingsRow icon={ShoppingBag} title={t("hub.purchases")} testID="flow-finance-purchases"
-      tileColor={c.pink} separator onPress={() => onAccount("purchases")} />
-  </>;
-  const invoiceIcons = { buyer: Files, commission: ReceiptText, promotion: Megaphone };
-  const feedback = sales.isPending ? <ActivityIndicator color={c.pink} /> : sales.isError ?
+  const subtitle = scope || (missingEvent || currentRefund || sales.isPending || sales.isError ? "" : period + "   ·   " + t("editor.count", { count: tickets }));
+  const feedback = missingEvent ? <Text style={b.sub} accessibilityLiveRegion="polite">{financeOverviewCopy(language).missingEvent}</Text> :
+    sales.isPending ? <ActivityIndicator color={c.pink} /> : sales.isError ?
     <Feedback title={copy("finance.loadFailed")} retry={() => void sales.refetch()} /> : null;
-  const main = <>
-    {feedback ?? <Breakdown rows={salesRows} />}
-    <View style={[profilePanel, { marginTop: 16 }]}>
-      <ProfileSettingsRow icon={ChartSpline} tileColor={c.pink} title={t("ledger.revenue")} testID="flow-finance-revenue"
-        value={feedback ? "—" : t("filter.events", { count: salesRows.length })} onPress={() => navigate("revenue")} />
-      <ProfileSettingsRow icon={Wallet} tileColor={c.green} title={t("ledger.stripe")} testID="flow-finance-stripe"
-        value={access === "ready" ? t("ledger.connected") : undefined} onPress={onStripe} separator />
-    </View>
-    <View style={{ marginTop: 16, gap: 16, flexDirection: wide ? "row" : "column" }}>
-      <View style={wide && { flex: 1 }}>
-        <View style={[s.line, s.groupTitle]}>
-          <Text accessibilityRole="header" style={[s.groupLabel, { flex: 1 }]}>{t("docs.invoices")}</Text>
-          <RoundControl label={t("docs.title")} icon={Search} id="flow-finance-search" onPress={() => onDocuments()} />
-        </View>
-        <View style={profilePanel}>
-          {invoiceCollections.map((kind, index) =>
-            <ProfileSettingsRow key={kind} icon={invoiceIcons[kind]} tileColor={c.pink} testID={"flow-finance-" + kind}
-              title={t("docs." + kind)} separator={index > 0} onPress={() => onDocuments(kind)} />)}
-        </View>
-      </View>
-      <View style={wide && { flex: 1 }}>
-        <View style={s.groupTitle}><Text accessibilityRole="header" style={s.groupLabel}>{t("ledger.payments")}</Text></View>
-        <View style={profilePanel}>
-          <ProfileSettingsRow icon={RotateCcw} tileColor={c.pink} title={paymentCopy(language).all} testID="flow-finance-refunds"
-            onPress={() => navigate("refunds")} />
-          {accountRows(true)}
-        </View>
-      </View>
-    </View>
-    {access !== "setup" && <View style={{ marginTop: 16 }}>{button("flow-open-stripe", t("ledger.external"), ExternalLink, goStripe, true)}</View>}
-    {link.error && <Text style={s.muted}>{copy("dashboard.stripeDashboardFailed")}</Text>}
-  </>;
-  const payments = currentRefund && <FlowPayments active={active} events={salesRows} eventId={eventId}
+  const payments = currentRefund && !missingEvent && <FlowPayments active={active} events={salesRows} eventId={eventId}
     onRefresh={() => void sales.refetch()} top={() => list.current?.scrollTo({ y: 0, animated: false })} />;
   const search = <>
-    <Text style={[s.section, { marginTop: desktop ? 51 : wide ? 40 : 48, marginBottom: desktop ? 40 : 30 }]}>
+    <Text style={[s.section, { marginTop: 24, marginBottom: 24 }]}>
       {t("ledger.sales")}
     </Text>
     {!count(values) && <Text style={s.muted}>{filtered ? t("ledger.noMatches") : copy("finance.noSales")}</Text>}
@@ -220,7 +158,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
             <Text style={[s.name, { maxWidth: "30%" }]}>{money(studioRevenue([item]).beforeProcessorBani)}</Text>
             <ChevronRight size={17} color={c.muted} />
           </Pressable>
-          {selected && <Breakdown rows={[item]} compact />}
+          {selected && <Breakdown rows={[item]} />}
         </View>;
       })}
       {!!rest.length && !allSales && <Pressable testID="flow-more-revenue" accessibilityRole="button"
@@ -240,15 +178,62 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
         </View>)}
       </View>}
   </>;
+  if (!expandedLayout && !page) {
+    const labels = financeOverviewCopy(language);
+    const words = desktopLedger(language);
+    return <StudioBackBoundary {...boundary} enabled={active}>
+      <ScrollView testID="flow-finance" contentContainerStyle={[b.stack, { paddingTop: top, paddingHorizontal: pad, paddingBottom: bottom + 32 }]}>
+        <View style={b.row}>
+          <FlowBack onPress={boundary.back} />
+          <View style={{ flex: 1 }}>
+            <Text accessibilityRole="header" style={[b.title, { fontSize: 24, lineHeight: 30 }]}>{t("ledger.title")}</Text>
+            <Text style={b.sub}>{words.events}</Text>
+          </View>
+        </View>
+        <AccountGroup>
+          {feedback ?? <View testID="flow-balance" style={{ paddingVertical: 12, gap: 6 }}>
+            <Text style={b.sub}>{words.balance}</Text>
+            <Text style={[b.number, { fontSize: 28 }]}>{money(totals.beforeProcessorBani)}</Text>
+            <View style={s.summaryLine}>
+              <Text style={b.sub}>{words.grossRevenue}</Text><Text style={b.text}>{money(totals.grossCollectedBani)}</Text>
+            </View>
+            <View style={s.summaryLine}>
+              <Text style={b.sub}>{t("ledger.returned")}</Text><Text style={b.text}>{money(totals.refundedBani)}</Text>
+            </View>
+          </View>}
+          <AccountRow testID="flow-finance-revenue" icon={ChartSpline} title={t("ledger.revenue")} onPress={() => navigate("revenue")} />
+          <AccountRow testID="flow-finance-refunds" icon={RotateCcw} title={labels.payments} onPress={() => navigate("refunds")} />
+        </AccountGroup>
+        <View style={[b.panel, { padding: 16 }]}>
+          <View style={b.split}>
+            <Text style={[b.h2, { flexShrink: 1 }]}>{labels.documents}</Text>
+            <Pressable accessibilityRole="button" testID="flow-finance-search" style={s.all} onPress={() => onDocuments()}>
+              <Text style={[b.link, { textAlign: "right" }]}>{labels.all} →</Text>
+            </Pressable>
+          </View>
+          <View style={[b.row, { flexWrap: "wrap", gap: 6, paddingBottom: 8 }]}>
+            {invoiceCollections.map(kind => <Pressable key={kind} accessibilityRole="button" style={s.collection}
+              testID={"flow-finance-" + kind} onPress={() => onDocuments(kind)}>
+              <Text style={[b.text, { fontSize: 12 }]}>{words[kind]}</Text>
+            </Pressable>)}
+          </View>
+          <FlowDocuments inline preview active={active} events={events} exit={exit} />
+        </View>
+        <AccountGroup title={labels.accounts}>
+          <AccountRow first testID="flow-finance-stripe" icon={Wallet} title={t("ledger.stripe")} onPress={onStripe} />
+          <AccountRow testID="flow-finance-invoicing" icon={ReceiptText} title={t("hub.invoicing")} onPress={() => onAccount("invoicing")} />
+          <AccountRow testID="flow-finance-purchases" icon={ShoppingBag} title={t("hub.purchases")} onPress={() => onAccount("purchases")} />
+        </AccountGroup>
+      </ScrollView>
+    </StudioBackBoundary>;
+  }
   if (expandedLayout) {
     const labels = desktopLedger(language);
     const select = (section: LedgerSection) => {
-      if (tab === section || action.busy) return;
+      if (tab === section) return;
       selectTab(section);
       onSection?.(section);
       expand(undefined);
-
-      action.clear();
     };
     const banners = new Map(events.map(item => [item.id, item.bannerUrl]));
     const detail = !currentRefund && expanded ? activeSales.find(item => item.eventId === expanded) : undefined;
@@ -263,22 +248,24 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
     return <StudioBackBoundary {...boundary} enabled={active}>
       <View testID="flow-finance" style={{ flex:1, backgroundColor:c.bg, paddingTop: top, paddingHorizontal: pad }}>
         <View style={d.head}>
-          <Text style={d.title} accessibilityRole="header">{t("ledger.title")}</Text>
-          {currentRefund && <View style={[d.line, { flexWrap: "wrap" }]}>
-            {(["invoicing", "purchases"] as const).map(key => {
-              const Icon = key === "invoicing" ? Tickets : ShoppingBag;
+          <View style={{ gap: 4 }}>
+            <Text style={b.title} accessibilityRole="header">{t("ledger.title")}</Text>
+            {scope && (tab === "revenue" || tab === "refunds") ? <Text style={d.caption}>{scope}</Text> : tab === "revenue" && !feedback &&
+              <Text style={d.caption}>{values.period ? period : labels.events} · {t("editor.count", { count:tickets })}</Text>}
+          </View>
+          <View style={[b.row, { flexWrap: "wrap" }]}>
+            {(["purchases", "invoicing"] as const).map(key => {
+              const Icon = key === "invoicing" ? ReceiptText : ShoppingBag;
               return <Pressable key={key} testID={"flow-finance-" + key} accessibilityRole="button"
-                onPress={() => onAccount(key)} style={[d.panel, d.line, { paddingHorizontal: 14, minHeight: 40, gap: 7 }]}>
-                <Icon size={16} color={c.pink} /><Text style={d.strong}>{t("hub." + key)}</Text>
+                onPress={() => onAccount(key)} style={b.pill}>
+                <Icon size={16} color={c.ink} /><Text style={b.text}>{t("hub." + key)}</Text>
               </Pressable>;
             })}
-          </View>}
-          {scope ? <Text style={d.caption}>{scope}</Text> : tab === "revenue" && !feedback &&
-            <Text style={d.caption}>{values.period ? period : labels.events}   ·   {t("editor.count", { count:tickets })}</Text>}
+          </View>
         </View>
         <View style={[d.line, { borderBottomWidth:1, borderColor:c.line, gap:compact ? 15 : 30, flexWrap:"wrap", marginBottom:24 }]} accessibilityRole="tablist">
           {ledgerSections.map(key => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected:key === tab }}
-            testID={"flow-finance-" + key} onPress={() => select(key)} disabled={action.busy}
+            testID={"flow-finance-" + key} onPress={() => select(key)}
             style={{ minHeight:48, justifyContent:"center", borderBottomWidth:3, borderBottomColor:key === tab ? c.pink : "transparent" }}>
             <Text style={[key === tab ? d.strong : d.cell, { fontSize:compact ? 13 : 15 }]}>
               {t(key === "invoices" ? "docs.invoices" : key === "refunds" ? "ledger.payments" : "ledger." + key)}
@@ -326,14 +313,13 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
                         ]} />;
                     })}
                   </View> : <Text style={d.cell}>{filtered ? t("ledger.noMatches") : copy("finance.noSales")}</Text>}
-                  {action.feedback}
 
                 </>}
               </>}
           </ScrollView>}
         {detail && <AppSideMenu open title={detail.eventTitle} onClose={() => expand(undefined)}>
           <Text style={d.cell}>{date(detail.startTime)} · {t("editor.count", { count:detail.ticketsSold })}</Text>
-          <Breakdown rows={[detail]} compact />
+          <Breakdown rows={[detail]} />
         </AppSideMenu>}
       </View>
     </StudioBackBoundary>;
@@ -349,18 +335,15 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
               {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
             </View>
           </View>
-          {!!page && !currentRefund && <>
+          {!!page && !currentRefund && !missingEvent && <>
             <StudioFilters {...selection} title={title} count={count} query={query} onQueryChange={value => change(value, values)}
               placeholder={t("filter.search")} />
             {!!Object.keys(values).length && <StudioFilterChips {...selection} />}
           </>}
           <ScrollView ref={list} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
             contentContainerStyle={{ paddingBottom: 16 }}>
-            {payments || (page ? feedback ?? search : main)}
+            {payments || feedback || search}
           </ScrollView>
-          {action.feedback}
-
-          {page && !currentRefund && button("flow-finance-back", t("docs.finance"), ChevronLeft, () => navigate())}
         </View>
       </View>
       {wide && dock}
@@ -376,14 +359,12 @@ export function FlowFinance(props: Props) {
 
 const s = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 13 },
-  groupLabel: { ...settingsStyles.section, marginTop: 0, marginBottom: 0 },
-  groupTitle: { minHeight: 44, marginBottom: 8, justifyContent: "center" },
-  row: { flex: 1, gap: 9, paddingVertical: 8 },
-  icon: { width: 42, height: 46, borderRadius: 13, backgroundColor: "#1C1C21", alignItems: "center", justifyContent: "center" },
+  summaryLine: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 6 },
+  all: { minHeight: 44, justifyContent: "center", maxWidth: "48%" },
+  collection: { ...b.pill, flexGrow: 1, minHeight: 40, paddingHorizontal: 9 },
   box: { backgroundColor: c.panel, borderRadius: 19, borderWidth: 1, borderColor: c.line, overflow: "hidden" },
   section: { fontWeight: "700", fontSize: 20, color: c.ink, letterSpacing: -.85, flexShrink: 1 },
   name: { color: c.ink, fontWeight: "600", fontSize: 15.5, lineHeight: 20, letterSpacing: -.41, flexShrink: 1 },
   label: { color: "#EBE0E7", fontSize: 14, lineHeight: 19, letterSpacing: -.23, flexShrink: 1 },
   muted: { color: c.muted, fontSize: 13.5, lineHeight: 18, letterSpacing: -.23, flexShrink: 1 },
-  button: { minHeight: 54, gap: 8, paddingHorizontal: 16, borderRadius: 28, justifyContent: "center", backgroundColor: "#24242A" },
 });

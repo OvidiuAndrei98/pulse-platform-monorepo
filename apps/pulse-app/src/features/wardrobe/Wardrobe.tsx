@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { useDataProvider } from '@/core/DataProviderContext';
+import { profileShiftLinks } from "@packages/app-core/studio/operators";
 import { zoneAvailability, operatorAccount, filterWardrobeEvents, wardrobeEventPhase, wardrobeEventPhaseLabel, wardrobeTabLabel, changeItemCount, taskDeposits,wardrobeFlow,wardrobeTaskGroups,deskEventDate,deskStatus,occupiedPlaces,wardrobeDeskText,availableZones,canReserveBelongings,wardrobeEventDescription,type WardrobeTask } from '@packages/app-core/wardrobe/flow';
 import { Shirt, ArrowLeft, CalendarDays, ChevronRight, RefreshCw, ScanBarcode, QrCode, UserRound, Check, Search, PackageOpen, Clock, CirclePlus } from "lucide-react";
 import { QrCameraScanner } from "@/components/tickets/QrCameraScanner";
@@ -47,22 +47,17 @@ export function WardrobeCard() {
   const { state, user } = useWardrobe(false, 20000),
     { i18n, t } = useTranslation(),
     c = wardrobeText(i18n.language.startsWith("ro"));
-  if (
-    !user ||
-    (!operatorAccount(user.properties.role) && (!state.mine || (!state.mine.deposits.length && !state.mine.staffAccess)))
-  )
-    return null;
-  const deposit = operatorAccount(user.properties.role) ? undefined : state.mine?.deposits[0];
+  if (!user) return null;
+  const owner = operatorAccount(user.properties.role);
+  const { depositHint } = profileShiftLinks(false, state.mine);
+  if (!owner && !depositHint && !state.mine?.staffAccess) return null;
   return (
-    <Link href="/wardrobe" className={s.banner} data-testid="wardrobe-card">
+    <Link href={depositHint ? "/wardrobe" : owner ? "/studio?station=desk" : "/studio"}
+      className={s.banner} data-testid="wardrobe-card">
       <Shirt size={24} color="#ff0044" />
       <div>
-        <strong>{deposit ? c.active : c.staff}</strong>
-        <p>
-          {deposit
-            ? `${deposit.eventTitle} · ${deposit.number}${(state.mine?.deposits.length ?? 0) > 1 ? ` +${state.mine!.deposits.length - 1}` : ""}`
-            : c.open}
-        </p>
+        <strong>{depositHint ? c.active : owner ? c.title : t("studioFlow.shift")}</strong>
+        <p>{depositHint ?? (owner ? c.open : t("studioFlow.myEvents"))}</p>
       </div>
       <ChevronRight size={18} />
     </Link>
@@ -114,11 +109,9 @@ function Counters({
   );
 }
 export function WardrobePage({
-  initialStaff = false,
   initialEventId,
   studio,
 }: {
-  initialStaff?: boolean;
   initialEventId?: string;
   studio?: { back: string; initialSetup?: boolean; render: (props: DeskProps) => React.ReactNode };
 }) {
@@ -126,8 +119,7 @@ export function WardrobePage({
   const Select = studio ? StudioChoice : ThemedSelect;
   const [deskZone, chooseDeskZone] = useState("");
   const [deskVisible, setDeskVisible] = useState(!!studio);
-  const { isOrganizer,isAdmin } = useDataProvider(), operatorOnly=isOrganizer||isAdmin;
-  const [staffChoice, setStaff] = useState(initialStaff), staff=operatorOnly||staffChoice;
+  const staff = !!studio;
   const [inventory, rememberInventory] = useState<InventoryState>({});
   const [task,setTask] = useState<WardrobeTask>("receive");
   const list = task === "stored" || task === "history" || task === "unclaimed";
@@ -485,26 +477,15 @@ export function WardrobePage({
   }
   return (
     <main className={`${s.page} ${s.stack}`} data-testid="wardrobe-page" data-studio-operation={state.eventId ? "active" : undefined} data-studio-busy={busy || locked || !!(d && pickupActive(d)) ? "true" : undefined}>
-      {initialStaff && <h1 className={s.desktopTitle}>{c.title}</h1>}
-      {!initialStaff && <div className={s.row}>
-        <button
-          type="button"
-          aria-label={c.back}
-          onClick={() =>
-            window.history.length > 1 ? router.back() : router.push("/users/me")
-          }
-        >
-          <ArrowLeft size={24} />
-        </button>
-        <Shirt color="#ff0044" />
-        <h1>{c.title}</h1>
-      </div>}
-      {!staff&&<p>{c.hint}</p>}
-      {!studio && !operatorOnly && (state.mine?.staffAccess || initialStaff) && (
-        <div className={s.tabs}>
-          {button(c.mine, () => setStaff(false), staff)}
-          {button(c.staff, () => setStaff(true), !staff)}
-        </div>
+      {staff ? <h1 className={s.desktopTitle}>{c.title}</h1> : (
+        <header className={s.personalHeader}>
+          <button type="button" aria-label={c.back}
+            onClick={() => window.history.length > 1 ? router.back() : router.push("/users/me")}>
+            <ArrowLeft size={20} />
+          </button>
+          <h1>{c.mine}</h1>
+          {refreshControl}
+        </header>
       )}
       {!!state.error && (
         <p role="alert" className={s.error}>
@@ -512,7 +493,6 @@ export function WardrobePage({
         </p>
       )}
       <p role="status" className={state.syncError&&!state.error?s.small:s.syncStatusEmpty}>{state.syncError&&!state.error?c.syncPaused:''}</p>
-      {!staff&&<div className={s.refreshRow}>{refreshControl}</div>}
       {!staff ? (
         <>
           {state.mine?.deposits.length === 0 && (

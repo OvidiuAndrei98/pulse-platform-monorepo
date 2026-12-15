@@ -188,9 +188,11 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
     }
     await click("studio-summary-edit");
     await until(test("studio-editor-"+panel));
-    await evaluate(test("studio-editor-"+panel)+".querySelector('section > header button').click()");
-    await until(test("studio-editor"));
-    await click("studio-tool-back");
+    const returnSteps = panel === "tickets" ? ["tickets", "date", "details"] : panel === "lineup" ? ["lineup", "details"] : ["details"];
+    for (const step of returnSteps) {
+      await until(test("studio-editor-" + step));
+      await evaluate(test("studio-editor-"+step)+".querySelector('section > header button').click()");
+    }
     await until(summary);
     await click("studio-tool-back");
     await until(test("studio-edition-details"));
@@ -301,8 +303,8 @@ withBrowser(async ({call, evaluate, until, delay, errors}) => {
   await click("studio-artist-confirm");
   assert.deepEqual(await evaluate(artists),["Test DJ"]);
   console.log("PASS Studio sheets, manual and Spotify artists, edit and confirmed removal");
-  await navigate("/dashboard/events/"+id+"/edit","/studio/editor","studio-editor");
-  await navigate("/dashboard/events/edit?eventId="+id,"/studio/editor","studio-editor");
+  await navigate("/dashboard/events/"+id+"/edit","/studio/editor","studio-editor-details");
+  await navigate("/dashboard/events/edit?eventId="+id,"/studio/editor","studio-editor-details");
   await navigate("/dashboard/ticket-validation","/studio/scan","validation-event-list");
   await navigate("/dashboard/company","/studio/account","studio-profile-panel");
   await navigate("/dashboard/wardrobe","/studio","studio-assignments");

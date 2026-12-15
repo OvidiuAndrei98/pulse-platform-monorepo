@@ -14,7 +14,7 @@ function Counter() {
   const id = search.get("eventId") || "";
   const initialSetup = isOrganizer && search.get("from") === "operations" && search.get("action") === "setup";
   const back = !isOrganizer ? "/studio?choose=1" : editionParent(id, search) ?? "/studio";
-  return <WardrobePage key={user?.properties.id + ":" + id + ":" + initialSetup} initialStaff initialEventId={id}
+  return <WardrobePage key={user?.properties.id + ":" + id + ":" + initialSetup} initialEventId={id}
     studio={{ back, initialSetup, render: props => <StudioDesk {...props} back={back} /> }} />;
 }
 

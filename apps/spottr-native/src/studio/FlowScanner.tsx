@@ -4,7 +4,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-na
 import { useSearchKeyboardEvents } from "../screens/useSearchKeyboardEvents";
 import { smoothMorphPhase } from "../screens/searchMorph";
 import { usePreventRemove } from "@react-navigation/native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { LinearGradient } from "expo-linear-gradient";
 import { useScanKeyboard } from "../scanner/useScanKeyboard";
@@ -14,14 +14,12 @@ import {
   ChevronLeft,
   Settings2,
   Search,
-  CheckCircle2,
   Keyboard as Keys,
 } from "lucide-react-native";
 import { scannerLabels, scannerOutcome } from "@packages/app-core/tickets/scanner";
 import { useAuth } from "../auth/AuthProvider";
 import { useScannerController } from "../scanner/useScannerController";
 import { useGateExperience } from "../scanner/useGateExperience";
-import { scannerApi } from "../scanner/runtime";
 import { ScannerFrame } from "../scanner/ScannerGateDialogs";
 import { useStudioBack, StudioBackBoundary } from "../dashboard/StudioBack";
 import { Logo } from "../ui/Logo";
@@ -37,7 +35,6 @@ import { StudioCapsule, useFlowText } from "./FlowControls";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { DesktopScans } from "./DesktopScans";
 import { useRailLock } from "./StudioRail";
-import { Meter } from "./FlowHome";
 import { useStudioPresence } from "./useStudioPresence";
 
 export function FlowScanner({
@@ -52,8 +49,7 @@ export function FlowScanner({
   const desktop = useStudioDesktop();
   const [lookup, setLookup] = useState<"history"|"tickets">();
   const m = useScannerController({ eventId: id, embedded: true });
-  const { user, controller } = useAuth("account"),
-    token = controller.getToken();
+  const { user } = useAuth("account");
   const { t } = useFlowText(),
     { width, height, wide, pad, inset, top } = useFlowLayout();
   const [permission, request, check] = useCameraPermissions();
@@ -89,13 +85,7 @@ export function FlowScanner({
   const experience = useGateExperience({ visible: !!camera, active, result, error, busy });
   const { toggle, settings: prefs } = experience;
   const client = useQueryClient();
-  const checks = useQuery({
-    queryKey: ["studio-last-scans", user?.id, id],
-    enabled: !!(token && active && wide && !offline && !panel),
-    queryFn: ({ signal }) => scannerApi.historyPage(id, token!, "all", undefined, signal),
-    retry: false,
-    staleTime: 15000,
-  });
+
   useEffect(() => {
     if (result?.status !== "valid") return;
     void client.invalidateQueries({ queryKey: ["studio-operations", user?.id, user?.role, id] });
@@ -216,7 +206,7 @@ export function FlowScanner({
       </View>
       {badge}
       <View style={[s.row, { gap: 15, justifyContent: "flex-end" }, wide && { flex: 1 }]}>
-        {wide && active && statusLine}
+        {wide && active && !count && statusLine}
         <GlassPressable
           accessibilityRole="button"
           disabled={busy}
@@ -380,7 +370,7 @@ export function FlowScanner({
       <View
         style={{
           flex: 1,
-          paddingHorizontal: pad,
+          width:"100%",maxWidth:820,alignSelf:"center",paddingHorizontal: pad,
           paddingTop: top,
           paddingBottom: inset + 6,
           gap: compact ? 6 : wide ? 14 : 20,
@@ -396,12 +386,12 @@ export function FlowScanner({
             <View
               style={[
                 { flex: wide ? 1.42 : 1, justifyContent: "space-between", gap: landscape ? 4 : 18 },
-                wide && s.framePanel,
+                wide && {maxWidth:600, width:"100%", marginHorizontal:"auto",alignSelf:"stretch"},
                 tablet && {padding:14},
               ]}
             >
-              {wide && preview}
-              <View testID="flow-camera-preview" style={{ flex: 1, gap: compact ? 8 : 18 }}>
+              <View testID="flow-camera-preview" style={[{ flex: 1, gap: compact ? 8 : 18 }, wide && [s.framePanel,{overflow:"hidden",backgroundColor:"#141418"}]]}>
+                {wide && preview}
                 <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: compact ? 6 : 14 }}>
                   {message ? (
                     <View
@@ -485,7 +475,7 @@ export function FlowScanner({
                     </>
                   )}
                 </View>
-                {!wide && !landscape && find && (
+                {!landscape && find && (
                   <Animated.View pointerEvents={typing ? "none" : "auto"} aria-hidden={typing} style={motion.lookup}>
                     {find}
                   </Animated.View>
@@ -513,10 +503,11 @@ export function FlowScanner({
                   <View style={{ flex: 1 }} />
                 </ScrollView>
               )}
+              {wide && <Text style={s.text}>{t("enter")}</Text>}
               <KeyboardFooter offset={{ opened: inset + 6 + (wide ? 26 : statusHeight + 18) - 8 }}>
                 {input}
               </KeyboardFooter>
-              {!wide && (
+              {(!wide || !!count) && (
                 <Animated.View
                   onLayout={(e) => setStatusHeight(e.nativeEvent.layout.height)}
                   style={[s.row, { justifyContent: "space-between", gap: 8, paddingHorizontal: 4 }, motion.status]}
@@ -533,57 +524,7 @@ export function FlowScanner({
                 </Animated.View>
               )}
             </View>
-            {wide && (
-              <ScrollView
-                style={[s.framePanel, { flex: 1, padding: 0, backgroundColor: "#121215" }]}
-                contentContainerStyle={{ flexGrow: 1, padding: tablet ? 14 : 26, gap: 22 }}
-              >
-                <Text style={s.head}>{t("admitted")}</Text>
-                <Text style={[s.head, { fontSize: 46 }]}>
-                  {totals?.totalScanned ?? "—"}
-                  <Text style={s.note}> / {totals?.totalTickets ?? "—"}</Text>
-                </Text>
-                <Meter value={totals?.totalScanned} max={totals?.totalTickets} />
-                <View style={[s.row, { justifyContent: "space-between" }]}>
-                  <Text style={[s.head, tablet && {fontSize:16,textAlign:"left",flexShrink:1}]}>{t("recent")}</Text>
-                  {!offline && (
-                    <Pressable accessibilityRole="button" onPress={() => history("history")} style={s.row}>
-                      <Text style={[s.text, { color: c.pink }]}>{t("all")}</Text>
-                    </Pressable>
-                  )}
-                </View>
-                <View style={{ flex: 1 }}>
-                  {!offline && !checks.isError && checks.data ? (
-                    checks.data.scans.length ? (
-                      checks.data.scans.slice(0, height < 900 ? 3 : 5).map((scan) => (
-                        <View
-                          key={scan.ticketId}
-                          style={[
-                            s.row,
-                            { gap: 12, borderBottomWidth: 1, borderColor: c.line, minHeight: 60 },
-                          ]}
-                        >
-                          <CheckCircle2 size={18} color={c.green} />
-                          <Text style={[s.text, { flex: 1 }]}>{scan.ticketType}</Text>
-                          <Text style={s.note}>
-                            {new Date(scan.validatedAt).toLocaleTimeString("en-GB", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              timeZone: "Europe/Bucharest",
-                            })}
-                          </Text>
-                        </View>
-                      ))
-                    ) : (
-                      <Text style={s.note}>{t("noScans")}</Text>
-                    )
-                  ) : (
-                    <Text style={s.note}>{offline ? status : checks.isError ? t("opsError") : "—"}</Text>
-                  )}
-                </View>
-                {find}
-              </ScrollView>
-            )}
+
           </View>
         )}
       </View>
