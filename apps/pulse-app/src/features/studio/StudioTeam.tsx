@@ -50,7 +50,8 @@ function Team({ event }: {event: Event}) {
   const [failed, setFailed] = useState({entry: false, desk: false, gate: false});
   const [retry, refresh] = useState(0);
   const section = from === "entry-settings" && !external && !desktop ? params.get("section") : null;
-  const [panel, show] = useState<Panel>(section === "temporary" ? "gate" : "team");
+  const addMember = !desktop && editable && from === "event" && params.get("section") === "add-member";
+  const [panel, show] = useState<Panel>(section === "temporary" ? "gate" : addMember ? "member" : "team");
   const [grant, assign] = useState<Role[]>([]);
   const both = grant.length === 2;
   const grantReady = editable && grant.length > 0 && grant.every(key => !failed[key] && !(external && key === "entry"));

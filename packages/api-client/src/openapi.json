@@ -14061,6 +14061,16 @@
             },
             "description": "Confirmed entries in 24 consecutive 150-second windows ending at asOf, oldest first."
           },
+          "clockMinutes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "minItems": 60,
+            "maxItems": 60,
+            "description": "60 wall-clock minutes, oldest first, ending with the partial minute containing asOf. Accepted offline entries use their scan time. Group by clock multiples of five for the 12-bar hourly chart."
+          },
           "invitations": {
             "type": "object",
             "properties": {

@@ -25,6 +25,8 @@ import { DesktopForm } from "./DesktopForm";
 import { MobileEventNav } from "./MobileEventNav";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { studioPageHeading, flowColors as c } from "./flowTheme";
+import { phonePanel } from "./AccountSections";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { StudioFilterChips, StudioSearch } from "./StudioFilters";
 import { StudioFilterPanel } from "./StudioFilterPanel";
 import type { ManagementPart } from "./FlowManage";
@@ -41,7 +43,10 @@ export function GuestList({
   busy,
   exit,
   invitations,
-}: ManagementPart & { invitations: boolean; workspaceTabs?:(counts: {invites?: number; codes?: number}) => React.ReactNode }) {
+  startInvite = false,
+}: ManagementPart & { invitations: boolean; startInvite?: boolean; workspaceTabs?:(counts: {invites?: number; codes?: number}) => React.ReactNode }) {
+  const phone = !useStudioDesktop();
+  const table = phone ? phonePanel : s.table;
   const { t, language } = useFlowText(),
     { copy } = usePreferences("copy");
   const path = eventPath(event.id) + (invitations ? "/invitations" : "/promo-codes");
@@ -50,7 +55,7 @@ export function GuestList({
   const current = invitations ? guests : codes;
   const action = useAction(),
     pdf = useInvitationExport();
-  const [creating, create] = useState(false),
+  const [creating, create] = useState(startInvite && invitations && !readOnly),
     [label, setLabel] = useState(""),
     [quantity, qty] = useState("1");
   const [selectedTicket, type] = useState("");
@@ -327,7 +332,7 @@ export function GuestList({
       void action.run(() => pdf.run(invitationTickets(event, active, copy("invitations.general")), share));
     return (
       <View key={batch.id}>
-        <GuestRow compact={compact} expanded={isOpen} toggle={() => expand(isOpen ? undefined : batch.id)}
+        <GuestRow phone={phone} compact={compact} expanded={isOpen} toggle={() => expand(isOpen ? undefined : batch.id)}
           name={batch.label} caption={batch.ticketType || general} color={active.length ? c.green : c.ink}
           values={[batch.items.length, used.length, active.length]}
           label={[batch.label, batch.ticketType || general, t("mIssue")+" "+batch.items.length,
@@ -394,6 +399,8 @@ export function GuestList({
       </View>
     );
   }
+  if (embedded && creating && current.isPending) return <Loading/>;
+  if (embedded && creating && current.isError) return <Feedback title={t("loadError")} retry={() => void current.refetch()}/>;
   if(embedded && creating) return <DesktopForm title={button} busy={action.busy}
     dirty={!!label || !!code || period || !!limit || quantity!=="1" || percent!=="10" || (!!ticket && event.ticketTypes.length > 1)} close={back}>
     {form}
@@ -435,15 +442,15 @@ export function GuestList({
           <StudioFilterChips groups={groups} values={filters} onApply={filter} />
           {partial && <Text style={s.note}>{t("mBatchError")}</Text>}
           {list.total > 0 ? <>
-            <View style={s.table}>
-              <GuestColumns invitations={invitations} compact={compact} />
+            <View style={table}>
+              <GuestColumns phone={phone} invitations={invitations} compact={compact} />
               {batches.items.map(batchRows)}
               {promoList.items.map(row => {
                 const status = promoPhase(row);
                 const uses = row.redemptionsCount + " / " + (row.maxRedemptions ?? "∞");
                 const discount = row.discountPercent + "%";
                 return <View key={row.id}>
-                  <GuestRow promo compact={compact} expanded={expanded === row.id}
+                  <GuestRow promo phone={phone} compact={compact} expanded={expanded === row.id}
                     toggle={() => expand(row.id === expanded ? undefined : row.id)}
                     name={row.code} caption={compact ? discount+" · "+uses+" "+t("mUses").toLowerCase() : ""}
                     color={status === "mActive" ? c.green : status === "mPending" ? "#ffc673" : c.muted}
@@ -481,7 +488,7 @@ export function GuestList({
               <GuestPager page={list} name={title} id={listId} onChange={changePage}
                 summary={invitations ? copy("invitations.range",{start:list.start+1,end:list.end,count:list.total}) : undefined}/>
             </View>
-          </> : <View style={[s.table, {padding: 24}]}>
+          </> : <View style={[table, {padding: 24}]}>
             <Text style={[s.note,{ textAlign: "center" }]}>
               {current.data?.length ? t("mNoResults") : copy(invitations ? "invitations.empty" : "promoCodes.empty")}
             </Text>

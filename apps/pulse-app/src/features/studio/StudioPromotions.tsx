@@ -5,6 +5,7 @@ import { OrganizerPromotions } from "@/features/promotions/OrganizerPromotions";
 import { useRouter, useSearchParams } from "next/navigation";
 import { desktopLedger } from "@packages/app-core/studio/finance";
 import { useStudioDesktop } from "./useStudioDesktop";
+import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
 import b from "./brief.module.css";
 import d from "./desktopLedger.module.css";
 import { StudioChoice } from "./StudioChoice";
@@ -365,6 +366,34 @@ export function StudioPromotions() {
   }
   if (browse && !insights) {
     const eligible = promotionEventChoices(events,plans.data,now,"",lang);
+    if (!desktop) return <main className={[b.page, b.stack, s.phoneOverview].join(" ")} data-testid="studio-promotion">
+      <header className={s.phoneHeader}>
+        <Link data-testid="studio-promotion-back" className={s.back} href={back} aria-label={t("goBack")}>
+          <ChevronLeft size={22} />
+        </Link>
+        <div><h1>{title}</h1><small>{ui.subtitle}</small></div>
+      </header>
+      <Link data-testid="studio-adv-action" className={b.pill + " " + b.primary} href={route({ view: "picker", find: null })}>
+        <Plus />{labels.create}
+      </Link>
+      <PhoneAccountGroup title={ui.campaigns} action={
+        <Link data-testid="studio-all-campaigns" href={url + "?view=insights"}>{t("advAll")}</Link>}>
+        {info.pending || info.error || info.refreshError ? <div className={s.listNotice}>{body()}</div> :
+          !rows.length ? <p className={s.listNotice}>{t("advEmpty")}</p> :
+          rows.slice(0, 5).map(item => <PhoneAccountRow key={item.id} testId="studio-campaign" icon={CalendarDays}
+            title={item.eventTitle} detail={label(item.placement) + "\n" + campaignPeriod(item, lang, "compact")}
+            value={campaignName(item.status)} success={item.status === "active"}
+            href={checkout + "&receipt=" + encodeURIComponent(item.id)} />)}
+      </PhoneAccountGroup>
+      <PhoneAccountGroup title={ui.eligible}>
+        {plans.pending ? <RequestProgress /> : plans.error || plans.refreshError ? <RequestError onRetry={plans.retry} /> :
+          !eligible.length ? <p className={s.listNotice}>{labels.noMatch}</p> :
+          eligible.map(item => <PhoneAccountRow key={item.id} testId={"studio-eligible-" + item.id} icon={CalendarDays}
+            image={item.bannerUrl ? <img className={s.thumbnail} src={item.bannerUrl} alt="" /> : undefined}
+            title={item.title} detail={item.venue + " · " + item.schedule} value={ui.promote}
+            href={route({ choice: item.id, view: null, placement: null, plan: null })} />)}
+      </PhoneAccountGroup>
+    </main>;
     return <main className={b.page+" "+b.dashboard} data-testid="studio-promotion">
       <header className={b.heading} style={{flexWrap:"wrap"}}>
         <div><h1>{t("hub.promotions")}</h1><small>{ui.subtitle}</small></div>

@@ -47,7 +47,6 @@ import { artistCount } from "./editorDraft";
 import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
 import { GuestList } from "./GuestList";
 import { FlowUpdates, FlowCancellation } from "./FlowPublishing";
-import { DesktopEvent } from "./DesktopEvent";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { FlowEdition } from "./FlowEdition";
 import { FlowEditionSummary } from "./FlowEditionSummary";
@@ -59,14 +58,16 @@ type Target =
 export type ManageProps = {
   workspace?: boolean;
   prepared?: boolean;
+  pendingScans?: number;
   initialSection?: string;
   onSection?(section:string):void;
+  onHistory?():void;
   list?():void;
   onTemplate?():void;
   event: DashboardEvent;
   active: boolean;
   exit: () => void;
-  open: (page: Target, step?: "details" | "tickets" | "lineup", section?: "setup" | "entry" | "temporary") => void;
+  open: (page: Target, step?: "details" | "tickets" | "lineup", section?: "setup" | "entry" | "temporary" | "add-member" | "preparation") => void;
 };
 export type Cancellation = components["schemas"]["EventCancellationRequestResponse"];
 export type ManagementPart = {
@@ -79,9 +80,7 @@ export type ManagementPart = {
 type Row = [string, LucideIcon, () => void, string?, boolean?];
 export function FlowManage(props: ManageProps) {
   const desktop = useStudioDesktop();
-  if (desktop || props.workspace) return <FlowEdition prepared={props.prepared} event={props.event} active={props.active} exit={props.exit}
-    open={page => { if (page !== "social") props.open(page); }}
-    content={DesktopEvent} workspace={props} />;
+  if (desktop || props.workspace) return <FlowEdition {...props} />;
   return <ManagePages {...props} />;
 }
 

@@ -6,10 +6,10 @@ import { useTranslation } from "react-i18next";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { ActionButton } from "@/components/ui/ActionButton";
-import { AccountRow } from "./AccountSections";
+import { AccountRow, PhoneAccountRow } from "./AccountSections";
 import { pendingAdmissionsForUser } from "@/features/tickets/offlineValidationStore";
 
-export function StudioSignOut({ variant }: { variant: "studio" | "device" }) {
+export function StudioSignOut({ variant }: { variant: "studio" | "phone" | "device" }) {
   const { t } = useTranslation();
   const { user, logout } = useDataProvider();
   const [confirm, setConfirm] = useState(false);
@@ -27,8 +27,9 @@ export function StudioSignOut({ variant }: { variant: "studio" | "device" }) {
   const cancel = () => setConfirm(false);
   const request = () => { setPending(undefined); setConfirm(true); };
   const label = t("dashboardNav.logout");
+  const Row = variant === "phone" ? PhoneAccountRow : AccountRow;
   return <>
-    {variant === "studio" ? <AccountRow testId="studio-signout" dialog icon={LogOut} title={label} onClick={request} /> :
+    {variant !== "device" ? <Row testId="studio-signout" dialog icon={LogOut} hideChevron danger tint="#f87171" title={label} onClick={request} /> :
     (
       <button type="button" aria-haspopup="dialog" onClick={request}
         data-testid="studio-device-signout">

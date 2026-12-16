@@ -18,10 +18,13 @@ import {
 import { TicketRegistry } from "@/features/scanner/presentation/TicketRegistry";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import s from "./desktopEvent.module.css";
+import { useStudioDesktop } from "./useStudioDesktop";
+import settings from "@/components/profile/ProfileSettings.module.css";
 
 type Ticket = ReadableSchema<"TicketRegistryItem">;
 
 export function DesktopTickets({ event, editTypes }: { event: { id: string }; editTypes?: () => void }) {
+  const desktop = useStudioDesktop();
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const labels = desktopCopy(i18n.language.startsWith("ro"));
   const [query, search] = useState("");
@@ -119,7 +122,7 @@ export function DesktopTickets({ event, editTypes }: { event: { id: string }; ed
           </button>
         )}
       </div>
-      <div className={s.panel}>
+      <div className={desktop ? s.panel : s.phoneRegistry + " " + settings.surface}>
         <div className={s.ticketRow}>
           <span>{labels.guest}</span>
           <span>{labels.type}</span>

@@ -97,8 +97,8 @@ export function FlowButton({
   compactStyle?: ViewStyle;
 }) {
   const androidShape = squircle && Platform.OS === "android";
-  const fill = light ? "#F6F6F8" : c.pink;
-  const color = light ? "#101014" : "#FFF";
+  const fill = light ? c.lightButton : c.pink;
+  const color = light ? c.onLightButton : "#FFF";
   return (
     <Pressable
       testID={id}

@@ -1,4 +1,6 @@
 .page { padding-top:0 }
+.phoneFields { min-width:0; padding:16px }
+.phoneFields > :first-child { margin-top:0 }
 .page header { display:flex; flex-direction:column; justify-content:center; gap:4px }
 .columns { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:16px; align-items:start }
 .editor { display:flex; flex-direction:column; gap:16px; padding-top:0 }

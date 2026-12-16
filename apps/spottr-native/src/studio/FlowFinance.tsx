@@ -1,9 +1,9 @@
 import { FlowPayments } from "./FlowPayments";
-import { AccountGroup, AccountRow } from "./AccountSections";
+import { PhoneAccountGroup as AccountGroup, PhoneAccountRow as AccountRow } from "./AccountSections";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import {
-  ShoppingBag, CalendarDays, ChartSpline, ChevronRight, ReceiptText, RotateCcw, Wallet,
+  FileText, ShoppingBag, CalendarDays, ChartSpline, ChevronRight, ReceiptText, RotateCcw, Wallet,
 } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
@@ -21,7 +21,7 @@ import { AppSideMenu } from "../ui/AppModal";
 import { StripeAccountPanel } from "../dashboard/StripeAccountPanel";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { useStudioProfile } from "./FlowProfile";
-import { FlowDocuments } from "./FlowDocuments";
+import { collectionIcon, FlowDocuments } from "./FlowDocuments";
 import { d, LedgerRow } from "./DesktopLedger";
 import { usePreferences } from "../usePreferences";
 import { FlowBack, useFlowText } from "./FlowControls";
@@ -191,7 +191,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
           </View>
         </View>
         <AccountGroup>
-          {feedback ?? <View testID="flow-balance" style={{ paddingVertical: 12, gap: 6 }}>
+          {feedback ? <View style={s.summary}>{feedback}</View> : <View testID="flow-balance" style={s.summary}>
             <Text style={b.sub}>{words.balance}</Text>
             <Text style={[b.number, { fontSize: 28 }]}>{money(totals.beforeProcessorBani)}</Text>
             <View style={s.summaryLine}>
@@ -204,21 +204,14 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
           <AccountRow testID="flow-finance-revenue" icon={ChartSpline} title={t("ledger.revenue")} onPress={() => navigate("revenue")} />
           <AccountRow testID="flow-finance-refunds" icon={RotateCcw} title={labels.payments} onPress={() => navigate("refunds")} />
         </AccountGroup>
-        <View style={[b.panel, { padding: 16 }]}>
-          <View style={b.split}>
-            <Text style={[b.h2, { flexShrink: 1 }]}>{labels.documents}</Text>
-            <Pressable accessibilityRole="button" testID="flow-finance-search" style={s.all} onPress={() => onDocuments()}>
-              <Text style={[b.link, { textAlign: "right" }]}>{labels.all} →</Text>
-            </Pressable>
-          </View>
-          <View style={[b.row, { flexWrap: "wrap", gap: 6, paddingBottom: 8 }]}>
-            {invoiceCollections.map(kind => <Pressable key={kind} accessibilityRole="button" style={s.collection}
-              testID={"flow-finance-" + kind} onPress={() => onDocuments(kind)}>
-              <Text style={[b.text, { fontSize: 12 }]}>{words[kind]}</Text>
-            </Pressable>)}
-          </View>
+        <AccountGroup title={t("docs.documents")}>
+          <AccountRow first testID="flow-finance-search" icon={FileText} title={labels.all} onPress={() => onDocuments()} />
+          {invoiceCollections.map(kind => <AccountRow key={kind} testID={"flow-finance-" + kind}
+            icon={collectionIcon(kind)} title={t("docs." + kind)} onPress={() => onDocuments(kind)} />)}
+        </AccountGroup>
+        <AccountGroup title={labels.documents}>
           <FlowDocuments inline preview active={active} events={events} exit={exit} />
-        </View>
+        </AccountGroup>
         <AccountGroup title={labels.accounts}>
           <AccountRow first testID="flow-finance-stripe" icon={Wallet} title={t("ledger.stripe")} onPress={onStripe} />
           <AccountRow testID="flow-finance-invoicing" icon={ReceiptText} title={t("hub.invoicing")} onPress={() => onAccount("invoicing")} />
@@ -360,8 +353,7 @@ export function FlowFinance(props: Props) {
 const s = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 13 },
   summaryLine: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 6 },
-  all: { minHeight: 44, justifyContent: "center", maxWidth: "48%" },
-  collection: { ...b.pill, flexGrow: 1, minHeight: 40, paddingHorizontal: 9 },
+  summary: { padding: 16, gap: 6 },
   box: { backgroundColor: c.panel, borderRadius: 19, borderWidth: 1, borderColor: c.line, overflow: "hidden" },
   section: { fontWeight: "700", fontSize: 20, color: c.ink, letterSpacing: -.85, flexShrink: 1 },
   name: { color: c.ink, fontWeight: "600", fontSize: 15.5, lineHeight: 20, letterSpacing: -.41, flexShrink: 1 },

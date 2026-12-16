@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { financeOverviewCopy, invoiceProviders } from "@packages/app-core/studio/finance";
-import { AccountGroup, AccountRow } from "./AccountSections";
+import { accountSections, PhoneAccountGroup } from "./AccountSections";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { brief as b } from "./EventBrief";
 import { Check, FileText, Link2Off, ReceiptText, RefreshCw } from "lucide-react-native";
 import type { components } from "@packages/api-client/schema";
@@ -32,6 +33,18 @@ type Props = {
 };
 const name = (id: Provider) => id === "oblio" ? "Oblio" : "SmartBill";
 const path = "/dashboard/invoicing/settings";
+
+function BillingSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const expanded = useStudioDesktop();
+  const { width } = useFlowLayout();
+  if (!expanded) return <PhoneAccountGroup title={title}>
+    <View style={{ padding: 16, gap: 14 }}>{children}</View>
+  </PhoneAccountGroup>;
+  return <View style={[b.panel, { flex: width >= 1040 ? 1 : undefined, gap: 14 }]}>
+    <Text style={b.h2}>{title}</Text>
+    {children}
+  </View>;
+}
 
 function Integration({ provider, saved, company, busy, run, changed, profile }: {
   provider: Provider; saved: Settings; company: OrganizerProfile; busy: boolean;
@@ -87,8 +100,7 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
       <Action title={t("hub.profile")} secondary onPress={profile} />
     </View> : <>
       <View style={{ flexDirection: columns ? "row" : "column", gap: 16, alignItems: columns ? "flex-start" : "stretch" }}>
-        <View style={[b.panel, { flex: columns ? 1 : undefined, gap: 14 }]}>
-          <Text style={b.h2}>{labels.credentials}</Text>
+        <BillingSection title={labels.credentials}>
           {credential("accountEmail")}
           {credential("companyVatCode")}
           {credential("apiToken")}
@@ -107,9 +119,8 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
           </>}
           {issue && <Text style={s.label} accessibilityLiveRegion="polite">{labels[issue]}</Text>}
           {!options && !!draft.seriesName && <Text style={s.muted}>{[draft.seriesName, draft.vatName, draft.vatPercentage + "%"].filter(Boolean).join(" · ")}</Text>}
-        </View>
-        <View style={[b.panel, { flex: columns ? 1 : undefined, gap: 14 }]}>
-          <Text style={b.h2}>{labels.automation}</Text>
+        </BillingSection>
+        <BillingSection title={labels.automation}>
           <View style={{ gap: 18 }}>
             {toggle("enabled")}
             {toggle("sendEmail")}
@@ -117,7 +128,7 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
             <Text style={s.muted}>{t("billing.card")}</Text>
           </View>
           <Text style={s.muted}>{copy("invoicing.integrationHint")}</Text>
-        </View>
+        </BillingSection>
       </View>
       <Action testID="flow-billing-save" title={copy("invoicing.saveAndVerify")} icon={Check}
         disabled={busy || !connection.ready || !options || !!issue} onPress={save} />
@@ -130,6 +141,8 @@ function Integration({ provider, saved, company, busy, run, changed, profile }: 
 }
 
 function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props & { id: string }) {
+  const expandedLayout = useStudioDesktop();
+  const { AccountGroup, AccountRow } = accountSections(expandedLayout);
   const { wide, desktop, top, bottom, pad, inset, width } = useFlowLayout();
   const { language, t } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -171,7 +184,7 @@ function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props &
       <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26, width:"100%", alignSelf:"center", maxWidth:1334 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={studioHeader}>
-            {(!wide || provider) && <FlowBack onPress={back.back} />}
+            {(!expandedLayout || provider) && <FlowBack onPress={back.back} />}
             <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[b.title, !wide && { fontSize: 24, lineHeight: 30 }]}>
                 {provider ? name(provider) : copy("invoicing.title")}

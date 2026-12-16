@@ -126,7 +126,7 @@ dialog.sheet[open] {
   [data-searching=true] .toolbar .search > svg { transform: translateX(2px); }
   [data-searching=true] .toolbar :is(.search input,.search button:not(.find)) { visibility: visible; opacity: 1; transition-delay: .1s; }
   [data-searching=true] .toolbar .toggle svg { transform: rotate(45deg); }
-  [data-searching=true] .toolbar :is(h1, .searchTitle) { opacity: 0; }
+  [data-searching=true] .toolbar:not(.catalogToolbar) :is(h1, .searchTitle) { opacity: 0; }
   .posters, .rows { margin-top: 18px; gap: 15px; }
   .poster { border: 0; padding: 14px 17px 16px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 8px; grid-template-rows: auto 1fr auto; }
   .top, .name { grid-column: 1/-1; }
@@ -226,6 +226,55 @@ dialog.sheet[open] {
   .sheet::backdrop { background:transparent; backdrop-filter:none; }
 }
 .toolbar.inline { position: static; padding: 0; background: transparent; }
+@media (max-width: 759px) {
+  .catalogToolbar {
+    background: transparent; pointer-events: none;
+  }
+  .catalogToolbar::before {
+    content: ""; position: absolute; inset: 0 0 auto;
+    height: calc(env(safe-area-inset-top, 0px) - var(--native-safe-top) + 10px);
+  }
+  .catalogToolbar::after {
+    content: ""; position: absolute; inset: calc(-1 * var(--native-safe-top)) calc(-1 * var(--edge)) auto;
+    z-index: -1; pointer-events: none; height: var(--veil-height, 0px);
+    opacity: var(--veil-alpha, 0); transform-origin: center top; transform: scaleY(var(--veil-scale, 1));
+    background: linear-gradient(#09090bf5 10%,#09090bd4 46%,#09090b75 79%,transparent);
+    -webkit-backdrop-filter: blur(12.5px) saturate(135%); backdrop-filter: blur(12.5px) saturate(135%);
+    -webkit-mask-image: linear-gradient(black 66%,transparent); mask-image: linear-gradient(black 66%,transparent);
+  }
+  .catalogToolbar > :is(.search, .toggle), .catalogToolbar .segments { pointer-events: auto; }
+  .catalogToolbar > h1 {
+    transform-origin: left center; transform: var(--title-motion, none);
+    opacity: var(--title-alpha, 1); transition: none;
+  }
+  .catalogToolbar > h1 span { transition: opacity .16s ease-out .12s; }
+  [data-searching=true] .catalogToolbar > h1 span { opacity: 0; transition-delay: 0s; }
+  @media (prefers-reduced-motion: reduce) {
+    .catalogToolbar > h1 span { transition: none; }
+  }
+  .catalogToolbar ~ .empty {
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    min-height: max(210px, calc(100svh - var(--native-safe-top) - 260px));
+    padding: 28px 12px 64px; gap: 14px; color: var(--studio-muted);
+  }
+  .catalogToolbar ~ .empty h2 { margin: 0; font-size: 1.1875rem; letter-spacing: -.025em; color: #fbfbfc; }
+  .catalogToolbar ~ .empty :is(a, button) { margin-top: 6px; min-height: 46px; gap: 8px; color: white; font-weight: 600; }
+  .catalogToolbar ~ .empty a { background: var(--studio-pink, #ff0446); border: none; }
+  .catalogToolbar > :is(.search, .toggle) { opacity: var(--action-alpha, 1); transform: var(--action-motion, none); }
+  /* The workspace's button transition would ease every frame a second time. */
+  .catalogToolbar > button.toggle { transition-property: background-color, filter; }
+  .catalogToolbar[data-collapsed] > :is(h1, .search, .toggle) { visibility: hidden; pointer-events: none; }
+  .catalogToolbar .track { grid-area: 2 / 1 / 3 / -1; min-width: 0; z-index: 1; }
+  .catalogToolbar .segments {
+    z-index: 1;
+    transform: translateY(var(--header-shift, 0px));
+    background: #121418bd; box-shadow: inset 0 0 0 1px #ffffff1a; border: 0;
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  .catalogToolbar .segments button {
+    background: transparent; border: 0; min-width: 0; height: 36px; min-height: 36px; color: white; font-size: .8125rem;
+  }
+}
 .toolbar.inline .searchTitle { font-size: 1.15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .toolbar.inline .search input { margin-top: 0; height: 42px; padding: 0; border: 0; background: none; }
 @media (min-width: 760px) {

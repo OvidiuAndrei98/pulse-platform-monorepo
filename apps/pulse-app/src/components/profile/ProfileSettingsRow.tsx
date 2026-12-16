@@ -5,6 +5,7 @@ import styles from "./ProfileSettings.module.css";
 type Props = Omit<ComponentPropsWithoutRef<"button">, "children"> & {
   icon: LucideIcon;
   tint: string;
+  tileContent?: ReactNode;
   label: string;
   hint?: ReactNode;
   value?: string;
@@ -13,10 +14,10 @@ type Props = Omit<ComponentPropsWithoutRef<"button">, "children"> & {
   danger?: boolean;
 };
 
-export function ProfileSettingsContent({ icon: Icon, tint, label, hint, value, valueColor, trailing, danger }: Props) {
+export function ProfileSettingsContent({ icon: Icon, tint, tileContent, label, hint, value, valueColor, trailing, danger }: Props) {
   return (
     <>
-      <span className={styles.tile} style={{ color: tint }} aria-hidden="true"><Icon size={20} /></span>
+      <span className={styles.tile} style={{ color: tint }} aria-hidden="true">{tileContent ?? <Icon size={20} />}</span>
       <span className={styles.copy}>
         <span className={danger ? styles.danger : undefined}>{label}</span>
         {hint && <span className={styles.hint}>{hint}</span>}
@@ -27,10 +28,10 @@ export function ProfileSettingsContent({ icon: Icon, tint, label, hint, value, v
   );
 }
 
-export function ProfileSettingsRow({ icon, tint, label, hint, value, valueColor, trailing, danger, ...button }: Props) {
+export function ProfileSettingsRow({ icon, tint, tileContent, label, hint, value, valueColor, trailing, danger, ...button }: Props) {
   return (
     <button type="button" className={styles.row} {...button}>
-      <ProfileSettingsContent {...{ icon, tint, label, hint, value, valueColor, trailing, danger }} />
+      <ProfileSettingsContent {...{ icon, tint, tileContent, label, hint, value, valueColor, trailing, danger }} />
     </button>
   );
 }

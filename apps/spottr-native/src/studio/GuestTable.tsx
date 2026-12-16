@@ -4,6 +4,7 @@ import { BadgePercent, ChevronLeft, ChevronRight, Download, Mail, QrCode, Ticket
 import type { GuestPage } from "@packages/app-core/studio/guestLists";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
+import { settingsStyles } from "../profile/settingsStyles";
 import { useFlowText } from "./FlowControls";
 import { flowColors as c } from "./flowTheme";
 
@@ -28,10 +29,10 @@ export function GuestPager({ page, onChange, name, id, summary }: {
   </View>;
 }
 
-export function GuestColumns({ invitations, compact }: { invitations: boolean; compact?: boolean }) {
+export function GuestColumns({ invitations, compact, phone }: { invitations: boolean; compact?: boolean; phone: boolean }) {
   const { t } = useFlowText();
   const { copy } = usePreferences("copy");
-  if (invitations) return <View style={[s.row, s.columns]}>
+  if (invitations) return <View style={[s.row, s.columns, phone && s.phoneColumns]}>
     <Text style={[s.note, s.title]}>{t("mBatch")}</Text>
     {!compact && <>
       <Text style={[s.note,s.column]}>{copy("invitations.batchType")}</Text>
@@ -41,7 +42,7 @@ export function GuestColumns({ invitations, compact }: { invitations: boolean; c
     <View style={{ width: 16 }}/>
   </View>;
   if (compact) return null;
-  return <View style={[s.row, s.columns]}>
+  return <View style={[s.row, s.columns, phone && s.phoneColumns]}>
     <Text style={[s.note, s.title]}>{t("mId")}</Text>
     <Text style={[s.note, s.value]}>{t("mDiscount")}</Text>
     <Text style={[s.note, s.value, s.uses]}>{t("mUses")}</Text>
@@ -50,7 +51,8 @@ export function GuestColumns({ invitations, compact }: { invitations: boolean; c
   </View>;
 }
 
-export function GuestRow({ name, caption, values, color, compact, promo, expanded, toggle, label }: {
+export function GuestRow({ name, caption, values, color, compact, promo, expanded, toggle, label, phone }: {
+  phone: boolean;
   name: string; caption: string; values: [string | number, string | number, string | number];
   color: string; compact: boolean; promo?: boolean; expanded: boolean; toggle(): void; label: string;
 }) {
@@ -59,7 +61,7 @@ export function GuestRow({ name, caption, values, color, compact, promo, expande
     <Pressable testID="flow-guest-batch" accessibilityRole="button" accessibilityState={{ expanded }}
       accessibilityLabel={label} onPress={toggle} style={[s.row, s.entry, { minHeight: 65 }]}>
       <View style={[s.title, { flexDirection: "row", alignItems: "center", gap: 10 }]}>
-        <View style={s.icon}><Mail color="#ff718e" size={18}/></View>
+        <View style={phone ? settingsStyles.settingsTile : s.icon}><Mail color={phone ? c.pink : "#ff718e"} size={18}/></View>
         <View style={s.title}>
           <Text numberOfLines={1} style={s.name}>{name}</Text>
           {compact && <Text numberOfLines={1} style={s.note}>{caption} · {copy("invitations.count",{count:Number(values[0])})}</Text>}
@@ -81,7 +83,8 @@ export function GuestRow({ name, caption, values, color, compact, promo, expande
   return <Pressable testID="flow-code-row"
     accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={label}
     onPress={toggle} style={({ pressed }) => [s.row, s.entry, compact && { minHeight: 60 }, (expanded || pressed) && s.highlight]}>
-    <BadgePercent color={expanded ? c.pink : c.muted} size={17}/>
+    {phone ? <View style={settingsStyles.settingsTile}><BadgePercent color={c.pink} size={17}/></View> :
+      <BadgePercent color={expanded ? c.pink : c.muted} size={17}/>}
     <View style={s.title}>
       <Text numberOfLines={1} style={s.name}>{name}</Text>
       {!!caption && <Text numberOfLines={1} style={s.note}>{caption}</Text>}
@@ -132,6 +135,7 @@ const s = StyleSheet.create({
   track: { height:5, borderRadius:4, backgroundColor:"#ffffff1a" },
   row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 9 },
   columns: { minHeight: 38, backgroundColor: "#121215" },
+  phoneColumns: { backgroundColor: "transparent" },
   entry: { minHeight: 54, paddingVertical: 6, borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth },
   highlight: { backgroundColor: "#ffffff08" },
   title: { flex: 1, minWidth: 0, gap: 3 },

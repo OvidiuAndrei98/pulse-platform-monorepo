@@ -22,6 +22,19 @@ test("promotion picker shows eligible events in date order and searches Romanian
   assert.equal(events[0]?.id, "later");
 });
 
+test("compact campaign periods keep both calendar years and exclude the ending midnight", () => {
+  const period = { startsAt: "2026-12-14T22:00:00Z", endsAt: "2026-12-16T22:00:00Z" };
+  for (const language of ["en", "ro"]) {
+    const compact = campaignPeriod(period, language, "compact");
+    assert.match(compact, /15.*16/);
+    assert.doesNotMatch(compact, /17/);
+    assert.equal(compact.match(/2026/g)?.length, 1);
+    assert.equal(campaignPeriod(period, language).match(/2026/g)?.length, 2);
+    assert.match(campaignPeriod({ ...period, endsAt: "2027-01-02T22:00:00Z" }, language, "compact"), /2026.*2027/);
+    assert.equal(campaignPeriod(spring, language, "compact"), campaignPeriod(spring, language));
+  }
+});
+
 test("local midnight determines eligibility and day bars even on 23 and 25 hour days", () => {
   for (const window of [spring, autumn]) {
     const now = Date.parse(window.startsAt);

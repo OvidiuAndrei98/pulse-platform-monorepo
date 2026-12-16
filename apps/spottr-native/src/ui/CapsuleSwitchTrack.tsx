@@ -9,9 +9,9 @@ import { colors } from './theme';
 export type CapsuleSwitchOption<T extends string> = { value: T; label: string; content: React.ReactNode; testID?: string };
 
 /** Shared indicator and press physics for the discovery and Quick Connect switches. */
-export function CapsuleSwitchTrack<T extends string>({ value, onChange, options, height, width, disabled = false, role = 'button', indicatorTestID }: {
+export function CapsuleSwitchTrack<T extends string>({ value, onChange, options, height, width, indicatorInsetY = 0, disabled = false, role = 'button', indicatorTestID }: {
   value: T; onChange: (value: T) => void; options: readonly CapsuleSwitchOption<T>[];
-  height: number; width?: number; disabled?: boolean; role?: 'button' | 'tab'; indicatorTestID?: string;
+  height: number; width?: number; indicatorInsetY?: number; disabled?: boolean; role?: 'button' | 'tab'; indicatorTestID?: string;
 }) {
   const index = Math.max(0, options.findIndex(option => option.value === value)), count = Math.max(1, options.length);
   const position = useSharedValue(index), target = useSharedValue(index);
@@ -122,7 +122,9 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
     onLayout={event => { measuredWidth.value = event.nativeEvent.layout.width; }}>
     {/* Static layout dimensions stay out of the animation mapper. Sending width
         alongside transforms forces Fabric through layout commits on every frame. */}
-    <Animated.View pointerEvents="none" testID={indicatorTestID} style={[s.capsule, { width: `${100 / count}%`, borderRadius: height / 2 }, capsule]}/>
+    <Animated.View pointerEvents="none" testID={indicatorTestID} style={[s.capsule, {
+      width: `${100 / count}%`, top: indicatorInsetY, bottom: indicatorInsetY, borderRadius: height / 2 - indicatorInsetY,
+    }, capsule]}/>
     {options.map((option, next) => native ? <GestureDetector key={option.value} gesture={taps[next]!}><View collapsable={false} testID={option.testID} accessible
       accessibilityRole={role} accessibilityLabel={option.label}
       accessibilityState={{ selected: option.value === value, disabled }}
@@ -144,7 +146,7 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
 const s = StyleSheet.create({
   track: { position: 'relative', flexDirection: 'row' },
   capsule: {
-    position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: colors.accent,
+    position: 'absolute', left: 0, backgroundColor: colors.accent,
     ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' } : {}),
   },
   option: { flex: 1, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },

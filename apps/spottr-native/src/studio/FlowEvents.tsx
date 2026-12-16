@@ -1,9 +1,9 @@
-import { useNavbarScroll } from "../navigation/useNavbarScroll";
+import { MobileEventCatalog } from "./MobileEventCatalog";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
-import { ArrowRight, ChevronRight, Package, Plus, Shirt, X } from "lucide-react-native";
+import { ArrowRight, CalendarDays, ChevronRight, FilePenLine, History, Package, Plus, SearchX, Shirt, X } from "lucide-react-native";
 import { dashboardEventStatus, studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
 import { isDashboardEventLive } from "@packages/app-core/events/dashboardFeatured";
 import { DISCOVERY_TIME_ZONE } from "@packages/app-core/events/discoveryFilters";
@@ -21,7 +21,7 @@ import { MotionPressable } from "../ui/MotionPressable";
 import { DesktopTableRow } from "./DesktopTableRow";
 import { Text } from "../ui/Text";
 import { studioDateParts, studioOverview } from "@packages/app-core/studio/flow";
-import { useFlowText } from "./FlowControls";
+import { FlowButton, useFlowText } from "./FlowControls";
 import { EventSearchHeader } from "./EventSearchHeader";
 import { OverviewProgress } from "./LiveOverview";
 import { formatAmount } from "./FlowMetrics";
@@ -42,7 +42,7 @@ type Props = {
 };
 
 const tabs = ["active", "drafts", "past"] as const;
-type ListState = { query: string; values: StudioFilterValues; limit: number };
+type ListState = { query: string; values: StudioFilterValues; limit: number; revision: number };
 const pageSize = 12;
 
 export function FlowEvents(props: Props) {
@@ -59,14 +59,13 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   const { copy } = usePreferences("copy");
   const [tab, setTab] = useState<StudioEventsTab>(() => parseStudioEventFilter(initialFilter).tab);
   const [lists, setLists] = useState<Record<StudioEventsTab, ListState>>(() => {
-    const empty = { query: "", values: {}, limit: pageSize };
+    const empty = { query: "", values: {}, limit: 0, revision: 0 };
     const initial = parseStudioEventFilter(initialFilter);
-    return { active: empty, drafts: empty, past: empty, [initial.tab]: { ...empty, values: initial.values } };
+    return { active: empty, drafts: empty, past: empty, [initial.tab]: { ...empty, values: initial.values, limit: pageSize } };
   });
   const { query, values, limit } = lists[tab];
   const [showSearch, setShowSearch] = useState(false);
   const searching = !wide && showSearch;
-  const navbar = useNavbarScroll(active && !wide);
   const list = useRef<ScrollViewInstance>(null);
   const [gridWidth, setGridWidth] = useState(0);
   const columns = Math.max(1, Math.min(2, Math.floor(gridWidth / 308)));
@@ -91,20 +90,24 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   useLayoutEffect(() => {
     if (active) list.current?.scrollTo({ y: offsets.current[tab], animated: false });
   }, [active, tab]);
+  const selectTab = (next: StudioEventsTab) => {
+    if (!lists[next].limit) setLists(previous => ({ ...previous, [next]: { ...previous[next], limit: pageSize } }));
+    setTab(next);
+  };
   const change = (patch: Partial<ListState>) => {
     offsets.current[tab] = 0;
     list.current?.scrollTo({ y: 0, animated: false });
-    setLists(previous => ({ ...previous, [tab]: { ...previous[tab], ...patch, limit: pageSize } }));
+    setLists(previous => ({ ...previous, [tab]: { ...previous[tab], ...patch,
+      limit: !wide && !patch.values ? previous[tab].limit : pageSize, revision: previous[tab].revision + 1 } }));
   };
   const selection = { groups, values, onApply: (next: StudioFilterValues) => change({ values: next }) };
-  const filters = <StudioFilters {...selection} title={t(tab === "drafts" ? "filter.drafts" : tab === "past" ? "past" : "events")}
+  const filters = <StudioFilters {...selection} groups={catalog ? groups : []} title={t(tab === "drafts" ? "filter.drafts" : tab === "past" ? "past" : "events")}
     query={query} placeholder={t("filter.search")} onQueryChange={next => change({ query: next })}
-    buttonOnly={!wide}
     count={draft => filterStudioEvents(events, tab, query, draft, now).length}
     resultLabel={count => t("filter.showEvents", { count })} />;
   const chips = <StudioFilterChips {...selection} wrap={!wide} resultLabel={t("filter.events", { count: filtered.length })} />;
   const toolWidth = catalog ? Math.min(318, (width - 210) * .42) : desktop ? 350 : Math.min(340, (width - 190 - pad * 2 - 36) * .49);
-  const compact = !wide && tab !== "active";
+  const selectedTab = tab;
   const firstUpcoming = tab === "active" ? rows.findIndex(event => !isDashboardEventLive(event, now)) : -1;
   const showSchedule = wide && firstUpcoming >= 0;
   const posters = showSchedule ? rows.slice(0, firstUpcoming) : rows;
@@ -116,96 +119,120 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   const month = useMemo(() => new Intl.DateTimeFormat(language, {
     month: "long", year: "numeric", timeZone: DISCOVERY_TIME_ZONE,
   }), [language]);
-  const heading = (item: DashboardEvent) => {
+  const heading = (item: DashboardEvent, tab: StudioEventsTab) => {
     if (tab === "past") return Number.isFinite(Date.parse(item.endTime)) ? month.format(new Date(item.endTime)) : t("past");
     if (tab === "drafts") return t("resumeAction");
     return isDashboardEventLive(item, now) ? t("live") : t("filter.coming");
   };
 
+  const row = (event: DashboardEvent, index: number, rows: DashboardEvent[], tab: StudioEventsTab) => {
+    const compact = !wide && tab !== "active";
+    const previous = rows[index - 1];
+    const count = tab === "past" && Date.parse(event.endTime) <= now ? stored.get(event.id) : undefined;
+    const open = () => (tab === "drafts" && onEditDraft ? onEditDraft : onEvent)(event.id);
+    const sectionTitle = compact && (!previous || heading(previous, tab) !== heading(event, tab)) ? heading(event, tab) : undefined;
+    return <React.Fragment key={event.id}>
+      {sectionTitle && <Text accessibilityRole="header" style={s.groupTitle}>{sectionTitle}</Text>}
+      <View style={wide ? [s.column, { width: catalog && tab === "active" ? "100%" : (100 / columns + "%") as `${number}%` }] : { width: "100%" }}>
+        {compact ? <EventRow {...{ event, tab, now, open, count }} /> :
+          <EventPoster {...{ event, tab, now, open, count }} cardWidth={cardWidth} preview={active && selectedTab === tab && index < 2} />}
+      </View>
+      {!!count && onUnclaimed && <View style={wide ? s.column : { width: "100%" }}>
+        <MotionPressable testID={"flow-unclaimed-" + event.id}
+        accessibilityRole="button" accessibilityLabel={event.title + ", " + t("filter.stored", { count }) + ", " + t("filter.review")}
+        style={[s.review, wide ? s.wideReview : { marginTop: 15 }]}
+        onPress={() => onUnclaimed(event.id)}>
+          {wide ? <>
+            <View style={[s.line, { gap: 14 }]}>
+              <Package size={23} color={c.pink} />
+              <Text style={s.reviewTitle}>{t("filter.stored", { count })}</Text>
+            </View>
+            <Text style={[s.caption, { fontSize: 16, lineHeight: 20 }]}>{event.title}</Text>
+            <View style={[s.line, s.reviewButton]}><ArrowRight size={18} color={c.ink} /><Text style={s.createText}>{t("filter.review")}</Text></View>
+          </> : <>
+            <View style={{ alignSelf: "flex-start", marginTop: 1 }}><Shirt size={22} color="#FFB169" /></View>
+            <View style={{ flex: 1, gap: 14, alignSelf: "flex-start" }}>
+              <Text style={s.name}>{language === "en" ? count + (count === 1 ? " item" : " items") + " still in storage" :
+                t("filter.stored", { count })}</Text>
+              <Text style={s.reviewAction}>{language === "en" ? "Review unclaimed items" : t("filter.review")}</Text>
+            </View>
+            <ChevronRight size={18} color={c.muted} />
+          </>}
+        </MotionPressable>
+      </View>}
+    </React.Fragment>;
+  };
+  const EmptyIcon = hasCriteria ? SearchX : tab === "drafts" ? FilePenLine : tab === "past" ? History : CalendarDays;
+  const empty = <View style={[s.empty, !wide && s.phoneEmpty]} testID="studio-events-empty">
+    {!wide && <EmptyIcon size={34} strokeWidth={1.6} color={c.muted} />}
+    <Text style={wide ? s.caption : s.emptyTitle}>{t("filter." + (hasCriteria ? wide ? "noMatches" : "noResults" :
+      tab === "active" ? "noActive" : tab === "past" ? "noPast" : "noDrafts"))}</Text>
+    {!wide && !hasCriteria && tab === "active" && !searching &&
+      <FlowButton id="studio-empty-create" label={t("filter.create")} icon={Plus} onPress={onCreate}
+        squircle compactStyle={s.emptyAction} />}
+    {hasCriteria && <MotionPressable accessibilityRole="button" style={[s.secondary, !wide && s.emptyAction]}
+      onPress={() => change({ values: {}, query: "" })}>
+      <Text style={s.createText}>{copy("common.reset")}</Text>
+    </MotionPressable>}
+  </View>;
+  if (!wide) {
+    const panes = tabs.filter(key => lists[key].limit > 0).map(value => {
+      const state = lists[value];
+      return {
+        value, revision: state.revision, hasQuery: !!state.query, filters: state.values,
+        rows: value === tab ? rows : filterStudioEvents(events, value, state.query, state.values, now).slice(0, state.limit),
+      };
+    });
+    return <MobileEventCatalog {...{ active, searching, tab, panes, row, empty, more }}
+      select={selectTab} tabs={tabs.map(value => ({ value, label: t("filter." + value) }))}
+      title={motion => <EventSearchHeader motion={motion} open={searching} query={query} onOpen={() => setShowSearch(true)}
+        onClose={closeSearch} onChange={next => change({ query: next })} onCreate={onCreate} />}
+      chips={selected.length || (!searching && query) ? <View style={{ marginBottom: 15 }}>
+        {selected.length > 0 && chips}
+        {!searching && !!query && <MotionPressable accessibilityRole="button" style={s.term}
+          accessibilityLabel={copy("search.clearInput")} onPress={() => change({ query: "" })}>
+          <Text style={s.caption} numberOfLines={1}>{query}</Text><X size={17} color={c.ink} />
+        </MotionPressable>}
+      </View> : null}
+    />;
+  }
+
   const header = (
-    <View testID="flow-events-header" style={{ paddingTop: top, paddingHorizontal: pad, paddingBottom: wide && !catalog ? 16 : 0 }}
+    <View testID="flow-events-header" style={{ paddingTop: top, paddingHorizontal: pad, paddingBottom: catalog ? 0 : 16 }}
       onLayout={({nativeEvent: {layout}}) => {
         if (active && layout.height > 0) setHeaderHeight(layout.height);
       }}>
-      {wide ? <View style={[s.line, { minHeight: catalog ? 44 : 56, gap: 16 }]}>
+      <View style={[s.line, { minHeight: catalog ? 44 : 56, gap: 16 }]}>
         <Text accessibilityRole="header" style={[s.title, s.wideTitle, !catalog && desktop && { fontSize: 34, lineHeight: 43 }]}>{t("events")}</Text>
         <MotionPressable testID="flow-create" accessibilityRole="button" onPress={onCreate} style={[s.create, catalog && {minHeight: 44, paddingHorizontal: 24}]}>
           <Plus color={c.ink} size={19} /><Text style={s.createText}>{t("newEvent")}</Text>
         </MotionPressable>
-      </View> : <EventSearchHeader open={searching} query={query} onOpen={() => setShowSearch(true)}
-        onClose={closeSearch} onChange={next => change({ query: next })} onCreate={onCreate} />}
-      <View style={[s.line, { marginTop: catalog ? 15 : wide ? (desktop ? 40 : 34) : 17, gap: wide ? 18 : 10, borderBottomWidth: catalog ? 1 : 0, borderColor: c.line }]}>
-        <View style={wide ? { width: catalog ? undefined : toolWidth } : { flex: 1 }}>
-          <StudioFilterTabs<StudioEventsTab> variant="events" value={tab} onChange={setTab} options={tabs.map(value => ({ value, label: t("filter." + value) }))} />
-        </View>
-        {wide && <View style={{ flex: 1 }}>{!catalog && chips}</View>}
-        {wide ? <View style={{ width: toolWidth, marginBottom: catalog ? 9 : 0 }}>{filters}</View> : filters}
       </View>
-      {(!wide || catalog) && selected.length > 0 && <View style={{ marginTop: 13 }}>{chips}</View>}
-      {!wide && !searching && !!query && <MotionPressable accessibilityRole="button" style={s.term}
-        accessibilityLabel={copy("search.clearInput")} onPress={() => change({ query: "" })}>
-        <Text style={s.caption} numberOfLines={1}>{query}</Text><X size={17} color={c.ink} />
-      </MotionPressable>}
+      <View style={[s.line, { marginTop: catalog ? 15 : desktop ? 40 : 34, gap: 18, borderBottomWidth: catalog ? 1 : 0, borderColor: c.line }]}>
+        <View style={{ width: catalog ? undefined : toolWidth }}>
+          <StudioFilterTabs<StudioEventsTab> variant="events" value={tab} onChange={selectTab} options={tabs.map(value => ({ value, label: t("filter." + value) }))} />
+        </View>
+        <View style={{ flex: 1 }}>{!catalog && chips}</View>
+        <View style={{ width: toolWidth, marginBottom: catalog ? 9 : 0 }}>{filters}</View>
+      </View>
+      {catalog && selected.length > 0 && <View style={{ marginTop: 13 }}>{chips}</View>}
     </View>
   );
   return <View style={s.page} testID="flow-events">
     <ScrollView {...studioScrollProps} ref={list} style={{ flex: 1 }} testID="flow-events-list" showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" {...navbar}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" scrollEventThrottle={16}
       onScroll={event => {
-        navbar.onScroll(event);
         const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
         if (!active || layoutMeasurement.height <= 0) return;
         offsets.current[tab] = Math.max(0, contentOffset.y);
         if (contentSize.height - contentOffset.y - layoutMeasurement.height < 300) more();
       }}
       contentContainerStyle={{ paddingHorizontal: pad, paddingBottom: bottom, paddingTop: (headerHeight || top + 108) + 16 }}>
-      {!rows.length && <View style={s.empty}>
-        <Text style={s.caption}>{t("filter." + (hasCriteria ? "noMatches" :
-          tab === "active" ? "noActive" : tab === "past" ? "noPast" : "noDrafts"))}</Text>
-        {hasCriteria && <MotionPressable accessibilityRole="button" style={s.secondary}
-          onPress={() => change({ values: {}, query: "" })}>
-          <Text style={s.createText}>{copy("common.reset")}</Text>
-        </MotionPressable>}
-      </View>}
+      {!rows.length && empty}
       <View style={[s.grid, wide && s.wideGrid]} onLayout={({ nativeEvent: { layout } }) => {
         if (wide && active && layout.width > 0) setGridWidth(layout.width);
       }}>
-        {posters.map((event, index) => {
-          const previous = rows[index - 1];
-          const count = tab === "past" && Date.parse(event.endTime) <= now ? stored.get(event.id) : undefined;
-          const open = () => (tab === "drafts" && onEditDraft ? onEditDraft : onEvent)(event.id);
-          const sectionTitle = compact && (!previous || heading(previous) !== heading(event)) ? heading(event) : undefined;
-          return <React.Fragment key={event.id}>
-            {sectionTitle && <Text accessibilityRole="header" style={s.groupTitle}>{sectionTitle}</Text>}
-            <View style={wide ? [s.column, { width: catalog && tab === "active" ? "100%" : (100 / columns + "%") as `${number}%` }] : { width: "100%" }}>
-              {compact ? <EventRow {...{ event, tab, now, open, count }} /> :
-                <EventPoster {...{ event, tab, now, open, count }} cardWidth={cardWidth} preview={active && index < 2} />}
-            </View>
-            {!!count && onUnclaimed && <View style={wide ? s.column : { width: "100%" }}>
-              <MotionPressable testID={"flow-unclaimed-" + event.id}
-              accessibilityRole="button" accessibilityLabel={event.title + ", " + t("filter.stored", { count }) + ", " + t("filter.review")}
-              style={[s.review, wide ? s.wideReview : { marginTop: 15 }]}
-              onPress={() => onUnclaimed(event.id)}>
-                {wide ? <>
-                  <View style={[s.line, { gap: 14 }]}>
-                    <Package size={23} color={c.pink} />
-                    <Text style={s.reviewTitle}>{t("filter.stored", { count })}</Text>
-                  </View>
-                  <Text style={[s.caption, { fontSize: 16, lineHeight: 20 }]}>{event.title}</Text>
-                  <View style={[s.line, s.reviewButton]}><ArrowRight size={18} color={c.ink} /><Text style={s.createText}>{t("filter.review")}</Text></View>
-                </> : <>
-                  <View style={{ alignSelf: "flex-start", marginTop: 1 }}><Shirt size={22} color="#FFB169" /></View>
-                  <View style={{ flex: 1, gap: 14, alignSelf: "flex-start" }}>
-                    <Text style={s.name}>{language === "en" ? count + (count === 1 ? " item" : " items") + " still in storage" :
-                      t("filter.stored", { count })}</Text>
-                    <Text style={s.reviewAction}>{language === "en" ? "Review unclaimed items" : t("filter.review")}</Text>
-                  </View>
-                  <ChevronRight size={18} color={c.muted} />
-                </>}
-              </MotionPressable>
-            </View>}
-          </React.Fragment>;
-        })}
+        {posters.map((event, index) => row(event, index, posters, tab))}
       </View>
       {catalog && showSchedule && <Text style={[s.upcoming, {marginTop:posters.length ? 26 : 0, marginBottom:18}]}>{t("upNextTitle")}</Text>}
       {showSchedule && <View style={[s.schedule, { marginTop: !catalog && posters.length ? 18 : 0 }, catalog && s.table]}>
@@ -219,11 +246,8 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
         {rows.slice(firstUpcoming).map((event, index) =>
           <ScheduleRow key={event.id} event={event} open={() => onEvent(event.id)} separator={index > 0} />)}
       </View>}
-      {tab === "drafts" && !wide && !searching && <MotionPressable accessibilityRole="button" style={s.secondary} onPress={onCreate}>
-        <Plus size={19} color={c.ink} /><Text style={s.createText}>{t("filter.create")}</Text>
-      </MotionPressable>}
     </ScrollView>
-    <View style={{ position: "absolute", top: 0, left: 0, right: 0, backgroundColor: wide ? "#09090B" : c.bg, paddingBottom: wide ? 0 : 14 }}>
+    <View style={{ position: "absolute", top: 0, left: 0, right: 0, backgroundColor: "#09090B" }}>
       {header}
     </View>
   </View>;
@@ -421,6 +445,9 @@ const s = StyleSheet.create({
   table: { paddingHorizontal: 0, paddingVertical: 0, overflow: "hidden" },
   upcoming: { color: c.ink, fontSize: 19, letterSpacing: -.55, fontWeight: "600", marginVertical: 8 },
   empty: { alignItems: "center", paddingVertical: 28 },
+  phoneEmpty: { flexGrow: 1, justifyContent: "center", paddingBottom: 64, paddingHorizontal: 12, gap: 14 },
+  emptyTitle: { color: c.ink, fontSize: 19, lineHeight: 25, letterSpacing: -.45, fontWeight: "600", textAlign: "center" },
+  emptyAction: { paddingHorizontal: 22, minHeight: 46, marginTop: 6 },
   secondary: { flexDirection: "row", gap: 9, alignItems: "center", justifyContent: "center", borderWidth: 1,
     borderRadius: 99, borderColor: c.line, backgroundColor: c.panel, minHeight: 52, paddingHorizontal: 20, marginTop: 32 },
   review: { flexDirection: "row", gap: 13, alignItems: "center", paddingHorizontal: 16, paddingVertical: 18, minHeight: 98, borderRadius: 21, borderCurve: "continuous", backgroundColor: c.panel },

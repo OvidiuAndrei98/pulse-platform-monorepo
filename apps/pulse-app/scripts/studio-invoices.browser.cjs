@@ -42,7 +42,18 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
     const list = native ? "flow-documents" : "finance-documents";
     const row = native ? "flow-document-" : "finance-document-";
     const search = native ? "flow-finance-search" : "finance-documents-all";
+    const checkSettingsRow = async id => {
+      const layout = await evaluate(`(() => {
+        const row = ${el(id)};
+        const tile = row.querySelector("svg").parentElement;
+        const panel = ${native ? "row.parentElement.parentElement" : "row.parentElement"};
+        const style = getComputedStyle(panel);
+        return [tile.offsetWidth, style.borderRadius, style.backgroundColor, row.scrollWidth <= row.clientWidth + 1];
+      })()`);
+      assert.deepEqual(layout, [28, "26px", "rgb(28, 28, 30)", true], name + " " + id);
+    };
     await until(el(prefix + "buyer"), 60000);
+    await checkSettingsRow(prefix + "buyer");
     for (const [width, height] of [[390,844], [1024,832], [1440,952]]) {
       await viewport(width, height);
       for (const key of width >= 760 ? ["revenue","invoices","refunds","stripe"] : ["buyer","commission","promotion","refunds","invoicing","purchases","revenue","stripe"]) {
@@ -73,6 +84,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
       assert.ok(!query.from && !query.until && !query.state, "Default view includes older invoices");
       assert.equal(await evaluate(`document.querySelectorAll('[data-testid^=${row}]').length`), kind ? 1 : 3);
       assert.ok(await evaluate(el(expected) + ".innerText.includes('QA 100" + (kind ? index : 0) + "')"));
+      await checkSettingsRow(expected);
       await capture("studio-invoices-" + name + "-" + (kind || "all"));
       await click(expected);
       const detail = native ? list : "finance-document-detail";
@@ -109,6 +121,22 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
       const history = native ? "flow-billing-history" : "finance-documents-buyer";
       await until(el(history) + "?.offsetWidth > 0", 40000);
       await delay(450);
+      if (width === 390) {
+        await checkSettingsRow(history);
+        await capture("studio-invoicing-" + name + "-390");
+        for (const provider of ["oblio", "smartbill"]) {
+          const choice = (native ? "flow-billing-" : "billing-") + provider;
+          const options = el(native ? "flow-billing-options" : "billing-options");
+          await click(choice);
+          await until(options + "?.offsetWidth > 0", 12000);
+          await delay(350);
+          assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1"));
+          await capture("studio-invoicing-" + name + "-" + provider);
+          if (native) await evaluate(el("flow-invoicing") + ".querySelector('[data-testid=flow-back]').click()");
+          else await click("billing-back");
+          await until(el(history) + "?.offsetWidth > 0");
+        }
+      }
       assert.doesNotMatch(await evaluate("document.body.innerText"), /View buyer invoices/i);
       await click(history);
       const buyer = row + "00000000-0000-4000-8000-000000000010";

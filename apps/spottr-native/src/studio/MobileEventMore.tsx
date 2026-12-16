@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { ChevronRight, Pencil, ScanLine, Shirt, UsersRound, X } from "lucide-react-native";
+import { Pencil, ScanLine, Shirt, UsersRound, X } from "lucide-react-native";
 import { drawerDesign } from "@packages/app-core/presentation/drawerDesign";
 import { mobileEventActions, type MobileEventAction, type WorkspacePage } from "@packages/app-core/studio/workspace";
 import { AppSheet } from "../ui/AppSheet";
@@ -11,6 +11,7 @@ import { useReducedMotionPreference } from "../ui/useReducedMotionPreference";
 import { usePreferences } from "../usePreferences";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { useStudioCancellation } from "./useStudioCancellation";
+import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
 
 const icons = { team: UsersRound, scans: ScanLine, wardrobe: Shirt, edit: Pencil };
 
@@ -23,7 +24,7 @@ export function MobileEventMore({ id, pages, draft, editable, readOnly, close, s
   const reduced = useReducedMotionPreference();
   const { blocked } = useStudioCancellation(id, draft, editable && readOnly === undefined);
   const actions = mobileEventActions(pages, editable && !(readOnly ?? blocked));
-  const [measured, measure] = useState(58 + actions.length * 65 + Math.max(inset, 22));
+  const [measured, measure] = useState(58 + actions.length * 50 + Math.max(inset, 22));
   const [closing, dismiss] = useState(false);
   return <AppSheet open contentSized label={copy("common.close")} animateOnMount={!reduced}
     height={Math.min(.9, (drawerDesign.handleAreaHeight + measured) / Math.max(height, 1))}
@@ -36,14 +37,12 @@ export function MobileEventMore({ id, pages, draft, editable, readOnly, close, s
           <MotionPressable testID="studio-more-close" accessibilityRole="button" accessibilityLabel={copy("common.close")}
             onPress={() => dismiss(true)} style={s.close}><X size={18} color={c.ink}/></MotionPressable>
         </View>
-        {actions.map(({ value, label }, index) => (
-          <MotionPressable key={value} testID={"event-more-" + value} accessibilityRole="button"
-            onPress={() => { close(); select(value); }} style={[s.row, index > 0 && s.separator]}>
-            <View style={s.tile}>{React.createElement(icons[value], { size: 19, color: "#ff4778" })}</View>
-            <Text style={s.label}>{copy("studioFlow." + label)}</Text>
-            <ChevronRight size={16} color={c.muted}/>
-          </MotionPressable>
-        ))}
+        <PhoneAccountGroup>
+          {actions.map(({ value, label }, index) => (
+            <PhoneAccountRow key={value} first={index === 0} testID={"event-more-" + value}
+              icon={icons[value]} title={copy("studioFlow." + label)} onPress={() => { close(); select(value); }} />
+          ))}
+        </PhoneAccountGroup>
       </View>
     </AppSheetScrollView>
   </AppSheet>;
@@ -54,8 +53,4 @@ const s = StyleSheet.create({
   title: { flex: 1, fontSize: 19, fontWeight: "700", color: c.ink, letterSpacing: -.5 },
   close: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center",
     borderWidth: 1, borderColor: "#44444f", backgroundColor: "#ffffff0b" },
-  row: { flexDirection: "row", gap: 12, alignItems: "center", minHeight: 64, paddingVertical: 12 },
-  separator: { borderTopWidth: 1, borderTopColor: "#ffffff14" },
-  tile: { alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 13, backgroundColor: "#321623" },
-  label: { flex: 1, fontWeight: "600", color: c.ink, fontSize: 15, letterSpacing: -.35 },
 });

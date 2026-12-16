@@ -5,14 +5,31 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Calendar, CheckCircle, ChevronRight, Circle, CloudDownload, Copy, FileText, History, Link2, Mail, MapPin, Megaphone, Pencil, ScanLine, Search, Shirt, Ticket, UsersRound, Wallet } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
-import { summaryModel, entryCurve, summaryCopy, timeLabel, loadTeamPreview, teamPreview, teamPreviewKey, type Destination } from "@packages/app-core/studio/summary";
+import { summaryModel, entryCurve, summaryCopy, timeLabel, loadTeamPreview, teamPreview, teamPreviewKey, type Destination, type SummaryTarget } from "@packages/app-core/studio/summary";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
 import type { Event } from "@/core/DataProvider";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
+import { liveTeam, mobileSummaryPhase } from "@packages/app-core/studio/liveSummary";
+import { LiveTeamRows, MobileEventSummary } from "./MobileLiveSummary";
 import { StudioEventImage } from "./StudioEventImage";
 import { useStudio } from "./StudioWorkspace";
 import s from "./brief.module.css";
+import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
+import { useStudioDesktop } from "./useStudioDesktop";
+import settings from "@/components/profile/ProfileSettings.module.css";
+
+function EventPanel({ phone, title, action, children, inset }: {
+  phone: boolean; title: string; action?: ReactNode; children: ReactNode; inset?: boolean;
+}) {
+  if (phone) return <PhoneAccountGroup title={title} action={action}>
+    {inset ? <div className={s.inset}>{children}</div> : children}
+  </PhoneAccountGroup>;
+  return <section className={s.panel}>
+    {action ? <div className={s.heading}><h2>{title}</h2>{action}</div> : <h2>{title}</h2>}
+    {children}
+  </section>;
+}
 
 type Model = ReturnType<typeof summaryModel>;
 const icons = { scanner:ScanLine, tickets:Ticket, guests:Mail, offline:CloudDownload, scans:History, team:UsersRound, links:Link2,
@@ -24,9 +41,9 @@ export function Trail({event,title}:{event:Pick<Event,"title">; title:string}) {
     <ChevronRight/><span>{event.title}</span><ChevronRight/><strong>{title}</strong></nav>;
 }
 
-export function Counters({model}:{model:Model}) {
+export function Counters({model, phone = false}:{model:Model; phone?:boolean}) {
   if(!model.state.showSales) return null;
-  return <div className={s.metrics}>{model.metrics.map(({label,value,unit,hint,good},i)=>{
+  return <div className={s.metrics + " " + (phone ? settings.surface : s.wideMetrics)}>{model.metrics.map(({label,value,unit,hint,good},i)=>{
     const Icon=[ScanLine,Ticket,Wallet,Mail][i]!;
     return <div key={label} className={s.stat}><span className={s.caption}><Icon/>{label}</span>
       <strong className={s.num}>{value} <small>{unit}</small></strong><small className={good?s.good:undefined}>{hint}</small></div>;
@@ -74,12 +91,13 @@ export function RecentEntries({event,data,history,search,limit=3}:{event:Event;d
 }
 
 function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; model: Model; openLinks(): void }) {
+  const phone = !useStudioDesktop();
   const { user } = useStudio();
   const { copy, state: { internal } } = model;
   const owner = user.properties.id;
   const api = ApiClient.instance;
   const query = useCachedClientQuery(
-    data ? "studio:team-preview:" + user.properties.role + ":" + teamPreviewKey(data, owner, internal) : null,
+    data ? "studio:team-preview:" + user.properties.role + ":" + teamPreviewKey(data, owner, internal, phone && internal) : null,
     async () => {
       if (!data) return;
       const id = data.eventId;
@@ -90,35 +108,47 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
       });
     }, undefined,
   );
-  const { avatars, members, links } = teamPreview(data, query.refreshError ? undefined : query.data, Date.now());
+  const preview = query.refreshError ? undefined : query.data;
+  if (phone && (internal || model.state.prepare) && data) return <LiveTeamRows model={model} openLinks={openLinks}
+    {...liveTeam(data, preview, Date.now(), model)}/>;
+  const { avatars, members, links } = teamPreview(data, preview, Date.now());
   return <>
-    <div className={s.info}>
-      <span className={s.avatars} aria-hidden>{avatars.map(({ initials, ...colors }, index) =>
-        <span key={index} className={s.avatar} style={colors}>{initials}</span>)}</span>
+    <div className={phone ? s.info + " " + s.phoneTeam : s.info}>
+      <span className={s.avatars} aria-hidden>
+        {phone && !avatars.length && <span className={settings.tile}><UsersRound size={17} color="var(--primary)"/></span>}
+        {avatars.map(({ initials, color, backgroundColor }, index) =>
+        <span key={index} className={s.avatar} style={{color, backgroundColor}}>{initials}</span>)}</span>
       <small>{members == null ? (query.pending ? "…" : "—") : copy.members(members)}</small>
     </div>
-    {internal && <button type="button" className={s.line} onClick={openLinks}>
+    {internal && (
+    <button type="button" className={s.line} onClick={openLinks}>
       <i><Link2/></i><strong>{copy.links}<small>{copy.scanOnly}</small></strong>
       <small>{links ?? (query.pending ? "…" : "—")}</small><ChevronRight/>
-    </button>}
+    </button>)}
   </>;
 }
 
-export function EventBrief({event,data,prepared,status,bannerActions,go,readOnly}:{event:Event;data?:StudioOperations;prepared?:boolean;status:string;bannerActions:ReactNode;go(to:Destination):void;readOnly:boolean}) {
+export function EventBrief({event,pending,invites,failed,data,prepared,status,bannerActions,go,readOnly}:{event:Event;data?:StudioOperations;prepared?:boolean;status:string;bannerActions:ReactNode;go(to:SummaryTarget):void;invites(create:boolean):void;failed:boolean;
+  pending?:number; readOnly:boolean}) {
   const {i18n}=useTranslation();
   const {now}=useStudio();
   const model=summaryModel(event,now,i18n.language,data,prepared);
+  const phone = !useStudioDesktop();
   const {state,copy}=model;
+  const phase = phone ? mobileSummaryPhase(state) : undefined;
   const enabled=(to:Destination)=>!readOnly || (to!=="edit" && to!=="promotions");
   const link=(to:Destination,label:string)=><button type="button" onClick={()=>go(to)} className={s.text}>{label}<ArrowRight/></button>;
-  const lines=(items:Model["checks"])=>items.filter(({to})=>enabled(to)).map(({to,label,done,note})=>{
+  const lines=(items:(Model["checks"][number] & {target?: SummaryTarget})[], review = false)=>items.filter(({to})=>enabled(to)).map(({to,label,done,note,target})=>{
     const Icon=done==null?icons[to]:done?CheckCircle:Circle;
+    const value = note ?? (done == null ? "" : done ? copy.ready : copy.open);
+    if (phone) return <PhoneAccountRow key={to} testId={(review ? "event-check-" : "event-action-") + to} icon={Icon}
+      title={label} value={value} success={!!done} onClick={() => go(target ?? to)} />;
     return <button key={to} className={s.line} type="button" onClick={()=>go(to)}><i><Icon/></i><strong>{label}</strong>
-      <small className={done?s.good:undefined}>{note??(done==null?"":done?copy.ready:copy.open)}</small><ChevronRight/></button>;
+      <small className={done?s.good:undefined}>{value}</small><ChevronRight/></button>;
   });
   return <>
     <Trail event={event} title={copy.summary}/>
-    <div className={s.banner}>
+    <div data-summary={!!phase} className={phone ? s.banner + " " + s.phoneBanner : s.banner}>
       <div className={s.poster}><StudioEventImage src={event.bannerUrl}/></div>
       <div className={s.row}>
         <span className={s.status+" "+(state.live?s.good:"")}>{state.live?"Live":status}</span>
@@ -131,29 +161,38 @@ export function EventBrief({event,data,prepared,status,bannerActions,go,readOnly
     <div className={s.heading}><h2 className={s.desk}>{model.heading}</h2><div className={s.actions}>
       {model.actions.filter(({to})=>enabled(to)).map(({to,label},i)=>{
         const Icon=icons[to];
-        return <button type="button" key={to} data-testid={to==="edit"?"studio-mEdit":undefined} className={s.pill+" "+(!i?s.primary:"")} onClick={()=>go(to)}><Icon/>{label}</button>;
+        const tone = phone && (to === "wardrobe" || (!!phase && i === 1)) ? s.cloakroom : !i ? s.primary : "";
+        return <button type="button" key={to} data-testid={to === "edit" ? "studio-mEdit" : "event-primary-" + to}
+          className={s.pill + " " + tone} onClick={() => go(to)}><Icon/>{label}</button>;
       })}
     </div></div>
-    <Counters model={model}/>
+    {phase ? (
+      data && data.eventId === event.id ? <MobileEventSummary key={event.id + phase} phase={phase} pending={pending}
+        renderChecklist={items => lines(items, true)} event={event} model={model} data={data} readOnly={readOnly}
+        go={go} invites={invites} team={<TeamPreview data={data} model={model} openLinks={() => go("links")}/>}/>
+        : failed ? null : <RequestProgress/>
+    ) : <>
+    <Counters model={model} phone={phone}/>
     <div className={s.columns}>
       {state.live ? <>
         <div className={s.stack}>
           {state.internal && (data ? <Curve data={data} copy={copy}/> : <RequestProgress/>)}
-          {state.internal ? <RecentEntries event={event} data={data} history={()=>go("scans")}/> : <section className={s.panel}><h2>{model.eventLabel}</h2>{lines(model.shortcuts)}</section>}
+          {state.internal ? <RecentEntries event={event} data={data} history={()=>go("scans")}/> : <EventPanel phone={phone} title={model.eventLabel}>{lines(model.shortcuts)}</EventPanel>}
         </div>
         <div className={s.stack}>
-          <section className={s.panel}><div className={s.heading}><h2>{copy.wardrobe}</h2>{link("wardrobe",copy.open)}</div>
+          <EventPanel phone={phone} title={copy.wardrobe} action={link("wardrobe",copy.open)} inset>
             <div className={s.info}><strong className={s.num}>{model.free} <small>{copy.free}</small></strong><small>{model.occupied} {copy.occupied}</small></div>
-            <div className={s.meter}><span style={{width:100*model.occupancy+"%"}}/></div></section>
-          <section className={s.panel}><div className={s.heading}><h2>{copy.team}</h2>{link("team",copy.viewTeam)}</div>
+            <div className={s.meter}><span style={{width:100*model.occupancy+"%"}}/></div></EventPanel>
+          <EventPanel phone={phone} title={copy.team} action={link("team",copy.viewTeam)}>
             <TeamPreview data={data} model={model} openLinks={()=>go("links")}/>
-          </section>
-          {state.internal && <section className={s.panel}><h2>{copy.quick}</h2>{lines([...(readOnly?[]:[{to:"guests" as const,label:copy.invite}]),{to:"tickets",label:copy.order}])}</section>}
+          </EventPanel>
+          {state.internal && <EventPanel phone={phone} title={copy.quick}>{lines([...(readOnly?[]:[{to:"guests" as const,label:copy.invite}]),{to:"tickets",label:copy.order}])}</EventPanel>}
         </div>
       </> : <>
-        <section className={s.panel}><h2>{model.checklist}</h2>{lines(model.checks)}</section>
-        <section className={s.panel}><h2>{model.eventLabel}</h2>{lines(model.shortcuts)}</section>
+        <EventPanel phone={phone} title={model.checklist}>{lines(model.checks)}</EventPanel>
+        <EventPanel phone={phone} title={model.eventLabel}>{lines(model.shortcuts)}</EventPanel>
       </>}
     </div>
+    </>}
   </>;
 }

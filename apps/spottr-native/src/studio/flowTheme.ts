@@ -23,6 +23,7 @@ export const studioHeader = {
 export const flowColors = {
   bg: "#070709", panel: "#19191D", ink: "#FBFBFC", muted: "#B9B9C6",
   line: "#ffffff1c", pink: "#FF0446", green: "#63E6B4",
+  lightButton: "#F6F6F8", onLightButton: "#101014",
 } as const;
 
 // Studio pages already reserve the safe areas and the floating dock.

@@ -17,7 +17,8 @@ import { usePreferences } from "../usePreferences";
 import { EventImage, useOpenLink } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
-import { brief as b } from "./EventBrief";
+import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { AppSideMenu, AppModal } from "../ui/AppModal";
 import { d, LedgerRow } from "./DesktopLedger";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
@@ -40,7 +41,13 @@ function documentProvider(item: StudioDocument) {
   return item.provider === "oblio" ? "Oblio" : "SmartBill";
 }
 
-function DocumentLine({ item, onPress }: { item: StudioDocument; onPress(): void }) {
+export function collectionIcon(kind: Collection) {
+  return kind === "buyer" ? Tickets : kind === "commission" ? Files : Megaphone;
+}
+
+function DocumentLine({ item, onPress, phone, first }: {
+  item: StudioDocument; onPress(): void; phone: boolean; first: boolean;
+}) {
   const { t, language } = useFlowText();
   const { wide, desktop } = useFlowLayout();
   const state = documentStatus(item.status);
@@ -50,6 +57,14 @@ function DocumentLine({ item, onPress }: { item: StudioDocument; onPress(): void
   const date = documentDate(item, language);
   const caption = item.kind === "credit_note" ? [t("docs.credit"), documentProvider(item)] :
     [item.eventTitle, number ? order : documentAmount(item.amountBani, language), item.periodStart || item.campaignPlan];
+  const color = state === "issued" ? c.green : state === "review" ? "#FF4774" : "#FFBB70";
+  if (phone) {
+    const requested = state !== "issued" && date ? t("docs.requested") + " · " + date : "";
+    return <PhoneAccountRow first={first} testID={"flow-document-" + item.id} icon={Icon}
+      title={number || order || t("docs." + item.collection)}
+      detail={[caption.filter(Boolean).join(" · "), requested].filter(Boolean).join("\n")}
+      value={t("docs." + state)} valueColor={color} onPress={onPress} />;
+  }
   return <MotionPressable accessibilityRole="button" testID={"flow-document-" + item.id}
     style={[s.line, { gap: 14 }]} onPress={onPress}>
     <View style={s.documentIcon}><Icon size={21} color={c.pink} strokeWidth={1.8} /></View>
@@ -59,7 +74,7 @@ function DocumentLine({ item, onPress }: { item: StudioDocument; onPress(): void
         <Text style={s.muted}>{caption.filter(Boolean).join("   ·   ")}</Text>
         {state !== "issued" && !!date && <Text style={s.muted}>{t("docs.requested")} · {date}</Text>}
       </View>
-      <Text style={[s.status, { color: state === "issued" ? c.green : state === "review" ? "#FF4774" : "#FFBB70" }]}>
+      <Text style={[s.status, { color }]}>
         {t("docs." + state)}
       </Text>
       <ChevronRight size={17} color="#898994" />
@@ -143,6 +158,7 @@ export function FlowDocuments(props: Props) {
 
 function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, events, collection: initial, onCollectionChange }: Props) {
   const { wide, desktop, top, bottom, pad, width, inset, height } = useFlowLayout();
+  const phone = !useStudioDesktop();
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const [stack, setStack] = useState<(Collection | undefined)[]>([initial]);
@@ -211,17 +227,15 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
     const Detail = wide ? AppSideMenu : AppModal;
     return <View>
       {page?.items.slice(0, 5).map((doc, index) =>
-        <MotionPressable key={doc.id} accessibilityRole="button" style={[b.line, index > 0 && b.border]} onPress={() => select(doc.id)}>
-          <View style={b.icon}><ReceiptText color="#ff7394" size={18}/></View>
-          <View style={{ flex: 1 }}>
-            <Text style={b.text}>{t(doc.kind === "credit_note" ? "docs.credit" : "docs.invoice")} {documentNumber(doc)}</Text>
-            <Text style={b.sub}>{doc.eventTitle || documentProvider(doc)}</Text>
-          </View>
-          <Text style={b.text}>{documentAmount(doc.amountBani, language)}</Text><ChevronRight size={16} color={c.muted}/>
-        </MotionPressable>)}
-      {error && <Pressable onPress={feed.refresh} accessibilityRole="button"><Text style={b.link}>{t("docs.failed")} · {t("retry")}</Text></Pressable>}
-      {busy && <ActivityIndicator color={c.pink} />}
-      {!busy && !error && !page?.total && <Text style={b.sub}>{t("docs.empty")}</Text>}
+        <PhoneAccountRow key={doc.id} first={index === 0} testID={"flow-preview-" + doc.id} icon={ReceiptText}
+          title={t(doc.kind === "credit_note" ? "docs.credit" : "docs.invoice") + " " + documentNumber(doc)}
+          detail={doc.eventTitle || documentProvider(doc)} value={documentAmount(doc.amountBani, language)}
+          onPress={() => select(doc.id)} />)}
+      {error && <Pressable onPress={feed.refresh} accessibilityRole="button" style={s.notice}>
+        <Text style={s.pink}>{t("docs.failed")} · {t("retry")}</Text>
+      </Pressable>}
+      {busy && <ActivityIndicator style={s.notice} color={c.pink} />}
+      {!busy && !error && !page?.total && <Text style={[s.notice, s.muted]}>{t("docs.empty")}</Text>}
       {item && <Detail open title={heading} onClose={() => { if (!retryPending.current) back(); }}>
         <DocumentDetail key={item.id} item={item} feed={feed} pending={retryPending} event={events?.find(e => e.id === item.eventId)} />
       </Detail>}
@@ -295,6 +309,15 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
       </AppSideMenu>}
     </View>;
   }
+  const refresh = !busy && <MotionPressable accessibilityRole="button" onPress={feed.refresh} style={s.plain}>
+    <Text style={s.pink}>{t(error ? "retry" : "docs.refresh")}</Text>
+  </MotionPressable>;
+  const clear = <MotionPressable accessibilityRole="button" style={s.plain} onPress={feed.clearRecent}>
+    <Text style={s.pink}>{t("filter.clear")}</Text>
+  </MotionPressable>;
+  const entries = page?.items.map((doc, index) => <DocumentLine key={doc.id} item={doc} first={index === 0}
+    phone={phone} onPress={() => { feed.remember(); select(doc.id); }} />);
+  const other = invoiceCollections.filter(kind => kind !== collection);
   return <StudioBackBoundary {...boundary} enabled={active}>
     <View style={{ flex: 1, backgroundColor: c.bg }} testID="flow-documents">
       <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
@@ -308,25 +331,28 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
             <ScrollView ref={list} testID="flow-documents-list" showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{ flex: 1 }}
               contentContainerStyle={{ paddingTop: 16, paddingBottom: 14 }}>
-              {recentVisible && <>
+              {recentVisible && (phone ? <PhoneAccountGroup title={t("docs.searches")} action={clear}>
+                {recent.map((value, i) => <PhoneAccountRow key={value} first={i === 0} testID={"flow-search-recent-" + i}
+                  title={value} icon={Search} onPress={() => search(value)} />)}
+              </PhoneAccountGroup> : <>
                 <View style={[s.line, { justifyContent: "space-between" }]}>
                   <Text style={s.section}>{t("docs.searches")}</Text>
-                  <MotionPressable accessibilityRole="button" style={s.plain} onPress={feed.clearRecent}><Text style={s.pink}>{t("filter.clear")}</Text></MotionPressable>
+                  {clear}
                 </View>
                 {recent.map(value => <MotionPressable accessibilityRole="button" key={value} onPress={() => search(value)} style={[s.line, s.row]}>
                   <Search size={19} color={c.pink} /><Text style={s.name}>{value}</Text>
                 </MotionPressable>)}
-              </>}
-              <View style={[s.line, { justifyContent: "space-between", gap: 8, minHeight: 44, marginBottom: 7 }]}>
+              </>)}
+              {phone ? <PhoneAccountGroup live title={t(criteria ? "docs.documents" : "docs.recent")} action={refresh}>
+                {entries}
+              </PhoneAccountGroup> : <View style={[s.line, { justifyContent: "space-between", gap: 8, minHeight: 44, marginBottom: 7 }]}>
                 <Text accessibilityLiveRegion="polite" style={s.section}>
                   {criteria ? wide && page ? matched : t("docs.documents") : t("docs.recent")}
                 </Text>
-                {!busy && <MotionPressable accessibilityRole="button" onPress={feed.refresh} style={s.plain}>
-                  <Text style={s.pink}>{t(error ? "retry" : "docs.refresh")}</Text>
-                </MotionPressable>}
-              </View>
+                {refresh}
+              </View>}
               {error && <Text style={s.muted}>{t("docs.failed")}</Text>}
-              {page?.items.map(doc => <DocumentLine key={doc.id} item={doc} onPress={() => { feed.remember(); select(doc.id); }} />)}
+              {!phone && entries}
               {busy && <ActivityIndicator color={c.pink} />}
               {!busy && page?.total === 0 && <View style={{ gap: 14, paddingVertical: 18 }}>
                 <Text style={s.name}>{t(page.unfilteredTotal ? "docs.noMatches" : collection === "commission" ? "docs.emptyMonth" : "docs.empty")}</Text>
@@ -335,11 +361,16 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
               {page?.nextCursor && !busy && <MotionPressable accessibilityRole="button" testID="flow-documents-more" style={s.button} onPress={feed.more}>
                 <Text style={s.name}>{t("docs.more")}</Text>
               </MotionPressable>}
-              {!criteria && <View style={{ gap: 19, marginTop: 33 }}>
+              {!criteria && (phone ? <View style={{ marginTop: 16 }}>
+                <PhoneAccountGroup title={t("docs.other")}>
+                  {other.map((kind, i) => <PhoneAccountRow key={kind} first={i === 0} testID={"flow-documents-" + kind}
+                    icon={collectionIcon(kind)} title={t("docs." + kind)} onPress={() => goTo(kind)} />)}
+                </PhoneAccountGroup>
+              </View> : <View style={{ gap: 19, marginTop: 33 }}>
                 <Text style={s.section}>{t("docs.other")}</Text>
                 <View style={[s.group, wide && { flexDirection: "row" }]}>
-                  {invoiceCollections.filter(kind => kind !== collection).map(kind => {
-                    const Icon = kind === "buyer" ? Tickets : kind === "commission" ? Files : Megaphone;
+                  {other.map(kind => {
+                    const Icon = collectionIcon(kind);
                     return <MotionPressable key={kind} testID={"flow-documents-" + kind} accessibilityRole="button" onPress={() => goTo(kind)}
                       style={[s.line, { gap: 14, minHeight: wide ? 66 : 56, paddingHorizontal: 16 }, wide && { flex: 1 }]}>
                       <Icon color={c.pink} size={20} /><Text style={[s.name, { flex: 1 }]}>{t("docs." + kind)}</Text>
@@ -347,7 +378,7 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
                     </MotionPressable>;
                   })}
                 </View>
-              </View>}
+              </View>)}
             </ScrollView>
             {!item && (filtered ? footer("docs.edit", SlidersHorizontal, () => opener.current?.()) :
               collection === "buyer" ? footer("docs.settings", Settings, () => open ? open("invoicing") : exit()) :
@@ -376,6 +407,7 @@ const s = StyleSheet.create({
   row: { flex: 1, minHeight: 48, borderBottomWidth: 1, borderColor: c.line, gap: 10, paddingVertical: 9 },
   documentIcon: { width: 42, height: 46, borderRadius: 13, backgroundColor: "#1C1C21", alignItems: "center", justifyContent: "center" },
   status: { fontWeight: "600", fontSize: 13, letterSpacing: -.24 },
+  notice: { padding: 16 },
   plain: { minHeight: 44, justifyContent: "center", paddingHorizontal: 3 },
   pink: { color: "#FF3663", fontSize: 14, fontWeight: "600" },
   group: { backgroundColor: c.panel, borderRadius: 21, borderCurve: "continuous", borderWidth: 1, borderColor: c.line, overflow: "hidden" },

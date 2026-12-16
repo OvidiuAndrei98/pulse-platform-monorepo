@@ -31,7 +31,7 @@ import { ActionButton as UIActionButton } from "@/components/ui/ActionButton";
 import { Input as UIInput } from "@/components/ui/Field";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
-import { StudioInvoicing } from "./StudioInvoicing";
+import { BillingSection, StudioInvoicing } from "./StudioInvoicing";
 
 const defaultSettings = invoiceDraft("oblio");
 
@@ -211,8 +211,7 @@ function InvoicingAccount() {
           <p role="status">{t("studioFlow.billing.verified")}</p>
         ) : (
           <section className={s.columns}>
-            <fieldset disabled={busy} className={b.panel}>
-              <h2>{labels.credentials}</h2>
+            <BillingSection title={labels.credentials} disabled={busy}>
               <div className="mt-4 grid items-end gap-4 sm:grid-cols-2">
                 <Input
                   label={t("invoicing.accountEmail")}
@@ -303,9 +302,8 @@ function InvoicingAccount() {
                   {labels[selectionIssue]}
                 </p>
               )}
-            </fieldset>
-            <div className={b.panel}>
-              <h2>{labels.automation}</h2>
+            </BillingSection>
+            <BillingSection title={labels.automation}>
               <div className="mt-2 divide-y divide-white/10">
                 <Toggle
                   disabled={busy}
@@ -359,7 +357,7 @@ function InvoicingAccount() {
                     : t("invoicing.saveAndVerify")}
                 </UIActionButton>
               </div>
-            </div>
+            </BillingSection>
           </section>
         ))}
 

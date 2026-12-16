@@ -68,8 +68,12 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     token = controller.getToken();
   const owner =
     user?.id === event.organizerId && !!token && (user.role === "organizer" || user.role === "admin");
+  const editable =
+    dashboardEventCapabilities(event, Date.now()).editable &&
+    ["published", "scheduled"].includes(event.status);
+  const addMember = !wide && owner && editable && initialSection === "add-member";
   const directLink = initialSection === "temporary" && !event.externalTicketUrl && !list;
-  const [page, show] = useState<"team" | "link" | "member">(directLink ? "link" : "team");
+  const [page, show] = useState<"team" | "link" | "member">(directLink ? "link" : addMember ? "member" : "team");
   const [history, showHistory] = useState(initialSection === "temporary");
   const [query, search] = useState("");
   const [searching, expand] = useState(false);
@@ -128,9 +132,6 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
   useDashboardPolling(desk.refetch, watchTeam, 30_000);
   const canEntry = !external && entry.isSuccess,
     canDesk = desk.isSuccess;
-  const editable =
-    dashboardEventCapabilities(event, Date.now()).editable &&
-    ["published", "scheduled"].includes(event.status);
   const rows: Member[] = [
     ...(canEntry
       ? entry.data.map((p) => ({

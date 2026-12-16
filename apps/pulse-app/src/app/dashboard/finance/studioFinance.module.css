@@ -67,12 +67,9 @@ main.ledger { --surface:#141418; --line:#2b2b32; --sub:#b1b1bd }
 .desktopHead > div > span { font-size:13px; color:var(--secondary) }
 main.overview { padding-top:0 }
 .overview header { display:flex; flex-direction:column; justify-content:center }
-.overview h2 + a { min-height:44px; text-align:right; justify-content:flex-end }
-.balance { padding:12px 0 16px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums }
+.balance { padding:16px; font-variant-numeric:tabular-nums }
 .balance > strong { display:block; font-size:28px; letter-spacing:-.04em; margin-bottom:10px }
 .balance > div { display:flex; justify-content:space-between; align-items:center; gap:8px; padding-block:2px }
-.collections { display:flex; gap:6px; flex-wrap:wrap; padding-block:4px 8px }
-.collections a { flex:auto; display:grid; place-items:center; padding:6px 9px; font-size:12px; min-height:40px; border-radius:24px; background:#24242b }
 .sales button {
   width: 100%;
   font-size: 15px;

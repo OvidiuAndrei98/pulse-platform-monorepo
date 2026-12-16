@@ -23,22 +23,24 @@ import s from "./tool.module.css";
 import f from "./events.module.css";
 import g from "./guestForm.module.css";
 import l from "./guestList.module.css";
+import settings from "@/components/profile/ProfileSettings.module.css";
 
 type Confirmation = {title: string; promo?: PromoCode; rows?: InvitationTicket[]; permanent?: boolean};
 
-export function StudioGuests({ workspaceTabs, invitations, event, readOnly, busy, setBusy, extra, exit, embedded }: ManagementPart & {invitations: boolean; workspaceTabs?:(counts: {invites?: number; codes?: number}) => React.ReactNode}) {
+export function StudioGuests({ workspaceTabs, invitations, startInvite = false, event, readOnly, busy, setBusy, extra, exit, embedded }: ManagementPart & {invitations: boolean; startInvite?: boolean; workspaceTabs?:(counts: {invites?: number; codes?: number}) => React.ReactNode}) {
   const { t, i18n } = useTranslation(undefined, {keyPrefix:"studioFlow"});
   const { t: local } = useTranslation("studio");
   const { t: copy } = useTranslation();
   const { user } = useStudio();
   const desktop = useStudioDesktop();
+  const panel = desktop ? l.widePanel : settings.surface;
   const [tickets, setTickets] = useState<InvitationTicket[]>([]);
   const [codes, setCodes] = useState<PromoCode[]>([]);
   const [retry, refresh] = useState(0);
   const [loading, load] = useState(true);
   const [failed, setFailed] = useState(false);
   const [error, fail] = useState("");
-  const [creating, create] = useState(false);
+  const [creating, create] = useState(startInvite && invitations && !readOnly);
   const [query, search] = useState("");
   const [filters, apply] = useState<StudioFilterValues>({});
   const [draft, choose] = useState<StudioFilterValues>();
@@ -246,8 +248,8 @@ export function StudioGuests({ workspaceTabs, invitations, event, readOnly, busy
               data-active={hasFilters} onClick={() => choose(filters)}><SlidersHorizontal size={17}/>{local("filters")}</button>
           </div>}
           {hasFilters && <button className={l.reset} type="button" onClick={reset}>{t("mReset")}</button>}
-          {!list.total ? <p className={l.empty}>{!tickets.length && !codes.length ? copy(invitations ? "invitations.empty" : "promoCodes.empty") : t("mNoResults")}</p> :
-          <div className={l.table} data-kind={listId}>
+          {!list.total ? <p className={l.empty + " " + panel}>{!tickets.length && !codes.length ? copy(invitations ? "invitations.empty" : "promoCodes.empty") : t("mNoResults")}</p> :
+          <div className={l.table + " " + panel} data-kind={listId}>
             <div className={l.columns} aria-hidden="true">
               {(invitations ? [t("mBatch"), copy("invitations.batchType"), copy("invitations.validated"), t("mStatus")]
                 : [t("mId"),t("mDiscount"),t("mUses"),t("mStatus")]).map(label => <span key={label}>{label}</span>)}
@@ -262,7 +264,7 @@ export function StudioGuests({ workspaceTabs, invitations, event, readOnly, busy
                 <button type="button" className={l.entry} data-testid="studio-guest-row" aria-expanded={open}
                   aria-label={[label,ticketType || general, t("mIssue")+" "+batch.length,t("mUsed")+" "+used,t("mActive")+" "+active.length].join(", ")}
                   onClick={() => { fail(""); expand(open ? undefined : key); }}>
-                  <span className={l.name}><i><Mail size={18}/></i><span><strong>{label}</strong>
+                  <span className={l.name}><i className={desktop ? l.wideTile : settings.tile}><Mail size={18}/></i><span><strong>{label}</strong>
                     <small className={l.compact}>{ticketType || general} · {copy("invitations.count",{count:batch.length})}</small>
                   </span></span>
                   <span className={l.wide}>{ticketType || general}</span>
@@ -323,7 +325,8 @@ export function StudioGuests({ workspaceTabs, invitations, event, readOnly, busy
                 <button type="button" className={l.entry} data-testid="studio-guest-row" aria-expanded={open}
                   aria-label={[item.code,item.discountPercent+"%",t("mUses")+" "+uses,t(phaseLabel[status])].join(", ")}
                   onClick={() => expand(open ? undefined : item.id)}>
-                  <span className={l.name}><BadgePercent size={17}/><span><strong>{item.code}</strong>
+                  <span className={l.name}>{desktop ? <BadgePercent size={17}/> :
+                    <i className={settings.tile}><BadgePercent size={17}/></i>}<span><strong>{item.code}</strong>
                     <small className={l.compact}>{item.discountPercent}% · {uses} {t("mUses").toLowerCase()}</small></span></span>
                   <span className={l.wide}>{item.discountPercent}%</span><span className={l.wide}>{uses}</span>
                   <span className={l.status} data-status={status}>{t(phaseLabel[status])}</span><ChevronRight size={16}/>

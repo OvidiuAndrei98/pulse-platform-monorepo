@@ -10,6 +10,7 @@ import { settingsStyles as s } from "./settingsStyles";
 export function ProfileSettingsRow({
   icon: Icon,
   tileColor,
+  tileContent,
   value,
   valueColor,
   title,
@@ -26,6 +27,7 @@ export function ProfileSettingsRow({
 }: {
   icon: LucideIcon;
   tileColor?: string;
+  tileContent?: React.ReactNode;
   value?: string;
   valueColor?: string;
   title: string;
@@ -51,7 +53,7 @@ export function ProfileSettingsRow({
   const content = (
     <>
       <View style={tileColor ? s.settingsTile : s.rowIcon}>
-        <Icon size={tileColor ? 20 : 19} color={tileColor ?? (danger || expanded ? foreground : colors.muted)} />
+        {tileContent ?? <Icon size={tileColor ? 20 : 19} color={tileColor ?? (danger || expanded ? foreground : colors.muted)} />}
       </View>
       <View style={{ flex: 1 }}>
         <Text

@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Pencil, ScanLine, Shirt, UsersRound, X } from "lucide-react";
+import { Pencil, ScanLine, Shirt, UsersRound, X } from "lucide-react";
+import { ProfileSettingsContent } from "@/components/profile/ProfileSettingsRow";
+import settings from "@/components/profile/ProfileSettings.module.css";
 import { studioEdition } from "@packages/app-core/studio/flow";
 import { mobileEventActions, type MobileEventAction, type WorkspacePage } from "@packages/app-core/studio/workspace";
 import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
@@ -51,15 +53,16 @@ export function MobileEventMore({ event, pages, page, origin, active, disabled, 
         <button type="button" data-testid="studio-more-close" aria-label={t("common.close")} onClick={() => setOpen(false)}><X size={18}/></button>
       </header>
       <div className={s.actions}>
-        {actions.map(({ value, label }) => {
-          const Icon = icons[value];
-          const content = <><span><Icon size={19} aria-hidden/></span>{t("studioFlow." + label)}<ChevronRight size={16} aria-hidden/></>;
-          const props = { className: s.row, "data-testid": "event-more-" + value };
-          // The drawer added a history entry. Reuse it so Back goes straight to the source.
-          return value === page
-            ? <button key={value} type="button" aria-current="page" {...props} onClick={() => setOpen(false)}>{content}</button>
-            : <Link key={value} {...props} href={href(value)} replace onNavigate={() => setOpen(false)}>{content}</Link>;
-        })}
+        <div className={settings.group}>
+          {actions.map(({ value, label }) => {
+            const content = <ProfileSettingsContent icon={icons[value]} label={t("studioFlow." + label)} tint="#ff0446" />;
+            const props = { className: settings.row, "data-testid": "event-more-" + value };
+            // The drawer added a history entry. Reuse it so Back goes straight to the source.
+            return value === page
+              ? <button key={value} type="button" aria-current="page" {...props} onClick={() => setOpen(false)}>{content}</button>
+              : <Link key={value} {...props} href={href(value)} replace onNavigate={() => setOpen(false)}>{content}</Link>;
+          })}
+        </div>
       </div>
     </DrawerContent>
   </Drawer>;

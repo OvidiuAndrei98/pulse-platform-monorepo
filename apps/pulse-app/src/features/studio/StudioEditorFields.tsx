@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import type { UseFormReturn } from "react-hook-form";
 import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, ImagePlus, MicVocal, Pencil, Send, Ticket } from "lucide-react";
@@ -49,6 +50,8 @@ export function EditorFields({initial, form, original, editing, source, template
   const {errors} = form.formState;
   const choice = templates.find(item => item.id === selected);
   const step = Math.max(0,steps.findIndex(item => item === panel));
+  const params = useSearchParams();
+  const fromPreparation = editing && params.get("via") === "preparation" && panel === params.get("section");
   const price = values.ticketTypes.map(item => item.priceRon);
   const quantity = values.ticketTypes.reduce((sum,item) => sum + item.capacity,0);
   const locale = i18n.language === "ro" ? "ro-RO" : "en-GB";
@@ -99,7 +102,7 @@ export function EditorFields({initial, form, original, editing, source, template
     if (busy) return;
     if (sub) switchTier();
     else if (panel === "lineup" || panel === "templates") go("details");
-    else if (step) go(steps[step-1]);
+    else if (step && !fromPreparation) go(steps[step-1]);
     else leave();
   }
   const action = panel === "templates" ? choice ? t("use",{name:choice.title}) : t("noPast") : sub ? copy("datePicker.done") :

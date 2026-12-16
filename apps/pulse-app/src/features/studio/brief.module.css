@@ -36,9 +36,19 @@
 .pill {border:0;min-height:46px;padding:8px 18px;font-size:14px;font-weight:600;color:white;border-radius:99px;background:#24242b;justify-content:center;gap:8px;cursor:pointer}
 .pill svg,.text svg {color:inherit}
 .primary {background:var(--primary,#d6003c);color:white}
+.cloakroom {background:#fafafc;color:#101014}
 .pill:hover,.line:hover,.switch button:hover {filter:brightness(1.2)}
 .columns {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(310px,1fr);align-items:start;gap:18px}
-.panel,.metrics {min-width:0;border:1px solid var(--line);border-radius:17px;background:var(--p);padding:20px}
+.panel,.wideMetrics {min-width:0;border:1px solid var(--line);border-radius:17px;background:var(--p);padding:20px}
+.inset { padding:16px }
+.inset .info { margin:0 }
+.info.phoneTeam { min-height:60px; padding:0 14px; margin:0; --p:var(--ui-profile-panel) }
+.phoneBanner[data-summary=true] { min-height:132px }
+.phoneBanner[data-summary=true] h1 { font-size:28px }
+.phoneBanner[data-summary=true] .poster:after { background:linear-gradient(90deg,#0c0b10f2,#100d13cc 22%,#0b090f55 85%),linear-gradient(0deg,#09090ba6,transparent) }
+.banner.phoneBanner { border:0; border-radius:26px; corner-shape:superellipse(1.5) }
+.phoneBanner .poster,.phoneBanner .poster:after { corner-shape:inherit }
+
 .metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:18px 0}
 .stat {padding:0 22px;display:grid;gap:6px;min-width:0}
 .stat+.stat {border-left:1px solid var(--line)}
@@ -90,6 +100,7 @@
 }
 @media(max-width:759px) {
   .page {padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+  .page[data-report=edition] {padding-bottom:calc(12px + var(--floor))}
   .dashboard {gap:16px}
   .crumb,.desk,.banner .desk {display:none}
   .banner {min-height:124px;padding:14px 16px;gap:6px;border-radius:17px}

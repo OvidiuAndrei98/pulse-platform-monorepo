@@ -31,6 +31,10 @@ model StudioScans {
   byType?: { ticketTypeId: string; sold: int64; validated: int64; }[];
   @doc("Confirmed entries in 24 consecutive 150-second windows ending at asOf, oldest first.")
   hour?: int64[];
+  @doc("60 wall-clock minutes, oldest first, ending with the partial minute containing asOf. Accepted offline entries use their scan time. Group by clock multiples of five for the 12-bar hourly chart.")
+  @minItems(60)
+  @maxItems(60)
+  clockMinutes?: int64[];
   invitations?: { issued: int64; used: int64; };
   @doc("Non-revoked scanner links that have not expired.")
   links?: int64;

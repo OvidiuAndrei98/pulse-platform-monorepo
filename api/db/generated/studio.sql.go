@@ -61,10 +61,32 @@ WITH edition AS MATERIALIZED (
     JOIN edition e ON tt.event_id = e.id
     LEFT JOIN order_items oi ON oi.order_id = o.id AND oi.ticket_type_id = tt.id
 ), admissions AS MATERIALIZED (
-    SELECT id, ticket_type_id, admitted, validated_by_scanner_access_id AS access_id FROM issued
+    SELECT id, ticket_type_id, admitted, validated_by_scanner_access_id AS access_id, NULL::text AS invitation_hash FROM issued
     UNION ALL
-    SELECT i.id, i.ticket_type_id, i.validated_at, NULL::uuid FROM edition e JOIN invitation_tickets i ON i.event_id = e.id
+    SELECT i.id, i.ticket_type_id, i.validated_at, NULL::uuid, i.validation_hash FROM edition e JOIN invitation_tickets i ON i.event_id = e.id
     WHERE i.revoked_at IS NULL
+), offline_admissions AS (
+    -- Both writes use CURRENT_TIMESTAMP in the same transaction. Invitations
+    -- have no ticket_id. Only the matching successful sync can supply scan time.
+    SELECT f.ticket_id IS NULL AS invitation, coalesce(f.ticket_id::text, f.validation_hash) AS credential,
+           f.synced_at, min(f.scanned_at) AS scanned_at
+    FROM edition e JOIN offline_ticket_validations f ON f.event_id=e.id
+    WHERE f.result='accepted' AND f.created_at >= e.as_of - interval '62 minutes'
+    GROUP BY 1, 2, 3
+), clock_counts AS (
+    -- One minute grid supports both phone ranges. Keep rolling series below
+    -- for older clients and the separate operations reports.
+    SELECT (extract(epoch FROM (date_trunc('minute',e.as_of) -
+            date_trunc('minute',coalesce(f.scanned_at,a.admitted)))) / 60)::int AS age_minutes,
+           count(*) AS entries
+    FROM edition e CROSS JOIN admissions a
+    LEFT JOIN offline_admissions f ON f.synced_at=a.admitted
+        AND f.invitation=(a.invitation_hash IS NOT NULL)
+        AND f.credential=coalesce(a.invitation_hash,a.id::text)
+    WHERE a.admitted >= e.as_of - interval '62 minutes'
+      AND coalesce(f.scanned_at,a.admitted) >= date_trunc('minute',e.as_of) - interval '59 minutes'
+      AND coalesce(f.scanned_at,a.admitted) <= e.as_of
+    GROUP BY 1
 ), minute_counts AS (
     SELECT floor(extract(epoch FROM (a.admitted - (e.as_of - interval '15 minutes'))) / 60)::int AS bucket,
            count(*) AS entries
@@ -193,6 +215,8 @@ SELECT jsonb_build_object(
                          FROM issued GROUP BY ticket_type_id) per_type),
         'hour', (SELECT jsonb_agg(coalesce(h.entries,0) ORDER BY offsets.n)
                  FROM generate_series(0,23) AS offsets(n) LEFT JOIN hour_counts h ON h.bucket=offsets.n),
+        'clockMinutes', (SELECT jsonb_agg(coalesce(m.entries,0) ORDER BY offsets.n DESC)
+                         FROM generate_series(0,59) AS offsets(n) LEFT JOIN clock_counts m ON m.age_minutes=offsets.n),
         'invitations', (SELECT jsonb_build_object('issued',count(*),'used',count(i.validated_at))
                         FROM invitation_tickets i WHERE i.event_id=e.id AND i.revoked_at IS NULL),
         'links', (SELECT count(*) FROM event_scanner_access g

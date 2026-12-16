@@ -1,7 +1,7 @@
 import type { components } from "@packages/api-client/schema";
 import { studioEdition, studioOverview } from "./flow";
 import { studioScanChart, type StudioOperations } from "./operations";
-import { teamAvatar, teamInitials, teamPeople, type Assignment } from "./desktopEvent";
+import { teamAvatar, teamInitials, teamPeople, teamPresence, type Assignment } from "./desktopEvent";
 import type { GateEntry } from "./gateAccess";
 
 export type Scan = components["schemas"]["ValidationScanHistoryItem"];
@@ -11,17 +11,20 @@ type Event = Parameters<typeof studioEdition>[0] & Parameters<typeof studioOverv
 export type Destination = "tickets" | "guests" | "team" | "links" | "wardrobe" | "scanner" | "scans" |
   "offline" | "edit" | "promotions" | "finance" | "duplicate" | "details";
 
+export type SummaryTarget = Destination | "editDetails" | "editTickets" | "addMember";
+
 type TeamSources = {
-  entry(): Promise<readonly { id: string; username: string; email: string }[]>;
-  desk(): Promise<{ eventId: string; canManage: boolean; staff: readonly { id: string; name: string }[] }>;
+  entry(): Promise<readonly { id: string; username: string; email: string; online?: boolean }[]>;
+  desk(): Promise<{ eventId: string; canManage: boolean; staff: readonly { id: string; name: string; online?: boolean }[] }>;
   links(): Promise<readonly GateEntry[]>;
 };
 
 // Keep the preview independent of the 15-second chart refresh. Changes to
 // either assignment count should refresh the people, even if the total is flat.
-export function teamPreviewKey(data: StudioOperations, owner: string, internal: boolean) {
+export function teamPreviewKey(data: StudioOperations, owner: string, internal: boolean, presence = false) {
   return [owner, data.eventId, internal, data.scans.staff, data.cloakroom.staff,
-    data.members, data.scans.links == null].join(":");
+    data.members, data.scans.links == null,
+    presence && (data.scans.staff || data.cloakroom.staff) ? Math.floor(Date.parse(data.asOf) / 60000) : ""].join(":");
 }
 
 export async function loadTeamPreview(data: StudioOperations, owner: string, internal: boolean, source: TeamSources) {
@@ -35,10 +38,10 @@ export async function loadTeamPreview(data: StudioOperations, owner: string, int
   ]);
   const assignments: Assignment[] = [];
   if (entry.status === "fulfilled") {
-    for (const p of entry.value ?? []) assignments.push({ id: p.id, name: p.username || p.email, role: "entry" });
+    for (const p of entry.value ?? []) assignments.push({ id: p.id, name: p.username || p.email, role: "entry", online: p.online });
   }
   if (desk.status === "fulfilled") {
-    for (const p of desk.value) assignments.push({ id: p.id, name: p.name, role: "desk" });
+    for (const p of desk.value) assignments.push({ id: p.id, name: p.name, role: "desk", online: p.online });
   }
   const people = teamPeople(assignments.filter(p => p.id !== owner), "all", "");
   const assigned = (role: Assignment["role"]) =>
@@ -51,8 +54,12 @@ export async function loadTeamPreview(data: StudioOperations, owner: string, int
     (data.members == null || data.members === people.length);
   // Only keep presentation data in the summary cache. Never retain the
   // wardrobe inventory, email addresses or scanner URLs in this query.
+  const presence = complete ? people.map(p => teamPresence(p.assignments)) : [];
   return {
-    avatars: (complete ? people.slice(0, 5) : []).map(p => ({
+    fetchedAt: Date.now(),
+    online: presence.length && presence.every(value => value != null) ? presence.filter(Boolean).length : undefined,
+    avatars: (complete ? people.slice(0, 5) : []).map((p, index) => ({
+      online: presence[index],
       initials: teamInitials(p.name), ...teamAvatar(p.id),
     })),
     members: complete ? people.length : undefined,
@@ -120,7 +127,8 @@ export function summaryModel(event:Event, now:number, language:string, data?:Stu
   const venue = [event.locationName, event.city].filter(Boolean).join(" · ");
   const ratio = (value?:number,total?:number) => total && value != null ? Math.min(1, value / total) : 0;
   const delta = data ? studioScanChart(data).total : undefined;
-  const metrics = [
+  type Metric = { label: string; value: string; unit: string; hint: string; good?: boolean };
+  const metrics: [Metric, Metric, Metric, Metric] = [
     {label:tr("Intrări","Entries"),value:n(scanned),unit:"/ "+n(eligible),good:live && !!data,
       hint:live ? delta == null ? "—" : "+"+n(delta)+tr(" în ultimele 15 min"," in the last 15 min")
         : archive ? tr("Acces încheiat","Access closed") : tr("Accesul nu a început","Not open yet")},
@@ -155,7 +163,8 @@ export function summaryModel(event:Event, now:number, language:string, data?:Stu
   if (internal) shortcuts.push({to:"guests",label:copy.guests});
   if (state.promote) shortcuts.push({to:"promotions",label:tr("Promovează","Promote")});
   if (state.prepare) shortcuts.push({to:"team",label:copy.team});
-  return { copy, state, actions, checks, shortcuts, stamp, venue, metrics,
+  return { copy, state, actions, checks, shortcuts, stamp, venue, metrics, capacity,
+    hasTicketTypes: !!event.ticketTypes?.length,
     subtitle:live?tr("Acces deschis","Doors open"):archive?tr("Raport final","Final report"):draft?tr("În pregătire","In preparation"):tr("Înainte de deschidere","Before opening"),
     heading:live?tr("În seara asta","Tonight"):archive?tr("Rezultatul evenimentului","Event results"):draft?tr("Finalizare eveniment","Finish event"):tr("Pregătiri","Preparations"),
     checklist:archive?tr("După eveniment","After the event"):tr("Înainte de deschidere","Before opening"),
@@ -165,9 +174,10 @@ export function summaryModel(event:Event, now:number, language:string, data?:Stu
   };
 }
 
+const studioTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit" });
 export function timeLabel(iso:string|number) {
   const date = new Date(iso);
-  return Number.isFinite(date.getTime()) ? date.toLocaleTimeString("en-GB",{timeZone:"Europe/Bucharest",hour:"2-digit",minute:"2-digit"}) : "—";
+  return Number.isFinite(date.getTime()) ? studioTime.format(date) : "—";
 }
 
 function validSeries(series: number[] | undefined, size: number) {
@@ -175,12 +185,19 @@ function validSeries(series: number[] | undefined, size: number) {
     ? series : undefined;
 }
 
-export function entryCurve(data:StudioOperations, hour:boolean) {
+export function entrySeries(data:StudioOperations, hour:boolean) {
   const series = validSeries(data.scans.hour, 24) ?? validSeries(data.summaryHour, 15);
   const hasHour = !!series;
   const full = hour && hasHour;
   const values = hour && series ? series : data.scans.minutes;
   const bucketMinutes = full ? 60 / values.length : 1;
+  const times = (full ? [60,45,30,15,0] : [15,10,5,0]).map(m => timeLabel(Date.parse(data.asOf)-60000*m));
+  return { full, hasHour, values, bucketMinutes, times };
+}
+
+export function entryCurve(data:StudioOperations, hour:boolean) {
+  const series = entrySeries(data, hour);
+  const { values } = series;
   const peak = Math.max(4,Math.ceil(Math.max(...values)/4)*4);
   const points = values.map((value,i) => [i * 520/(values.length-1),160-value/peak*150] as const);
   const path = points.reduce((path,[x,y],i) => {
@@ -189,6 +206,5 @@ export function entryCurve(data:StudioOperations, hour:boolean) {
     const mid = (x+prev)/2;
     return path+" C"+mid+" "+py+" "+mid+" "+y+" "+x+" "+y;
   },"");
-  const times = (full ? [60,45,30,15,0] : [15,10,5,0]).map(m => timeLabel(Date.parse(data.asOf)-60000*m));
-  return {path,fill:path+" L520 160 H0 Z", full,hasHour, values, bucketMinutes, times, ticks:[4,3,2,1,0].map(v=>v*peak/4)};
+  return {path,fill:path+" L520 160 H0 Z", ...series, ticks:[4,3,2,1,0].map(v=>v*peak/4)};
 }

@@ -41,6 +41,7 @@ import {
 import { useStudioBack, StudioBackBoundary } from "../dashboard/StudioBack";
 import { desktopLedger } from "@packages/app-core/studio/finance";
 import { useStudioDesktop } from "./useStudioDesktop";
+import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
 import { LedgerRow, d } from "./DesktopLedger";
 import { StudioPicker } from "./StudioPicker";
 import { StudioSearch, StudioFilters, StudioFilterChips } from "./StudioFilters";
@@ -628,6 +629,43 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
   }
   if (page === "overview") {
     const eligible = promotionEventChoices(events,plans,now,"",language);
+    if (!expandedLayout) {
+      return <StudioBackBoundary {...boundary} enabled={active}>
+        <ScrollView testID="flow-adv-overview" contentContainerStyle={[b.stack, {
+          paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom + 32,
+        }]}>
+          <View style={[b.row, { gap: 12 }]}>
+            <FlowBack onPress={boundary.back} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text accessibilityRole="header" style={[b.title, { fontSize: 24, lineHeight: 30 }]}>{titles.overview}</Text>
+              <Text style={b.sub}>{ui.subtitle}</Text>
+            </View>
+          </View>
+          {action}
+          <PhoneAccountGroup title={ui.campaigns} action={
+            <Pressable testID="flow-adv-all" accessibilityRole="button" style={s.all} onPress={() => push({ page: "insights" })}>
+              <Text style={b.link}>{t("advAll")}</Text>
+            </Pressable>}>
+            {source.isPending || source.isError ? <View style={s.listNotice}>{body()}</View> :
+              !rows.length ? <Text style={[b.sub, s.listNotice]}>{t("advEmpty")}</Text> :
+              rows.slice(0, 5).map((item, index) => <PhoneAccountRow key={item.id} first={index === 0}
+                testID="flow-adv-campaign" icon={CalendarDays} title={item.eventTitle}
+                detail={label(item.placement) + "\n" + campaignPeriod(item, locale, "compact")}
+                value={copy("promotions.status." + item.status)} success={item.status === "active"} onPress={() => see(item)} />)}
+          </PhoneAccountGroup>
+          <PhoneAccountGroup title={ui.eligible}>
+            {catalog.isPending ? <View style={s.listNotice}><Loading /></View> : catalog.isError ?
+              <Feedback title={t("loadError")} retry={() => void catalog.refetch()} /> :
+              !eligible.length ? <Text style={[b.sub, s.listNotice]}>{labels.noMatch}</Text> :
+              eligible.map((item, index) => <PhoneAccountRow key={item.id} first={index === 0}
+                testID={"flow-adv-eligible-" + item.id} icon={CalendarDays}
+                image={item.bannerUrl ? <EventImage style={s.thumbnail} uri={item.bannerUrl} fallback="neutral" /> : undefined}
+                title={item.title} detail={item.venue + " · " + item.schedule} value={ui.promote}
+                onPress={() => push({ page: "placement", id: item.id })} />)}
+          </PhoneAccountGroup>
+        </ScrollView>
+      </StudioBackBoundary>;
+    }
     return <StudioBackBoundary {...boundary} enabled={active}>
       <View style={{flex:1}}>
       <ScrollView testID="flow-adv-overview" contentContainerStyle={[b.stack,{paddingHorizontal:pad,paddingTop:top,paddingBottom:wide?bottom:110}]}>
@@ -831,6 +869,9 @@ const s = StyleSheet.create({
   setup: { gap: 14 },
   across: { flexDirection: "row", gap: 32 },
   preview: { flex: 1, gap: 18 },
+  thumbnail: { width: 28, height: 28, borderRadius: 8, borderCurve: "continuous" },
+  listNotice: { padding: 16 },
+  all: { minHeight: 44, paddingBottom: 6, justifyContent: "center" },
   action: { justifyContent: "center", borderRadius: 99, paddingVertical: 10, paddingHorizontal: 18 },
   choices: { flex: 1.15 },
   notice: { flexDirection: "row", gap: 14, minHeight: 166, padding: 16, marginTop: 35, marginBottom: 16,

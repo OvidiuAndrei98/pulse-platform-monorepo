@@ -13,7 +13,6 @@ import { FlowTeam } from "./FlowTeam";
 import { FlowDesk } from "./FlowDesk";
 import { FlowOffline } from "./FlowOffline";
 import { FlowReports } from "./FlowReports";
-import { FlowEdition } from "./FlowEdition";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
@@ -177,13 +176,17 @@ function StudioPane({
   const ops = useOperations(id, statsActive && (isLive || mode === "upcoming"), isLive);
   const prepared = useQuery({
     queryKey: ["studio-offline-ready", user?.id, prepareFor?.id],
+    staleTime: detail?.page === "event" && !desktop ? 0 : undefined,
     enabled:
       ((statsActive && mode === "upcoming") || (focused && detail?.page === "event")) &&
       !!prepareFor?.id &&
       !prepareFor?.externalTicketUrl,
     queryFn: async () => {
       const state = await offlineScanner.state(user!.id, prepareFor!.id);
-      return offlinePackageStatus(state, Date.now()) === "ready";
+      return {
+        ready: offlinePackageStatus(state, Date.now()) === "ready",
+        pending: (state.scans ?? []).filter(scan => scan.status === "pending").length,
+      };
     },
   });
   const back = useStudioBack(!detail, () => {
@@ -291,7 +294,7 @@ function StudioPane({
                 retry={() => void ops.refetch()}
                 error={ops.isError}
                 open={open}
-                prepared={prepared.data}
+                prepared={prepared.data?.ready}
                 history={list.length > 0}
                 switcher={switcher}
               />
@@ -357,7 +360,8 @@ function StudioPane({
           )
         ) : selected && detail && (detail.page === "event" || desktop && (detail.page === "manage" || (detail.page === "social" && !detail.method))) ? (
           <FlowManage
-            key={selected.id} event={selected} active={focused} exit={pop} workspace prepared={prepared.data}
+            key={selected.id} event={selected} active={focused} exit={pop} workspace prepared={prepared.data?.ready} pendingScans={prepared.data?.pending}
+            onHistory={() => history("history")}
             initialSection={detail.page === "social" ? "social" : detail.section}
             list={() => { setTab("events"); if (!replace) root(); }}
             onSection={value => replace?.({ ...detail, page: "event", section: value })}
@@ -386,6 +390,7 @@ function StudioPane({
             active={focused}
             template={detail.template}
             initialStep={detail.initialStep}
+            fromPreparation={detail.section === "preparation"}
             exit={pop}
             open={(page) =>
               page === "event" && detail.parent?.page === "manage"
@@ -524,7 +529,7 @@ function StudioPane({
           ))
         )}
           </View>
-          {!wide && !keyboard && (page === "event" || page === "team" || page === "scans") && !locked &&
+          {!wide && !keyboard && (page === "team" || page === "scans") && !locked &&
             <FlowDock enabled={focused && !picker} tab="events" select={target => { setTab(target); if (!replace) root(); }} />}
           </MobileEventContext.Provider>
           </RailLock.Provider>

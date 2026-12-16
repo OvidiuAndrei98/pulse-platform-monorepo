@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { EventBrief, Trail, brief as b } from "./EventBrief";
 import { MobileEventNav } from "./MobileEventNav";
 import { EventOrders } from "./EventOrders";
-import { summaryModel, type Destination } from "@packages/app-core/studio/summary";
+import { summaryModel, type SummaryTarget } from "@packages/app-core/studio/summary";
 import { useStudioCancellation } from "./useStudioCancellation";
 import { usePreventRemove } from "@react-navigation/native";
 import {
@@ -39,20 +39,26 @@ import { GuestList } from "./GuestList";
 import { FlowCancellation, FlowUpdates } from "./FlowPublishing";
 import { DesktopTickets } from "./DesktopTickets";
 
-export function DesktopEvent({ event, state, now, data, retry, refreshOperations, prepared, workspace, active = true }: EditionProps) {
-  const { initialSection, onSection, list, open, onTemplate } = workspace!;
+export function DesktopEvent({ event, state, now, data, retry, refreshOperations, prepared, workspace, exit, active = true }: EditionProps) {
+  const { initialSection, onSection, list, open, onTemplate } = workspace;
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const { width, height, top, pad, inset, wide } = useFlowLayout();
   const ui = desktopCopy(language === "ro");
   const tabs = availableSections(state);
   const [selected, update] = useState(initialSection);
+  // React can reconnect effects after a tool closes. Only a new route should override a local tab.
+  const routeSection = React.useRef(initialSection);
   useEffect(() => {
-    update(initialSection);
+    if (routeSection.current !== initialSection) {
+      routeSection.current = initialSection;
+      update(initialSection);
+    }
   }, [initialSection]);
   const section = tabs.find((key) => key === selected) ?? "summary";
   const [dialog, show] = useState<"more" | "cancel" | "method" | "details">();
   const [guests, switchGuests] = useState<"invites" | "codes">("invites");
+  const [startInvite, setStartInvite] = useState(false);
   const [busy, lock] = useState(false);
   usePreventRemove(busy, () => {});
   useRailLock(busy);
@@ -60,8 +66,11 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
   const readOnly = !state.editable || blocked;
   const promotable = state.prepare && state.promote && !readOnly;
   const cancel = !!request.data || (!readOnly && ["published", "scheduled"].includes(event.status));
-  const select = (key: EventSection) => {
+  const fromSwitch = React.useRef(false);
+  const select = (key: EventSection, keepHeader = false, createInvite = false) => {
     if (key === section || busy) return;
+    setStartInvite(key === "guests" && createInvite && !readOnly);
+    fromSwitch.current = keepHeader;
     update(key);
     onSection?.(key);
   };
@@ -95,8 +104,16 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
   );
   const part = { event, readOnly, busy: lock, exit: () => show(undefined), embedded: true };
   const first = width >= 992 ? { width: "38%" as const } : undefined;
-  const go = (to:Destination) => {
+  const go = (to:SummaryTarget) => {
     if (busy) return;
+    if (to === "editDetails" || to === "editTickets") {
+      if (!readOnly) open("edit", to === "editDetails" ? "details" : "tickets", "preparation");
+      return;
+    }
+    if (to === "addMember") {
+      if (!readOnly) open("team", undefined, "add-member");
+      return;
+    }
     if (to==="duplicate") return onTemplate?.();
     if (to==="details") return show("details");
     if (to==="links") return open("team",undefined,"temporary");
@@ -107,16 +124,23 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
   const more=<Pressable accessibilityRole="button" accessibilityLabel={ui.more} onPress={()=>show("more")} disabled={busy}
     style={[b.pill,{width:44,minHeight:44,paddingHorizontal:0,backgroundColor:"#101014aa",borderColor:"#ffffff30",borderWidth:1}]}><Ellipsis size={18} color="white"/></Pressable>;
   const ref=React.useRef<React.ComponentRef<typeof ScrollView>>(null);
-  useEffect(()=>{ref.current?.scrollTo({y:0,animated:false});},[section]);
+  useEffect(() => {
+    if (!fromSwitch.current) ref.current?.scrollTo({ y: 0, animated: false });
+    fromSwitch.current = false;
+  }, [section]);
   return (
     <ScrollView {...studioScrollProps} ref={ref} keyboardShouldPersistTaps="handled" testID="flow-management"
-      contentContainerStyle={{paddingHorizontal:pad,paddingTop:top,paddingBottom:wide?inset+6:Math.max(inset,110)}}>
-      <MobileEventNav page={section === "summary" || section === "tickets" || section === "guests" ? section : "more"} disabled={busy} readOnly={readOnly}/>
+      contentContainerStyle={{paddingHorizontal:pad,paddingTop:top,paddingBottom:wide?inset+6:inset+12}}>
+      <MobileEventNav page={section === "summary" || section === "tickets" || section === "guests" ? section : "more"}
+        onBack={exit} onSection={key => select(key, true)} disabled={busy} readOnly={readOnly}/>
       <View style={{gap:wide?20:16}} testID={section==="summary"?(state.archive?"flow-edition-archive":"flow-edition"):undefined}>
         <Trail model={model} event={event.title} title={pageTitle} list={list}/>
         {request.isError && <Feedback title={t("loadError")} retry={()=>void request.refetch()}/>}
         {section==="summary" ? <>
-          <EventBrief event={event} model={model} data={data} go={go} more={more} status={status} readOnly={readOnly} editLabel={t("mEdit")}/>
+          <EventBrief event={event} model={model} data={data} go={go} more={more} status={status} readOnly={readOnly} editLabel={t("mEdit")}
+            pending={workspace.pendingScans}
+            history={workspace.onHistory} failed={!!retry}
+            invites={create => { switchGuests("invites"); select("guests", false, create); }}/>
           {retry&&<Feedback title={t("loadError")} retry={retry}/>}
         </> : section!=="guests" && section!=="tickets" && <View style={b.split}><View style={{flex:1}}>
           <Text accessibilityRole="header" style={[b.title,!wide&&{fontSize:24}]}>{pageTitle}</Text>
@@ -130,10 +154,10 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
             <DesktopTickets event={event} active={active} editTypes={readOnly ? undefined : () => open("edit","tickets")}/>
           </View>
         </EventOrders>}
-        {section==="guests"&&<GuestList key={guests} {...part} invitations={guests==="invites"} workspaceTabs={counts =>
+        {section==="guests"&&<GuestList key={guests} {...part} invitations={guests==="invites"} startInvite={startInvite} workspaceTabs={counts =>
           <View style={b.tabs}>{(["invites","codes"] as const).map(value=>
             <Pressable key={value} disabled={busy} testID={"studio-tab-"+value} accessibilityRole="tab" accessibilityState={{selected:guests===value}}
-              style={[b.tab,{flexDirection:"row",alignItems:"center",gap:6},guests===value&&{borderBottomColor:c.pink}]} onPress={()=>switchGuests(value)}>
+              style={[b.tab,{flexDirection:"row",alignItems:"center",gap:6},guests===value&&{borderBottomColor:c.pink}]} onPress={()=>{setStartInvite(false);switchGuests(value);}}>
               <Text style={guests===value?b.text:b.sub}>{t(value==="invites"?"quickInvites":"discountCodes")}</Text>
               {counts[value] != null && <View style={{backgroundColor:guests===value?"#ff315530":"#ffffff12",paddingHorizontal:5,borderRadius:12,minWidth:20,height:20,alignItems:"center",justifyContent:"center"}}>
                 <Text style={{fontSize:12,color:guests===value?"#ff93a8":c.muted}}>{counts[value]}</Text>

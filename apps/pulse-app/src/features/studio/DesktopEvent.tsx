@@ -17,13 +17,16 @@ import {
 } from "lucide-react";
 import { desktopCopy, availableSections, type EventSection } from "@packages/app-core/studio/desktopEvent";
 import { studioEdition } from "@packages/app-core/studio/flow";
-import { summaryModel, type Destination } from "@packages/app-core/studio/summary";
+import { summaryModel, type SummaryTarget } from "@packages/app-core/studio/summary";
 import { EventOrders } from "./EventOrders";
 import { EventBrief, Trail } from "./EventBrief";
 import b from "./brief.module.css";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { MobileEventNav, useStudio } from "./StudioWorkspace";
+import { externalHistoryState } from "@/lib/navigation/state";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { mobileSummaryPhase } from "@packages/app-core/studio/liveSummary";
 import { useOperations, type Operations } from "./useOperations";
 import { deskLink, editLink, editionOrigin, entryLink, numberText, reportLink } from "./edition";
 import { DesktopTickets } from "./DesktopTickets";
@@ -119,7 +122,8 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   const ui = desktopCopy(i18n.language.startsWith("ro"));
   const { now } = useStudio();
   const state = studioEdition(event, now);
-  const { data, failed, retry, prepared, pending } = useOperations(event, state.live && state.internal ? "summary" : undefined);
+  const phone = !useStudioDesktop();
+  const { data, failed, retry, prepared, pending } = useOperations(event, state.live && state.internal ? "summary" : undefined, phone ? mobileSummaryPhase(state) : undefined);
   const model = summaryModel(event,now,i18n.language,data,prepared && !pending);
   const {copy:words}=model;
   const params = useSearchParams();
@@ -127,6 +131,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   const tabs = availableSections(state);
   const active = tabs.find((key) => key === params.get("section")) ?? "summary";
   const [guestView, setGuestView] = useState<"invites" | "codes">("invites");
+  const [startInvite, setStartInvite] = useState(false);
   const source = usePathname() === "/studio/manage" ? "manage" : "event";
   const edit = editLink(id, source) + "&origin=" + editionOrigin(params.get("from")) +
     (params.has("section") ? "&returnTab=" + active : "");
@@ -135,19 +140,33 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
     : state.prepare && event.status === "published"
       ? t("upcoming")
       : labels(dashboardEventStatus(event, now));
-  const select = (key: EventSection) => {
+  const select = (key: EventSection, createInvite = false) => {
     if (key === active || busy) return;
+    setStartInvite(key === "guests" && createInvite && !readOnly);
     const updated = new URLSearchParams(params.toString());
     updated.set("section", key);
     updated.delete("view");
+    // Same edition, same screen. Keep a shareable tab without stacking browser entries.
+    if (window.matchMedia("(max-width: 759px)").matches && (key === "summary" || key === "tickets" || key === "guests")) {
+      window.history.replaceState(externalHistoryState(), "", "?" + updated);
+      return;
+    }
     router.push("/studio/event?" + updated);
   };
   const ops = entryLink(id, "team", "event");
   const scans = reportLink(id, "scans", true);
   const desk = deskLink(id, true);
   const offline = entryLink(id, "offline", "event");
-  function go(to:Destination) {
+  function go(to:SummaryTarget) {
     if (busy) return;
+    if (to === "editDetails" || to === "editTickets") {
+      if (!readOnly) router.push(edit + "&via=preparation&section=" + (to === "editDetails" ? "details" : "tickets"));
+      return;
+    }
+    if (to === "addMember") {
+      if (!readOnly) router.push(ops + "&section=add-member");
+      return;
+    }
     if (to==="details") return details();
     if (to==="guests"||to==="tickets") return select(to);
     router.push(({team:ops,links:ops+"&tab=links",scans,wardrobe:desk,offline,edit,
@@ -191,10 +210,13 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   const pageTitle = active==="guests"?words.guests:active==="tickets"?words.tickets:ui[active];
   return (
     <main className={s.page+" "+b.page} data-testid="studio-edition" data-report="edition" data-studio-busy={busy}>
-      <MobileEventNav page={active === "summary" || active === "tickets" || active === "guests" ? active : "more"} disabled={busy} readOnly={readOnly}/>
+      <MobileEventNav page={active === "summary" || active === "tickets" || active === "guests" ? active : "more"}
+        onSection={select} disabled={busy} readOnly={readOnly}/>
       <div className={b.dashboard}>
       {active==="summary" ? <>
         <EventBrief event={event} data={data} prepared={prepared && !pending} status={status} go={go} readOnly={readOnly}
+          pending={pending}
+          failed={failed} invites={create => { setGuestView("invites"); select("guests", create); }}
           bannerActions={<>
             {state.live && !readOnly && (
               <Link className={b.edit} href={edit} data-testid="studio-mEdit" aria-label={copy("mEdit")}>
@@ -216,10 +238,10 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
         invites={() => select("guests")} refresh={retry}>
         <DesktopTickets event={event} editTypes={readOnly ? undefined : () => router.push(edit + "&section=tickets")}/>
       </EventOrders>}
-      {active==="guests" && <StudioGuests key={guestView} {...part} invitations={guestView==="invites"} embedded
+      {active==="guests" && <StudioGuests key={guestView} {...part} invitations={guestView==="invites"} startInvite={startInvite} embedded
         workspaceTabs={counts => <nav className={b.tabs}>{(["invites","codes"] as const).map(value=>
           <button key={value} type="button" disabled={busy} data-testid={"studio-tab-"+value} aria-pressed={guestView===value}
-            onClick={()=>setGuestView(value)}>{copy(value==="invites"?"quickInvites":"discountCodes")}
+            onClick={()=>{setStartInvite(false);setGuestView(value);}}>{copy(value==="invites"?"quickInvites":"discountCodes")}
             {counts[value] != null && <span className={b.guestCount}>{counts[value]}</span>}</button>)}</nav>}/>}
       {active === "lineup" && (
         <>

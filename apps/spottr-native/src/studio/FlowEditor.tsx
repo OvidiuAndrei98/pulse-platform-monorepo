@@ -36,6 +36,7 @@ type Props = {
   template?: boolean;
   active?: boolean;
   initialStep?: "details" | "tickets" | "lineup";
+  fromPreparation?: boolean;
   exit(): void;
   previous?(): void;
   onSaved(eventId: string): void;
@@ -132,7 +133,7 @@ function EditorWorkspace(props: WorkspaceProps) {
   </StudioPages>;
 }
 
-function EditorPage({ identity, event, exit, previous, open, onSaved, initialStep, active = true,
+function EditorPage({ identity, event, exit, previous, open, onSaved, initialStep, fromPreparation, active = true,
   session, pages }: WorkspaceProps & { session: ReturnType<typeof useEditorSession>; pages?: PageActions<EditPage> }) {
   const { t, copy, language } = useEditorText();
   const { wide, desktop, width, height, pad, top, inset } = useFlowLayout();
@@ -197,16 +198,18 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     if (pages && !pages.parent) return pages.back();
     (previous ?? exit)();
   };
+  // The checklist can enter Tickets directly, without visiting Date & venue.
+  const hasPreviousStep = step > 0 && !(fromPreparation && editing && initialStep === "tickets" && step === 2);
   const back = () => {
     if (busy) return;
     if (dialog) return show(undefined);
     if (locked) return exit();
     if (pages?.parent) return pages.back();
     if (panel !== undefined) return go(step);
-    if (step > 0) return go(step - 1);
+    if (hasPreviousStep) return go(step - 1);
     close();
   };
-  const guard = busy || !!dialog || (!locked && !pages?.parent && (dirty || panel !== undefined || step > 0));
+  const guard = busy || !!dialog || (!locked && !pages?.parent && (dirty || panel !== undefined || hasPreviousStep));
   const boundary = useStudioBack(active, back, guard);
   useEffect(() => {
     if (!focus?.field.startsWith("lineup.")) return;

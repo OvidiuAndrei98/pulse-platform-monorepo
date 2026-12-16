@@ -21,6 +21,9 @@ import { StudioFilters, StudioFilterChips } from "./StudioFilters";
 import { useFlowText } from "./FlowControls";
 import { flowColors as c } from "./flowTheme";
 
+import { phonePanel } from "./AccountSections";
+import { useStudioDesktop } from "./useStudioDesktop";
+
 type Ticket = RegistryPage["tickets"][number];
 
 export function DesktopTickets({
@@ -32,6 +35,7 @@ export function DesktopTickets({
   editTypes?: () => void;
   active?: boolean;
 }) {
+  const phone = !useStudioDesktop();
   const { t, language } = useFlowText();
   const labels = desktopCopy(language === "ro");
   const { user, controller } = useAuth("account");
@@ -110,9 +114,7 @@ export function DesktopTickets({
       <View
         style={{
           flex: 1,
-          overflow: "hidden",
-          borderRadius: 17,
-          backgroundColor: "#17171C",
+          ...(phone ? phonePanel : { overflow: "hidden", borderRadius: 17, backgroundColor: "#17171C" }),
           maxHeight: total && total.totalTickets < 5 ? Math.max(180, total.totalTickets * 65 + 72) : undefined,
         }}
       >

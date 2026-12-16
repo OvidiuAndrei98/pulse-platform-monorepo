@@ -35,7 +35,10 @@ import { exportReport } from "../admin/exportClientErrors";
 import { Feedback } from "../ui/common";
 import { Text } from "../ui/Text";
 import { MotionPressable } from "../ui/MotionPressable";
-import { brief as b } from "./EventBrief";
+import { brief as b } from "./briefStyles";
+import { phonePanel, PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
+import { settingsStyles } from "../profile/settingsStyles";
+import { useStudioDesktop } from "./useStudioDesktop";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { useFlowText } from "./FlowControls";
 import { flowColors as colors } from "./flowTheme";
@@ -220,11 +223,13 @@ function TicketStock({
   attendees(): void;
 }) {
   const stock = orderStock(event, data, language);
+  const phone = !useStudioDesktop();
+  const panel = phone ? phonePanel : b.panel;
   const small = width <= 355;
   const grid = width > 980;
   return (
     <View style={b.stack} testID="order-stock">
-      <View style={[b.panel, s.summary]}>
+      <View style={[panel, s.summary]}>
         {stock.summary.map((m, i) => (
           <View
             key={m.label}
@@ -242,14 +247,16 @@ function TicketStock({
           </View>
         ))}
       </View>
-      {!stock.types.length && <Text style={b.sub}>{c.noTypes}</Text>}
+      {!stock.types.length && (phone
+        ? <PhoneAccountGroup><Text style={[b.sub, {padding: 20, textAlign: "center"}]}>{c.noTypes}</Text></PhoneAccountGroup>
+        : <Text style={b.sub}>{c.noTypes}</Text>)}
       <View style={[{ gap: 14 }, grid && { flexDirection: "row", flexWrap: "wrap" }]}>
         {stock.types.map((type) => (
-          <View key={type.id} style={[b.panel, s.sale, grid && { width: "32%" }]}>
+          <View key={type.id} style={[panel, s.sale, grid && { width: "32%" }]}>
             <View style={b.row}>
-              {!small && (
-                <View style={b.icon}>
-                  <Ticket size={18} color={accent} />
+              {(phone ? width > 310 : !small) && (
+                <View style={phone ? settingsStyles.settingsTile : b.icon}>
+                  <Ticket size={18} color={phone ? colors.pink : accent} />
                 </View>
               )}
               <View style={{ gap: 3, flex: 1 }}>
@@ -290,21 +297,26 @@ function TicketStock({
           </View>
         ))}
       </View>
-      <MotionPressable
-        accessibilityRole="button"
-        onPress={invites}
-        testID="orders-invites"
-        style={[b.panel, b.row, { padding: 14 }]}
-      >
-        <View style={b.icon}>
-          <Mail size={18} color={accent} />
-        </View>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={b.text}>{c.invites}</Text>
-          <Text style={s.small}>{stock.invitations}</Text>
-        </View>
-        <ChevronRight size={17} color={colors.muted} />
-      </MotionPressable>
+      {phone ? <PhoneAccountGroup>
+        <PhoneAccountRow first testID="orders-invites" icon={Mail} title={c.invites}
+          detail={stock.invitations} onPress={invites} />
+      </PhoneAccountGroup> : (
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={invites}
+          testID="orders-invites"
+          style={[b.panel, b.row, { padding: 14 }]}
+        >
+          <View style={b.icon}>
+            <Mail size={18} color={accent} />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={b.text}>{c.invites}</Text>
+            <Text style={s.small}>{stock.invitations}</Text>
+          </View>
+          <ChevronRight size={17} color={colors.muted} />
+        </MotionPressable>
+      )}
       <View style={[b.row, { flexWrap: "wrap", justifyContent: "flex-end", gap: 18 }]}>
         <Pressable accessibilityRole="button" onPress={attendees} style={s.link} testID="orders-people">
           <Users size={16} color={accent} />
@@ -322,6 +334,7 @@ function TicketStock({
 }
 
 export function EventOrders({ event, active, top, refresh, edit, invites, data, stamp, children }: Props) {
+  const phone = !useStudioDesktop();
   const { language } = useFlowText();
   const c = orderCopy(language);
   const [width, measure] = useState(350);
@@ -484,7 +497,7 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
           ) : !page ? (
             <ActivityIndicator color={colors.pink} />
           ) : !page.items.length ? (
-            <View style={[b.panel, b.stack, { alignItems: "center", paddingVertical: 48 }]}>
+            <View style={[phone ? [phonePanel, { paddingHorizontal: 16 }] : b.panel, b.stack, { alignItems: "center", paddingVertical: 48 }]}>
               <Ticket size={22} color={accent} />
               <Text style={b.h2}>{filtered ? c.noMatch : c.empty}</Text>
               <Pressable
@@ -498,7 +511,7 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
             </View>
           ) : (
             <View>
-              <View style={[b.panel, { padding: 0, overflow: "hidden" }]}>
+              <View style={[phone ? phonePanel : b.panel, { padding: 0, overflow: "hidden" }]}>
                 {!mobile && (
                   <View style={[s.row, { minHeight: 42, paddingVertical: 8 }]}>
                     {[c.buyer, c.tickets, c.value, c.valid, c.pay].map((label, i) => (

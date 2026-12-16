@@ -233,14 +233,20 @@ export function filterCampaigns<
 export function campaignPeriod(
   campaign: Pick<Campaign, "startsAt" | "endsAt">,
   language: string,
+  display: "full" | "compact" = "full",
 ) {
   const format = new Intl.DateTimeFormat(
     language.startsWith("ro") ? "ro-RO" : "en-GB",
     { dateStyle: "medium", timeZone: DISCOVERY_TIME_ZONE },
   );
-  const start = format.format(new Date(campaign.startsAt));
+  const from = new Date(campaign.startsAt);
   // Campaign windows are half-open in Europe/Bucharest.
-  const end = format.format(new Date(Date.parse(campaign.endsAt) - 1));
+  const through = new Date(Date.parse(campaign.endsAt) - 1);
+  if (display === "compact" && through >= from && typeof format.formatRange === "function") {
+    return format.formatRange(from, through);
+  }
+  const start = format.format(from);
+  const end = format.format(through);
   return start === end ? start : start + " – " + end;
 }
 

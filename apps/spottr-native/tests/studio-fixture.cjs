@@ -1,4 +1,4 @@
-function install({ count, language = "en", scans = 0, poster, capacity, cloakroom, finance = false, consumerHome = false, upcomingOnly = false, ticketSales = false }) {
+function install({ count, language = "en", scans = 0, hour, poster, capacity, cloakroom, finance = false, consumerHome = false, upcomingOnly = false, ticketSales = false }) {
   const id = n => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
   const user = { id: id(1), role: "organizer", username: "Studio QA", email: "studio@example.test",
     preferredLanguage: language, hasPassword: true, createdAt: "2026-01-01T00:00:00Z" };
@@ -37,6 +37,7 @@ function install({ count, language = "en", scans = 0, poster, capacity, cloakroo
     if (!route && url.origin === location.origin) return original(input, options);
     if (!route) throw Error("Blocked external request");
     if (route === "/errors") return new Response(null, {status:204});
+    if (route === "/dashboard/finance/payments/search") return Response.json({ items: [], total: 0 });
     if (route === "/dashboard/promotions/"+id(31)+"/reconcile" && options.method === "POST") {
       window.checks = (window.checks || 0) + 1;
       return new Promise(resolve => {
@@ -83,7 +84,7 @@ function install({ count, language = "en", scans = 0, poster, capacity, cloakroo
       return Response.json({ error }, { status: window.editionScenario === "missing" ? 404 : 403 });
     }
     if (route.endsWith("/operations")) return Response.json({eventId:route.split("/").at(-2), asOf:time(0), totalTicketsSold:1,
-      totalRevenueBani:5000, scans:{totalTickets:1,totalScanned:scans,minutes:[...Array(14).fill(0),scans],duplicates:0,refusals:0,staff:1},
+      totalRevenueBani:5000, scans:{totalTickets:1,totalScanned:scans,minutes:[...Array(14).fill(0),scans],hour,duplicates:0,refusals:0,staff:1},
       cloakroom:{capacity:100,occupied:16,reserved:0,storedItems:2,zones:1,staff:0,...cloakroom},
       social:{attributedTickets:1,shares:3,groups:2,confirmations:2,attributedRevenueBani:5000}});
     if (finance && route === "/dashboard/finance") return Response.json(catalog.map(e => ({

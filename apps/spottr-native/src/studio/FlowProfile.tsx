@@ -10,7 +10,7 @@ import { dashboardApi, useAction } from "../dashboard/common";
 import { AGREEMENT_VERSION } from "../dashboard/data";
 import { ApiError } from "../data/http";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
-import { AccountGroup, AccountRow } from "./AccountSections";
+import { accountSections } from "./AccountSections";
 import { Text } from "../ui/Text";
 import { Feedback } from "../ui/common";
 import { usePreferences } from "../usePreferences";
@@ -59,6 +59,7 @@ export function FlowProfile({ account, tools, documents, close, admin, open, act
   const { t } = useFlowText();
   const { copy, language, setLanguage } = usePreferences();
   const expandedLayout = useStudioDesktop();
+  const { AccountGroup, AccountRow } = accountSections(expandedLayout);
   const lang = useAction();
   const { wide, width, pad, top, bottom } = useFlowLayout();
   const [panel, show] = useState<Panel>();
@@ -96,7 +97,7 @@ export function FlowProfile({ account, tools, documents, close, admin, open, act
       <ScrollView {...studioScrollProps} {...(!expandedLayout && navbar)} testID="flow-hub" showsVerticalScrollIndicator={false}
         style={Platform.OS === "web" && !wide ? { scrollPaddingBottom: bottom } as ViewStyle : undefined}
         contentContainerStyle={[b.stack, { paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }]}>
-        <Text style={[b.title, !wide && s.phoneTitle]} accessibilityRole="header">{t("railSettings")}</Text>
+        <Text style={b.title} accessibilityRole="header">{t("railSettings")}</Text>
         <AccountGroup title={copy("nav.profile")}>
           <AccountRow first testID="flow-profile-edit" image={<ProfileAvatar compact account={account} uri={user.avatarUrl} />}
             title={account} detail={user.email} value={expandedLayout ? label("edit") : undefined} onPress={() => show("edit")} />
@@ -115,25 +116,25 @@ export function FlowProfile({ account, tools, documents, close, admin, open, act
               <AccountRow testID="flow-hub-purchases" icon={ShoppingBag} title={t("hub.purchases")} onPress={() => open("purchases")} />
             </AccountGroup>
             <AccountGroup title={label("organization")}>
-              <AccountRow first testID="flow-profile-company" icon={Building2} title={label("company")}
+              <AccountRow first testID="flow-profile-company" icon={Building2} tint="#42adff" title={label("company")}
                 value={status && status !== "approved" ? label(status) : undefined} success={verified} onPress={() => show("company")} />
-              <AccountRow testID="flow-profile-agreement" icon={ShieldCheck} title={label("agreement")}
+              <AccountRow testID="flow-profile-agreement" icon={ShieldCheck} tint="#53d98a" title={label("agreement")}
                 value={accepted ? label("accepted") : undefined} success={accepted} onPress={() => show("agreement")} />
               {profile.isError && <Feedback compact title={copy("feedback.loadFailed")} retry={retry} />}
             </AccountGroup>
           </View>
           <View style={[b.stack, columns && s.column]}>
             <AccountGroup title={label("account")}>
-              <AccountRow first testID="flow-profile-language" icon={Languages} title={copy("profile.language")}
+              <AccountRow first testID="flow-profile-language" icon={Languages} tint="#42adff" title={copy("profile.language")}
                 value={copy(language === "ro" ? "profile.romanian" : "profile.english")} disabled={lang.busy} onPress={changeLanguage} />
-              <AccountRow testID="flow-profile-devices" icon={Laptop} title={label("devices")}
+              <AccountRow testID="flow-profile-devices" icon={Laptop} tint="#bf9aff" title={label("devices")}
                 value={label("device")} onPress={() => show("devices")} />
-              <AccountRow testID="flow-profile-actions" icon={KeyRound} title={words.password} onPress={() => show("actions")} />
+              <AccountRow testID="flow-profile-actions" icon={KeyRound} tint="#bac2d0" title={words.password} onPress={() => show("actions")} />
               {lang.feedback}
             </AccountGroup>
             <AccountGroup>
-              <AccountRow first testID="flow-profile-close" icon={ArrowLeft} title={t("hub.spottr")} onPress={close} />
-              <AccountRow testID="flow-profile-signout" icon={LogOut} title={copy("dashboardNav.logout")} onPress={() => show("logout")} />
+              <AccountRow first testID="flow-profile-close" icon={ArrowLeft} hideChevron title={t("hub.spottr")} onPress={close} />
+              <AccountRow testID="flow-profile-signout" icon={LogOut} tint="#f87171" danger hideChevron title={copy("dashboardNav.logout")} onPress={() => show("logout")} />
             </AccountGroup>
           </View>
         </View>
@@ -159,6 +160,5 @@ export function FlowProfile({ account, tools, documents, close, admin, open, act
 
 const s = StyleSheet.create({
   column: { flex: 1 },
-  phoneTitle: { fontSize: 24, lineHeight: 30 },
   subtitle: { color: c.muted, fontSize: 13, lineHeight: 17, letterSpacing: -.2 },
 });

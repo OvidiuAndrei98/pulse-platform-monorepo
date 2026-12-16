@@ -173,6 +173,12 @@
   grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 20px;
 }
+.phoneRegistry {
+  padding: 16px;
+  min-width: 0;
+  --gutter: 16px;
+  color: var(--muted, #a9a9b5);
+}
 .panel {
   border-radius: 17px;
   background: var(--panel, #17171c);

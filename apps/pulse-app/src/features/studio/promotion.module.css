@@ -1,3 +1,8 @@
+.phoneHeader { display:flex; align-items:center; gap:var(--ui-layout-header-gap) }
+.phoneHeader small { display:block; margin-top:4px }
+.phoneOverview { white-space:pre-line }
+.thumbnail { width:28px; height:28px; border-radius:8px; object-fit:cover }
+.listNotice { padding:16px; font-size:.875rem; color:var(--studio-muted) }
 .page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { StudioSearchControls } from "./StudioSearchControls";
+import { PillTabs } from "@/components/ui/PillTabs";
+import { usePhoneEventHeader } from "./usePhoneEventHeader";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Plus, SlidersHorizontal, X } from "lucide-react";
+import { CalendarDays, ChevronRight, FilePenLine, History, Plus, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { isDashboardEventLive } from "@packages/app-core/events/dashboardFeatured";
 import { studioDateParts, studioOverview } from "@packages/app-core/studio/flow";
 import { studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
@@ -30,12 +32,14 @@ type ListState = { query: string; values: StudioFilterValues; searching: boolean
 type Catalog = { tab: StudioEventsTab; states: Partial<Record<StudioEventsTab, ListState>> };
 const saved = new WeakMap<User, Catalog>();
 const createHref = "/studio/editor?from=studio-events";
+const tabs = ["active", "drafts", "past"] as const;
 
 export function StudioEvents() {
   const desktop = useStudioDesktop();
   const params = useSearchParams();
   const router = useRouter();
   const { t, i18n } = useTranslation("studio");
+  const { t: filterText } = useTranslation(undefined, { keyPrefix: "studioFlow.filter" });
   const { user, events, now } = useStudio();
   const [catalog, setCatalog] = useState<Catalog>(() => {
     const requested = params.get("filter");
@@ -49,7 +53,9 @@ export function StudioEvents() {
   const { values, query, searching } = states[tab] ?? { values: {}, query: "", searching: false };
   const [draft, setDraft] = useState<StudioFilterValues>();
   const input = useRef<HTMLInputElement>(null);
+  const requested = params.has("filter") || params.has("q");
   const anchor = useRef<HTMLButtonElement>(null);
+  const { track, header, mobile, resetPosition } = usePhoneEventHeader(user, tab, searching, requested, !!query);
   const drag = useRef<number | null>(null);
   const placePanel = () => {
     const panel = document.querySelector<HTMLElement>("dialog." + CSS.escape(s.sheet));
@@ -71,7 +77,7 @@ export function StudioEvents() {
   const isLive = (event: Event) => isDashboardEventLive(event, now);
   const live = filtered.filter(isLive);
   const upcoming = filtered.filter(row => !isLive(row));
-  useStudioScroll(user.properties.id, "studio-events-" + tab, true, desktop && !params.has("filter") && !params.has("q"));
+  useStudioScroll(user.properties.id, "studio-events-" + tab, !mobile, desktop && !requested);
   useEffect(() => {
     // The catalogue restores drilldowns itself. Popping the filters layer must
     // not undo the scroll to the first result when new filters are applied.
@@ -82,10 +88,15 @@ export function StudioEvents() {
   useEffect(() => { saved.set(user, catalog); }, [user, catalog]);
   const change = (patch: Partial<ListState>) => {
     setCatalog({ tab, states: { ...states, [tab]: { query, values, searching, ...patch } } });
-    if (patch.values || patch.query !== undefined && patch.query !== query) window.scrollTo({ top: 0, behavior: "instant" });
+    if (patch.values || patch.query !== undefined && patch.query !== query) {
+      if (mobile) resetPosition(patch.values ? "filters" : patch.query ? "query" : "clear");
+      else window.scrollTo({ top: 0, behavior: "instant" });
+    }
   };
   const close = () => setDraft(undefined);
   const active = query.trim() || selected.length > 0;
+  const EmptyIcon = active ? SearchX : tab === "drafts" ? FilePenLine : tab === "past" ? History : CalendarDays;
+  const emptyLabel = tab === "active" ? "noActive" : tab === "drafts" ? "noDrafts" : "noPast";
   const row = (event: Event) => <Link key={event.id} href={desktop && tab === "drafts" ? "/studio/editor?eventId=" + encodeURIComponent(event.id) + "&from=studio-events" : manageLink(event.id, "studio-events")}
     data-studio-drilldown="" className={s.row}>
     <StudioEventImage src={event.bannerUrl} />
@@ -95,22 +106,41 @@ export function StudioEvents() {
     </div>
     <ChevronRight size={18} />
   </Link>;
-  return <main className={s.page} data-catalog-wide={desktop || undefined} data-testid="studio-catalog" data-searching={searching}>
-    <header className={s.toolbar}>
-      <h1>{t("events")}</h1>
+  const buttons = tabs.map(value => <button key={value} type="button"
+    data-testid={"catalog-" + value} aria-pressed={tab === value}
+    onClick={() => {
+      if (mobile) setCatalog({ tab: value, states: { ...states, [value]: {
+        values: {}, query: "", ...states[value], searching,
+      } } });
+      else { setCatalog({ tab: value, states }); window.scrollTo(0, 0); }
+    }}>
+    {t(value === "past" ? "pastTab" : value)}
+  </button>);
+  return <main className={s.page} data-catalog-wide={desktop || undefined} data-testid="studio-catalog" data-searching={searching}
+    onTouchMove={mobile && searching ? event => {
+      if (!header.current?.contains(event.target as Node) && document.activeElement === input.current) input.current?.blur();
+    } : undefined}>
+    <header ref={header} className={s.toolbar + " " + s.catalogToolbar}>
+      <h1><span>{t("events")}</span></h1>
       <StudioSearchControls field={input} searching={searching} query={query} placeholder={t("findEvent")}
         createLabel={t("create")} createId="studio-create" onCreate={() => router.push(createHref)} onChange={change}>
-      <button ref={anchor} type="button" className={s.filters} aria-label={t("filters") + " · " + selected.length} data-testid="studio-filters"
-        aria-haspopup="dialog" aria-expanded={!!draft} onClick={() => { input.current?.blur(); setDraft(values); }}>
+      {desktop && <button ref={anchor} type="button" className={s.filters} aria-label={t("filters") + " · " + selected.length} data-testid="studio-filters"
+        aria-haspopup="dialog" aria-expanded={!!draft} onClick={() => {
+          // Back from an event can restore the browser default on this history entry.
+          // Claim the scroll position before the filter layer pushes its own entry.
+          history.scrollRestoration = "manual";
+          input.current?.blur();
+          setDraft(values);
+        }}>
         <SlidersHorizontal size={20} />{!!selected.length && <span>{selected.length}</span>}
-      </button>
+      </button>}
       </StudioSearchControls>
       <Link href={createHref} aria-label={t("create")} className={s.create}><Plus /><span>{t("create")}</span></Link>
-      <div className={s.tabs}>
-        {(["active", "drafts", "past"] as const).map(value => <button key={value} type="button"
-          data-testid={"catalog-" + value} aria-pressed={tab === value}
-          onClick={() => { setCatalog({ tab: value, states }); window.scrollTo(0, 0); }}>{t(value === "past" ? "pastTab" : value)}</button>)}
-      </div>
+      {mobile ? <div ref={track} className={s.track}>
+        <PillTabs className={s.segments} label={t("events")} count={tabs.length} index={tabs.indexOf(tab)}>
+          {buttons}
+        </PillTabs>
+      </div> : <div className={s.tabs}>{buttons}</div>}
     </header>
     {(!!selected.length || !desktop && !searching && !!query) && <div className={s.chips}>
       {!desktop && !searching && query && <button type="button" onClick={() => change({ query: "" })}>{query} <X size={15} /></button>}
@@ -120,10 +150,14 @@ export function StudioEvents() {
       {!!selected.length && <button type="button" onClick={() => change({ values: {} })}>{t("clearAll")}</button>}
       <span>{t(filtered.length === 1 ? "oneEvent" : "results", { count: filtered.length })}</span>
     </div>}
-    {!filtered.length ? <div className={s.empty}>
-      <h2>{t(active ? "noResults" : "noEvents")}</h2>
+    {!filtered.length ? <div className={s.empty} data-testid="studio-events-empty">
+      {mobile && <EmptyIcon size={34} strokeWidth={1.6} aria-hidden />}
+      <h2>{mobile ? filterText(active ? "noResults" : emptyLabel) : t(active ? "noResults" : "noEvents")}</h2>
       {active ? <button type="button" onClick={() => change({ query: "", values: {} })}>{t("reset")}</button> :
-        <Link href={createHref}>{t("create")}</Link>}
+        (!mobile || tab === "active" && !searching) &&
+          <Link href={createHref} data-testid="studio-empty-create">
+            {mobile && <Plus size={19} />}{mobile ? filterText("create") : t("create")}
+          </Link>}
     </div> : desktop && tab === "active" ? <>
       {live.map(item => <Poster wide key={item.id} event={item} live />)}
       {!!upcoming.length && <section className={table.next}>
@@ -147,7 +181,7 @@ export function StudioEvents() {
     </div> : <section className={s.rows}>
       <h2>{t(tab === "drafts" ? "edit" : "past")}</h2>
       {filtered.map(row)}
-      {tab === "drafts" && <Link className={s.add} href={createHref}><Plus size={19} />{t("create")}</Link>}
+      {!mobile && tab === "drafts" && <Link className={s.add} href={createHref}><Plus size={19} />{t("create")}</Link>}
     </section>}
     {draft && <ModalFrame open onClose={close} label={t("filters")} sheet preservePageScroll className={s.sheet}
       onPresented={placePanel}>

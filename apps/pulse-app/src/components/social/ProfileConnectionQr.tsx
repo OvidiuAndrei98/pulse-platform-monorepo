@@ -9,6 +9,7 @@ import { QrCameraScanner } from "@/components/tickets/QrCameraScanner";
 import { TicketQrCode } from "@/components/tickets/TicketQrCode";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHandleOverlay, DrawerTitle } from "@/components/ui/drawer";
 import { useDrawerViewport } from "@/components/ui/useDrawerViewport";
+import { PillTabs } from "@/components/ui/PillTabs";
 import { useTranslation } from "react-i18next";
 import styles from "./connectionSheet.module.css";
 
@@ -94,15 +95,14 @@ export function ProfileConnectionQr({compact=false}:{compact?:boolean}={}) {
       <Title className={styles.title}>{t("qr.quickConnect")}</Title>
       <Description className={styles.description}>{t("qr.showOrScanOther")}</Description>
     </header>
-    <div role="group" aria-label={t("qr.quickConnect")} className={styles.tabs}>
-      <span aria-hidden="true" className={styles.pill} style={{ transform: mode === "scan" ? "translateX(100%)" : "translateX(0)" }} />
+    <PillTabs label={t("qr.quickConnect")} count={2} index={mode === "scan" ? 1 : 0}>
       {(["code", "scan"] as const).map(item => {
         const Icon = item === "code" ? QrCode : ScanLine;
-        return <button key={item} type="button" aria-pressed={mode === item} onClick={() => changeMode(item)} className={styles.tab}>
+        return <button key={item} type="button" aria-pressed={mode === item} onClick={() => changeMode(item)}>
           <Icon className="h-4 w-4" aria-hidden="true" />{t(item === "code" ? "qr.myCode" : "qr.scanQr")}
         </button>;
       })}
-    </div>
+    </PillTabs>
     {mode === "code" && <div className={styles.code}>
       <img src="/spottr-logo-desktop.svg" alt="SPOTTR" className={styles.logo} width="120" height="20" />
       <div className={styles.codeStage}><div className={styles.qr}><TicketQrCode value={value} size={480} alt={t("qr.profileCode")} /></div></div>

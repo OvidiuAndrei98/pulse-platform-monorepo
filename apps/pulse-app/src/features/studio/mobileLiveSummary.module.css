@@ -1,0 +1,115 @@
+.stack {
+  --mint: #63e5c4;
+  --accent: #ff577c;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  color: #fafafa;
+  font-size: 15px;
+  line-height: 1.3;
+}
+.stack svg { flex: none }
+.card { padding: 5px 15px 15px }
+.row, .split, .entry, .staff, .invites, .links, .order, .ticks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.split, .staff, .ticks { justify-content: space-between; flex-wrap: wrap }
+.stack .row { margin: 0 }
+.stack .link {
+  min-height: 44px;
+  min-width: 44px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.muted, .activity { font-weight: 400; color: var(--sub); font-size: 13px; letter-spacing: normal }
+.card p.muted { margin: 6px 0 0 }
+.mint, .activity { color: var(--mint); font-weight: 600 }
+.chart { padding-top: 3px; padding-bottom: 13px }
+.chartHeader { min-height: 44px }
+.chart h2.row { font-size: 15px; letter-spacing: -.02em; font-weight: 600 }
+.chartHeader [role=group] { margin-left: auto; margin-right: -7px; width: max(114px, 7.125rem) }
+.dot { height: 10px; width: 10px; border-radius: 50%; background: var(--mint) }
+.total, .value { font-size: 36px; letter-spacing: -.04em; font-weight: 700; line-height: 1.18 }
+.total span, .value span { color: var(--sub); letter-spacing: -.02em; font-weight: 400; font-size: 15px }
+.chart .total span { font-size: 18px }
+.scale { color: #c5c5ce; font-size: 11px; font-weight: 400; letter-spacing: normal }
+.bars { --half-gap: 3.5px; position: relative; height: 56px; margin: 4px calc(-1 * var(--half-gap)) 0; overflow: hidden }
+.chart .bars button {
+  /* The workspace's button transition would ease every frame of the slide a second time. */
+  transition: none;
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 var(--half-gap);
+}
+.bars button:focus-visible { outline-offset: -2px }
+.bars i { width: 100%; background: var(--primary); border-radius: 6px }
+.bars i[data-empty=true] { width: 65%; background: #525158 }
+.bars [aria-pressed=true] i { background: #ff84a9 }
+.ticks { margin-top: 6px; font-size: 11px; color: #c5c5ce }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.3em), 1fr)); gap: 8px }
+.pair[data-stack=true] { grid-template-columns: minmax(0, 1fr) }
+.metric {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px;
+  min-height: 112px;
+  gap: 7px;
+  font-size: 11px;
+  color: #c5c5ce;
+}
+.metric h2.row { font-size: 13px; font-weight: 400; color: white; letter-spacing: -.015em }
+.metric h2 svg { color: var(--sub) }
+.value { font-size: 28px; color: white }
+.track { flex: 1; height: 7px; background: #37373e; border-radius: 4px }
+.track i { display: block; border-radius: inherit; background: var(--primary); height: 100% }
+.revenue { position: relative; isolation: isolate; background-image: linear-gradient(140deg, transparent 10%, #a000342e, #c000404d) }
+.revenue > svg { position: absolute; bottom: 0; right: 0; z-index: -1 }
+.invites { padding-inline: 15px; gap: 13px; font-weight: 600; font-size: 14px }
+.invites .split { flex: 1; min-height: 46px; padding-block: 6px; row-gap: 2px }
+.entry, .links, .order { width: 100%; text-align: left; font-weight: 600 }
+.entry { min-height: 57px; padding-block: 5px; gap: 9px }
+.detail { display: grid; flex: 1; gap: 2px }
+.person, .icon { display: grid; place-items: center; flex: none }
+.person { width: 42px; height: 42px; border-radius: 50%; font-size: 14px; font-weight: 600; position: relative }
+.cloakroom { background-image: radial-gradient(ellipse at top right, #46dfc124, transparent 60%) }
+.places { display: flex; gap: 3px; margin: 14px 0 5px }
+.places i { flex: 1; height: 14px; border-radius: 4px; background: #414148 }
+.places i[data-filled=true] { background: var(--mint) }
+.people { display: flex; align-items: center; color: var(--sub) }
+.staff { min-height: 52px }
+.person + .person { margin-left: -5px }
+.person i {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--ui-profile-panel);
+  background: var(--mint);
+}
+.links { min-height: 44px; margin-top: 12px }
+.icon { width: 32px; height: 32px; border-radius: 10px; background: #141417; color: var(--accent) }
+.order { min-height: 50px; padding: 8px 16px; gap: 14px }
+.review { display: block; width: 100%; padding: 5px 15px 15px; text-align: left }
+.review .link { display: inline-flex; align-items: center }
+.review .places i { height: 6px }
+.order span { margin-left: auto }
+.order span + svg:last-child { margin-left: 0 }
+.highlight { color: var(--accent) }
+.order svg:first-child { color: var(--accent) }
+.order svg:last-child, .links > svg { margin-left: auto; color: var(--sub) }
+
+@media (max-width: 364px) {
+  .metric { padding-inline: 10px }
+  .value { font-size: 23px }
+  .bars { --half-gap: 2px }
+}

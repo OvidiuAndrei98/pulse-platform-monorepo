@@ -4,11 +4,11 @@ import { StudioPayments } from "./StudioPayments";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { AccountGroup, AccountRow } from "@/features/studio/AccountSections";
+import { PhoneAccountGroup as AccountGroup, PhoneAccountRow as AccountRow } from "@/features/studio/AccountSections";
 import { studioAccountLink, studioInvoicesLink } from "@/features/studio/studioAccountLink";
 import { useTranslation } from "react-i18next";
 import {
-  ShoppingBag, CalendarDays, ChevronLeft, ChevronRight, LineChart, ReceiptText, RotateCcw, Wallet,
+  FileText, ShoppingBag, CalendarDays, ChevronLeft, ChevronRight, LineChart, ReceiptText, RotateCcw, Wallet,
 } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
 import b from "@/features/studio/brief.module.css";
@@ -24,7 +24,7 @@ import { useStudioDesktop } from "@/features/studio/useStudioDesktop";
 import { useStudio } from "@/features/studio/StudioWorkspace";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import d from "@/features/studio/desktopLedger.module.css";
-import { StudioDocuments } from "./StudioDocuments";
+import { collectionIcon, StudioDocuments } from "./StudioDocuments";
 import s from "./studioFinance.module.css";
 
 type Props = {
@@ -113,7 +113,7 @@ function FinanceHome({ rows, feedback }: { rows: Sale[]; feedback: React.ReactNo
   return <main className={b.page + " " + b.stack + " " + s.overview} data-testid="studio-finance">
     <header><h1>{t("studioFlow.ledger.title")}</h1><small>{words.events}</small></header>
     <AccountGroup>
-      {feedback ?? <div className={s.balance} data-testid="studio-balance">
+      {feedback ? <div className={s.balance}>{feedback}</div> : <div className={s.balance} data-testid="studio-balance">
         <small>{words.balance}</small>
         <strong>{amount(totals.beforeProcessorBani)}</strong>
         <div><small>{words.grossRevenue}</small><span>{amount(totals.grossCollectedBani)}</span></div>
@@ -122,18 +122,14 @@ function FinanceHome({ rows, feedback }: { rows: Sale[]; feedback: React.ReactNo
       <AccountRow testId="studio-finance-revenue" icon={LineChart} title={t("studioFlow.ledger.revenue")} href={link("revenue")} />
       <AccountRow testId="studio-finance-refunds" icon={RotateCcw} title={labels.payments} href={link("refunds")} />
     </AccountGroup>
-    <section className={b.panel}>
-      <div className={b.heading}>
-        <h2>{labels.documents}</h2>
-        <Link data-testid="finance-documents-all" className={b.text} href={studioInvoicesLink()}>{labels.all} →</Link>
-      </div>
-      <nav className={s.collections} aria-label={t("studioFlow.docs.invoices")}>
-        {invoiceCollections.map(kind => <Link key={kind} href={studioInvoicesLink(kind)} data-testid={"studio-finance-" + kind}>
-          {words[kind]}
-        </Link>)}
-      </nav>
+    <AccountGroup title={t("studioFlow.docs.documents")}>
+      <AccountRow testId="finance-documents-all" icon={FileText} title={labels.all} href={studioInvoicesLink()} />
+      {invoiceCollections.map(kind => <AccountRow key={kind} testId={"studio-finance-" + kind}
+        icon={collectionIcon(kind)} title={t("studioFlow.docs." + kind)} href={studioInvoicesLink(kind)} />)}
+    </AccountGroup>
+    <AccountGroup title={labels.documents}>
       <StudioDocuments preview />
-    </section>
+    </AccountGroup>
     <AccountGroup title={labels.accounts}>
       <AccountRow testId="studio-finance-stripe" icon={Wallet} title={t("studioFlow.ledger.stripe")} href={link("stripe")} />
       <AccountRow testId="studio-finance-invoicing" icon={ReceiptText} title={t("studioFlow.hub.invoicing")} href={studioAccountLink("invoicing") + "?from=finance"} />

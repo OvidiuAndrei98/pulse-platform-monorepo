@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useStudioScroll } from "@/app/dashboard/components/useStudioScroll";
 import { useDataProvider } from "@/core/DataProviderContext";
-import { AccountGroup, AccountRow } from "./AccountSections";
+import { accountSections } from "./AccountSections";
 import layout from "./accountSections.module.css";
 import { LanguagePreferenceRow } from "@/components/profile/LanguagePreferenceRow";
 import { OrganizerAccountClosure } from "@/components/profile/OrganizerAccountClosure";
@@ -40,6 +40,7 @@ export function StudioProfile() {
   const { t } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const { t: copy, i18n } = useTranslation();
   const desktop = useStudioDesktop();
+  const { AccountGroup, AccountRow } = accountSections(desktop);
   const words = desktopLedger(i18n.language);
   const finance = financeOverviewCopy(i18n.language);
   const [accepting, setAccepting] = useState(false);
@@ -72,7 +73,7 @@ export function StudioProfile() {
   const title = panel === "actions" ? t("hub.actions") : panel ? label(panel) : "";
   useStudioScroll(id, "studio-account", true);
   return <main className={b.page + " " + b.stack} data-testid="studio-account">
-    <h1>{t("railSettings")}</h1>
+    <h1 className={!desktop ? layout.phoneHeading : undefined}>{t("railSettings")}</h1>
     <AccountGroup title={copy("nav.profile")}>
       <AccountRow testId="studio-profile-edit" image={<Avatar user={user} />} title={username || t("account")}
         detail={email} value={desktop ? label("edit") : undefined} dialog onClick={() => show("edit")} />
@@ -92,24 +93,24 @@ export function StudioProfile() {
           <AccountRow testId="studio-account-purchases" icon={ShoppingBag} title={t("hub.purchases")} href={studioAccountLink("purchases")} />
         </AccountGroup>
         <AccountGroup title={label("organization")}>
-          <AccountRow testId="studio-profile-company" icon={Building2} title={label("company")} dialog
+          <AccountRow testId="studio-profile-company" icon={Building2} tint="#42adff" title={label("company")} dialog
             value={check ? label(check) : undefined} success={verified} onClick={() => show("company")} />
-          <AccountRow testId="studio-profile-agreement" icon={ShieldCheck} title={label("agreement")} dialog
+          <AccountRow testId="studio-profile-agreement" icon={ShieldCheck} tint="#53d98a" title={label("agreement")} dialog
             value={accepted ? label("accepted") : undefined} success={accepted} onClick={() => show("agreement")} />
           {error && <RequestError onRetry={retryCompanyVerification} />}
         </AccountGroup>
       </div>
       <div className={b.stack}>
         <AccountGroup title={label("account")}>
-          <LanguagePreferenceRow render={(value, busy, change) => <AccountRow testId="studio-profile-language" icon={Languages}
+          <LanguagePreferenceRow render={(value, busy, change) => <AccountRow testId="studio-profile-language" icon={Languages} tint="#42adff"
             title={copy("profile.language")} value={value} onClick={change} disabled={busy} />} />
-          <AccountRow testId="studio-profile-devices" icon={Laptop} title={label("devices")} value={label("device")}
+          <AccountRow testId="studio-profile-devices" icon={Laptop} tint="#bf9aff" title={label("devices")} value={label("device")}
             dialog onClick={() => show("devices")} />
-          <AccountRow testId="studio-profile-actions" icon={KeyRound} title={words.password} dialog onClick={() => show("actions")} />
+          <AccountRow testId="studio-profile-actions" icon={KeyRound} tint="#bac2d0" title={words.password} dialog onClick={() => show("actions")} />
         </AccountGroup>
         <AccountGroup>
-          <AccountRow testId="studio-profile-close" icon={ArrowLeft} title={t("hub.spottr")} href="/" replace />
-          <StudioSignOut variant="studio" />
+          <AccountRow testId="studio-profile-close" icon={ArrowLeft} hideChevron title={t("hub.spottr")} href="/" replace />
+          <StudioSignOut variant={desktop ? "studio" : "phone"} />
         </AccountGroup>
       </div>
     </div>

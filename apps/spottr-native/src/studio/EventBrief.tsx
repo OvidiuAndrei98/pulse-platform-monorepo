@@ -5,7 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { ArrowRight,Calendar,CheckCircle,ChevronRight,Circle,CloudDownload,Copy,FileText,History,Link2,Mail,MapPin,Megaphone,Pencil,ScanLine,Search,Shirt,Ticket,UsersRound,Wallet } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useIsFocused } from "@react-navigation/native";
-import { entryCurve,summaryModel,timeLabel,loadTeamPreview,teamPreview,teamPreviewKey,type Destination } from "@packages/app-core/studio/summary";
+import { entryCurve,summaryModel,timeLabel,loadTeamPreview,teamPreview,teamPreviewKey,type Destination, type SummaryTarget } from "@packages/app-core/studio/summary";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
 import type { Overview } from "@packages/app-core/wardrobe/model";
 import { accountApi, useAuth } from "../auth/AuthProvider";
@@ -13,30 +13,39 @@ import { scannerApi } from "../scanner/runtime";
 import { EventImage,Feedback,Loading } from "../ui/common";
 import { Text } from "../ui/Text";
 import { MotionPressable as Button } from "../ui/MotionPressable";
-import { useFlowLayout } from "./flowTheme";
+import { flowColors, useFlowLayout } from "./flowTheme";
+import { PhoneAccountGroup, PhoneAccountRow, phonePanel } from "./AccountSections";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { brief as b } from "./briefStyles";
+import { liveTeam, mobileSummaryPhase } from "@packages/app-core/studio/liveSummary";
+import { LiveTeamRows, MobileEventSummary } from "./MobileLiveSummary";
+import { settingsStyles } from "../profile/settingsStyles";
+
+export { brief } from "./briefStyles";
 
 type Model=ReturnType<typeof summaryModel>;
 const icons={scanner:ScanLine,tickets:Ticket,guests:Mail,offline:CloudDownload,scans:History,team:UsersRound,links:Link2,
   wardrobe:Shirt,finance:Wallet,edit:Pencil,duplicate:Copy,promotions:Megaphone,details:FileText};
 const muted="#b1b1bd",pink="#ff6587",green="#65dfb9",line="#2b2b32";
-export const brief=StyleSheet.create({
-  stack:{gap:16,minWidth:0}, columns:{flexDirection:"row",gap:18,alignItems:"flex-start"},
-  row:{flexDirection:"row",alignItems:"center",gap:8}, split:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8,minHeight:36},
-  title:{color:"white",fontSize:32,lineHeight:39,fontWeight:"700",letterSpacing:-1.3},
-  h2:{color:"white",fontSize:18,fontWeight:"700",letterSpacing:-.65},
-  text:{color:"#fafafa",fontSize:14,fontWeight:"600",letterSpacing:-.35},sub:{color:muted,fontSize:13,lineHeight:18},
-  link:{fontSize:13,fontWeight:"600",color:pink},number:{fontSize:32,fontWeight:"700",color:"white",letterSpacing:-1.1},
-  panel:{minWidth:0,padding:20,borderRadius:17,borderColor:line,borderWidth:1,backgroundColor:"#141418"},
-  pill:{minHeight:46,justifyContent:"center",alignItems:"center",flexDirection:"row",paddingHorizontal:16,gap:8,borderRadius:24,backgroundColor:"#24242b"},
-  badge:{paddingVertical:5,paddingHorizontal:10,borderRadius:20,backgroundColor:"#28282f"},
-  avatar:{height:36,width:36,borderRadius:18,alignItems:"center",justifyContent:"center",borderWidth:2,borderColor:"#141418",backgroundColor:"#223343"},
-  track:{backgroundColor:"#323239",height:5,borderRadius:3,overflow:"hidden"},
-  line:{flexDirection:"row",alignItems:"center",minHeight:65,gap:11,paddingVertical:10},
-  border:{borderTopColor:line,borderTopWidth:1},icon:{width:40,height:40,borderRadius:12,backgroundColor:"#321a25",alignItems:"center",justifyContent:"center"},
-  tabs:{flexDirection:"row",gap:18,borderBottomWidth:1,borderBottomColor:line},
-  tab:{minHeight:44,justifyContent:"center",borderBottomColor:"transparent",borderBottomWidth:2},
+function EventPanel({ phone, title, action, children, inset }: {
+  phone: boolean; title: string; action?: React.ReactNode; children: React.ReactNode; inset?: boolean;
+}) {
+  if (phone) return <PhoneAccountGroup title={title} action={action}>
+    {inset ? <View style={mobile.inset}>{children}</View> : children}
+  </PhoneAccountGroup>;
+  const heading = <Text style={b.h2}>{title}</Text>;
+  return <View style={b.panel}>
+    {action ? <View style={b.split}>{heading}{action}</View> : heading}
+    {children}
+  </View>;
+}
+
+const mobile = StyleSheet.create({
+  inset: { padding: 16 },
+  team: { paddingHorizontal: 14, marginVertical: 0, minHeight: 60 },
+  action: { minHeight: 44, paddingBottom: 6, flexShrink: 1 },
 });
-const b=brief;
+
 export function Trail({model,title,event,list}:{model:Model;title:string;event:string;list?():void}){
   const {wide}=useFlowLayout();
   if(!wide)return null;
@@ -46,11 +55,11 @@ export function Trail({model,title,event,list}:{model:Model;title:string;event:s
     <ChevronRight size={14} color={muted}/><Text style={b.text}>{title}</Text>
   </View>;
 }
-export function Counters({model}:{model:Model}){
+export function Counters({model, phone = false}:{model:Model; phone?:boolean}){
   const {width,wide}=useFlowLayout();
   const compact=width<990;
   if(!model.state.showSales)return null;
-  return <View style={[b.panel,{padding:0,paddingVertical:compact?0:18,flexDirection:"row",flexWrap:"wrap"}]}>
+  return <View style={[phone ? phonePanel : b.panel,{padding:0,paddingVertical:compact?0:18,flexDirection:"row",flexWrap:"wrap"}]}>
     {model.metrics.map(({label,value,unit,hint,good},i)=>{
       const Icon=[ScanLine,Ticket,Wallet,Mail][i]!;
       return <View key={label} style={{width:compact?"50%":"25%",gap:compact?4:6,paddingHorizontal:width>1180?22:width<360?9:14,paddingVertical:compact?12:0,
@@ -110,11 +119,12 @@ export function RecentEntries({id,data,model,history,search}:{id:string;data:Stu
 }
 function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; model: Model; openLinks(): void }) {
   const { controller, user } = useAuth("account");
+  const phone = !useStudioDesktop();
   const token = controller.getToken();
   const focused = useIsFocused();
   const { copy, state: { internal } } = model;
   const query = useQuery({
-    queryKey: ["studio-team-preview", user?.role, data && user && teamPreviewKey(data, user.id, internal)],
+    queryKey: ["studio-team-preview", user?.role, data && user && teamPreviewKey(data, user.id, internal, phone && internal)],
     enabled: focused && !!data && !!token && !!user,
     gcTime: 0,
     retry: false,
@@ -128,10 +138,14 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
       });
     },
   });
-  const { avatars, members, links } = teamPreview(data, query.isSuccess ? query.data : undefined, Date.now());
+  const preview = query.isSuccess ? query.data : undefined;
+  if (phone && (internal || model.state.prepare) && data) return <LiveTeamRows model={model} openLinks={openLinks}
+    {...liveTeam(data, preview, Date.now(), model)}/>;
+  const { avatars, members, links } = teamPreview(data, preview, Date.now());
   return <>
-    <View style={[b.split, { marginVertical: 14 }]}>
+    <View style={[b.split, { marginVertical: 14 }, phone && mobile.team]}>
       <View style={[b.row, { gap: 0 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {phone && !avatars.length && <View style={settingsStyles.settingsTile}><UsersRound size={17} color={flowColors.pink}/></View>}
         {avatars.map(({ initials, backgroundColor, color }, index) =>
           <View key={index} style={[b.avatar, { width: 35, height: 35, marginLeft: index ? -7 : 0, backgroundColor }]}>
             <Text style={{ color, fontSize: 12, fontWeight: "700" }}>{initials}</Text>
@@ -139,30 +153,38 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
       </View>
       <Text style={b.sub}>{members == null ? (query.isFetching ? "…" : "—") : copy.members(members)}</Text>
     </View>
-    {internal && <Button style={b.line} accessibilityRole="button" onPress={openLinks}>
+    {internal && (
+    <Button style={b.line} accessibilityRole="button" onPress={openLinks}>
       <View style={b.icon}><Link2 size={18} color={pink}/></View>
       <View style={{ flex: 1 }}><Text style={b.text}>{copy.links}</Text><Text style={b.sub}>{copy.scanOnly}</Text></View>
       <Text style={b.sub}>{links ?? (query.isFetching ? "…" : "—")}</Text><ChevronRight color={muted} size={16}/>
-    </Button>}
+    </Button>)}
   </>;
 }
-export function EventBrief({event,model,data,go,more,status,readOnly,editLabel}:{event:{id:string;title:string;bannerUrl?:string|null};model:Model;data?:StudioOperations;
-  go(to:Destination):void;more:React.ReactNode;status:string;readOnly:boolean;editLabel:string}){
+export function EventBrief({event,pending,history,invites,failed,model,data,go,more,status,readOnly,editLabel}:{event:{id:string;title:string;bannerUrl?:string|null};model:Model;data?:StudioOperations;
+  go(to:SummaryTarget):void;history?():void;invites(create:boolean):void;failed:boolean;
+  pending?:number; more:React.ReactNode;status:string;readOnly:boolean;editLabel:string}){
   const {wide,width}=useFlowLayout();
   const columns=width>=990;
+  const phone = !useStudioDesktop();
   const {state,copy}=model;
+  const phase = phone ? mobileSummaryPhase(state) : undefined;
   const enabled=(to:Destination)=>!readOnly||(to!=="edit"&&to!=="promotions");
-  const link=(to:Destination,label:string)=><Button style={b.row} onPress={()=>go(to)} accessibilityRole="button"><Text style={b.link}>{label}</Text><ArrowRight size={14} color={pink}/></Button>;
-  const lines=(items:Model["checks"])=>items.filter(({to})=>enabled(to)).map(({to,label,done,note},i)=>{
+  const link=(to:Destination,label:string)=><Button style={[b.row,phone&&mobile.action]} onPress={()=>go(to)} accessibilityRole="button"><Text style={b.link}>{label}</Text><ArrowRight size={14} color={pink}/></Button>;
+  const lines=(items:(Model["checks"][number] & {target?: SummaryTarget})[], review = false)=>items.filter(({to})=>enabled(to)).map(({to,label,done,note,target},i)=>{
     const Icon=done==null?icons[to]:done?CheckCircle:Circle;
+    const value = note ?? (done == null ? "" : done ? copy.ready : copy.open);
+    if (phone) return <PhoneAccountRow key={to} first={i === 0} testID={(review ? "event-check-" : "event-action-") + to}
+      icon={Icon} title={label} value={value} success={!!done} onPress={() => go(target ?? to)} />;
     return <Button key={to} style={[b.line,i>0&&b.border]} accessibilityRole="button" onPress={()=>go(to)}>
       <View style={b.icon}><Icon size={19} color={pink}/></View><Text style={[b.text,{flex:1}]}>{label}</Text>
-      <Text style={[b.sub,done&&{color:green}]}>{note??(done==null?"":done?copy.ready:copy.open)}</Text><ChevronRight size={15} color={muted}/></Button>;
+      <Text style={[b.sub,done&&{color:green}]}>{value}</Text><ChevronRight size={15} color={muted}/></Button>;
   });
   return <>
-    <View style={{minHeight:wide?158:124,padding:wide?26:16,gap:wide?9:6,justifyContent:"center",borderRadius:20,overflow:"hidden",backgroundColor:"#171419",borderWidth:1,borderColor:line}}>
+    <View style={[{minHeight:wide?158:124,padding:wide?26:16,gap:wide?9:6,justifyContent:"center",borderRadius:20,overflow:"hidden",backgroundColor:"#171419",borderWidth:1,borderColor:line},phone&&phonePanel,phone&&{borderWidth:0},phase&&{minHeight:132}]}>
       <EventImage uri={event.bannerUrl ?? undefined} fadeIn={false} style={StyleSheet.absoluteFill}/>
-      <LinearGradient style={StyleSheet.absoluteFill} colors={["#18141afc","#151218ea","#0b090f4f"]} locations={[0,.22,.85]} start={{x:0,y:.5}} end={{x:1,y:.5}}/>
+      <LinearGradient style={StyleSheet.absoluteFill} colors={phase?["#0c0b10f2","#100d13cc","#0b090f55"]:["#18141afc","#151218ea","#0b090f4f"]} locations={[0,.22,.85]} start={{x:0,y:.5}} end={{x:1,y:.5}}/>
+      {phase && phase !== "live" && <LinearGradient style={StyleSheet.absoluteFill} colors={["#09090b00","#09090ba6"]}/>}
       <View style={[b.row,{flexWrap:"wrap"}]}>
         <View style={[b.badge,state.live&&{backgroundColor:"#0d352e"}]}><Text style={[b.text,{fontSize:12},state.live&&{color:green}]}>●  {state.live?"Live":status}</Text></View>
         {wide&&<Text style={b.sub}>{model.subtitle}</Text>}
@@ -186,29 +208,39 @@ export function EventBrief({event,model,data,go,more,status,readOnly,editLabel}:
     <View style={b.split}>{wide&&<Text style={b.h2}>{model.heading}</Text>}
       <View style={[b.row,!wide&&{flex:1}]}>{model.actions.filter(({to})=>enabled(to)).map(({to,label},i)=>{
         const Icon=icons[to];
-        return <Button key={to} testID={to==="edit"?"studio-mEdit":undefined} accessibilityRole="button" style={[b.pill,!i&&{backgroundColor:"#d6003c"},!wide&&{flex:1,paddingHorizontal:6}]} onPress={()=>go(to)}>
-          <Icon color="white" size={16}/><Text style={[b.text,{fontSize:wide?14:13,flexShrink:1,textAlign:"center"}]}>{label}</Text></Button>;
+        const light = phone && (to === "wardrobe" || (!!phase && i === 1));
+        return <Button key={to} testID={to === "edit" ? "studio-mEdit" : "event-primary-" + to}
+          accessibilityRole="button" onPress={() => go(to)}
+          style={[b.pill, !i && {backgroundColor:"#d6003c"}, light && {backgroundColor:flowColors.lightButton}, !wide && {flex:1,paddingHorizontal:6}]}>
+          <Icon color={light ? flowColors.onLightButton : "white"} size={16}/>
+          <Text style={[b.text,{fontSize:wide?14:13,flexShrink:1,textAlign:"center"},light && {color:flowColors.onLightButton}]}>{label}</Text>
+        </Button>;
       })}</View>
     </View>
-    <Counters model={model}/>
+    {phase ? (
+      data && data.eventId === event.id ? <MobileEventSummary key={event.id + phase} phase={phase} pending={pending}
+        renderChecklist={items => lines(items, true)} model={model} data={data} readOnly={readOnly}
+        go={go} history={history ?? (() => go("scans"))} invites={invites} team={<TeamPreview data={data} model={model} openLinks={() => go("links")}/>}/>
+        : failed ? null : <Loading/>
+    ) : <>
+    <Counters model={model} phone={phone}/>
     <View style={columns?b.columns:b.stack}>
       <View style={[b.stack,columns&&{flex:1.8}]}>
         {state.live&&state.internal?data?<><Curve model={model} data={data}/><RecentEntries id={event.id} data={data} model={model} history={()=>go("scans")}/></>:<Loading/>:
-          <View style={b.panel}><Text style={b.h2}>{state.live?model.eventLabel:model.checklist}</Text>{lines(state.live?model.shortcuts:model.checks)}</View>}
+          <EventPanel phone={phone} title={state.live?model.eventLabel:model.checklist}>{lines(state.live?model.shortcuts:model.checks)}</EventPanel>}
       </View>
       <View style={[b.stack,columns&&{flex:1,minWidth:285}]}>
-        {state.live?<><View style={b.panel}>
-          <View style={b.split}><Text style={b.h2}>{copy.wardrobe}</Text>{link("wardrobe",copy.open)}</View>
-          <View style={[b.split,{marginVertical:16}]}><Text style={b.number}>{model.free} <Text style={b.sub}>{copy.free}</Text></Text><Text style={b.sub}>{model.occupied} {copy.occupied}</Text></View>
+        {state.live?<><EventPanel phone={phone} title={copy.wardrobe} action={link("wardrobe",copy.open)} inset>
+          <View style={[b.split,{marginBottom:16,marginTop:phone?0:16}]}><Text style={b.number}>{model.free} <Text style={b.sub}>{copy.free}</Text></Text><Text style={b.sub}>{model.occupied} {copy.occupied}</Text></View>
           <View style={b.track}><View style={{backgroundColor:green,width:(100*model.occupancy+"%") as `${number}%`,height:5}}/></View>
-        </View>
-        <View style={b.panel}>
-          <View style={b.split}><Text style={b.h2}>{copy.team}</Text>{link("team",copy.viewTeam)}</View>
+        </EventPanel>
+        <EventPanel phone={phone} title={copy.team} action={link("team",copy.viewTeam)}>
           <TeamPreview data={data} model={model} openLinks={()=>go("links")}/>
-        </View>
-        {state.internal&&<View style={b.panel}><Text style={b.h2}>{copy.quick}</Text>{lines([...(readOnly?[]:[{to:"guests" as const,label:copy.invite}]),{to:"tickets",label:copy.order}])}</View>}</>:
-          <View style={b.panel}><Text style={b.h2}>{model.eventLabel}</Text>{lines(model.shortcuts)}</View>}
+        </EventPanel>
+        {state.internal&&<EventPanel phone={phone} title={copy.quick}>{lines([...(readOnly?[]:[{to:"guests" as const,label:copy.invite}]),{to:"tickets",label:copy.order}])}</EventPanel>}</>:
+          <EventPanel phone={phone} title={model.eventLabel}>{lines(model.shortcuts)}</EventPanel>}
       </View>
     </View>
+    </>}
   </>;
 }

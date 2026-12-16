@@ -1,4 +1,4 @@
-.launch, .row, .recent, .heading, .searchBar, .searchBar button {
+.launch, .recent, .searchBar, .searchBar button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -62,34 +62,19 @@ dialog.panel:focus { outline:none; }
 }
 .searchBar > button:has(span) { background: #410c1d; border-color: #ff4278; }
 .searchBar > div > button { margin-right: -12px; }
-.list p { margin: 16px 0; color: #bcbcc7; }
-.heading { margin-top: 26px; justify-content: space-between; }
-.heading h3 { font-weight: 650; font-size: 1.18rem; }
-.heading button { min-height: 44px; color: #ff4472; font-size: .9rem; font-weight: 550; }
-.row, .recent {
+.list { display:flex; flex-direction:column; gap:16px; margin-top:16px }
+.list > p, .notice { color:#bcbcc7; font-size:.875rem }
+.notice { padding:16px }
+.recent {
   width: 100%;
   text-align: start;
   border-bottom: 1px solid #ffffff19;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.row { min-height: 100px; padding-block: 13px; }
-.row > span:first-child {
-  width: 42px;
-  height: 46px;
-  border-radius: 13px;
-  background: #1c1c21;
-  display: grid;
-  place-items: center;
-  color: #ff2059;
-}
-.row > span:nth-child(2) { flex: 1; }
-.row small { display: block; color: #b1b1bd; font-size: .82rem; font-weight: 500; margin-top: 5px; }
-.row > small { margin: 0; font-weight: 600; max-width: 25%; }
-:is(.row, .drawer) [data-state=issued] { color: #42ecc4; }
-:is(.row, .drawer) [data-state=pending] { color: #ffbb70; }
-:is(.row, .drawer) [data-state=review] { color: #ff4774; }
-.row > svg { color: #91919b; }
+.drawer [data-state=issued] { color: #42ecc4; }
+.drawer [data-state=pending] { color: #ffbb70; }
+.drawer [data-state=review] { color: #ff4774; }
 .recent { min-height: 56px; padding-block: 6px; }
 .recent svg { color: #ff2660; flex: none; }
 .panel fieldset div button { flex: 1 1 auto; min-width: 48px; }
@@ -114,5 +99,5 @@ dialog.panel fieldset { min-width: 0; }
   dialog.panel fieldset div button { min-height:40px; }
 }
 @media (hover: hover) {
-  .launch:hover, .recent:hover, .row:hover { background: #ffffff10; }
+  .launch:hover, .recent:hover { background: #ffffff10; }
 }

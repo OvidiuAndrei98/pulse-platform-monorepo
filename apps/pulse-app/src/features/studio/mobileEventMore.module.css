@@ -30,27 +30,4 @@
   overscroll-behavior: contain;
   padding: 0 20px max(22px, env(safe-area-inset-bottom), var(--native-safe-bottom, 0px));
 }
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding-block: 12px;
-  text-align: left;
-  font-size: 15px;
-  font-weight: 650;
-}
-.row + .row { border-top: 1px solid #ffffff14; }
-.row > span {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  background: #321623;
-  color: #ff4778;
-}
-.row > svg { margin-left: auto; color: #a8a8b3; }
-.row:active, .header button:active { opacity: .65; }
+.header button:active { opacity: .65; }

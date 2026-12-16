@@ -39,6 +39,9 @@ import { OrderRefund } from "@/app/dashboard/finance/OrderRefund";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import b from "./brief.module.css";
 import s from "./eventOrders.module.css";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
+import settings from "@/components/profile/ProfileSettings.module.css";
 
 type Props = {
   event: OrderEvent;
@@ -187,9 +190,11 @@ function TicketStock({
   attendees(): void;
 }) {
   const stock = orderStock(event, data, language);
+  const phone = !useStudioDesktop();
+  const panel = phone ? settings.surface : s.widePanel;
   return (
     <div className={s.stock} data-testid="order-stock">
-      <div className={s.summary}>
+      <div className={s.summary + " " + panel}>
         {stock.summary.map((m) => (
           <div key={m.label}>
             <small>{m.label}</small>
@@ -199,13 +204,13 @@ function TicketStock({
           </div>
         ))}
       </div>
-      {!stock.types.length && <div className={s.empty}>{c.noTypes}</div>}
+      {!stock.types.length && <div className={s.empty + " " + panel}>{c.noTypes}</div>}
       <div className={s.options}>
         {stock.types.map((type) => (
-          <article className={s.sale} key={type.id}>
+          <article className={s.sale + " " + panel} key={type.id}>
             <div className={s.line}>
-              <span className={s.tile}>
-                <Ticket size={19} />
+              <span className={phone ? settings.tile + " " + s.phoneTile : s.tile}>
+                <Ticket size={phone ? 18 : 19} color={phone ? "var(--primary)" : undefined} />
               </span>
               <div>
                 <h2>{type.name}</h2>
@@ -240,16 +245,21 @@ function TicketStock({
           </article>
         ))}
       </div>
-      <button className={s.invites + " " + s.line} onClick={invites} data-testid="orders-invites">
-        <span className={s.tile}>
-          <Mail size={18} />
-        </span>
-        <span>
-          <b>{c.invites}</b>
-          <small>{stock.invitations}</small>
-        </span>
-        <ChevronRight size={17} />
-      </button>
+      {phone ? <PhoneAccountGroup>
+        <PhoneAccountRow testId="orders-invites" icon={Mail} title={c.invites}
+          detail={stock.invitations} onClick={invites} />
+      </PhoneAccountGroup> : (
+        <button className={s.invites + " " + s.line} onClick={invites} data-testid="orders-invites">
+          <span className={s.tile}>
+            <Mail size={18} />
+          </span>
+          <span>
+            <b>{c.invites}</b>
+            <small>{stock.invitations}</small>
+          </span>
+          <ChevronRight size={17} />
+        </button>
+      )}
       <div className={s.links + " " + s.tools}>
         <button className={b.text} onClick={attendees} data-testid="orders-people">
           <Users />
@@ -267,6 +277,7 @@ function TicketStock({
 }
 
 export function EventOrders({ event, stamp, data, edit, invites, refresh, children }: Props) {
+  const panel = useStudioDesktop() ? s.widePanel : settings.surface;
   const {
     i18n: { language },
   } = useTranslation();
@@ -413,7 +424,7 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
           ) : !page ? (
             <RequestProgress />
           ) : !page.items.length ? (
-            <div className={s.empty}>
+            <div className={s.empty + " " + panel}>
               <Ticket />
               <h2>{filtered ? c.noMatch : c.empty}</h2>
               <button className={b.text} onClick={filtered ? feed.clear : () => change("types")}>
@@ -423,7 +434,7 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
             </div>
           ) : (
             <div>
-              <div className={s.table} aria-busy={busy}>
+              <div className={s.table + " " + panel} aria-busy={busy}>
                 <div className={s.row + " " + s.columns} aria-hidden>
                   {[c.buyer, c.tickets, c.value, c.valid, c.pay].map((label) => (
                     <span key={label}>{label}</span>

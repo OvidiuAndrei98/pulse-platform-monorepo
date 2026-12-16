@@ -5,6 +5,8 @@
   "sideEffects": false,
   "exports": {
     "./studio/summary": "./src/studio/summary.ts",
+    "./studio/liveSummary": "./src/studio/liveSummary.ts",
+    "./studio/entryChart": "./src/studio/entryChart.ts",
     "./studio/workspace": "./src/studio/workspace.ts",
     "./studio/flow": "./src/studio/flow.ts",
     "./studio/guestForms": "./src/studio/guestForms.ts",
@@ -23,6 +25,7 @@
     "./studio/eventOrders": "./src/studio/eventOrders.ts",
     "./studio/payments": "./src/studio/payments.ts",
     "./studio/filters": "./src/studio/filters.ts",
+    "./studio/eventHeader": "./src/studio/eventHeader.ts",
     "./events/live": "./src/events/live.ts",
     "./events/places": "./src/events/places.ts",
     "./maps/discoveryMarkers": "./src/maps/discoveryMarkers.ts",

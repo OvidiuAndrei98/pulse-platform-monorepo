@@ -4501,6 +4501,8 @@ export interface components {
             }[];
             /** @description Confirmed entries in 24 consecutive 150-second windows ending at asOf, oldest first. */
             hour?: number[];
+            /** @description 60 wall-clock minutes, oldest first, ending with the partial minute containing asOf. Accepted offline entries use their scan time. Group by clock multiples of five for the 12-bar hourly chart. */
+            clockMinutes?: number[];
             invitations?: {
                 /** Format: int64 */
                 issued: number;

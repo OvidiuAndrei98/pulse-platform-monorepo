@@ -1,9 +1,8 @@
 import React, { createContext, useContext, useState } from "react";
 import { View } from "react-native";
-import { mobileEventActions, mobileTabs, type WorkspacePage, type workspaceOptions } from "@packages/app-core/studio/workspace";
-import { FlowBrand, useFlowText } from "./FlowControls";
-import { MotionPressable } from "../ui/MotionPressable";
-import { Text } from "../ui/Text";
+import { mobileEventActions, mobileTabs, type EditionPage, type MobileTab, type WorkspacePage, type workspaceOptions } from "@packages/app-core/studio/workspace";
+import { FlowBack, FlowBrand, useFlowText } from "./FlowControls";
+import { EventSegments } from "./EventSegments";
 import { StudioPicker } from "./StudioPicker";
 import { MobileEventMore } from "./MobileEventMore";
 import { useFlowLayout } from "./flowTheme";
@@ -19,8 +18,10 @@ type EventNavigation = {
 
 export const MobileEventContext = createContext<EventNavigation | null>(null);
 
-export function MobileEventNav({ page, disabled = false, horizontal = 0, readOnly }: {
+export function MobileEventNav({ page, disabled = false, horizontal = 0, readOnly, onSection, onBack }: {
   page: WorkspacePage | "more"; disabled?: boolean; horizontal?: number; readOnly?: boolean;
+  onSection?(section: EditionPage): void;
+  onBack?(): void;
 }) {
   const nav = useContext(MobileEventContext);
   const { t } = useFlowText();
@@ -32,8 +33,9 @@ export function MobileEventNav({ page, disabled = false, horizontal = 0, readOnl
   const tab = page === "team" || page === "scans" || page === "wardrobe" ? "more" : page;
   return <View style={{gap:12, marginBottom:16, paddingHorizontal:horizontal}}
     pointerEvents={disabled ? "none" : "auto"} accessibilityElementsHidden={disabled} importantForAccessibility={disabled ? "no-hide-descendants" : "auto"}>
-    {height > 560 && <View style={{flexDirection:"row", alignItems:"center", justifyContent:"space-between"}}>
-      <View style={{width:"38%"}}><FlowBrand large /></View>
+    {(height > 560 || onBack) && <View style={{flexDirection:"row", alignItems:"center", justifyContent:"space-between", gap:12}}>
+      {onBack && <FlowBack onPress={onBack} />}
+      <View style={onBack ? {flex:1} : {width:"38%"}}><FlowBrand large /></View>
       <View style={{width:"48%"}}>
         <StudioPicker eventPicker hideLabel label={t("railEvent")} placeholder={t("choose")} testID="flow-mobile-event"
           value={nav.id} options={nav.options} disabled={disabled}
@@ -41,18 +43,15 @@ export function MobileEventNav({ page, disabled = false, horizontal = 0, readOnl
           onChange={next => nav.open(page === "more" ? "summary" : page, next)} />
       </View>
     </View>}
-    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",borderBottomColor:"#2b2b32",borderBottomWidth:1}}>
-      {mobileTabs(nav.pages, hasActions).map(({value,label})=><MotionPressable key={value} accessibilityRole={value === "more" ? "button" : "tab"}
-        accessibilityState={value === "more" ? { expanded: open } : { selected: tab === value }}
-        testID={value==="more"?"flow-edition-manageEvent":"flow-shortcut-"+value}
-        disabled={disabled} onPress={() => {
-          if (value === "more") setMenu(nav.id);
-          else if (page !== value) nav.open(value, nav.id);
-        }}
-        style={{minHeight:46,justifyContent:"center",borderBottomColor:tab===value?"#ff004a":"transparent",borderBottomWidth:2}}>
-          <Text style={{color:tab===value?"white":"#b1b1bd",fontWeight:tab===value?"700":"500",fontSize:13}}>{t(label)}</Text>
-      </MotionPressable>)}
-    </View>
+    <EventSegments<MobileTab> id="studio-event-sections" value={open ? "more" : tab}
+      disabled={disabled} options={mobileTabs(nav.pages, hasActions).map(({ value, label }) => ({
+        value, label: t(label), testID: value === "more" ? "flow-edition-manageEvent" : "flow-shortcut-" + value,
+      }))}
+      onChange={value => {
+        if (value === "more") setMenu(nav.id);
+        else if (onSection) onSection(value);
+        else if (page !== value) nav.open(value, nav.id);
+      }} />
     {open && hasActions && <MobileEventMore id={nav.id} pages={nav.pages} draft={nav.draft}
       editable={nav.editable} readOnly={readOnly} close={() => setMenu(undefined)}
       select={target => { if (page !== target) nav.open(target, nav.id); }} />}

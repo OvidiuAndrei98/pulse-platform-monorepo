@@ -1,5 +1,6 @@
 import {useQuery} from "@tanstack/react-query";
 import {Platform} from "react-native";
+import type {SummaryPhase} from "@packages/app-core/studio/liveSummary";
 import {studioOperationsPath,type StudioOperations} from "@packages/app-core/studio/operations";
 import {operationsQuery,operationsSnapshot,type OperationsView} from "@packages/app-core/studio/scanReport";
 import {useAuth,accountApi} from "../auth/AuthProvider";
@@ -9,12 +10,15 @@ import {useDashboardPolling} from "../dashboard/useDashboardPolling";
 export function accessLost(error: unknown) {
  return error instanceof ApiError && [401,403,404].includes(error.status);
 }
-export function useOperations(id:string|undefined,enabled:boolean,live:boolean,view?:OperationsView){
+export function useOperations(id:string|undefined,enabled:boolean,live:boolean,view?:OperationsView,phase?:SummaryPhase){
  const {user}=useAuth("account");
  const queryKey = ["studio-operations",user?.id,user?.role,id];
+ // A completed summary must not reuse the pre-opening totals for the same edition.
+ const scope = phase === "completed" ? phase : view;
  const query=useQuery({
-   queryKey:view ? [...queryKey,view] : queryKey,enabled:enabled&&!!id,
-   staleTime:10000,retry:(attempt,error)=>!accessLost(error)&&attempt<1,
+   queryKey:scope ? [...queryKey,scope] : queryKey,enabled:enabled&&!!id,
+   refetchOnWindowFocus:live&&view==="summary"?"always":true,
+   staleTime:phase === "upcoming" || phase === "completed" ? 0 : 10000,retry:(attempt,error)=>!accessLost(error)&&attempt<1,
    queryFn:async({signal})=>{
      const report = operationsQuery(view);
      const params = report ? "?" + new URLSearchParams({ ...report, entryMinutes: String(report.entryMinutes) }) : "";

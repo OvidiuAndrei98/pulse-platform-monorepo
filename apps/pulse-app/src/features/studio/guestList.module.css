@@ -16,7 +16,7 @@
 .toolbar label input:focus { outline: none; }
 .toolbar svg { flex: none; }
 .reset { justify-self: start; color: #ff7294; font-size: 13px; min-height: 36px; }
-.table, .empty {
+.widePanel {
   border-radius: 17px;
   overflow: hidden;
   border: 1px solid #ffffff15;
@@ -143,7 +143,10 @@ dialog.batch[open]:global(.ui-modal--center) {
   font-weight: 600;
 }
 .filter[data-active=true] { color: #ff829c; background: #ff31551a; }
-.table[data-kind=guest-batches] { padding: 2px 16px; background: #141418; }
+.table[data-kind=guest-batches] { padding: 2px 16px; }
+.widePanel[data-kind=guest-batches] { background: #141418; }
+.table:not(.widePanel) .columns { background: transparent; }
+.table:not(.widePanel) .name i svg { color: var(--studio-pink); }
 .table[data-kind=guest-batches] :is(.columns, .entry) {
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) minmax(100px, .85fr) 16px;
   background: transparent;
@@ -154,7 +157,7 @@ dialog.batch[open]:global(.ui-modal--center) {
 .table[data-kind=guest-batches] .entry:hover { color: #ff829c; }
 .table[data-kind=guest-batches] .entry[aria-expanded=true] { color: #ff829c; }
 .table[data-kind=guest-batches] .wide { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.table[data-kind=guest-batches] .name i {
+.wideTile {
   display: grid;
   place-items: center;
   width: 40px;

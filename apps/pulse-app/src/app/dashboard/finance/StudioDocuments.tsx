@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import { PhoneAccountGroup, PhoneAccountRow } from "@/features/studio/AccountSections";
 import { studioInvoicesLink } from "@/features/studio/studioAccountLink";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronRight, Clock3, CircleAlert, RefreshCw, ExternalLink, ReceiptText, Search } from "lucide-react";
+import { Files, Megaphone, Ticket, ChevronRight, Clock3, CircleAlert, RefreshCw, ExternalLink, ReceiptText, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ApiClient } from "@packages/api-client/client";
 import { desktopLedger, STUDIO_DOCUMENTS_PATH, type StudioDocument } from "@packages/app-core/studio/finance";
@@ -18,6 +18,10 @@ import b from "@/features/studio/brief.module.css";
 import d from "@/features/studio/desktopLedger.module.css";
 import p from "./payments.module.css";
 import s from "./documents.module.css";
+
+export function collectionIcon(kind: Collection) {
+  return kind === "buyer" ? Ticket : kind === "commission" ? Files : Megaphone;
+}
 
 type Props = { preview?: boolean; collection?: Collection; switchKind?(kind?: Collection): void };
 
@@ -55,16 +59,13 @@ function DocumentList({ collection, switchKind, preview }: Props) {
   }, [busy, error, feed, page]);
   if (preview) return <>
     {page?.items.slice(0, 5).map(doc =>
-      <button key={doc.id} type="button" className={b.line} aria-haspopup="dialog" onClick={() => select(doc.id)}>
-        <i><ReceiptText aria-hidden /></i>
-        <strong>{t("studioFlow.docs." + (doc.kind === "credit_note" ? "credit" : "invoice"))} {documentNumber(doc)}
-          <small>{doc.eventTitle || providerName(doc)}</small>
-        </strong>
-        <span>{documentAmount(doc.amountBani, i18n.language)}</span><ChevronRight size={16} aria-hidden />
-      </button>)}
-    {error && <button className={b.text} onClick={feed.refresh}>{t("studioFlow.docs.failed")} · {t("studioFlow.retry")}</button>}
-    {busy && <p role="status">{t("common.loading")}</p>}
-    {!busy && !error && !page?.total && <p>{t("studioFlow.docs.empty")}</p>}
+      <PhoneAccountRow key={doc.id} testId={"studio-preview-" + doc.id} icon={ReceiptText}
+        title={t("studioFlow.docs." + (doc.kind === "credit_note" ? "credit" : "invoice")) + " " + documentNumber(doc)}
+        detail={doc.eventTitle || providerName(doc)} value={documentAmount(doc.amountBani, i18n.language)}
+        dialog onClick={() => select(doc.id)} />)}
+    {error && <button className={b.text + " " + s.notice} onClick={feed.refresh}>{t("studioFlow.docs.failed")} · {t("studioFlow.retry")}</button>}
+    {busy && <p className={s.notice} role="status">{t("common.loading")}</p>}
+    {!busy && !error && !page?.total && <p className={s.notice}>{t("studioFlow.docs.empty")}</p>}
     {item && <DocumentDetails key={item.id} item={item} close={() => select(undefined)} refresh={feed.refresh} />}
   </>;
   if (switchKind) {
@@ -128,38 +129,30 @@ function DocumentList({ collection, switchKind, preview }: Props) {
         onCancelPreview={feed.cancelPreview} />
     </div>
     <div className={s.list}>
-      {!criteria && recent.length > 0 && <>
-        <div className={s.heading}><h3>{t("studioFlow.docs.searches")}</h3>
-          <button type="button" onClick={feed.clearRecent}>{t("studioFlow.filter.clear")}</button>
-        </div>
-        {recent.map(value => <button type="button" className={s.recent} key={value} onClick={() => search(value)}>
-          <Search size={18} aria-hidden />{value}
-        </button>)}
-      </>}
-      <div className={s.heading}>
-        <h3 aria-live="polite">{criteria && page ? description : t("studioFlow.docs." + (criteria ? "documents" : "recent"))}</h3>
-        <button type="button" onClick={feed.refresh} disabled={busy}>{t(error ? "common.retry" : "studioFlow.docs.refresh")}</button>
-      </div>
+      {!criteria && recent.length > 0 && <PhoneAccountGroup title={t("studioFlow.docs.searches")} action={
+        <button type="button" onClick={feed.clearRecent}>{t("studioFlow.filter.clear")}</button>}>
+        {recent.map((value, i) => <PhoneAccountRow key={value} testId={"studio-search-recent-" + i}
+          icon={Search} title={value} onClick={() => search(value)} />)}
+      </PhoneAccountGroup>}
       {error && <p role="alert">{t("studioFlow.docs.failed")}</p>}
-      {page?.items.map(doc => {
-        const status = documentStatus(doc.status);
-        const Icon = status === "issued" ? ReceiptText : status === "pending" ? Clock3 : CircleAlert;
-        const number = documentNumber(doc);
-        const order = doc.orderId && t("studioFlow.docs.order") + " " + doc.orderId.slice(0, 8);
-        const detail = doc.kind === "credit_note" ? [t("studioFlow.docs.credit"), providerName(doc)] :
-          [doc.eventTitle, number ? order : documentAmount(doc.amountBani, i18n.language), doc.periodStart || doc.campaignPlan];
-        const date = documentDate(doc, i18n.language);
-        return <button key={doc.id} data-testid={"finance-document-" + doc.id} type="button" className={s.row}
-          onClick={() => { feed.remember(); select(doc.id); }}>
-          <span><Icon size={20} aria-hidden /></span>
-          <span>{number || order || t("studioFlow.docs." + doc.collection)}
-            <small>{detail.filter(Boolean).join("  ·  ")}</small>
-            {status !== "issued" && date && <small>{t("studioFlow.docs.requested")} · {date}</small>}
-          </span>
-          <small data-state={status}>{t("studioFlow.docs." + status)}</small>
-          <ChevronRight size={17} aria-hidden />
-        </button>;
-      })}
+      <PhoneAccountGroup live title={criteria && page ? description : t("studioFlow.docs." + (criteria ? "documents" : "recent"))}
+        action={<button type="button" onClick={feed.refresh} disabled={busy}>{t(error ? "common.retry" : "studioFlow.docs.refresh")}</button>}>
+        {page?.items.map(doc => {
+          const status = documentStatus(doc.status);
+          const Icon = status === "issued" ? ReceiptText : status === "pending" ? Clock3 : CircleAlert;
+          const number = documentNumber(doc);
+          const order = doc.orderId && t("studioFlow.docs.order") + " " + doc.orderId.slice(0, 8);
+          const detail = doc.kind === "credit_note" ? [t("studioFlow.docs.credit"), providerName(doc)] :
+            [doc.eventTitle, number ? order : documentAmount(doc.amountBani, i18n.language), doc.periodStart || doc.campaignPlan];
+          const date = documentDate(doc, i18n.language);
+          const requested = status !== "issued" && date ? t("studioFlow.docs.requested") + " · " + date : "";
+          return <PhoneAccountRow key={doc.id} testId={"finance-document-" + doc.id} icon={Icon}
+            title={number || order || t("studioFlow.docs." + doc.collection)}
+            detail={[...detail, requested].filter(Boolean).join(" · ")}
+            value={t("studioFlow.docs." + status)} valueColor={status === "issued" ? "#42ecc4" : status === "review" ? "#ff4774" : "#ffbb70"}
+            dialog onClick={() => { feed.remember(); select(doc.id); }} />;
+        })}
+      </PhoneAccountGroup>
       {busy && <p role="status">{t("common.loading")}</p>}
       {!busy && !error && page?.total === 0 && <p role="status">
         {t("studioFlow.docs." + (page.unfilteredTotal ? "noMatches" : collection === "commission" ? "emptyMonth" : "empty"))}
@@ -167,12 +160,10 @@ function DocumentList({ collection, switchKind, preview }: Props) {
       {page?.nextCursor && <button className={s.launch} type="button" disabled={busy} onClick={feed.more}>
         {t("studioFlow.docs.more")}
       </button>}
-      {!collection && !criteria && <>
-        <div className={s.heading}><h3>{t("studioFlow.docs.other")}</h3></div>
-        {invoiceCollections.map(kind => <Link className={s.recent} key={kind} href={studioInvoicesLink(kind)}>
-          {t("studioFlow.docs." + kind)} <ChevronRight size={18} aria-hidden />
-        </Link>)}
-      </>}
+      {!collection && !criteria && <PhoneAccountGroup title={t("studioFlow.docs.other")}>
+        {invoiceCollections.map(kind => <PhoneAccountRow key={kind} testId={"studio-documents-" + kind}
+          icon={collectionIcon(kind)} title={t("studioFlow.docs." + kind)} href={studioInvoicesLink(kind)} />)}
+      </PhoneAccountGroup>}
     </div>
     {item && <DocumentDetails key={item.id} item={item} close={() => select(undefined)}
       refresh={feed.refresh} />}

@@ -1,4 +1,4 @@
-.group, .logout {
+.group, .logout, .surface {
   background: var(--ui-profile-panel);
   border-radius: 26px;
   overflow: hidden;
@@ -47,7 +47,7 @@
 }
 
 @supports (corner-shape: squircle) {
-  .group, .logout, .tile { corner-shape: superellipse(1.5); }
+  .group, .logout, .surface, .tile { corner-shape: superellipse(1.5); }
 }
 
 .logout { width: 100%; min-height: 50px; padding: 10px 14px; align-items: center; justify-content: center; gap: 8px; color: #f87171; font-size: .875rem; font-weight: 600; }

@@ -189,11 +189,8 @@
   width: 100%;
   min-width: 0;
 }
-.table,
-.summary,
-.sale,
-.invites,
-.empty {
+.widePanel,
+.invites {
   border: 1px solid var(--stroke);
   border-radius: 18px;
   background: var(--soft);
@@ -661,6 +658,9 @@
   .table {
     padding-inline: 12px;
   }
+}
+@container (max-width: 310px) {
+  .line .phoneTile { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .row,

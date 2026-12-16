@@ -2,6 +2,7 @@
 
 import { createContext, Suspense, useContext, useEffect, useMemo, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { BottomNavSurface } from "@/components/BottomNav";
+import { BackLink } from "@/components/BackLink";
 import { StudioEventImage } from "./StudioEventImage";
 import { scrollClientPageToTop } from "@/components/ClientNavigation";
 import Image from "next/image";
@@ -10,7 +11,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { CalendarDays, Check, ChevronDown, ChevronLeft, CircleUserRound, Home, LayoutDashboard, Mail, Ticket, Megaphone, ReceiptText, Settings, ScanLine, Shirt, UsersRound, Wallet } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
-import { studioFlowTabs, studioHome } from "@packages/app-core/studio/flow";
+import { studioEdition, studioFlowTabs, studioHome } from "@packages/app-core/studio/flow";
+import { PillTabs } from "@/components/ui/PillTabs";
 import { overviewInterval } from "@packages/app-core/dashboard/polling";
 import { type Event, type User } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
@@ -20,7 +22,7 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useDashboardClock } from "@/features/events/useDashboardClock";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
-import { mobileTabs, type MobileTab, editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
+import { mobileEventActions, mobileTabs, type EditionPage, type MobileTab, editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
 import { editionOrigin, deskLink, entryLink, manageLink, reportLink } from "./edition";
 import { stripeGuidePath, studioAccountLink, studioFinancialSection } from "./studioAccountLink";
 import { MobileEventMore } from "./MobileEventMore";
@@ -166,7 +168,7 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
       </div> : independent ? children : query.pending ? <RequestProgress className="min-h-[65dvh] justify-center" /> :
         query.error || query.refreshError ? <RequestError className="m-5" busy={query.refreshing} onRetry={query.retry} /> :
           children}
-      {!wide && (root || path==="/studio/event" || path==="/studio/team" || path==="/studio/report") && <StudioDock selection={root ? undefined : "events"}/>}
+      {!wide && (root || path==="/studio/team" || path==="/studio/report") && <StudioDock selection={root ? undefined : "events"}/>}
       {switching && <ModalFrame open onClose={close} label={t("switch")} sheet>
         <ModalHeader title={t("switch")} onClose={close} />
         <div className={s.options}>
@@ -201,8 +203,9 @@ function workspaceLink(id: string, page: WorkspacePage) {
   return manageLink(id, "studio-events") + "&section=" + page;
 }
 
-export function MobileEventNav({ page, disabled = false, readOnly }: {
+export function MobileEventNav({ page, disabled = false, readOnly, onSection }: {
   page: WorkspacePage | "more"; disabled?: boolean; readOnly?: boolean;
+  onSection?(section: EditionPage): void;
 }) {
   const data = useContext(Context);
   const params = useSearchParams();
@@ -227,8 +230,16 @@ export function MobileEventNav({ page, disabled = false, readOnly }: {
     return from === "event" ? route + "&origin=" + origin : route;
   };
   const tab: MobileTab = page === "team" || page === "scans" || page === "wardrobe" ? "more" : page;
+  const more = mobileEventActions(pages, studioEdition(current, data.now).editable && !readOnly);
+  const tabs = mobileTabs(pages, more.length > 0);
+  const back = origin === "studio" ? destinations.home.href :
+    origin === "studio-account" ? destinations.studio.href : destinations.events.href;
   return <div className={s.eventNav} data-mobile-workspace="" inert={disabled}>
-    <div>
+    <div className={onSection ? s.eventHeading : undefined}>
+      {onSection && <BackLink href={back} canReturnTo={path => path.split("?")[0] === back}
+        className={s.eventBack} aria-label={t("goBack")} data-testid="studio-event-back">
+        <ChevronLeft size={22} />
+      </BackLink>}
       <StudioBrand className={s.mobileLogo} />
       <StudioChoice eventPicker placeholder={t("railEvent")} testId="studio-mobile-event"
         value={current.id} options={options} onChange={next => {
@@ -239,15 +250,17 @@ export function MobileEventNav({ page, disabled = false, readOnly }: {
           router.replace(link(next, target));
         }} />
     </div>
-    <nav aria-label={current.title}>
-      {mobileTabs(pages).map(item => item.value === "more" ?
+    <PillTabs navigation label={current.title} count={tabs.length} index={tabs.findIndex(item => item.value === tab)}>
+      {tabs.map(({ value, label }) => value === "more" ?
         <MobileEventMore key={current.id} event={current} page={page} pages={pages} origin={origin}
           active={tab === "more"} disabled={disabled} readOnly={readOnly}/> :
-        <Link key={item.value} aria-current={tab === item.value ? "page" : undefined}
-          href={link(current.id, item.value)} data-testid={"studio-shortcut-" + item.value}>
-          {t(item.label)}
+        onSection ? <button key={value} type="button" aria-pressed={tab === value} disabled={disabled}
+          data-testid={"studio-shortcut-" + value} onClick={() => onSection(value)}>{t(label)}</button> :
+        <Link key={value} aria-current={tab === value ? "page" : undefined}
+          href={link(current.id, value)} data-testid={"studio-shortcut-" + value}>
+          {t(label)}
         </Link>)}
-    </nav>
+    </PillTabs>
   </div>;
 }
 
