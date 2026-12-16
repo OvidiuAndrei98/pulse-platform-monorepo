@@ -10,7 +10,8 @@ import { EventImage } from "../ui/common";
 import { colors } from "../ui/theme";
 import { DesktopTableRow } from "./DesktopTableRow";
 import { d } from "./DesktopLedger";
-import { FlowBack, useFlowText } from "./FlowControls";
+import { SettingsBack } from "./SettingsBack";
+import { useFlowText } from "./FlowControls";
 import { StudioSearch } from "./StudioFilters";
 import { studioTitleRow, flowColors as c } from "./flowTheme";
 
@@ -23,7 +24,7 @@ export function PromotionHeading({ step, horizontal, back }: HeadingProps) {
   const labels = promotionLabels(language).steps;
   return <View style={[s.head, horizontal && s.across]}>
     <View style={studioTitleRow}>
-      <FlowBack onPress={back} />
+      <SettingsBack onPress={back} />
       <Text testID="flow-adv-title" accessibilityRole="header" style={[d.title, !horizontal && s.mobileTitle]}>
         {t("mNewPromo")}
       </Text>

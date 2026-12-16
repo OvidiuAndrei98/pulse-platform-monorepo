@@ -13,6 +13,7 @@ import { DesktopTableRow } from "./DesktopTableRow";
 import { FlowChart, formatAmount, PlaceMeter } from "./FlowMetrics";
 import { FlowButton, useFlowText } from "./FlowControls";
 import { OverviewProgress, type LiveProps } from "./LiveOverview";
+import { StudioTabActive } from "./StudioTabPane";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { studioHeader, flowColors as c, studioScrollProps, useFlowLayout } from "./flowTheme";
 
@@ -51,9 +52,10 @@ function RecentAdmissions({ id, count, active, more }: { id: string; count?: num
   </View>;
 }
 
-export function WideOverview({ event, upcoming, onEvent, onEvents, data, switcher, open, error, retry, active, preparation }: LiveProps & {
+export function WideOverview({ event, upcoming, onEvent, onEvents, data, switcher, open, error, retry, preparation }: LiveProps & {
   preparation?: { mode: "draft" | "upcoming"; action: React.ReactNode; content: React.ReactNode };
 }) {
+  const active = React.useContext(StudioTabActive);
   const draft = preparation?.mode === "draft";
   const { desktop, top, width, inset, pad: edge } = useFlowLayout();
   const { t, language } = useFlowText();

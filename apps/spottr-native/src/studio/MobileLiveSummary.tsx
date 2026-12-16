@@ -4,7 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Path } from "react-native-svg";
 import { CheckCircle, ChevronRight, FileText, Link2, Mail, Megaphone, Search, Ticket, UsersRound, Wallet } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
-import { useIsFocused } from "@react-navigation/native";
+import { useSummaryFocus } from "./SummaryPane";
 import { hangerPath, latestAdmissions, liveSummary, mobileSummary, type SummaryPhase, type LiveModel, type liveTeam, revenueCurves } from "@packages/app-core/studio/liveSummary";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
 import type { SummaryTarget } from "@packages/app-core/studio/summary";
@@ -26,18 +26,19 @@ type Props = {
   renderChecklist(items: ReturnType<typeof mobileSummary>["review"]): React.ReactNode;
   data: StudioOperations;
   readOnly: boolean;
+  checking: boolean;
   go(to: SummaryTarget): void;
   history(): void;
   invites(create: boolean): void;
   team: React.ReactNode;
 };
 
-function Header({ title, action, open, icon, id }: {
-  title: string; action: string; open(): void; icon?: React.ReactNode; id: string;
+function Header({ title, action, open, icon, id, disabled }: {
+  title: string; action: string; open(): void; icon?: React.ReactNode; id: string; disabled?: boolean;
 }) {
   return <View style={s.split}>
     <View style={[b.row, s.flex]}>{icon}<Text accessibilityRole="header" style={[b.h2, s.fit]}>{title}</Text></View>
-    <Button testID={id} accessibilityRole="button" onPress={open} style={s.action}>
+    <Button testID={id} accessibilityRole="button" disabled={disabled} onPress={open} style={s.action}>
       <Text style={s.link}>{action}</Text>
     </Button>
   </View>;
@@ -46,7 +47,7 @@ function Header({ title, action, open, icon, id }: {
 function Latest({ model, data, history }: Pick<Props, "model" | "data" | "history">) {
   const { controller, user } = useAuth("account");
   const token = controller.getToken();
-  const focused = useIsFocused();
+  const focused = useSummaryFocus();
   const { scans, eventId } = data;
   const { copy } = model;
   const recent = useQuery({
@@ -141,7 +142,7 @@ function LiveEntries({ model, data }: Pick<Props, "model" | "data">) {
 
 const hanger = <Svg width={22} height={22} viewBox="0 0 24 24"><Path d={hangerPath} stroke="white" fill="none" strokeWidth={1.6}/></Svg>;
 
-export function MobileEventSummary({ phase, pending, renderChecklist, model, data, go, invites, readOnly, team, history }: Props) {
+export function MobileEventSummary({ phase, pending, renderChecklist, model, data, go, invites, readOnly, checking, team, history }: Props) {
   const { copy, state } = model;
   const [expanded, setExpanded] = useState(false);
   const cards = mobileSummary(model, data, phase, readOnly, pending);
@@ -185,7 +186,7 @@ export function MobileEventSummary({ phase, pending, renderChecklist, model, dat
           <View style={b.row}><Text style={b.sub}>{cards.invites}</Text>{!cards.canInvite && <ChevronRight size={16} color={muted}/>}</View>
         </Button>
         {cards.canInvite && <Button testID="live-invite-new" accessibilityRole="button" accessibilityLabel={copy.invite}
-          onPress={() => invites(true)} style={s.action}><Text style={s.link}>{cards.create}</Text></Button>}
+          disabled={checking} onPress={() => invites(true)} style={s.action}><Text style={s.link}>{cards.create}</Text></Button>}
       </View>
     </>}
     {phase === "live" && <Latest model={model} data={data} history={history}/>}
@@ -220,14 +221,15 @@ export function MobileEventSummary({ phase, pending, renderChecklist, model, dat
         </>)}
       </View>
       <View style={[phonePanel, s.card]}>
-        <Header title={copy.team} action={cards.teamAction} open={() => go(cards.teamTarget)} id="live-team"/>
+        <Header title={copy.team} action={cards.teamAction} disabled={checking && cards.teamTarget === "addMember"}
+          open={() => go(cards.teamTarget)} id="live-team"/>
         {team}
       </View>
     </>}
     {cards.rows.map(({ to, label, note }) => {
       const Icon = to === "promotions" ? Megaphone : to === "details" ? FileText : cards.completed ? Ticket : Search;
       return <Button key={to} accessibilityRole="button" testID={"event-action-" + to}
-        onPress={() => go(to)} style={[phonePanel, s.order]}>
+        disabled={checking && to === "promotions"} onPress={() => go(to)} style={[phonePanel, s.order]}>
         {to === "wardrobe" ? hanger : <Icon size={22} color={pink}/>}
         <Text style={[s.label, s.flex]}>{label}</Text>
         {note != null && <Text style={[b.sub, data.cloakroom.storedItems > 0 && s.link]}>{note}</Text>}

@@ -4,7 +4,7 @@ import Svg,{ Defs,LinearGradient as Gradient,Stop,Path } from "react-native-svg"
 import { LinearGradient } from "expo-linear-gradient";
 import { ArrowRight,Calendar,CheckCircle,ChevronRight,Circle,CloudDownload,Copy,FileText,History,Link2,Mail,MapPin,Megaphone,Pencil,ScanLine,Search,Shirt,Ticket,UsersRound,Wallet } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
-import { useIsFocused } from "@react-navigation/native";
+import { useSummaryFocus } from "./SummaryPane";
 import { entryCurve,summaryModel,timeLabel,loadTeamPreview,teamPreview,teamPreviewKey,type Destination, type SummaryTarget } from "@packages/app-core/studio/summary";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
 import type { Overview } from "@packages/app-core/wardrobe/model";
@@ -99,7 +99,7 @@ function Curve({model,data}:{model:Model;data:StudioOperations}){
 }
 export function RecentEntries({id,data,model,history,search}:{id:string;data:StudioOperations;model:Model;history():void;search?():void}){
   const {controller,user}=useAuth("account"),token=controller.getToken();
-  const focused=useIsFocused();
+  const focused=useSummaryFocus();
   const {copy}=model;
   const recent=useQuery({queryKey:["studio-last-scans",user?.id,id,data.scans.totalScanned],
     queryFn:({signal})=>scannerApi.historyPage(id,token!,"all",undefined,signal),
@@ -121,7 +121,7 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
   const { controller, user } = useAuth("account");
   const phone = !useStudioDesktop();
   const token = controller.getToken();
-  const focused = useIsFocused();
+  const focused = useSummaryFocus();
   const { copy, state: { internal } } = model;
   const query = useQuery({
     queryKey: ["studio-team-preview", user?.role, data && user && teamPreviewKey(data, user.id, internal, phone && internal)],
@@ -161,21 +161,22 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
     </Button>)}
   </>;
 }
-export function EventBrief({event,pending,history,invites,failed,model,data,go,more,status,readOnly,editLabel}:{event:{id:string;title:string;bannerUrl?:string|null};model:Model;data?:StudioOperations;
+export function EventBrief({event,pending,history,invites,failed,model,data,go,more,status,readOnly,checking,editLabel}:{event:{id:string;title:string;bannerUrl?:string|null};model:Model;data?:StudioOperations;
   go(to:SummaryTarget):void;history?():void;invites(create:boolean):void;failed:boolean;
-  pending?:number; more:React.ReactNode;status:string;readOnly:boolean;editLabel:string}){
+  pending?:number; more:React.ReactNode;status:string;readOnly:boolean;checking:boolean;editLabel:string}){
   const {wide,width}=useFlowLayout();
   const columns=width>=990;
   const phone = !useStudioDesktop();
   const {state,copy}=model;
   const phase = phone ? mobileSummaryPhase(state) : undefined;
-  const enabled=(to:Destination)=>!readOnly||(to!=="edit"&&to!=="promotions");
+  const needsEdit = (to: SummaryTarget) => to === "edit" || to === "promotions" || to === "editDetails" || to === "editTickets";
+  const enabled=(to:Destination)=>!readOnly || !needsEdit(to);
   const link=(to:Destination,label:string)=><Button style={[b.row,phone&&mobile.action]} onPress={()=>go(to)} accessibilityRole="button"><Text style={b.link}>{label}</Text><ArrowRight size={14} color={pink}/></Button>;
   const lines=(items:(Model["checks"][number] & {target?: SummaryTarget})[], review = false)=>items.filter(({to})=>enabled(to)).map(({to,label,done,note,target},i)=>{
     const Icon=done==null?icons[to]:done?CheckCircle:Circle;
     const value = note ?? (done == null ? "" : done ? copy.ready : copy.open);
     if (phone) return <PhoneAccountRow key={to} first={i === 0} testID={(review ? "event-check-" : "event-action-") + to}
-      icon={Icon} title={label} value={value} success={!!done} onPress={() => go(target ?? to)} />;
+      icon={Icon} title={label} value={value} success={!!done} busy={checking && needsEdit(target ?? to)} onPress={() => go(target ?? to)} />;
     return <Button key={to} style={[b.line,i>0&&b.border]} accessibilityRole="button" onPress={()=>go(to)}>
       <View style={b.icon}><Icon size={19} color={pink}/></View><Text style={[b.text,{flex:1}]}>{label}</Text>
       <Text style={[b.sub,done&&{color:green}]}>{value}</Text><ChevronRight size={15} color={muted}/></Button>;
@@ -190,7 +191,7 @@ export function EventBrief({event,pending,history,invites,failed,model,data,go,m
         {wide&&<Text style={b.sub}>{model.subtitle}</Text>}
         <View style={[b.row,{marginLeft:"auto",marginRight:wide?-10:-8,marginTop:wide?-10:-6,marginBottom:wide?-6:-4,gap:wide?8:6}]}>
           {state.live&&!readOnly&&(
-            <Button accessibilityRole="button" accessibilityLabel={editLabel} testID="studio-mEdit" onPress={()=>go("edit")}
+            <Button accessibilityRole="button" accessibilityLabel={editLabel} testID="studio-mEdit" disabled={checking} onPress={()=>go("edit")}
               style={[b.pill,{minHeight:44,paddingHorizontal:wide?16:12,backgroundColor:"#101014cc",borderColor:"#ffffff30",borderWidth:1}]}>
               <Pencil color="white" size={16}/>
               <Text style={[b.text,{fontSize:wide?14:13}]}>{wide?editLabel:copy.edit}</Text>
@@ -210,7 +211,7 @@ export function EventBrief({event,pending,history,invites,failed,model,data,go,m
         const Icon=icons[to];
         const light = phone && (to === "wardrobe" || (!!phase && i === 1));
         return <Button key={to} testID={to === "edit" ? "studio-mEdit" : "event-primary-" + to}
-          accessibilityRole="button" onPress={() => go(to)}
+          accessibilityRole="button" disabled={checking && needsEdit(to)} onPress={() => go(to)}
           style={[b.pill, !i && {backgroundColor:"#d6003c"}, light && {backgroundColor:flowColors.lightButton}, !wide && {flex:1,paddingHorizontal:6}]}>
           <Icon color={light ? flowColors.onLightButton : "white"} size={16}/>
           <Text style={[b.text,{fontSize:wide?14:13,flexShrink:1,textAlign:"center"},light && {color:flowColors.onLightButton}]}>{label}</Text>
@@ -219,7 +220,7 @@ export function EventBrief({event,pending,history,invites,failed,model,data,go,m
     </View>
     {phase ? (
       data && data.eventId === event.id ? <MobileEventSummary key={event.id + phase} phase={phase} pending={pending}
-        renderChecklist={items => lines(items, true)} model={model} data={data} readOnly={readOnly}
+        renderChecklist={items => lines(items, true)} model={model} data={data} readOnly={readOnly} checking={checking}
         go={go} history={history ?? (() => go("scans"))} invites={invites} team={<TeamPreview data={data} model={model} openLinks={() => go("links")}/>}/>
         : failed ? null : <Loading/>
     ) : <>

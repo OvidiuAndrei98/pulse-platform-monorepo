@@ -31,11 +31,14 @@ import { EventImage, Loading } from "../ui/common";
 import { AppModal } from "../ui/AppModal";
 import { FlowScanner } from "./FlowScanner";
 import { FlowEvents } from "./FlowEvents";
-import { FlowDock, useFlowText } from "./FlowControls";
+import { useFlowText } from "./FlowControls";
+import { FlowDock } from "./FlowDock";
+import { StudioTabPane } from "./StudioTabPane";
 import { FlowHome, EditionPicker, type FlowTarget } from "./FlowHome";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
-import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
+import { StudioBackBoundary, useStudioAction, useStudioBack } from "../dashboard/StudioBack";
 import { useStudioDesktop } from "./useStudioDesktop";
+import { SettingsBackHost } from "./SettingsBack";
 import { StudioStack, type Detail, type StudioScene } from "./StudioStack";
 import { RailLock, StudioRail, type RailTarget } from "./StudioRail";
 import { StudioPicker } from "./StudioPicker";
@@ -85,26 +88,34 @@ export function StudioFlow(props: FlowProps) {
     }
     return route;
   });
-  const [tab, setTab] = useState<StudioFlowTab>(start.tab);
+  const [tab, selectTab] = useState<StudioFlowTab>(start.tab);
+  const [hubVisited, rememberHub] = useState(start.tab === "studio");
+  const setTab = React.useCallback((next: StudioFlowTab) => {
+    if (next === "studio") rememberHub(true);
+    selectTab(next);
+  }, []);
   const [picked, pick] = useState(props.initialEventId);
   const [loaded, fontError] = useFonts({ Anton: require("../../assets/Anton-Regular.ttf") });
   if (!loaded && !fontError) return <Loading />;
   return (
-    <StudioStack initial={start.detail} tab={tab} selectTab={setTab} render={scene => (
-      <StudioPane {...props} {...scene} tab={tab} setTab={scene.selectTab ?? setTab} picked={picked} pick={pick} />
-    )} />
+    <SettingsBackHost>
+      <StudioStack initial={start.detail} tab={tab} selectTab={setTab} render={scene => (
+        <StudioPane {...props} {...scene} tab={tab} hubVisited={hubVisited} setTab={scene.selectTab ?? setTab} picked={picked} pick={pick} />
+      )} />
+    </SettingsBackHost>
   );
 }
 
 type PaneProps = FlowProps & StudioScene & {
   tab: StudioFlowTab;
+  hubVisited: boolean;
   setTab(tab: StudioFlowTab): void;
   picked?: string;
   pick(id: string): void;
 };
 
 function StudioPane({
-  initialFilter, close, admin, detail, hidden, push: show, section, pop, root, replace, tab, setTab, picked, pick, campaignId, returning,
+  initialFilter, close, admin, detail, hidden, push: show, section, pop, root, replace, tab, hubVisited, setTab, picked, pick, campaignId, returning,
 }: PaneProps) {
   const { user } = useAuth("account");
   const { t, language } = useFlowText();
@@ -117,10 +128,6 @@ function StudioPane({
   const [locked, lock] = useState(false);
   const desktop = useStudioDesktop();
   const railVisible = desktop || (wide && !["scanner", "offline", "new", "edit"].includes(detail?.page ?? ""));
-  const [hubVisited, rememberHub] = useState(false);
-  useEffect(() => {
-    if (tab === "studio") rememberHub(true);
-  }, [tab]);
   const navigation = useNavigation<any>();
   const statsActive = active && tab === "home";
   const push = (page: Destination, id?: string) => show({ page, id });
@@ -141,21 +148,21 @@ function StudioPane({
     queryFn: ({ signal }) => dashboardApi.events(signal),
   });
   const visible = accessLost(events.error) ? undefined : events.data;
-  const list = visible ?? [];
+  const list = React.useMemo(() => visible ?? [], [visible]);
+  const deadlines = React.useMemo(() => list.flatMap(event => [
+    Date.parse(event.startTime), Date.parse(event.endTime),
+  ]), [list]);
   const current = Date.now();
-  const boundary = list.reduce((next, e) => {
-    const start = Date.parse(e.startTime),
-      end = Date.parse(e.endTime);
-    return Math.min(next, start > current ? start : Infinity, end > current ? end : Infinity);
-  }, Infinity);
+  const boundary = deadlines.reduce((next, time) => time > current && time < next ? time : next, Infinity);
   const now = useEventClock(undefined, boundary);
-  const { featured, live, mode, upcoming } = studioHome(list, picked, now);
+  const { featured, live, mode, upcoming } = React.useMemo(() => studioHome(list, picked, now), [list, picked, now]);
   const id = featured?.id;
   const isLive = mode === "live";
   const selected = detail?.id ? list.find((item) => item.id === detail.id) : undefined;
   const routed = detail && ["event", "manage", "team", "scans", "wardrobe", "edit", "scanner", "offline", "social"].includes(detail.page) ? detail.id : undefined;
   const owned = React.useMemo(() => visible?.filter(event => event.organizerId === user?.id) ?? [], [visible, user?.id]);
-  const workspace = studioWorkspace(owned, routed, picked, featured, now);
+  const workspace = React.useMemo(() => studioWorkspace(owned, routed, picked, featured, now),
+    [owned, routed, picked, featured, now]);
   const options = React.useMemo(() => workspaceOptions(owned, language), [owned, language]);
   const activeEvent = workspace.current?.id;
   const mobileEdition = !wide && workspace.current && workspace.current.id === routed
@@ -193,19 +200,29 @@ function StudioPane({
     if (picker) showPicker(false);
     else if (tab !== "home") setTab("home");
   });
-  const open = (page: FlowTarget) => {
+  const open = useStudioAction((page: FlowTarget) => {
     if (page === "history") {
       setCatalogFilter("completed");
       return setTab("events");
     }
     if (page === "event" && isLive && !wide) return show({ page, id, fromFeatured: true });
     push(page, page === "new" ? undefined : id);
-  };
+  });
+  const showEvents = useStudioAction(() => setTab("events"));
+  const showEvent = useStudioAction((id: string) => push("event", id));
+  const createEvent = useStudioAction(() => show({ page: "new" }));
+  const editDraft = useStudioAction((id: string) => push("edit", id));
+  const showUnclaimed = useStudioAction((id: string) => push("wardrobe", id));
+  const showDocuments = useStudioAction(() => show(desktop ? { page: "finance", section: "invoices" } : { page: "documents" }));
+  const openAccountPage = useStudioAction((page: Destination) => push(page, page === "team" ? id : undefined));
+  const retryOperations = useStudioAction(() => void ops.refetch());
+  const mobileSwitcher = React.useMemo(() =>
+    <EditionPicker count={live.length} show={() => showPicker(true)} />, [live.length]);
   const switcher = desktop && live.length > 1 ?
     <View style={{width:220}}><StudioPicker eventPicker hideLabel testID="flow-picker" label={t("choose")} placeholder={t("choose")}
       value={id ?? ""} onChange={pick} options={live.map(item => ({ label:item.title, value:item.id,
         image:item.bannerUrl ?? undefined, subtitle:[item.locationName || item.city,t("live")].filter(Boolean).join(" · ") }))}/></View> :
-    desktop ? null : <EditionPicker count={live.length} show={() => showPicker(true)} />;
+    desktop ? null : mobileSwitcher;
   const account = user?.username || t("account");
   const retry = () => void events.refetch();
   const page = detail?.page;
@@ -247,6 +264,10 @@ function StudioPane({
             id: routed, pages: workspace.pages, options, editable: mobileEdition.editable, draft: mobileEdition.draft,
             open(target, next) {
               if (!focused || locked) return;
+              if (target === "history") {
+                if (next === routed && workspace.pages.includes("scans")) history("history");
+                return;
+              }
               if (target === "edit") {
                 if (next === routed && mobileEdition.editable) show({ page: "edit", id: next });
                 return;
@@ -260,18 +281,17 @@ function StudioPane({
           } : null}>
           <View style={{ flex: 1, minWidth: 0 }}>
           {!detail && <>
-          {(tab === "studio" || hubVisited) && (
-            <View style={{ flex: 1, display: tab === "studio" ? "flex" : "none" }}>
+          {hubVisited && (
+            <StudioTabPane visible={tab === "studio"} active={active}>
               <FlowProfile
-                documents={() => show({ page: "finance", section: "invoices" })}
-                active={active && tab === "studio"}
+                documents={showDocuments}
                 account={account}
                 tools={!!id && (isLive || mode === "upcoming") && !featured?.externalTicketUrl}
-                open={page => push(page, page === "team" ? id : undefined)}
+                open={openAccountPage}
                 close={close}
                 admin={admin}
               />
-            </View>
+            </StudioTabPane>
           )}
           {tab !== "studio" && events.isPending ? (
             <Loading />
@@ -282,38 +302,36 @@ function StudioPane({
               </Text>
             </Pressable>
           ) : (
-            <View style={{ flex: 1, display: tab === "home" ? "flex" : "none" }}>
+            <StudioTabPane visible={tab === "home"} active={active}>
               <FlowHome
                 event={featured}
-                active={active && tab === "home"}
                 upcoming={upcoming}
-                onEvents={() => setTab("events")}
-                onEvent={(id) => push("event", id)}
+                onEvents={showEvents}
+                onEvent={showEvent}
                 mode={mode}
                 data={ops.data}
-                retry={() => void ops.refetch()}
+                retry={retryOperations}
                 error={ops.isError}
                 open={open}
                 prepared={prepared.data?.ready}
                 history={list.length > 0}
                 switcher={switcher}
               />
-            </View>
+            </StudioTabPane>
           )}
           {visible && (
-            <View style={{ flex: 1, display: tab === "events" ? "flex" : "none" }}>
+            <StudioTabPane visible={tab === "events"} active={active}>
               <FlowEvents
                 key={catalogFilter}
                 events={list}
                 now={now}
-                active={active && tab === "events"}
                 initialFilter={catalogFilter}
-                onCreate={() => show({ page: "new" })}
-                onEvent={(id) => show({ page: "event", id })}
-                onEditDraft={(id) => show({ page: "edit", id })}
-                onUnclaimed={(id) => show({ page: "wardrobe", id })}
+                onCreate={createEvent}
+                onEvent={showEvent}
+                onEditDraft={editDraft}
+                onUnclaimed={showUnclaimed}
               />
-            </View>
+            </StudioTabPane>
           )}
           {!wide && !keyboard && <FlowDock enabled={focused && !picker} tab={tab} select={setTab} />}
           </>}
@@ -461,6 +479,7 @@ function StudioPane({
         ) : detail?.page === "documents" || phoneInvoices ? (
           <FlowDocuments
             collection={detail.collection}
+            openCollection={collection => show({ page: "documents", collection })}
             exit={pop}
             dock={null}
             active={focused}
@@ -483,6 +502,7 @@ function StudioPane({
             events={list}
             eventId={detail.id}
             initialPage={detail.parent?.page === "manage" ? "refunds" : undefined}
+            openPage={section => show({ page: "finance", section })}
             onDocuments={(collection) => show({ page: "documents", collection })}
             onAccount={(page) => detail.parent?.page === page ? pop() : push(page)}
             onStripe={() => push("stripe")}

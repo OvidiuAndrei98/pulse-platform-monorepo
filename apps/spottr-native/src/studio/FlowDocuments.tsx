@@ -12,7 +12,7 @@ import {
 import { desktopLedger, STUDIO_DOCUMENTS_PATH, type StudioDocument, type StudioDocumentPage } from "@packages/app-core/studio/finance";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import type { DashboardEvent } from "../dashboard/data";
-import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
+import { StudioPages } from "./StudioPages";
 import { usePreferences } from "../usePreferences";
 import { EventImage, useOpenLink } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
@@ -21,6 +21,7 @@ import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { AppSideMenu, AppModal } from "../ui/AppModal";
 import { d, LedgerRow } from "./DesktopLedger";
+import { SettingsBack } from "./SettingsBack";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
@@ -30,6 +31,7 @@ type Props = {
   inline?: boolean;
   collection?: Collection;
   onCollectionChange?(kind?: Collection): void;
+  openCollection?(kind: Collection): void;
   active?: boolean;
   dock?: React.ReactNode;
   events?: readonly DashboardEvent[];
@@ -156,13 +158,13 @@ export function FlowDocuments(props: Props) {
     {...props} />;
 }
 
-function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, events, collection: initial, onCollectionChange }: Props) {
+function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, events, collection: initial, onCollectionChange, openCollection }: Props) {
   const { wide, desktop, top, bottom, pad, width, inset, height } = useFlowLayout();
   const phone = !useStudioDesktop();
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
-  const [stack, setStack] = useState<(Collection | undefined)[]>([initial]);
-  const collection = onCollectionChange ? initial : stack[stack.length - 1];
+  const [tab, selectTab] = useState(initial);
+  const collection = inline && !onCollectionChange ? tab : initial;
   const [feeds] = useState(() => new Map<Collection | undefined, DocumentFeed>());
   if (!feeds.has(collection)) feeds.set(collection, new DocumentFeed(collection, (body, signal) =>
     accountApi<StudioDocumentPage>(STUDIO_DOCUMENTS_PATH, { method: "POST", body, signal })));
@@ -178,16 +180,10 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
   const filtered = Object.keys(values).length > 0;
   const criteria = filtered || !!query.trim();
   const matched = t("docs.matched", { count: page?.total ?? 0 });
-  const heading = item ? [t(item.kind === "credit_note" ? "docs.credit" : "docs.invoice"), documentNumber(item)].join(" ") :
-    t("docs." + (collection ?? "title"));
-  const subtitle = item ? (!item.eventTitle && item.orderId ? t("docs.order") + " " + item.orderId : "") :
-    criteria && page ? matched : t("docs." + (collection ? collection + "Hint" : "hint"));
-  const back = () => {
-    if (id) return select(undefined);
-    if (stack.length > 1) return setStack(stack.slice(0, -1));
-    exit();
-  };
-  const boundary = useStudioBack(active && !inline, back, !!id || stack.length > 1);
+  const documentTitle = (doc: StudioDocument) =>
+    [t(doc.kind === "credit_note" ? "docs.credit" : "docs.invoice"), documentNumber(doc)].join(" ");
+  const heading = item ? documentTitle(item) : t("docs." + (collection ?? "title"));
+  const subtitle = criteria && page ? matched : t("docs." + (collection ? collection + "Hint" : "hint"));
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => setForeground(state === "active"));
     return () => subscription.remove();
@@ -205,21 +201,18 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
   const reset = () => list.current?.scrollTo({ y: 0, animated: false });
   const search = (value: string) => { reset(); feed.search(value); };
   const filters = { values, groups, onApply: (next: typeof values) => { reset(); feed.apply(next); } };
-  const goTo = (kind: Collection) => {
-    const index = stack.indexOf(kind);
-    setStack(index === -1 ? [...stack, kind] : stack.slice(0, index + 1));
-  };
+  const goTo = (kind: Collection) => openCollection?.(kind);
   const footer = (label: string, Icon: LucideIcon, press: () => void) =>
     <MotionPressable accessibilityRole="button" style={[s.line, s.button]} testID="flow-documents-footer" onPress={press}>
       <Icon size={20} color={c.ink} /><Text style={s.name}>{t(label)}</Text>
     </MotionPressable>;
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const titleStyle = [s.title, wide && { fontSize: desktop ? 37 : 33, lineHeight: 47 }];
-  const header = <View style={studioHeader}>
-    <FlowBack onPress={boundary.back} />
+  const header = (back: () => void, title: string, hint: string) => <View style={studioHeader}>
+    <SettingsBack onPress={back} />
     <View style={{ flex: 1, gap: 4 }}>
-      <Text accessibilityRole="header" style={titleStyle}>{heading}</Text>
-      {!!subtitle && <Text style={[s.muted, wide && { fontSize: 15.5, lineHeight: 20 }]}>{subtitle}</Text>}
+      <Text accessibilityRole="header" style={titleStyle}>{title}</Text>
+      {!!hint && <Text style={[s.muted, wide && { fontSize: 15.5, lineHeight: 20 }]}>{hint}</Text>}
     </View>
   </View>;
   const recentVisible = !criteria && recent.length > 0;
@@ -234,9 +227,9 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
       {error && <Pressable onPress={feed.refresh} accessibilityRole="button" style={s.notice}>
         <Text style={s.pink}>{t("docs.failed")} · {t("retry")}</Text>
       </Pressable>}
-      {busy && <ActivityIndicator style={s.notice} color={c.pink} />}
-      {!busy && !error && !page?.total && <Text style={[s.notice, s.muted]}>{t("docs.empty")}</Text>}
-      {item && <Detail open title={heading} onClose={() => { if (!retryPending.current) back(); }}>
+      {busy && !page && <ActivityIndicator style={s.notice} color={c.pink} />}
+      {!error && page?.total === 0 && <Text style={[s.notice, s.muted]}>{t("docs.empty")}</Text>}
+      {item && <Detail open title={heading} onClose={() => { if (!retryPending.current) select(undefined); }}>
         <DocumentDetail key={item.id} item={item} feed={feed} pending={retryPending} event={events?.find(e => e.id === item.eventId)} />
       </Detail>}
     </View>;
@@ -252,7 +245,7 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
               testID={"flow-finance-" + (kind || "all")} onPress={() => {
                 reset();
                 if (onCollectionChange) onCollectionChange(kind);
-                else setStack([kind]);
+                else selectTab(kind);
                 select(undefined);
               }}
               style={{ minHeight:38, borderRadius:22, justifyContent:"center", paddingHorizontal:width < 1000 ? 10 : 18,
@@ -304,7 +297,7 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
           <Text style={s.name}>{t("docs.more")}</Text>
         </MotionPressable>}
       </ScrollView>
-      {item && <AppSideMenu open title={heading} onClose={() => { if (!retryPending.current) back(); }}>
+      {item && <AppSideMenu open title={heading} onClose={() => { if (!retryPending.current) select(undefined); }}>
         <DocumentDetail key={item.id} item={item} feed={feed} pending={retryPending} event={events?.find(e => e.id === item.eventId)} />
       </AppSideMenu>}
     </View>;
@@ -315,15 +308,26 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
   const clear = <MotionPressable accessibilityRole="button" style={s.plain} onPress={feed.clearRecent}>
     <Text style={s.pink}>{t("filter.clear")}</Text>
   </MotionPressable>;
-  const entries = page?.items.map((doc, index) => <DocumentLine key={doc.id} item={doc} first={index === 0}
-    phone={phone} onPress={() => { feed.remember(); select(doc.id); }} />);
+  // Keep the list and its feed mounted under the document during an interactive Back.
   const other = invoiceCollections.filter(kind => kind !== collection);
-  return <StudioBackBoundary {...boundary} enabled={active}>
-    <View style={{ flex: 1, backgroundColor: c.bg }} testID="flow-documents">
-      <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          {header}
-          <View style={{ flex: 1, display: item ? "none" : "flex" }}>
+  return <StudioPages<{ documentId?: string }> initial={{}} exit={exit}>
+    {({ current, push, back }) => {
+      const doc = current.documentId ? page?.items.find(row => row.id === current.documentId) : undefined;
+      const entries = !current.documentId && page?.items.map((row, index) =>
+        <DocumentLine key={row.id} item={row} first={index === 0} phone={phone}
+          onPress={() => { feed.remember(); push({ documentId: row.id }); }} />);
+      return <View style={{ flex: 1, backgroundColor: c.bg }} testID={current.documentId ? "flow-document-detail" : "flow-documents"}>
+        <View style={{ flex: 1, paddingHorizontal: pad, paddingTop: top, paddingBottom: foot }}>
+          {current.documentId ? <>
+            {header(back, doc ? documentTitle(doc) : heading,
+              doc && !doc.eventTitle && doc.orderId ? t("docs.order") + " " + doc.orderId : "")}
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }} showsVerticalScrollIndicator={false}>
+              {doc ? <DocumentDetail item={doc} feed={feed} event={events?.find(e => e.id === doc.eventId)} /> :
+                <Text accessibilityLiveRegion="polite" style={s.muted}>{t("docs.failed")}</Text>}
+            </ScrollView>
+            {footer("docs.back", ChevronLeft, back)}
+          </> : <>
+            {header(back, heading, subtitle)}
             <StudioFilters {...filters} title={heading} query={query} onQueryChange={search}
               placeholder={t("docs." + (collection === "promotion" || collection === "commission" ? collection + "Search" : "search"))}
               opener={opener} count={feed.count} onPreview={feed.previewCount} onRetry={feed.previewCount} onCancelPreview={feed.cancelPreview} />
@@ -353,8 +357,8 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
               </View>}
               {error && <Text style={s.muted}>{t("docs.failed")}</Text>}
               {!phone && entries}
-              {busy && <ActivityIndicator color={c.pink} />}
-              {!busy && page?.total === 0 && <View style={{ gap: 14, paddingVertical: 18 }}>
+              {busy && (!page || page.nextCursor) && <ActivityIndicator color={c.pink} />}
+              {!error && page?.total === 0 && <View style={{ gap: 14, paddingVertical: 18 }}>
                 <Text style={s.name}>{t(page.unfilteredTotal ? "docs.noMatches" : collection === "commission" ? "docs.emptyMonth" : "docs.empty")}</Text>
                 {!page.unfilteredTotal && collection === "commission" && <Text style={s.muted}>{t("docs.previous")}</Text>}
               </View>}
@@ -380,22 +384,16 @@ function DocumentWorkspace({ exit, preview, inline, active = true, dock, open, e
                 </View>
               </View>)}
             </ScrollView>
-            {!item && (filtered ? footer("docs.edit", SlidersHorizontal, () => opener.current?.()) :
+            {filtered ? footer("docs.edit", SlidersHorizontal, () => opener.current?.()) :
               collection === "buyer" ? footer("docs.settings", Settings, () => open ? open("invoicing") : exit()) :
               collection === "promotion" && open ? footer("docs.promotionHint", Files, () => open("promotions")) :
-              footer("docs.finance", ChevronLeft, back))}
-          </View>
-          {item && <>
-            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 20 }} showsVerticalScrollIndicator={false}>
-              <DocumentDetail key={item.id} {...{ item, feed }} event={events?.find(e => e.id === item.eventId)} />
-            </ScrollView>
-            {footer("docs.back", ChevronLeft, back)}
+              footer("docs.finance", ChevronLeft, back)}
           </>}
         </View>
-      </View>
-      {wide && dock}
-    </View>
-  </StudioBackBoundary>;
+        {wide && dock}
+      </View>;
+    }}
+  </StudioPages>;
 }
 
 const s = StyleSheet.create({

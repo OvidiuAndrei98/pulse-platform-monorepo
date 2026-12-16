@@ -48,12 +48,12 @@ export function PhoneAccountGroup({ title, action, live, children }: GroupProps 
   </View>;
 }
 
-export function PhoneAccountRow({ testID, icon, image, title, detail, value, success, first, disabled, onPress,
-  tint, danger, hideChevron, valueColor }: RowProps) {
+export function PhoneAccountRow({ testID, icon, image, title, detail, value, success, first, disabled, busy, onPress,
+  tint, danger, hideChevron, valueColor }: RowProps & { busy?: boolean }) {
   if (icon) return <ProfileSettingsRow testID={testID} icon={icon} tileColor={tint ?? c.pink}
     tileContent={image} separator={!first} title={title} hint={detail || undefined} value={value || undefined} valueColor={success ? c.green : valueColor}
-    disabled={disabled} onPress={onPress} danger={danger} trailing={hideChevron ? false : undefined} />;
-  return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress}
+    disabled={disabled} busy={busy} onPress={onPress} danger={danger} trailing={hideChevron ? false : undefined} />;
+  return <Pressable testID={testID} accessibilityRole="button" disabled={disabled || busy} accessibilityState={{ busy }} onPress={onPress}
     style={({ pressed }) => [s.identity, pressed && settingsStyles.settingsPressed]}>
     {image}
     <View style={s.body}>

@@ -13,7 +13,7 @@ type EventNavigation = {
   options: ReturnType<typeof workspaceOptions>;
   draft: boolean;
   editable: boolean;
-  open(page: WorkspacePage | "edit", id: string): void;
+  open(page: WorkspacePage | "edit" | "history", id: string): void;
 };
 
 export const MobileEventContext = createContext<EventNavigation | null>(null);

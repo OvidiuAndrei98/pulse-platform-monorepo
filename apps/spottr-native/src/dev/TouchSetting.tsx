@@ -5,11 +5,10 @@ import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
 import { profilePanel } from "../profile/settingsStyles";
 import { toggleTouches, useTouches } from "./touchMode";
 
-export function TouchSetting() {
+export function TouchSetting({ inline = false }: { inline?: boolean }) {
   const enabled = useTouches();
-  return <View style={[profilePanel, { marginTop: 16 }]}>
-    <ProfileSettingsRow icon={Fingerprint} tileColor="#42adff" title="Touch Visualizer"
-      trailing={<Switch accessibilityLabel="Touch Visualizer" testID="dev-touch-switch"
-        value={enabled} onValueChange={toggleTouches} />} />
-  </View>;
+  const row = <ProfileSettingsRow separator={inline} icon={Fingerprint} tileColor="#42adff" title="Touch Visualizer"
+    trailing={<Switch accessibilityLabel="Touch Visualizer" testID="dev-touch-switch"
+      value={enabled} onValueChange={toggleTouches} />} />;
+  return inline ? row : <View style={[profilePanel, { marginTop: 16 }]}>{row}</View>;
 }

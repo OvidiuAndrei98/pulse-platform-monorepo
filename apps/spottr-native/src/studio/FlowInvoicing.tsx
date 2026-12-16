@@ -17,6 +17,7 @@ import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import { Feedback } from "../ui/common";
 import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
+import { SettingsBack } from "./SettingsBack";
 import { FlowBack, useFlowText } from "./FlowControls";
 import { useRailLock } from "./StudioRail";
 import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
@@ -184,7 +185,7 @@ function Workspace({ active = true, id, dock, open, onDocuments, exit }: Props &
       <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26, width:"100%", alignSelf:"center", maxWidth:1334 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={studioHeader}>
-            {(!expandedLayout || provider) && <FlowBack onPress={back.back} />}
+            {(!expandedLayout || provider) && <SettingsBack onPress={back.back} />}
             <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[b.title, !wide && { fontSize: 24, lineHeight: 30 }]}>
                 {provider ? name(provider) : copy("invoicing.title")}

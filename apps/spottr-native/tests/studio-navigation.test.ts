@@ -15,17 +15,18 @@ const { StackRouter, StackActions, CommonActions } = core("@react-navigation/rou
 
 // Execute the actual screen render callbacks with React Navigation's stack router.
 // We deliver events at the JS boundary. UIKit and its animation are device checks.
-function loadStack(file: string) {
+function loadStack(file: string, platform = "ios") {
   const source = readFileSync(resolve(__dirname, "../src/studio/" + file + ".tsx"), "utf8");
   const exports: any = {};
   const deps: Record<string, unknown> = {
-    react: { ...React, useRef: (current: unknown) => ({ current }), useLayoutEffect: (fn: () => void) => fn() },
-    "react-native": { Platform: { OS: "ios" } },
+    react: { ...React, useCallback: (fn: unknown) => fn, useState: (value: unknown) => [value], useRef: (current: unknown) => ({ current }), useLayoutEffect: (fn: () => void) => fn() },
+    "react-native": { Platform: { OS: platform, isPad: false }, StyleSheet: { create: (styles: unknown) => styles } },
+    "../ui/pageLayout": { pageLayout: { headerHeight: 44 } },
     "@react-navigation/native": { ...core("@react-navigation/core"), useIsFocused: () => true },
     "@react-navigation/native-stack": { createNativeStackNavigator: () => ({ Navigator: "Navigator", Screen: "Screen" }) },
     "../ui/useReducedMotionPreference": { useReducedMotionPreference: () => false },
     "../dashboard/StudioBack": { StudioNativeRoute: React.createContext(false) },
-    "./flowTheme": { flowColors: { bg: "#070709" } },
+    "./flowTheme": { useFlowLayout: () => ({ top: 60, pad: 20, wide: false }), flowColors: { bg: "#070709" } },
   };
   runInNewContext(ts.transpileModule(source, { compilerOptions: {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true,
@@ -33,8 +34,8 @@ function loadStack(file: string) {
   return exports;
 }
 
-function stack() {
-  const exports = loadStack("StudioStack");
+function stack(platform = "ios") {
+  const exports = loadStack("StudioStack", platform);
   const navigator = exports.StudioStack({ render: (scene: unknown) => scene }).props.children;
   const [tabs, detail] = navigator.props.children;
   const options = { routeNames: [tabs.props.name, detail.props.name], routeParamList: {}, routeGetIdList: {} };
@@ -59,9 +60,9 @@ function stack() {
     outerGesture: (state: object) => detail.props.options({ route: { state, params: { page: "event" } } }).gestureEnabled };
 }
 
-function section(initial: object, child?: object) {
+function section(initial: object, child?: object, platform = "ios") {
   let exits = 0;
-  const screens = loadStack("StudioPages").StudioPages({
+  const screens = loadStack("StudioPages", platform).StudioPages({
     initial, child, exit: () => { exits++; }, children: (actions: unknown) => actions,
   });
   const [start, page] = screens.props.children;
@@ -94,10 +95,108 @@ function section(initial: object, child?: object) {
     };
   }
   return {
-    current, get state() { return state; }, get exits() { return exits; },
+    current, systemBack: () => dispatch(CommonActions.goBack()), get state() { return state; }, get exits() { return exits; },
     restoreEmptyHistory() { state = router.getRehydratedState({ routes: [] }, options); },
   };
 }
+
+test("only consecutive iPhone headers share Back and the visible screen owns the action", () => {
+  const { SettingsBackHost, sharedBack } = loadStack("SettingsBack");
+  const child = React.createElement("test");
+  assert.notEqual(SettingsBackHost({ children: child }), child);
+  const documents = section({});
+  const list = documents.current();
+  const first = { focused: true, back: list.back };
+  assert.equal(sharedBack([first]), undefined);
+  list.push({ documentId: "invoice-42" });
+  const doc = documents.current();
+  const previous = { focused: false, back: list.back };
+  const top = { focused: true, back: doc.back };
+  assert.equal(sharedBack([previous, { ...top, focused: false }]), undefined);
+  doc.start();
+  doc.cancel();
+  const back = sharedBack([previous, top]);
+  assert.equal(back, doc.back);
+  back();
+  back();
+  assert.equal(documents.current().key, list.key);
+  assert.equal(documents.exits, 0);
+  assert.equal(sharedBack([first]), undefined);
+});
+
+test("Android keeps its own header and system Back consumes only the visible page", () => {
+  const child = React.createElement("test");
+  assert.equal(loadStack("SettingsBack", "android").SettingsBackHost({ children: child }), child);
+  const nav = stack("android");
+  assert.equal(nav.options.animation, "slide_from_right");
+  nav.current().push({ page: "finance" });
+  const finance = nav.routes.at(-1).key;
+  nav.current().push({ page: "documents", collection: "commission" });
+  const docs = section({}, undefined, "android");
+  const list = docs.current();
+  list.push({ documentId: "invoice-42" });
+  docs.systemBack();
+  assert.equal(docs.current().key, list.key);
+  assert.equal(docs.exits, 0);
+  nav.current().pop();
+  assert.equal(nav.routes.at(-1).key, finance);
+});
+
+test("finance pages pop to the original finance route and keep document collections distinct", () => {
+  const nav = stack();
+  nav.current().push({ page: "finance" });
+  const finance = nav.routes.at(-1).key;
+  for (const section of ["refunds", "revenue"]) {
+    nav.current().push({ page: "finance", section });
+    const child = nav.routes.at(-1);
+    assert.equal(child.params.section, section);
+    assert.notEqual(child.key, finance);
+    nav.current().push({ page: "finance", section });
+    assert.equal(nav.routes.length, 3);
+    nav.current().pop();
+    assert.equal(nav.routes.at(-1).key, finance);
+  }
+  nav.current().push({ page: "documents" });
+  const all = nav.routes.at(-1).key;
+  for (const collection of ["commission", "buyer", "promotion"]) {
+    nav.current().push({ page: "documents", collection });
+    assert.equal(nav.routes.at(-1).params.collection, collection);
+    nav.current().pop();
+    assert.equal(nav.routes.at(-1).key, all);
+  }
+  nav.current().pop();
+  assert.equal(nav.routes.at(-1).key, finance);
+});
+
+test("canceling a document swipe keeps its detail, completing it restores the same list", () => {
+  const nav = section({});
+  const list = nav.current();
+  list.push({ documentId: "invoice-42" });
+  const invoice = nav.current();
+  invoice.start();
+  invoice.cancel();
+  assert.equal(nav.current().key, invoice.key);
+  invoice.start();
+  invoice.finish();
+  assert.equal(nav.current().key, list.key);
+  assert.equal(nav.exits, 0);
+});
+
+test("returning from a tool reuses the event summary with or without the default section", () => {
+  for (const section of [undefined, "summary"]) {
+    const nav = stack();
+    nav.current().push({ page: "event", id: "a", section });
+    const summary = nav.routes[1].key;
+    nav.current().push({ page: "offline", id: "a" });
+    nav.current().pop();
+    assert.equal(nav.routes.at(-1).key, summary);
+    nav.current().push({ page: "team", id: "a" });
+    nav.current().push({ page: "event", id: "a", section: section ? undefined : "summary" });
+    assert.equal(nav.routes.at(-1).key, summary);
+    nav.current().push({ page: "event", id: "a", section: "tickets" });
+    assert.notEqual(nav.routes.at(-1).key, summary);
+  }
+});
 
 test("empty navigation history restores the correct start page for each Studio entry", () => {
   for (const initial of [{ page: "overview" }, { page: "placement", id: "event" }, { page: "receipt", campaign: "return" }]) {

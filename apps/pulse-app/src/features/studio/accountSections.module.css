@@ -6,7 +6,18 @@
 .group > :is(button,a):hover strong { color:var(--link) }
 .group > :is(button,a):disabled { opacity:.55 }
 .value { color:var(--sub); text-align:right; font-size:13px; max-width:42% }
-main > h1.phoneHeading { font-size:2rem; font-weight:700; letter-spacing:-.05em }
+main > h1.phoneHeading { margin-bottom:-4px; font-size:2rem; font-weight:700; letter-spacing:-.05em }
+.compactHeading {
+  position:fixed; inset:0 0 auto; z-index:5; pointer-events:none; opacity:0;
+  padding-top:var(--viewport-top); line-height:44px; text-align:center;
+  font-size:17px; font-weight:600; letter-spacing:-.025em; color:var(--ink);
+  border-bottom:1px solid #ffffff1c;
+  background:#07070999; -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px);
+}
+@media (min-resolution:2dppx) { .compactHeading { border-bottom-width:.5px } }
+@media (prefers-reduced-transparency:reduce) {
+  .compactHeading { background:#070709; -webkit-backdrop-filter:none; backdrop-filter:none }
+}
 .phoneSection { min-width:0 }
 .phoneHeader { display:flex; align-items:center; justify-content:space-between; gap:8px }
 .phoneSection .phoneHeader h2 { margin:6px 0 12px; font-size:18px; font-weight:600; letter-spacing:-.02em }

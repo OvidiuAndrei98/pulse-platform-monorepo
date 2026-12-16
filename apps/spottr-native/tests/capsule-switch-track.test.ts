@@ -139,3 +139,26 @@ test('drag commits one selection on release and cancellation restores the origin
   assert.deepEqual(f.changes, ['map']);
   assert.equal(f.selectionSprings().at(-1)?.target, 1);
 });
+
+test('iOS catalogue accepts taps after returning without waiting for a pan callback', () => {
+  const f = fixture();
+  const options = ['active', 'drafts', 'past'].map(value => ({ value, label: value, content: value, testID: value }));
+  f.render({ options, value: 'active', pressableTaps: true, role: 'tab' });
+  f.render({ disabled: true });
+  assert.equal(f.option('past').accessibilityState.disabled, true, 'The covered catalogue is inactive');
+  f.render({ disabled: false });
+  for (const value of ['drafts', 'past', 'active']) {
+    // A native press must work even when no RNGH tap or pan callbacks arrive.
+    f.option(value).onPress();
+    assert.equal(f.queued.length, 1);
+    f.queued.shift()!();
+    f.render({ value });
+    assert.equal(f.option(value).accessibilityState.selected, true);
+  }
+  assert.deepEqual(f.changes, ['drafts', 'past', 'active']);
+  f.drag(90, true);
+  f.option('past').onPress();
+  assert.equal(f.queued.length, 1, 'The release of a drag cannot trigger a second selection');
+  f.queued.shift()!();
+  assert.equal(f.changes.at(-1), 'past');
+});

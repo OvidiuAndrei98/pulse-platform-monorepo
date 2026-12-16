@@ -146,3 +146,10 @@
   .method .rows > div { min-height: 70px; }
   .explain { min-height: 270px; }
 }
+.phoneTools > div { min-width:0 }
+.phoneTools h1 { font-size:21px; line-height:26px }
+.phoneTools button { flex-shrink:0; white-space:nowrap; padding-inline:12px; min-height:44px }
+@media (max-width:380px) {
+  .phoneTools { flex-wrap:wrap }
+  .phoneTools button { width:100% }
+}

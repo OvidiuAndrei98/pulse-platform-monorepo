@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import { easeEventHeader, eventHeaderFrame, openEventHeader, scrollEventHeader } from "@packages/app-core/studio/eventHeader";
 
 function scroll(...samples: number[]) {
@@ -9,6 +10,73 @@ function scroll(...samples: number[]) {
     return state.mode;
   });
 }
+
+test("iOS shares one header across tabs and keeps each list's deeper offset without JS reads", () => {
+  const { hooks, modules } = require("../../pulse-app/scripts/helpers/qaHarness.cjs");
+  const h = hooks();
+  const offsets: number[] = [];
+  const list = { current: { scrollToOffset: ({ offset }: { offset: number }) => offsets.push(offset) } };
+  let onUI = false;
+  const runOnUI = (fn: Function) => (...args: unknown[]) => {
+    onUI = true;
+    try { return fn(...args); } finally { onUI = false; }
+  };
+  let readsOnJS = 0;
+  const transitions: number[] = [];
+  const { useCollapsibleHeader } = modules({
+    react: { ...h.react, useLayoutEffect: h.react.useEffect },
+    "react-native": { Platform: { OS: "ios" } },
+    "react-native-reanimated": {
+      runOnUI, useAnimatedScrollHandler: runOnUI, cancelAnimation() {},
+      withTiming: (n: number) => { transitions.push(n); return n; },
+      scrollTo: (_ref: unknown, _x: number, y: number) => offsets.push(y),
+      useSharedValue: (state: unknown) => h.react.useRef({
+        get value() { if (!onUI) readsOnJS++; return state; },
+        set value(next: unknown) { state = next; },
+      }).current,
+    },
+  }).load(path.resolve(__dirname, "../src/studio/useCollapsibleHeader.ts"));
+  const options = { closed: { value: 0 }, mode: { value: "expanded" }, y: { value: 0 }, travel: 75, controlHeight: 44,
+    tab: "active", presented: { value: "active" },
+    active: true, searching: false, reduced: false, revision: 0, filters: {}, hasQuery: false };
+  const render = () => h.render(() => useCollapsibleHeader(list, options));
+  render()({ contentOffset: { y: 460 }, contentSize: { height: 1600 }, layoutMeasurement: { height: 800 } });
+  options.active = false;
+  render();
+  // Another tab revealed the header without moving the Active list.
+  options.closed.value = options.y.value = 0;
+  options.mode.value = "expanded";
+  options.presented.value = "drafts";
+  transitions.length = 0;
+  options.active = true;
+  render();
+  assert.deepEqual(transitions, [], "the backdrop must use the restored depth immediately");
+  assert.equal(options.presented.value, "active");
+  assert.deepEqual([options.closed.value, options.y.value], [0, 460]);
+  assert.equal(readsOnJS, 0);
+  assert.deepEqual(offsets, []);
+  // Changing the search criteria still explicitly resets and restores the list.
+  Object.assign(options, { revision: 1, searching: true, hasQuery: true });
+  render();
+  Object.assign(options, { revision: 2, searching: false, hasQuery: false });
+  render();
+  assert.deepEqual(offsets, [0, 460]);
+  // In the other direction the header can still be mid-animation. Do not
+  // sample its animated position or restart the transition when switching.
+  render()({ contentOffset: { y: 0 }, contentSize: { height: 1600 }, layoutMeasurement: { height: 800 } });
+  options.active = false;
+  render();
+  options.closed.value = .4;
+  options.mode.value = "collapsed";
+  options.active = true;
+  const next = render();
+  assert.equal(options.closed.value, .4);
+  assert.equal(options.y.value, 75);
+  assert.equal(offsets.at(-1), 75);
+  next({ contentOffset: { y: 0 }, contentSize: { height: 875 }, layoutMeasurement: { height: 800 } });
+  assert.equal(options.closed.value, 0);
+  assert.equal(options.mode.value, "expanded");
+});
 
 test("a slow pull triggers a full transition without waiting for release", () => {
   const states = scroll(...Array.from({ length: 76 }, (_, y) => y), 75, 75, 75);

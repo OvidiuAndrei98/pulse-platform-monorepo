@@ -9,8 +9,9 @@ import { colors } from './theme';
 export type CapsuleSwitchOption<T extends string> = { value: T; label: string; content: React.ReactNode; testID?: string };
 
 /** Shared indicator and press physics for the discovery and Quick Connect switches. */
-export function CapsuleSwitchTrack<T extends string>({ value, onChange, options, height, width, indicatorInsetY = 0, disabled = false, role = 'button', indicatorTestID }: {
+export function CapsuleSwitchTrack<T extends string>({ value, onChange, options, height, width, indicatorInsetY = 0, disabled = false, role = 'button', indicatorTestID, pressableTaps = false }: {
   value: T; onChange: (value: T) => void; options: readonly CapsuleSwitchOption<T>[];
+  pressableTaps?: boolean;
   height: number; width?: number; indicatorInsetY?: number; disabled?: boolean; role?: 'button' | 'tab'; indicatorTestID?: string;
 }) {
   const index = Math.max(0, options.findIndex(option => option.value === value)), count = Math.max(1, options.length);
@@ -45,6 +46,8 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
       const request = command.value;
       if (blocked) {
         command.value = { ...request, pending: false };
+        suppressClickUntil.value = 0;
+        if (dragging.value) position.value = next;
         dragging.value = false;
         pressure.value = 0;
         impact.value = 0;
@@ -58,7 +61,7 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
       target.value = next;
       position.value = withSpring(next, tabCapsuleSpring);
     })(index, acknowledged, disabled);
-  }, [index, acknowledged, disabled, command, position, target, dragging, pressure, impact]);
+  }, [index, acknowledged, disabled, command, position, target, dragging, pressure, impact, suppressClickUntil]);
   useAnimatedReaction(() => ({ x: position.value, held: dragging.value }), (current, previous) => {
     const last = count - 1, x = current.x;
     if (reduced || current.held || last <= 0) { edge.value = 0; return; }
@@ -71,7 +74,11 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
   const choose = (next: number) => {
     if (!disabled && options[next]) runOnUI(selectOnUI)(next);
   };
-  const native = Platform.OS !== 'web';
+  const gestureTaps = Platform.OS !== 'web' && !pressableTaps;
+  const pressOnUI = useCallback((next: number) => {
+    'worklet';
+    if (Date.now() >= suppressClickUntil.value) selectOnUI(next);
+  }, [selectOnUI, suppressClickUntil]);
   const pan = useMemo(() => Gesture.Pan().enabled(!disabled && count > 1).maxPointers(1)
     .activeOffsetX([-5, 5]).failOffsetY([-9, 9])
     .onBegin(() => {
@@ -104,9 +111,9 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
       pressure.value = withSpring(0, tabCapsuleReleaseSpring);
     }), [disabled, count, suppressClickUntil, pressure, measuredWidth, position, impact, origin, dragging, target, selectOnUI]);
   // Separate taps never hold the entire control in a pending recognizer state.
-  const taps = useMemo(() => Array.from({ length: count }, (_, next) => Gesture.Tap()
-    .enabled(native && !disabled).maxDuration(10000).requireExternalGestureToFail(pan)
-    .onEnd((_event, success) => { if (success) selectOnUI(next); })), [count, native, disabled, pan, selectOnUI]);
+  const taps = useMemo(() => !gestureTaps ? [] : Array.from({ length: count }, (_, next) => Gesture.Tap()
+    .enabled(!disabled).maxDuration(10000).requireExternalGestureToFail(pan)
+    .onEnd((_event, success) => { if (success) selectOnUI(next); })), [count, gestureTaps, disabled, pan, selectOnUI]);
   const touch = () => { pressure.value = withSpring(1, tabCapsulePressSpring); };
   const release = () => { pressure.value = withSpring(0, tabCapsuleReleaseSpring); };
   const capsule = useAnimatedStyle(() => {
@@ -125,7 +132,7 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
     <Animated.View pointerEvents="none" testID={indicatorTestID} style={[s.capsule, {
       width: `${100 / count}%`, top: indicatorInsetY, bottom: indicatorInsetY, borderRadius: height / 2 - indicatorInsetY,
     }, capsule]}/>
-    {options.map((option, next) => native ? <GestureDetector key={option.value} gesture={taps[next]!}><View collapsable={false} testID={option.testID} accessible
+    {options.map((option, next) => gestureTaps ? <GestureDetector key={option.value} gesture={taps[next]!}><View collapsable={false} testID={option.testID} accessible
       accessibilityRole={role} accessibilityLabel={option.label}
       accessibilityState={{ selected: option.value === value, disabled }}
       onAccessibilityTap={() => choose(next)} accessibilityActions={[{ name: 'activate' }]}
@@ -136,7 +143,7 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
       aria-pressed={role === 'button' ? option.value === value : undefined}
       aria-selected={role === 'tab' ? option.value === value : undefined}
       disabled={disabled} tabIndex={disabled ? -1 : 0}
-      onPress={() => { if (Date.now() >= suppressClickUntil.value) choose(next); }} onPressIn={touch} onPressOut={release} onBlur={release}
+      onPress={() => { if (!disabled) runOnUI(pressOnUI)(next); }} onPressIn={touch} onPressOut={release} onBlur={release}
       hitSlop={{ top: 4, bottom: 4 }} style={[s.option, { height, borderRadius: height / 2 }]}>
       {option.content}
     </Pressable>)}

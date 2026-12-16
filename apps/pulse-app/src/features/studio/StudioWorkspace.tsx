@@ -25,6 +25,7 @@ import { formatEventDateShort, formatEventTime } from "@/features/events/dateFor
 import { mobileEventActions, mobileTabs, type EditionPage, type MobileTab, editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
 import { editionOrigin, deskLink, entryLink, manageLink, reportLink } from "./edition";
 import { stripeGuidePath, studioAccountLink, studioFinancialSection } from "./studioAccountLink";
+import type { StudioOperations } from "@packages/app-core/studio/operations";
 import { MobileEventMore } from "./MobileEventMore";
 import { StudioChoice } from "./StudioChoice";
 import { StudioShift } from "./StudioShift";
@@ -119,7 +120,9 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
   const scopedFinance = financial === "finance" && !!legacyId && !stripe && params.get("view") !== "invoices";
   const fromFinance = ((financial === "invoicing" || financial === "purchases") && params.get("from") === "finance")
     || (financial === "finance" && ["invoices", "revenue", "refunds"].includes(params.get("view") ?? ""));
-  const returnLabel = fromFinance ? t("studioFlow.hub.finance", { ns: "translation" }) : t("studio");
+  const documentId = !wide && financial === "finance" && params.get("view") === "invoices" ? params.get("documentId") : null;
+  const returnLabel = documentId ? t("studioFlow.docs.back", { ns: "translation" }) : fromFinance ? t("studioFlow.hub.finance", { ns: "translation" }) : t("studio");
+  const returnPath = fromFinance ? studioAccountLink("finance") : "/studio/account";
   const editing = path === "/studio/scan" || path === "/studio/editor" || !!financial || path === "/studio/profile" || path === "/studio/desk";
   useEffect(() => editing ? undefined : startVisiblePolling(retryResult, interval), [retryResult, interval, editing]);
   function savedEvent(event: Event) {
@@ -159,9 +162,17 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
       <WorkspaceRail tab={rail} remembered={remembered} requested={routeId} />
       {legacy ? <RequestProgress /> : financial ? <div className={s.workspace}>
         <section>
-          {!(wide && (financial === "finance" || financial === "invoicing")) && financial !== "promotions" && !stripe && <Link className={s.return} href={fromFinance ? studioAccountLink("finance") : "/studio/account"} aria-label={returnLabel} data-testid="studio-account-return">
-            <ChevronLeft size={20} /><span>{returnLabel}</span>
-          </Link>}
+          {!(wide && (financial === "finance" || financial === "invoicing")) && financial !== "promotions" && !stripe &&
+            (documentId ? <button className={s.return} type="button" data-testid="studio-document-back" onClick={() => {
+              if (window.history.state?.studioDocument === documentId) return window.history.back();
+              const url = new URL(location.href);
+              url.searchParams.delete("documentId");
+              window.history.replaceState(null, "", url);
+            }}><ChevronLeft size={20} /><span>{returnLabel}</span></button> :
+              <BackLink className={s.return} href={returnPath} canReturnTo={url => url.split("?")[0] === returnPath && !url.includes("view=")}
+                aria-label={returnLabel} data-testid="studio-account-return">
+                <ChevronLeft size={20} /><span>{returnLabel}</span>
+              </BackLink>)}
           {scopedFinance && query.pending ? <RequestProgress /> :
             scopedFinance && query.error ? <RequestError className="m-5" busy={query.refreshing} onRetry={query.retry} /> : children}
         </section>
@@ -203,7 +214,9 @@ function workspaceLink(id: string, page: WorkspacePage) {
   return manageLink(id, "studio-events") + "&section=" + page;
 }
 
-export function MobileEventNav({ page, disabled = false, readOnly, onSection }: {
+export function MobileEventNav({ page, disabled = false, readOnly, onSection, totals, backHref }: {
+  backHref?: string;
+  totals?: StudioOperations["scans"];
   page: WorkspacePage | "more"; disabled?: boolean; readOnly?: boolean;
   onSection?(section: EditionPage): void;
 }) {
@@ -235,8 +248,8 @@ export function MobileEventNav({ page, disabled = false, readOnly, onSection }: 
   const back = origin === "studio" ? destinations.home.href :
     origin === "studio-account" ? destinations.studio.href : destinations.events.href;
   return <div className={s.eventNav} data-mobile-workspace="" inert={disabled}>
-    <div className={onSection ? s.eventHeading : undefined}>
-      {onSection && <BackLink href={back} canReturnTo={path => path.split("?")[0] === back}
+    <div className={onSection || backHref ? s.eventHeading : undefined}>
+      {(onSection || backHref) && <BackLink href={backHref ?? back} canReturnTo={path => backHref ? path === backHref : path.split("?")[0] === back}
         className={s.eventBack} aria-label={t("goBack")} data-testid="studio-event-back">
         <ChevronLeft size={22} />
       </BackLink>}
@@ -253,7 +266,7 @@ export function MobileEventNav({ page, disabled = false, readOnly, onSection }: 
     <PillTabs navigation label={current.title} count={tabs.length} index={tabs.findIndex(item => item.value === tab)}>
       {tabs.map(({ value, label }) => value === "more" ?
         <MobileEventMore key={current.id} event={current} page={page} pages={pages} origin={origin}
-          active={tab === "more"} disabled={disabled} readOnly={readOnly}/> :
+          active={tab === "more"} totals={totals} disabled={disabled} readOnly={readOnly}/> :
         onSection ? <button key={value} type="button" aria-pressed={tab === value} disabled={disabled}
           data-testid={"studio-shortcut-" + value} onClick={() => onSection(value)}>{t(label)}</button> :
         <Link key={value} aria-current={tab === value ? "page" : undefined}

@@ -85,9 +85,9 @@ test("phone shortcuts keep operational tools under more and skip unavailable sec
 
 test("More keeps the prototype order and respects the edition's available tools", () => {
   const pages = ["summary", "tickets", "guests", "team", "scans", "wardrobe"] as const;
-  assert.deepEqual(mobileEventActions(pages, true).map(a => a.value), ["team", "scans", "wardrobe", "edit"]);
+  assert.deepEqual(mobileEventActions(pages, true).map(a => a.value), ["team", "scans", "history", "wardrobe", "edit"]);
   assert.deepEqual(mobileEventActions(["summary", "team", "wardrobe"], true).map(a => a.value), ["team", "wardrobe", "edit"]);
-  assert.deepEqual(mobileEventActions(pages, false).map(a => a.value), ["team", "scans", "wardrobe"]);
+  assert.deepEqual(mobileEventActions(pages, false).map(a => a.value), ["team", "scans", "history", "wardrobe"]);
   assert.deepEqual(mobileEventActions(["summary"], true).map(a => a.value), ["edit"]);
   assert.deepEqual(mobileEventActions(["summary"], false), []);
   assert.deepEqual(mobileTabs(["summary", "tickets"], false).map(tab => tab.value), ["summary", "tickets"]);

@@ -12,6 +12,7 @@ function fixture(seed) {
     if (url.pathname.endsWith("/dashboard/invoicing/settings")) return Response.json({ connected: false });
     const response = await fetchFixture(input, init);
     if (!url.pathname.endsWith("/dashboard/finance/documents/search") || !response.ok) return response;
+    if (window.holdDocuments) await new Promise(resolve => { window.releaseDocuments = resolve; });
     const page = await response.json();
     for (const item of page.items) {
       if (item.collection === "buyer") {
@@ -54,6 +55,41 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
     };
     await until(el(prefix + "buyer"), 60000);
     await checkSettingsRow(prefix + "buyer");
+    if (native) {
+      const shown = id => "[...document.querySelectorAll('[data-testid=" + id + "]')].find(n => n.offsetWidth)";
+      const back = async () => {
+        await evaluate(shown("flow-back") + ".click()");
+        await delay(430);
+      };
+      const preview = "flow-preview-00000000-0000-4000-8000-000000000010";
+      await until(shown(preview));
+      for (const target of ["refunds", "revenue", "stripe"]) {
+        await click(prefix + target);
+        await until("!(" + shown(prefix + "buyer") + ")");
+        await until(shown("flow-back"));
+        await evaluate("window.releaseDocuments = null; window.holdDocuments = true");
+        await back();
+        await until(shown(prefix + "buyer"));
+        await until("!!window.releaseDocuments");
+        assert.ok(await evaluate("!!(" + shown(preview) + ")"));
+        assert.equal(await evaluate(shown("flow-finance") + ".querySelectorAll('[role=progressbar]').length"), 0,
+          "Cached recent documents must stay visible during refresh after " + target);
+        await evaluate("window.holdDocuments = false; window.releaseDocuments()");
+        await delay(300);
+      }
+      await click(search);
+      for (const kind of ["commission", "buyer", "promotion"]) {
+        await until(shown("flow-documents-" + kind));
+        await evaluate(shown("flow-documents-" + kind) + ".click()");
+        await until("!(" + shown("flow-documents-" + kind) + ")");
+        await back();
+        await until(shown("flow-documents-" + kind));
+      }
+      await back();
+      await until(shown(prefix + "buyer"));
+      console.log("PASS", name, "finance children, all three document collections, quiet preview refresh");
+      if (process.argv.includes("--navigation")) continue;
+    }
     for (const [width, height] of [[390,844], [1024,832], [1440,952]]) {
       await viewport(width, height);
       for (const key of width >= 760 ? ["revenue","invoices","refunds","stripe"] : ["buyer","commission","promotion","refunds","invoicing","purchases","revenue","stripe"]) {
@@ -64,12 +100,9 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
     }
     await viewport(390, 844);
     const close = async (detail = false) => {
-      if (native) await evaluate(el(list) + ".querySelector('[data-testid=flow-back]').click()");
-      else if (!detail) await click("studio-account-return");
-      else {
-        await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-        await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      }
+      if (native) await evaluate(el(detail ? "flow-document-detail" : list) + ".querySelector('[data-testid=flow-back]').click()");
+      else if (detail) await evaluate("window.history.back()");
+      else await click("studio-account-return");
       if (detail) await until(native ? el("flow-documents-list") + "?.offsetWidth > 0" : "!" + el("finance-document-detail"));
       else await until("!" + el(list));
       await delay(320);
@@ -87,9 +120,10 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
       await checkSettingsRow(expected);
       await capture("studio-invoices-" + name + "-" + (kind || "all"));
       await click(expected);
-      const detail = native ? list : "finance-document-detail";
+      const detail = native ? "flow-document-detail" : "finance-document-detail";
       await until(el(detail) + "?.innerText.includes('Invoice QA 100" + (kind ? index : 0) + "')");
       await delay(350);
+      assert.ok(await evaluate("!" + el(detail) + ".closest('dialog')"), "Document opens as a page");
       const text = await evaluate(el(detail) + ".innerText");
       assert.doesNotMatch(text, /Refund details|Download unavailable/i);
       assert.equal(text.includes("Open document"), kind === "commission" || kind === "promotion");
@@ -163,7 +197,7 @@ withBrowser(async ({ call, evaluate, until, click, capture, delay, errors }) => 
       assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1"));
       await capture("studio-invoices-" + name + "-buyer-" + width);
       await click(buyer);
-      const panel = el(native ? width >= 760 ? "dashboard-side-panel" : list : "finance-document-detail");
+      const panel = el(native ? width >= 760 ? "dashboard-side-panel" : "flow-document-detail" : "finance-document-detail");
       await until(panel + "?.innerText.includes('QA 1000')");
       await delay(500);
       assert.match(await evaluate(panel + ".innerText"), /10 RON/);

@@ -61,14 +61,15 @@ export type MobileTab = EditionPage | "more";
 
 const eventActions = [
   { value: "team", label: "railAccess" },
-  { value: "scans", label: "railScans" },
+  { value: "scans", label: "scanTools" },
+  { value: "history", label: "regLog" },
   { value: "wardrobe", label: "wardrobe" },
   { value: "edit", label: "mEdit" },
 ] as const;
 export type MobileEventAction = typeof eventActions[number]["value"];
 
 export function mobileEventActions(pages: readonly WorkspacePage[], editable: boolean) {
-  return eventActions.filter(({ value }) => value === "edit" ? editable : pages.includes(value));
+  return eventActions.filter(({ value }) => value === "edit" ? editable : pages.includes(value === "history" ? "scans" : value));
 }
 
 export function mobileTabs(pages: readonly WorkspacePage[], showMore = true) {

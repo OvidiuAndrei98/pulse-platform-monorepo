@@ -18,6 +18,7 @@ export function ProfileSettingsRow({
   onPress,
   trailing,
   disabled,
+  busy,
   checked,
   danger,
   expanded,
@@ -35,6 +36,7 @@ export function ProfileSettingsRow({
   onPress?: () => void;
   trailing?: React.ReactNode;
   disabled?: boolean;
+  busy?: boolean;
   checked?: boolean;
   danger?: boolean;
   expanded?: boolean;
@@ -74,10 +76,10 @@ export function ProfileSettingsRow({
         <NativePressable
           testID={testID}
           accessibilityRole={checked == null ? "button" : "switch"}
-          accessibilityState={{ disabled: !!disabled, ...(checked == null ? {} : { checked }), ...(expanded === undefined ? {} : { expanded }) }}
+          accessibilityState={{ disabled: !!disabled || !!busy, busy, ...(checked == null ? {} : { checked }), ...(expanded === undefined ? {} : { expanded }) }}
           aria-expanded={expanded}
           onPress={onPress}
-          disabled={disabled}
+          disabled={disabled || busy}
           style={({ pressed }) => [rowStyle, expanded && s.settingsSelected, pressed && s.settingsPressed, disabled && s.settingsDisabled]}
         >
           {content}

@@ -6,13 +6,14 @@ import { Text } from './Text';
 import { colors } from './theme';
 
 /** One shared capsule, gesture handling and UI-thread spring for segmented switches. */
-export function GlassSegmentedControl<T extends string>({ value, onChange, options, disabled = false, compact = false, role = 'button', testID, indicatorTestID, style }: {
+export function GlassSegmentedControl<T extends string>({ value, onChange, options, disabled = false, compact = false, role = 'button', testID, indicatorTestID, style, pressableTaps }: {
   value: T; onChange: (value: T) => void;
+  pressableTaps?: boolean;
   options: Array<Omit<CapsuleSwitchOption<T>, 'content'> & { content?: React.ReactNode }>;
   disabled?: boolean; compact?: boolean; role?: 'button' | 'tab'; testID?: string; indicatorTestID?: string; style?: StyleProp<ViewStyle>;
 }) {
   const track = <CapsuleSwitchTrack value={value} onChange={onChange} height={compact ? 44 : 36}
-    indicatorInsetY={compact ? 7 : 0} disabled={disabled} role={role} indicatorTestID={indicatorTestID}
+    indicatorInsetY={compact ? 7 : 0} disabled={disabled} role={role} indicatorTestID={indicatorTestID} pressableTaps={pressableTaps}
     options={options.map(option => ({ ...option, content: option.content ?? <Text numberOfLines={1} adjustsFontSizeToFit={compact}
       style={[s.label, value === option.value && { color: colors.text }]}>{option.label}</Text> }))}/>;
   // Keep the entire 44 pt gesture surface outside the smaller visual mask.

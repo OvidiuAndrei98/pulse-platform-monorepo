@@ -4,6 +4,7 @@ import { PhoneAccountGroup, PhoneAccountRow } from "@/features/studio/AccountSec
 import { studioInvoicesLink } from "@/features/studio/studioAccountLink";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Files, Megaphone, Ticket, ChevronRight, Clock3, CircleAlert, RefreshCw, ExternalLink, ReceiptText, Search } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { ApiClient } from "@packages/api-client/client";
 import { desktopLedger, STUDIO_DOCUMENTS_PATH, type StudioDocument } from "@packages/app-core/studio/finance";
@@ -38,7 +39,9 @@ function DocumentList({ collection, switchKind, preview }: Props) {
     ApiClient.instance.post(STUDIO_DOCUMENTS_PATH, { body, signal })));
   const { query, values, page, busy, error, providers, recent } = useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getSnapshot);
   const [id, select] = useState<string>();
-  const item = page?.items.find(doc => doc.id === id);
+  const params = useSearchParams();
+  const documentId = !preview && !switchKind ? params.get("documentId") : null;
+  const item = page?.items.find(doc => doc.id === (documentId ?? id));
   const criteria = !!query.trim() || Object.keys(values).length > 0;
   const reset = () => window.scrollTo({ top: 0, behavior: "instant" });
   const search = (value: string) => { reset(); feed.search(value); };
@@ -64,8 +67,8 @@ function DocumentList({ collection, switchKind, preview }: Props) {
         detail={doc.eventTitle || providerName(doc)} value={documentAmount(doc.amountBani, i18n.language)}
         dialog onClick={() => select(doc.id)} />)}
     {error && <button className={b.text + " " + s.notice} onClick={feed.refresh}>{t("studioFlow.docs.failed")} · {t("studioFlow.retry")}</button>}
-    {busy && <p className={s.notice} role="status">{t("common.loading")}</p>}
-    {!busy && !error && !page?.total && <p className={s.notice}>{t("studioFlow.docs.empty")}</p>}
+    {busy && !page && <p className={s.notice} role="status">{t("common.loading")}</p>}
+    {!error && page?.total === 0 && <p className={s.notice}>{t("studioFlow.docs.empty")}</p>}
     {item && <DocumentDetails key={item.id} item={item} close={() => select(undefined)} refresh={feed.refresh} />}
   </>;
   if (switchKind) {
@@ -120,6 +123,17 @@ function DocumentList({ collection, switchKind, preview }: Props) {
         refresh={feed.refresh} />}
     </section>;
   }
+  if (documentId) {
+    if (!item) return <p role="status">{busy ? t("common.loading") : t("studioFlow.docs.failed")}</p>;
+    return <DocumentDetails key={item.id} item={item} refresh={feed.refresh} />;
+  }
+  function openDocument(documentId: string) {
+    feed.remember();
+    const url = new URL(location.href);
+    url.searchParams.set("documentId", documentId);
+    window.history.pushState({ studioDocument: documentId }, "", url);
+    reset();
+  }
   return <section className={s.mobile} data-testid="finance-documents">
     <h1>{title}</h1>
     {!criteria && <p>{description}</p>}
@@ -150,7 +164,7 @@ function DocumentList({ collection, switchKind, preview }: Props) {
             title={number || order || t("studioFlow.docs." + doc.collection)}
             detail={[...detail, requested].filter(Boolean).join(" · ")}
             value={t("studioFlow.docs." + status)} valueColor={status === "issued" ? "#42ecc4" : status === "review" ? "#ff4774" : "#ffbb70"}
-            dialog onClick={() => { feed.remember(); select(doc.id); }} />;
+            onClick={() => openDocument(doc.id)} />;
         })}
       </PhoneAccountGroup>
       {busy && <p role="status">{t("common.loading")}</p>}
@@ -165,8 +179,6 @@ function DocumentList({ collection, switchKind, preview }: Props) {
           icon={collectionIcon(kind)} title={t("studioFlow.docs." + kind)} href={studioInvoicesLink(kind)} />)}
       </PhoneAccountGroup>}
     </div>
-    {item && <DocumentDetails key={item.id} item={item} close={() => select(undefined)}
-      refresh={feed.refresh} />}
   </section>;
 }
 
@@ -174,7 +186,7 @@ function providerName(item: StudioDocument) {
   return item.provider === "oblio" ? "Oblio" : "SmartBill";
 }
 
-function DocumentDetails({ item, close, refresh }: { item: StudioDocument; close(): void; refresh(): void }) {
+function DocumentDetails({ item, close, refresh }: { item: StudioDocument; close?(): void; refresh(): void }) {
   const { user } = useDataProvider();
   const { t, i18n } = useTranslation();
   const [retry, setRetry] = useState<"idle" | "busy" | "sent" | "failed">("idle");
@@ -194,10 +206,7 @@ function DocumentDetails({ item, close, refresh }: { item: StudioDocument; close
   const date = documentDate(item, i18n.language);
   const state = documentStatus(item.status);
   const original = [item.originalSeries, item.originalNumber].filter(Boolean).join(" ");
-  return <ModalFrame open onClose={close} dismissible={retry !== "busy"} label={title} placement="side"
-    className={s.drawer} testId="finance-document-detail">
-    <ModalHeader title={title} onClose={close} disabled={retry === "busy"} />
-    <div className={p.detail} data-drawer-keyboard-scroll>
+  const body = <div className={p.detail} data-drawer-keyboard-scroll={close ? "" : undefined}>
       <div className={p.hero}>
         <span className={p.state} data-state={state}>{t("studioFlow.docs." + state)}</span>
         <h3>{documentAmount(item.amountBani, i18n.language)}</h3>
@@ -219,6 +228,14 @@ function DocumentDetails({ item, close, refresh }: { item: StudioDocument; close
       {retry === "failed" && <p role="alert">{t("studioFlow.docs.retryFailed")}</p>}
       {item.collection === "buyer" && item.canRetry && item.invoiceId && (retry === "idle" || retry === "busy") &&
         <button className={s.launch} type="button" disabled={retry === "busy"} onClick={() => void resend()}>{t("invoicing.retry")}</button>}
-    </div>
+    </div>;
+  if (!close) return <section className={s.mobile + " " + s.drawer} data-testid="finance-document-detail">
+    <h1>{title}</h1>
+    {body}
+  </section>;
+  return <ModalFrame open onClose={close} dismissible={retry !== "busy"} label={title} placement="side"
+    className={s.drawer} testId="finance-document-detail">
+    <ModalHeader title={title} onClose={close} disabled={retry === "busy"} />
+    {body}
   </ModalFrame>;
 }

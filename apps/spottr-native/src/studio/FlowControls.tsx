@@ -3,12 +3,9 @@ import { Platform, Pressable, StyleSheet, View, Text as Display, type ViewStyle 
 import { Image } from "expo-image";
 import Svg, { Path } from "react-native-svg";
 import { continuousCornerPath } from "@packages/app-core/navigation/continuousCornerPath";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { House, CalendarDays, CircleUserRound, ChevronLeft, type LucideIcon } from "lucide-react-native";
-import { studioFlowTabs, type StudioFlowTab } from "@packages/app-core/studio/flow";
+import { ChevronLeft, type LucideIcon } from "lucide-react-native";
 import { usePreferences } from "../usePreferences";
 import { GlassPressable } from "../ui/GlassPressable";
-import { TabBar } from "../navigation/TabBar";
 import { GlassPressableFallback, type GlassPressableProps } from "../ui/GlassPressableFallback";
 import { useReducedTransparencyPreference } from "../ui/useReducedTransparencyPreference";
 import { Text } from "../ui/Text";
@@ -172,39 +169,6 @@ export function RoundControl({
 export function FlowBack({ onPress }: { onPress: () => void }) {
   const { t } = useFlowText();
   return <RoundControl label={t("goBack")} icon={ChevronLeft} id="flow-back" onPress={onPress} />;
-}
-const icons = { home: House, events: CalendarDays, studio: CircleUserRound };
-export function FlowDock({
-  tab,
-  select,
-  enabled = true,
-}: {
-  tab: StudioFlowTab;
-  select: (tab: StudioFlowTab) => void;
-  enabled?: boolean;
-}) {
-  const { t } = useFlowText();
-  const insets = useSafeAreaInsets();
-  return <TabBar
-    insets={insets}
-    interactionEnabled={enabled}
-    state={{ routes: studioFlowTabs.map(name => ({ name, key: name })), index: studioFlowTabs.indexOf(tab) }}
-    artwork={studioFlowTabs.map(name => {
-      const Icon = icons[name];
-      const label = t(name === "studio" ? "account" : name);
-      return { testID: "flow-tab-" + name, label, icon:
-        <View pointerEvents="none" style={{ alignItems: "center", gap: 2 }}>
-          <Icon size={19} color="white"/>
-          <Text numberOfLines={1} style={{ color: "white", fontSize: 10, lineHeight: 12, fontWeight: "600" }}>{label}</Text>
-        </View> };
-    })}
-    onSelectTab={name => {
-      const target = studioFlowTabs.find(item => item === name);
-      if (!enabled || !target) return false;
-      select(target);
-      return true;
-    }}
-  />;
 }
 const s = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center", flexDirection: "row" },

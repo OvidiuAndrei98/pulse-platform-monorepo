@@ -134,6 +134,8 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   const exitStudio = async () => {
     await click('flow-tab-studio');
     await until("window.__navbarQA.visible('flow-hub')");
+    // Account actions follow the settings list and may start below the fold.
+    await evaluate("document.querySelector('[data-testid=flow-profile-close]').scrollIntoView({block:'center'})");
     await until("window.__navbarQA.visible('flow-profile-close')");
     check(await evaluate("document.querySelector('[data-testid=flow-profile-close]').textContent.includes('Back to SPOTTR')"), 'Studio profile offers a direct return to SPOTTR');
     await click('flow-profile-close');
@@ -168,6 +170,7 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   // A legacy URL uses the same workspace. Its independent bar owns all three tabs.
   await call('Page.navigate', { url: base + '/dashboard?role=organizer' });
   await enterStudio();
+  await evaluate("window.__navbarQA.studioDock = window.__navbarQA.bar(); true");
   await click('flow-tab-events');
   for (const filter of ['drafts', 'past']) {
     await click('studio-tab-' + filter);
@@ -175,6 +178,8 @@ withBrowser(async ({ base: local, call, evaluate, until, delay, capture, errors,
   }
   for (const name of ['studio', 'events', 'home', 'studio', 'home']) await click('flow-tab-' + name);
   await until("window.__navbarQA.visible('flow-home-empty')");
+  check(await evaluate("window.__navbarQA.studioDock === window.__navbarQA.bar()"), 'The same Studio dock survives rapid tab changes');
+  check(await evaluate("window.__navbarQA.bar()?.querySelector('[aria-selected=true]')?.dataset.testid === 'flow-tab-home'"), 'Studio selects the final requested page');
   check(!await evaluate("window.__navbarQA.visible('auth-screen')"), 'Rapid tab changes never open Auth');
   await capture('organizer-navbar-rapid-interruptions');
   await exitStudio();

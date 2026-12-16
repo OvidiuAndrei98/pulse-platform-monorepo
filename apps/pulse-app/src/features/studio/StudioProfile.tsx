@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft, Building2, FileText, KeyRound, Languages, Laptop, Megaphone, ReceiptText,
@@ -35,6 +35,32 @@ import d from "./desktopLedger.module.css";
 import s from "./profile.module.css";
 
 type Panel = "agreement" | "edit" | "company" | "devices" | "actions";
+
+function SettingsTitle({ title }: { title: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const large = heading.current!;
+    const compact = bar.current!;
+    const update = () => {
+      const { top, height } = large.getBoundingClientRect();
+      const progress = (compact.clientHeight - 44 - top) / Math.max(1, height);
+      large.style.opacity = String(1 - Math.min(1, Math.max(0, (progress - .4) / .42)));
+      compact.style.opacity = String(Math.min(1, Math.max(0, (progress - .7) / .45)));
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  return <>
+    <h1 ref={heading} data-testid="studio-settings-heading" className={layout.phoneHeading}>{title}</h1>
+    <div ref={bar} aria-hidden="true" data-testid="studio-settings-compact" className={layout.compactHeading}>{title}</div>
+  </>;
+}
 
 export function StudioProfile() {
   const { t } = useTranslation(undefined, { keyPrefix: "studioFlow" });
@@ -73,8 +99,8 @@ export function StudioProfile() {
   const title = panel === "actions" ? t("hub.actions") : panel ? label(panel) : "";
   useStudioScroll(id, "studio-account", true);
   return <main className={b.page + " " + b.stack} data-testid="studio-account">
-    <h1 className={!desktop ? layout.phoneHeading : undefined}>{t("railSettings")}</h1>
-    <AccountGroup title={copy("nav.profile")}>
+    {desktop ? <h1>{t("railSettings")}</h1> : <SettingsTitle title={t("railSettings")} />}
+    <AccountGroup title={desktop ? copy("nav.profile") : undefined}>
       <AccountRow testId="studio-profile-edit" image={<Avatar user={user} />} title={username || t("account")}
         detail={email} value={desktop ? label("edit") : undefined} dialog onClick={() => show("edit")} />
     </AccountGroup>

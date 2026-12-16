@@ -209,7 +209,9 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     if (hasPreviousStep) return go(step - 1);
     close();
   };
-  const guard = busy || !!dialog || (!locked && !pages?.parent && (dirty || panel !== undefined || hasPreviousStep));
+  // The arrow walks the form. A native swipe can leave a clean edit in one pop.
+  const guard = busy || !!dialog || (!locked && !pages?.parent &&
+    (dirty || panel !== undefined || (!editing && hasPreviousStep)));
   const boundary = useStudioBack(active, back, guard);
   useEffect(() => {
     if (!focus?.field.startsWith("lineup.")) return;

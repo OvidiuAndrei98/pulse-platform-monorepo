@@ -456,7 +456,8 @@ function Admissions({ event, data, open, history, query }: Content & { query: Sc
 }
 
 export function FlowReports(props: Props) {
-  if (props.page === "scans") return <ReportPage {...props} details={false} setDetails={() => {}} />;
+  const desktop = useStudioDesktop();
+  if (props.page === "scans" && desktop) return <ReportPage {...props} details={false} setDetails={() => {}} />;
   return <StudioPages initial={{ details: false }} child={props.initialMethod ? { details: true } : undefined} exit={props.exit}>
     {pages => <ReportPage {...props} exit={pages.back} details={pages.current.details}
       setDetails={details => { if (details) pages.push({ details }); else pages.back(); }} />}
@@ -476,12 +477,13 @@ function ReportPage(props: Omit<Content, "data">) {
   const query = scanReportQuery(values);
   const scan = page === "scans";
   const [lookup, setLookup] = useState<"history" | "tickets">();
-  const [statistics, showStatistics] = useState(false);
+  const [desktopStats, setDesktopStats] = useState(false);
+  const statistics = scan && (desktop ? desktopStats : details);
   const { language } = useFlowText();
   const live = event.status === "published" && Date.parse(event.endTime) > Date.now();
-  const ops = useOperations(event.id, active, live && !details, scan && statistics && !desktop ? query : undefined);
+  const ops = useOperations(event.id, active, live && (scan || !details), statistics && !desktop ? query : undefined);
   const report = ops.data?.scans.report;
-  const back = useStudioBack(active, () => panel ? show(undefined) : lookup ? setLookup(undefined) : statistics ? showStatistics(false) : exit(), !!panel || !!lookup || statistics);
+  const back = useStudioBack(active, () => panel ? show(undefined) : lookup ? setLookup(undefined) : desktopStats ? setDesktopStats(false) : exit(), !!panel || !!lookup || desktopStats);
   const canScan = scan && live && !event.externalTicketUrl && !ops.denied && !ops.missing;
   if (desktop && scan && lookup) return <StudioBackBoundary enabled={active} {...back}>
     <DesktopScans event={event} lookup pane={lookup} change={setLookup} close={back.back}/>
@@ -489,6 +491,7 @@ function ReportPage(props: Omit<Content, "data">) {
   if (scan && !statistics) {
     const model = summaryModel(event, Date.now(), language, ops.data);
     const words = model.copy;
+    const title = desktop ? words.admissions : t("scanTools");
     const item = (Icon: typeof UsersRound, name:string, press:()=>void, detail?:string, id?:string) =>
       <Pressable testID={id} accessibilityRole="button" style={b.line} onPress={press}>
         <View style={b.icon}><Icon size={18} color="#ff7394"/></View>
@@ -497,24 +500,28 @@ function ReportPage(props: Omit<Content, "data">) {
       </Pressable>;
     return <StudioBackBoundary enabled={active} {...back}>
       <ScrollView {...studioScrollProps} testID="flow-report-scans" contentContainerStyle={[b.stack,{paddingTop:top,paddingHorizontal:pad,paddingBottom:wide?bottom:110}]}>
-        <MobileEventNav page="scans"/>
-        <Trail model={model} event={event.title} title={words.admissions} list={props.list}/>
+        <MobileEventNav page="scans" onBack={back.back}/>
+        <Trail model={model} event={event.title} title={title} list={props.list}/>
         <View style={b.split}>
-          <View style={{flex:1}}><Text style={[b.title,!wide && {fontSize:21,lineHeight:26}]}>{words.admissions}</Text><Text style={b.sub}>{event.title}</Text></View>
+          <View style={{flex:1}}><Text style={[b.title,!wide && {fontSize:21,lineHeight:26}]}>{title}</Text><Text style={b.sub}>{event.title}</Text></View>
           {canScan && <FlowButton squircle id="flow-report-scan" label={t("scan")} icon={ScanLine}
             compactStyle={{minHeight:44,paddingHorizontal:wide?20:12}} onPress={()=>open("scanner")}/>}
         </View>
         {ops.isError ? <Feedback title={ops.denied ? t("edition.denied") : t("opsError")} retry={()=>void ops.refetch()}/> : !ops.data ? <Loading/> : <>
           <Counters model={model}/>
           <View style={desktop ? b.columns : b.stack}>
-            <View style={desktop && {flex:1.8}}><RecentEntries id={event.id} data={ops.data} model={model}
-              history={()=>desktop ? setLookup("history") : props.history("history")} search={()=>desktop ? setLookup("tickets") : props.history("tickets")}/></View>
+            {desktop ? <View style={{flex:1.8}}><RecentEntries id={event.id} data={ops.data} model={model}
+              history={()=>setLookup("history")} search={()=>setLookup("tickets")}/></View> :
+              <View style={b.panel}>
+                {item(History, words.history, ()=>props.history("history"), undefined, "flow-report-history")}
+                {item(Ticket, words.search, ()=>props.history("tickets"), undefined, "flow-report-tickets")}
+              </View>}
             <View style={[b.panel, desktop && {flex:1}]}>
               <Text style={b.h2}>{words.prepare}</Text>
               {item(Link2, words.links, props.links, words.scanOnly)}
               {item(UsersRound, words.staff, ()=>open("team"), model.members == null ? "—" : words.members(model.members))}
               {canScan && item(CloudDownload, words.offline, ()=>open("offline"),undefined,"flow-report-offline")}
-              <Pressable accessibilityRole="button" onPress={()=>showStatistics(true)} style={b.row}>
+              <Pressable accessibilityRole="button" testID="flow-report-statistics" onPress={()=>desktop ? setDesktopStats(true) : props.setDetails(true)} style={b.row}>
                 <Text style={b.link}>{words.statistics}</Text><ChevronRight size={15} color={c.pink}/>
               </Pressable>
             </View>
@@ -537,7 +544,7 @@ function ReportPage(props: Omit<Content, "data">) {
           <FlowBack onPress={back.back} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
-              {t(details ? "method" : page)}
+              {t(details && !scan ? "method" : page)}
             </Text>
             {!wide && (
               <Text style={s.note} numberOfLines={1}>

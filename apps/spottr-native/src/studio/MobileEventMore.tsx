@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { Pencil, ScanLine, Shirt, UsersRound, X } from "lucide-react-native";
+import { History, Pencil, ScanLine, Shirt, UsersRound, X } from "lucide-react-native";
 import { drawerDesign } from "@packages/app-core/presentation/drawerDesign";
 import { mobileEventActions, type MobileEventAction, type WorkspacePage } from "@packages/app-core/studio/workspace";
 import { AppSheet } from "../ui/AppSheet";
@@ -13,7 +13,7 @@ import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { useStudioCancellation } from "./useStudioCancellation";
 import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
 
-const icons = { team: UsersRound, scans: ScanLine, wardrobe: Shirt, edit: Pencil };
+const icons = { team: UsersRound, scans: ScanLine, history: History, wardrobe: Shirt, edit: Pencil };
 
 export function MobileEventMore({ id, pages, draft, editable, readOnly, close, select }: {
   id: string; pages: WorkspacePage[]; draft: boolean; editable: boolean; readOnly?: boolean;

@@ -117,13 +117,39 @@ withBrowser(async browser => {
     for (const tab of ["drafts", "past", "active"]) {
       await act("studio-tab-" + tab);
       await delay(420);
-      await check(tab === "active" ? 10 : 85);
-      assert.equal(await scroll(list), tab === "active" ? 600 : 0);
+      await check(10);
+      assert.equal(await scroll(list), tab === "active" ? 600 : 75);
       if (tab !== "active") {
         assert.ok(!await evaluate(el("studio-empty-create")));
         if (width === 390) await capture("events-list-" + tab);
       }
     }
+    // A short list must still let the user pull the title back. Switching
+    // back to a scrolled tab must not collapse it again.
+    await act("studio-tab-drafts");
+    await delay(350);
+    await check(10);
+    await scroll(list, 0);
+    await delay(400);
+    await check(85);
+    // Sample the frames where a restored poster is already behind the header.
+    // Checking only the settled blur misses a brief flash at the top.
+    await evaluate(`(() => {
+      const backdrop = ${el("studio-header-backdrop")};
+      window.depthSamples = [];
+      function record() {
+        const node = ${el(list)};
+        if (node?.scrollTop === 600) window.depthSamples.push(Number(getComputedStyle(backdrop).opacity));
+        window.depthFrame = requestAnimationFrame(record);
+      }
+      record();
+    })()`);
+    await act("studio-tab-active");
+    await delay(350);
+    const cover = await evaluate("cancelAnimationFrame(window.depthFrame); window.depthSamples");
+    assert.ok(cover.length && cover.every(alpha => alpha === 1), "Restored posters must be covered from frame one: " + cover);
+    await check(85);
+    assert.equal(await scroll(list), 600);
     await scroll(list, 490);
     await delay(430);
     await check(85);
@@ -155,6 +181,11 @@ withBrowser(async browser => {
     await check(10);
     await act("flow-event-row-00000000-0000-4000-8000-000000000012");
     await wait("studio-event-sections");
+    if (width === 390) {
+      await scroll("flow-management", 300);
+      assert.ok(await scroll("flow-management") > 0, "Scroll inside the event before returning");
+      await scroll("flow-management", 0);
+    }
     await evaluate("window.track = " + el("studio-event-sections") + ";true");
     const y = await top("studio-event-sections");
     if (width === 390) {
@@ -192,6 +223,25 @@ withBrowser(async browser => {
     await delay(400);
     await check(10);
     assert.equal(await scroll(list), 350);
+    if (width === 390) {
+      // Use hit testing, not element.click(): the header is translated over the posters.
+      await call("Emulation.setTouchEmulationEnabled", { enabled: true });
+      for (const [tab, row] of [["drafts", "50"], ["past", "51"], ["active", "12"]]) {
+        const button = el("studio-tab-" + tab);
+        const point = await evaluate(`(() => {
+          const r = ${button}.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        await call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+        await call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await until(button + "?.getAttribute('aria-selected') === 'true'");
+        await wait("flow-event-row-00000000-0000-4000-8000-0000000000" + row);
+        await delay(450);
+        await check(10);
+        assert.equal(await scroll(list), tab === "active" ? 350 : 75);
+      }
+      await call("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
     console.log("Expo Web Studio Events", width, height);
   }
   await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, deviceScaleFactor:1, mobile:true });
@@ -205,6 +255,7 @@ withBrowser(async browser => {
     await empty.wait("studio-events-empty");
     await delay(360);
     assert.ok(!await evaluate(empty.el("studio-empty-create")));
+    assert.equal(await empty.scroll("flow-events-list", 75), 0, "Empty catalog has no extra scroll range");
     await capture("events-empty-" + tab);
   }
   for (const [width, height] of [[1024, 768], [1440, 900]]) {

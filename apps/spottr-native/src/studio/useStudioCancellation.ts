@@ -14,5 +14,8 @@ export function useStudioCancellation(id: string, draft: boolean, active: boolea
     queryFn: async ({ signal }) => (await accountApi<Cancellation | null>(path, { signal })) ?? null,
   });
   const ongoing = !!request.data && ["pending", "refunding", "failed"].includes(request.data.status);
-  return { request, blocked: ongoing || (!draft && (!request.isSuccess || request.fetchStatus !== "idle")) };
+  // A background check can keep the last confirmed layout, but must still block changes.
+  const readOnly = ongoing || (!draft && !request.isSuccess);
+  const rechecking = !draft && !readOnly && request.fetchStatus !== "idle";
+  return { request, blocked: readOnly || rechecking, rechecking };
 }

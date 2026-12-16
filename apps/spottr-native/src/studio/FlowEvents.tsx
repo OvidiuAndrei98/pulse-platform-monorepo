@@ -1,4 +1,5 @@
 import { MobileEventCatalog } from "./MobileEventCatalog";
+import { StudioTabActive } from "./StudioTabPane";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -12,9 +13,10 @@ import {
   type StudioEventsTab, type StudioFilterValues,
 } from "@packages/app-core/studio/filters";
 import type { WardrobeEvent } from "@packages/app-core/wardrobe/model";
+import type { StudioOperations } from "@packages/app-core/studio/operations";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import type { DashboardEvent } from "../dashboard/data";
-import { useStudioBackStep } from "../dashboard/StudioBack";
+import { useStudioAction, useStudioBackStep } from "../dashboard/StudioBack";
 import { usePreferences } from "../usePreferences";
 import { EventImage } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
@@ -37,26 +39,40 @@ type Props = {
   onUnclaimed?(id: string): void;
   onCreate(): void;
   initialFilter?: string;
-  active?: boolean;
   now: number;
 };
 
 const tabs = ["active", "drafts", "past"] as const;
 type ListState = { query: string; values: StudioFilterValues; limit: number; revision: number };
 const pageSize = 12;
+const ActiveListVisible = React.createContext(true);
+const noStoredItems: ReadonlyMap<string, number> = new Map();
 
-export function FlowEvents(props: Props) {
+// Keep each visited tab's sorted results. Switching tabs doesn't change the
+// filters or clock, and extending a page only needs a new slice.
+function useEventPage(events: DashboardEvent[], tab: StudioEventsTab, state: ListState, now: number) {
+  const { query, values, limit } = state;
+  const visited = limit > 0;
+  const filtered = useMemo(() => visited ? filterStudioEvents(events, tab, query, values, now) : [],
+    [visited, events, tab, query, values, now]);
+  const rows = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
+  return { rows, total: filtered.length };
+}
+
+export const FlowEvents = React.memo(function FlowEvents(props: Props) {
   const { user } = useAuth("account");
   const scope = JSON.stringify([user?.id, user?.role, props.events[0]?.organizerId]);
   return <EventCatalog key={scope} {...props} scope={scope} />;
-}
+});
 
-function EventCatalog({ events, now, initialFilter, active = true, scope, onCreate, onEvent, onEditDraft, onUnclaimed }: Props & { scope: string }) {
+function EventCatalog({ events, now, initialFilter, scope, onCreate, onEvent, onEditDraft, onUnclaimed }: Props & { scope: string }) {
+  const active = React.useContext(StudioTabActive);
   const { wide, desktop, top, pad, bottom, width } = useFlowLayout();
   const catalog = useStudioDesktop();
   const tight = width < 960;
-  const { t, language } = useFlowText();
-  const { copy } = usePreferences("copy");
+  const { copy, language } = usePreferences("copy");
+  const t = React.useCallback((key: string, values?: Record<string, string | number>) =>
+    copy("studioFlow." + key, values), [copy]);
   const [tab, setTab] = useState<StudioEventsTab>(() => parseStudioEventFilter(initialFilter).tab);
   const [lists, setLists] = useState<Record<StudioEventsTab, ListState>>(() => {
     const empty = { query: "", values: {}, limit: 0, revision: 0 };
@@ -74,16 +90,28 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   const offsets = useRef({ active: 0, drafts: 0, past: 0 });
   const groups = useMemo(() => studioEventFilterGroups(tab, language, events), [tab, language, events]);
   const selected = studioFilterSelection(groups, values);
-  const filtered = useMemo(() => filterStudioEvents(events, tab, query, values, now), [events, tab, query, values, now]);
-  const rows = filtered.slice(0, limit);
+  const pages = {
+    active: useEventPage(events, "active", lists.active, now),
+    drafts: useEventPage(events, "drafts", lists.drafts, now),
+    past: useEventPage(events, "past", lists.past, now),
+  };
+  const { rows, total } = pages[tab];
+  const openRow = useStudioAction((eventId: string, section: StudioEventsTab) => {
+    (section === "drafts" && onEditDraft ? onEditDraft : onEvent)(eventId);
+  });
   const clothes = useQuery({
     queryKey: ["studio-wardrobe-catalog", scope],
     enabled: active && tab === "past" && !!onUnclaimed && events.length > 0,
     queryFn: ({ signal }) => accountApi<WardrobeEvent[]>("/wardrobe/events", { signal }),
     retry: false,
   });
-  const stored = new Map((clothes.isSuccess && !clothes.isFetching ? clothes.data ?? [] : [])
-    .filter(item => item.canManage && item.storedItems).map(item => [item.id, item.storedItems]));
+  const storage = clothes.isSuccess && !clothes.isFetching ? clothes.data : undefined;
+  const stored = useMemo(() => {
+    const items = storage?.filter(item => item.canManage && item.storedItems);
+    return items?.length ? new Map(items.map(item => [item.id, item.storedItems])) : noStoredItems;
+  }, [storage]);
+  const openUnclaimed = useStudioAction((id: string) => onUnclaimed?.(id));
+  const canReview = !!onUnclaimed;
 
   const closeSearch = () => { Keyboard.dismiss(); setShowSearch(false); if (query) change({ query: "" }); };
   useStudioBackStep(active && searching ? closeSearch : undefined);
@@ -105,43 +133,44 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
     query={query} placeholder={t("filter.search")} onQueryChange={next => change({ query: next })}
     count={draft => filterStudioEvents(events, tab, query, draft, now).length}
     resultLabel={count => t("filter.showEvents", { count })} />;
-  const chips = <StudioFilterChips {...selection} wrap={!wide} resultLabel={t("filter.events", { count: filtered.length })} />;
+  const chips = <StudioFilterChips {...selection} wrap={!wide} resultLabel={t("filter.events", { count: total })} />;
   const toolWidth = catalog ? Math.min(318, (width - 210) * .42) : desktop ? 350 : Math.min(340, (width - 190 - pad * 2 - 36) * .49);
-  const selectedTab = tab;
-  const firstUpcoming = tab === "active" ? rows.findIndex(event => !isDashboardEventLive(event, now)) : -1;
+  const firstUpcoming = wide && tab === "active" ? rows.findIndex(event => !isDashboardEventLive(event, now)) : -1;
   const showSchedule = wide && firstUpcoming >= 0;
   const posters = showSchedule ? rows.slice(0, firstUpcoming) : rows;
   const hasCriteria = selected.length > 0 || !!query.trim();
   const more = () => {
-    if (limit >= filtered.length) return;
+    if (limit >= total) return;
     setLists(previous => ({ ...previous, [tab]: { ...previous[tab], limit: limit + pageSize } }));
   };
   const month = useMemo(() => new Intl.DateTimeFormat(language, {
     month: "long", year: "numeric", timeZone: DISCOVERY_TIME_ZONE,
   }), [language]);
-  const heading = (item: DashboardEvent, tab: StudioEventsTab) => {
-    if (tab === "past") return Number.isFinite(Date.parse(item.endTime)) ? month.format(new Date(item.endTime)) : t("past");
-    if (tab === "drafts") return t("resumeAction");
-    return isDashboardEventLive(item, now) ? t("live") : t("filter.coming");
-  };
-
-  const row = (event: DashboardEvent, index: number, rows: DashboardEvent[], tab: StudioEventsTab) => {
+  // Keep the cell renderer independent of the selected tab. Only live
+  // previews need to subscribe to changes in the active list's visibility.
+  const row = React.useCallback((event: DashboardEvent, index: number, rows: DashboardEvent[], tab: StudioEventsTab) => {
+    const heading = (item: DashboardEvent) => {
+      if (tab === "drafts") return t("resumeAction");
+      return Number.isFinite(Date.parse(item.endTime)) ? month.format(new Date(item.endTime)) : t("past");
+    };
     const compact = !wide && tab !== "active";
     const previous = rows[index - 1];
     const count = tab === "past" && Date.parse(event.endTime) <= now ? stored.get(event.id) : undefined;
-    const open = () => (tab === "drafts" && onEditDraft ? onEditDraft : onEvent)(event.id);
-    const sectionTitle = compact && (!previous || heading(previous, tab) !== heading(event, tab)) ? heading(event, tab) : undefined;
+    const title = compact ? heading(event) : undefined;
+    const sectionTitle = title && (!previous || heading(previous) !== title) ? title : undefined;
+    const live = tab === "active" && !event.externalTicketUrl && isDashboardEventLive(event, now);
     return <React.Fragment key={event.id}>
       {sectionTitle && <Text accessibilityRole="header" style={s.groupTitle}>{sectionTitle}</Text>}
       <View style={wide ? [s.column, { width: catalog && tab === "active" ? "100%" : (100 / columns + "%") as `${number}%` }] : { width: "100%" }}>
-        {compact ? <EventRow {...{ event, tab, now, open, count }} /> :
-          <EventPoster {...{ event, tab, now, open, count }} cardWidth={cardWidth} preview={active && selectedTab === tab && index < 2} />}
+        {compact ? <EventRow {...{ event, tab, now, openRow, count }} /> :
+          live ? <LivePoster {...{ event, tab, now, openRow, count, cardWidth }} preview={index < 2} /> :
+          <EventPoster {...{ event, tab, now, openRow, count, cardWidth }} />}
       </View>
-      {!!count && onUnclaimed && <View style={wide ? s.column : { width: "100%" }}>
+      {!!count && canReview && <View style={wide ? s.column : { width: "100%" }}>
         <MotionPressable testID={"flow-unclaimed-" + event.id}
         accessibilityRole="button" accessibilityLabel={event.title + ", " + t("filter.stored", { count }) + ", " + t("filter.review")}
         style={[s.review, wide ? s.wideReview : { marginTop: 15 }]}
-        onPress={() => onUnclaimed(event.id)}>
+        onPress={() => openUnclaimed(event.id)}>
           {wide ? <>
             <View style={[s.line, { gap: 14 }]}>
               <Package size={23} color={c.pink} />
@@ -161,7 +190,7 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
         </MotionPressable>
       </View>}
     </React.Fragment>;
-  };
+  }, [t, month, wide, now, stored, catalog, columns, openRow, cardWidth, canReview, openUnclaimed, language]);
   const EmptyIcon = hasCriteria ? SearchX : tab === "drafts" ? FilePenLine : tab === "past" ? History : CalendarDays;
   const empty = <View style={[s.empty, !wide && s.phoneEmpty]} testID="studio-events-empty">
     {!wide && <EmptyIcon size={34} strokeWidth={1.6} color={c.muted} />}
@@ -180,21 +209,23 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
       const state = lists[value];
       return {
         value, revision: state.revision, hasQuery: !!state.query, filters: state.values,
-        rows: value === tab ? rows : filterStudioEvents(events, value, state.query, state.values, now).slice(0, state.limit),
+        rows: pages[value].rows,
       };
     });
-    return <MobileEventCatalog {...{ active, searching, tab, panes, row, empty, more }}
-      select={selectTab} tabs={tabs.map(value => ({ value, label: t("filter." + value) }))}
-      title={motion => <EventSearchHeader motion={motion} open={searching} query={query} onOpen={() => setShowSearch(true)}
-        onClose={closeSearch} onChange={next => change({ query: next })} onCreate={onCreate} />}
-      chips={selected.length || (!searching && query) ? <View style={{ marginBottom: 15 }}>
-        {selected.length > 0 && chips}
-        {!searching && !!query && <MotionPressable accessibilityRole="button" style={s.term}
-          accessibilityLabel={copy("search.clearInput")} onPress={() => change({ query: "" })}>
-          <Text style={s.caption} numberOfLines={1}>{query}</Text><X size={17} color={c.ink} />
-        </MotionPressable>}
-      </View> : null}
-    />;
+    return <ActiveListVisible.Provider value={tab === "active"}>
+      <MobileEventCatalog {...{ active, searching, tab, panes, row, empty, more }}
+        select={selectTab} tabs={tabs.map(value => ({ value, label: t("filter." + value) }))}
+        title={motion => <EventSearchHeader motion={motion} open={searching} query={query} onOpen={() => setShowSearch(true)}
+          onClose={closeSearch} onChange={next => change({ query: next })} onCreate={onCreate} />}
+        chips={selected.length || (!searching && query) ? <View style={{ marginBottom: 15 }}>
+          {selected.length > 0 && chips}
+          {!searching && !!query && <MotionPressable accessibilityRole="button" style={s.term}
+            accessibilityLabel={copy("search.clearInput")} onPress={() => change({ query: "" })}>
+            <Text style={s.caption} numberOfLines={1}>{query}</Text><X size={17} color={c.ink} />
+          </MotionPressable>}
+        </View> : null}
+      />
+    </ActiveListVisible.Provider>;
   }
 
   const header = (
@@ -253,7 +284,7 @@ function EventCatalog({ events, now, initialFilter, active = true, scope, onCrea
   </View>;
 }
 
-type ItemProps = { event: DashboardEvent; tab: StudioEventsTab; now: number; count?: number; open(): void };
+type ItemProps = { event: DashboardEvent; tab: StudioEventsTab; now: number; count?: number; openRow(id: string, tab: StudioEventsTab): void };
 
 function eventDate(time: string, language: string, dateOnly = false) {
   const date = new Date(time);
@@ -266,7 +297,8 @@ function eventDate(time: string, language: string, dateOnly = false) {
   });
 }
 
-function EventRow({ event, tab, now, count, open }: ItemProps) {
+const EventRow = React.memo(function EventRow({ event, tab, now, count, openRow }: ItemProps) {
+  const open = () => openRow(event.id, tab);
   const { t, language } = useFlowText();
   const draft = tab === "drafts";
   const city = event.locationName || event.city || t("filter.noVenue");
@@ -287,7 +319,7 @@ function EventRow({ event, tab, now, count, open }: ItemProps) {
     </View>
     <ChevronRight size={17} color={c.muted} />
   </MotionPressable>;
-}
+});
 
 function ScheduleRow({ event, open, separator }: { event: DashboardEvent; open(): void; separator: boolean }) {
   const { t, language } = useFlowText();
@@ -337,18 +369,27 @@ function ScheduleRow({ event, open, separator }: { event: DashboardEvent; open()
   </MotionPressable>;
 }
 
-function EventPoster({ event, tab, now, count, open, cardWidth, preview }: ItemProps & { cardWidth: number; preview: boolean }) {
+type PosterProps = ItemProps & { cardWidth: number };
+
+const LivePoster = React.memo(function LivePoster({ preview, ...props }: PosterProps & { preview: boolean }) {
+  const { event } = props;
+  const { user } = useAuth("account");
+  const owner = user?.id === event.organizerId && (user?.role === "organizer" || user?.role === "admin");
+  const active = React.useContext(StudioTabActive);
+  const visible = React.useContext(ActiveListVisible);
+  // Only preview the leading live editions. Their detail screen owns polling.
+  const { data } = useOperations(owner ? event.id : undefined, owner && preview && active && visible, false);
+  return <EventPoster {...props} operations={owner && data?.eventId === event.id ? data : undefined} />;
+});
+
+const EventPoster = React.memo(function EventPoster({ event, tab, now, count, openRow, cardWidth, operations }:
+  PosterProps & { operations?: StudioOperations }) {
+  const open = () => openRow(event.id, tab);
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const { wide, width } = useFlowLayout();
   const catalog = useStudioDesktop();
   const live = isDashboardEventLive(event, now);
-  const { user } = useAuth("account");
-  const owner = user?.id === event.organizerId && (user?.role === "organizer" || user?.role === "admin");
-  // Only preview the leading live editions. Their detail screen owns polling.
-  const eligible = live && owner && !event.externalTicketUrl && tab === "active";
-  const { data } = useOperations(eligible ? event.id : undefined, eligible && preview, false);
-  const operations = eligible && data?.eventId === event.id ? data : undefined;
   const { sold, capacity, revenue, scanned } = studioOverview(event, operations);
   const status = tab === "drafts" ? t("filter.draft") : live ? t("filter.live") : event.status === "published" && tab === "active"
     ? t("filter.upcoming") : tab === "past" && event.status === "completed" ? t("filter.past") : copy(dashboardEventStatus(event, now));
@@ -426,7 +467,7 @@ function EventPoster({ event, tab, now, count, open, cardWidth, preview }: ItemP
       </View>}
     </View>
   </MotionPressable>;
-}
+});
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#09090B" },

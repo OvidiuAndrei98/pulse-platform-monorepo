@@ -20,6 +20,7 @@ import { EventImage, Feedback, useOpenLink } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
+import { SettingsBack } from "./SettingsBack";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { StudioFilterChips, StudioFilters } from "./StudioFilters";
 import { studioHeader, flowColors as c, useFlowLayout } from "./flowTheme";
@@ -136,7 +137,7 @@ function Workspace({ active = true, dock, exit }: Props) {
       <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={studioHeader}>
-            {!wide && <FlowBack onPress={back.back} />}
+            {!wide && <SettingsBack onPress={back.back} />}
             <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[s.heading, { fontSize: desktop ? 37 : wide ? 33 : 23 }]}>{copy("purchases.title")}</Text>
               <Text style={s.muted}>{copy("purchases.eyebrow")}</Text>

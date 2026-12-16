@@ -8,7 +8,8 @@ import { StripeAccountPanel } from "../dashboard/StripeAccountPanel";
 import { useStudioBack, StudioBackBoundary } from "../dashboard/StudioBack";
 import { FormScrollView } from "../ui/KeyboardForms";
 import { Text } from "../ui/Text";
-import { FlowBack, useFlowText } from "./FlowControls";
+import { SettingsBack } from "./SettingsBack";
+import { useFlowText } from "./FlowControls";
 import { useStudioProfile } from "./FlowProfile";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 
@@ -43,7 +44,7 @@ export function StudioService({ page, active, returning, exit, open, home, signI
       <View testID={"flow-service-" + page} style={{ flex: 1, backgroundColor: c.bg, paddingTop: top }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: pad,
           ...(stripePage && { width: "100%", maxWidth: 1032, alignSelf: "center" }) }}>
-          <FlowBack onPress={back.back} />
+          <SettingsBack onPress={back.back} />
           {stripePage && <Text accessibilityRole="header" style={{ color: c.ink, fontSize: wide ? 30 : 23, letterSpacing: -.8, fontWeight: "700", flex: 1 }}>{page === "stripe" ? t("ledger.stripe") : "Stripe Connect"}</Text>}
         </View>
         <FormScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"

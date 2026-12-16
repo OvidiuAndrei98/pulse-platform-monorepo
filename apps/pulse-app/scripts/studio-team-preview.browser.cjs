@@ -86,7 +86,7 @@ withBrowser(async ({call, evaluate, until, delay, errors, click, capture}) => {
       await delay(550);
       const items = await evaluate(`Array.from(document.querySelectorAll('[data-testid^="event-more-"]'))
         .filter(el => el.offsetWidth).map(el => el.dataset.testid)`);
-      assert.deepEqual(items, ["event-more-team", "event-more-scans", "event-more-wardrobe", "event-more-edit"]);
+      assert.deepEqual(items, ["event-more-team", "event-more-scans", "event-more-history", "event-more-wardrobe", "event-more-edit"]);
       assert.ok(await evaluate(`document.querySelector('[data-testid="event-more-edit"]').getBoundingClientRect().bottom <= innerHeight`));
       assert.ok(await evaluate("!document.body.innerText.includes('Administrează evenimentul')"));
       assert.equal(await evaluate("location.href"), url);

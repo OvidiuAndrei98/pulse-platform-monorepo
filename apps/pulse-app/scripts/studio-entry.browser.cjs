@@ -71,6 +71,37 @@ withBrowser(async ({ call, evaluate, until, click, input, capture, delay, errors
       await until(studioEntry + "?.offsetWidth");
     };
     await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    if (process.argv.includes("--settings-heading")) {
+      await open("/studio/account", "organizer");
+      const heading = test("studio-settings-heading");
+      const compact = test("studio-settings-compact");
+      const scroll = client === "expo" ? test("flow-hub") : "window";
+      await until(heading + "?.offsetHeight", 30000);
+      await delay(450);
+      const verify = async (position, collapsed) => {
+        await evaluate(client === "expo" ? scroll + ".scrollTop=" + position : scroll + ".scrollTo(0," + position + ")");
+        await delay(250);
+        await until("getComputedStyle(" + compact + ").opacity === '" + (collapsed ? "1" : "0") + "'");
+        assert.equal(await evaluate("getComputedStyle(" + heading + ").opacity"), collapsed ? "0" : "1");
+        assert.equal(await evaluate(compact + ".getBoundingClientRect().top"), 0);
+        assert.equal(await evaluate(heading + ".textContent"), "Settings");
+        assert.equal(await evaluate(compact + ".textContent"), "Settings");
+        assert.equal(await evaluate("getComputedStyle(" + compact + ").pointerEvents"), "none");
+      };
+      await verify(0, false);
+      const card = test(client === "expo" ? "flow-profile-edit" : "studio-profile-edit");
+      const [top, gap] = await evaluate("[" + heading + ".getBoundingClientRect().top, " + card + ".getBoundingClientRect().top - " + heading + ".getBoundingClientRect().bottom]");
+      assert.ok(top <= 25 && Math.abs(gap - 12) < 2, JSON.stringify({top,gap}));
+      await capture("studio-settings-" + client + "-top");
+      await verify(130, true);
+      await capture("studio-settings-" + client + "-scroll");
+      await verify(250, true);
+      await verify(0, false);
+      await call("Emulation.setDeviceMetricsOverride", { width: 1194, height: 834, deviceScaleFactor: 1, mobile: true });
+      await until("!(" + compact + ")");
+      console.log("PASS", client, "mobile settings heading, scrolling, return and tablet");
+      continue;
+    }
     console.log(client, "Admin → Studio");
     await open("/admin", "admin");
     await adminMenu();

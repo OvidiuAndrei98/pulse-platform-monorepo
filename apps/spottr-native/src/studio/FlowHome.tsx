@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { OverviewScroll } from "./StudioTabPane";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   FileText,
@@ -27,7 +28,6 @@ import { EventSummary, LiveOverview, NextEditions } from "./LiveOverview";
 export type FlowTarget =
   "scanner" | "wardrobe" | "social" | "scans" | "event" | "team" | "offline" | "edit" | "new" | "history";
 type Props = {
-  active: boolean;
   upcoming: readonly DashboardEvent[];
   onEvents: () => void;
   onEvent: (id: string) => void;
@@ -192,7 +192,7 @@ function Preparation({
     </View>
   );
 }
-export function FlowHome(props: Props) {
+export const FlowHome = React.memo(function FlowHome(props: Props) {
   const { mode, event, data, open, prepared, retry, error, history } = props;
   const { wide, desktop, pad, bottom, top } = useFlowLayout();
   const { t } = useFlowText();
@@ -243,7 +243,7 @@ export function FlowHome(props: Props) {
         {prep}
         {next}
       </View> }} />;
-  return <ScrollView {...studioScrollProps} testID={"flow-home-" + mode} showsVerticalScrollIndicator={false}
+  return <OverviewScroll {...studioScrollProps} testID={"flow-home-" + mode} showsVerticalScrollIndicator={false}
     contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
     {event ? <EventSummary event={event} data={data} header={header} open={main} /> :
       <View style={[s.line, { minHeight: 44 }]}>{header}</View>}
@@ -252,8 +252,8 @@ export function FlowHome(props: Props) {
     </Pressable>}
     <View style={{ marginTop: 20 }}>{prep}</View>
     {next}
-  </ScrollView>;
-}
+  </OverviewScroll>;
+});
 const s = StyleSheet.create({
   section: { backgroundColor: "#18181D", borderRadius: 22, padding: 18, gap: 14 },
   title: { color: c.ink, fontSize: 28, fontWeight: "700", letterSpacing: -1.15 },

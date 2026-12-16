@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { EventBrief, Trail, brief as b } from "./EventBrief";
+import { SummaryPane } from "./SummaryPane";
 import { MobileEventNav } from "./MobileEventNav";
 import { EventOrders } from "./EventOrders";
+import { useStudioAction } from "../dashboard/StudioBack";
 import { summaryModel, type SummaryTarget } from "@packages/app-core/studio/summary";
 import { useStudioCancellation } from "./useStudioCancellation";
 import { usePreventRemove } from "@react-navigation/native";
@@ -62,8 +64,9 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
   const [busy, lock] = useState(false);
   usePreventRemove(busy, () => {});
   useRailLock(busy);
-  const { request, blocked } = useStudioCancellation(event.id, state.draft, active);
+  const { request, blocked, rechecking } = useStudioCancellation(event.id, state.draft, active);
   const readOnly = !state.editable || blocked;
+  const checking = !wide && state.editable && rechecking;
   const promotable = state.prepare && state.promote && !readOnly;
   const cancel = !!request.data || (!readOnly && ["published", "scheduled"].includes(event.status));
   const fromSwitch = React.useRef(false);
@@ -75,7 +78,8 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
     onSection?.(key);
   };
   const n = (value?: number | null) => formatAmount(value, language);
-  const model=summaryModel(event,now,language,data,prepared);
+  const model = React.useMemo(() => summaryModel(event, now, language, data, prepared),
+    [event, now, language, data, prepared]);
   const words=model.copy;
   const { scanned,eligible } = {scanned:data?.scans.totalScanned,eligible:data?.scans.totalTickets};
   const status = state.live
@@ -104,8 +108,8 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
   );
   const part = { event, readOnly, busy: lock, exit: () => show(undefined), embedded: true };
   const first = width >= 992 ? { width: "38%" as const } : undefined;
-  const go = (to:SummaryTarget) => {
-    if (busy) return;
+  const go = useStudioAction((to: SummaryTarget) => {
+    if (busy || (readOnly && (to === "edit" || to === "promotions"))) return;
     if (to === "editDetails" || to === "editTickets") {
       if (!readOnly) open("edit", to === "editDetails" ? "details" : "tickets", "preparation");
       return;
@@ -119,12 +123,29 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
     if (to==="links") return open("team",undefined,"temporary");
     if (to==="tickets" || to==="guests") return select(to);
     open(to);
-  };
+  });
   const pageTitle=section==="guests"?words.guests:section==="tickets"?words.tickets:section==="summary"?words.summary:ui[section];
-  const more=<Pressable accessibilityRole="button" accessibilityLabel={ui.more} onPress={()=>show("more")} disabled={busy}
-    style={[b.pill,{width:44,minHeight:44,paddingHorizontal:0,backgroundColor:"#101014aa",borderColor:"#ffffff30",borderWidth:1}]}><Ellipsis size={18} color="white"/></Pressable>;
+  const invites = useStudioAction((create: boolean) => {
+    if (create && readOnly) return;
+    switchGuests("invites");
+    select("guests", false, create);
+  });
+  const editLabel = t("mEdit");
+  const failed = !!retry;
+  const summary = React.useMemo(() => <EventBrief event={event} model={model} data={data} go={go}
+    status={status} readOnly={readOnly && !checking} checking={checking} editLabel={editLabel} pending={workspace.pendingScans}
+    history={workspace.onHistory} failed={failed} invites={invites}
+    more={<Pressable accessibilityRole="button" accessibilityLabel={ui.more} onPress={() => show("more")} disabled={busy}
+      style={[b.pill,{width:44,minHeight:44,paddingHorizontal:0,backgroundColor:"#101014aa",borderColor:"#ffffff30",borderWidth:1}]}>
+      <Ellipsis size={18} color="white"/>
+    </Pressable>}/>,
+    [event, model, data, go, status, readOnly, checking, editLabel, workspace.pendingScans, workspace.onHistory, failed, invites, ui.more, busy]);
   const ref=React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const previousSection = React.useRef(section);
   useEffect(() => {
+    // Reconnecting a covered screen's effects is not a section change.
+    if (previousSection.current === section) return;
+    previousSection.current = section;
     if (!fromSwitch.current) ref.current?.scrollTo({ y: 0, animated: false });
     fromSwitch.current = false;
   }, [section]);
@@ -136,13 +157,10 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
       <View style={{gap:wide?20:16}} testID={section==="summary"?(state.archive?"flow-edition-archive":"flow-edition"):undefined}>
         <Trail model={model} event={event.title} title={pageTitle} list={list}/>
         {request.isError && <Feedback title={t("loadError")} retry={()=>void request.refetch()}/>}
-        {section==="summary" ? <>
-          <EventBrief event={event} model={model} data={data} go={go} more={more} status={status} readOnly={readOnly} editLabel={t("mEdit")}
-            pending={workspace.pendingScans}
-            history={workspace.onHistory} failed={!!retry}
-            invites={create => { switchGuests("invites"); select("guests", false, create); }}/>
-          {retry&&<Feedback title={t("loadError")} retry={retry}/>}
-        </> : section!=="guests" && section!=="tickets" && <View style={b.split}><View style={{flex:1}}>
+        {wide ? section === "summary" && summary :
+          <SummaryPane visible={section === "summary"}>{summary}</SummaryPane>}
+        {section === "summary" && retry && <Feedback title={t("loadError")} retry={retry}/>}
+        {section!=="summary" && section!=="guests" && section!=="tickets" && <View style={b.split}><View style={{flex:1}}>
           <Text accessibilityRole="header" style={[b.title,!wide&&{fontSize:24}]}>{pageTitle}</Text>
           <Text style={b.sub}>{event.title} · {model.stamp}</Text></View>
           <Pressable accessibilityRole="button" onPress={()=>select("summary")}><Text style={b.link}>{words.summary}</Text></Pressable>

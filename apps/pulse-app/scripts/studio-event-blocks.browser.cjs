@@ -35,6 +35,9 @@ function liveFixtures() {
     const route = new URL(input instanceof Request ? input.url : input, location.href).pathname.split("/api/v1")[1];
     if (!route) return request(input, options);
     if (states) {
+      if (window.holdCancellation && route.endsWith("/cancellation-request")) {
+        await new Promise(resolve => { window.releaseCancellation = resolve; });
+      }
       if (route.endsWith("/scans")) window.historyRequests.push(route);
       if (route === "/wardrobe/events" || route === "/dashboard/ticket-validation/events") {
         const list = await (await request("/api/v1/dashboard/events")).json();
@@ -75,7 +78,10 @@ function liveFixtures() {
     if (route.endsWith("/staff")) return Response.json(["Alex QA", "Elena QA", "Mara QA", "Dan QA"].map((username, i) => ({
       id: id(40 + i), username, email: "", online: setup.has("unknown") ? undefined : i < 3,
     })));
-    if (route.endsWith("/scans")) return Response.json({ totalScans: 84, scans: latest });
+    if (route.endsWith("/scans")) {
+      window.historyReads = (window.historyReads ?? 0) + 1;
+      return Response.json({ totalScans: window.admitted || 84, scans: latest });
+    }
     if (route.endsWith("/tickets/search") && JSON.parse(options.body).status === "checked_in") {
       if (setup.has("restricted")) return Response.json({}, {status:403});
       if (setup.has("delay")) await new Promise(resolve => { window.releaseRegistry = resolve; });
@@ -183,6 +189,57 @@ withBrowser(async ({ call, evaluate, until, capture, delay, errors }) => {
       })()`);
       assert.deepEqual(bounds, [114, 36, 7, 8, 44, 44, 54, 54], client + " interval " + bounds);
     };
+    if (process.argv.includes("--entry-history")) {
+      await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, mobile:true, deviceScaleFactor:1 });
+      await open(10, "live-history");
+      const more = expo ? "flow-edition-manageEvent" : "studio-edition-manage";
+      const registry = expo ? el("scanner-history-screen") : "document.querySelector('dialog[open]')";
+      const checkHistory = async (trigger, source) => {
+        await tap(trigger);
+        await until(el(expo ? "scanner-history-screen" : "scanner-history-refresh"));
+        await delay(450);
+        const title = await evaluate(registry + ".innerText.split('\\n').slice(0, 3)");
+        await capture("studio-history-" + client + "-" + trigger);
+        if (expo) await tap("scanner-history-back");
+        else await evaluate("window.history.back()");
+        await until("!(" + registry + ")");
+        await delay(400);
+        await until(el(source));
+        assert.ok(!await evaluate(el("event-more-team")), "Back does not reopen More");
+        return title;
+      };
+      const title = await checkHistory("live-history", "live-history");
+      await tap(more);
+      await until(el("event-more-history"));
+      assert.match(await evaluate(el("event-more-history") + ".innerText"), /Istoric intrări/);
+      assert.match(await evaluate(el("event-more-scans") + ".innerText"), /Scanare și statistici/);
+      await capture("studio-entry-menu-" + client);
+      assert.deepEqual(await checkHistory("event-more-history", "live-history"), title);
+      await tap(more);
+      await tap("event-more-scans");
+      await until(el("flow-report-tickets"), 25000);
+      await capture("studio-scan-tools-" + client);
+      assert.deepEqual(await checkHistory("flow-report-history", "flow-report-tickets"), title);
+      if (expo) {
+        await tap("flow-report-tickets");
+        await until(el("flow-roster"));
+        await tap("flow-back");
+        await until(el("flow-report-tickets"));
+        await tap("flow-report-statistics");
+        await until(el("flow-report-body"));
+        await evaluate(el("flow-report-body") + ".closest('[data-testid=flow-report-scans]').querySelector('[data-testid=flow-back]').click()");
+        await until("!(" + el("flow-report-body") + ")");
+        await delay(400);
+        await until(el("flow-report-tickets"));
+        await tap("flow-back");
+        await until(el("live-history"));
+      } else {
+        await tap("studio-event-back");
+        await until(el("live-history"));
+      }
+      console.log("PASS", client, "same history from summary, More and scan tools, return to source");
+      continue;
+    }
     if (process.argv.includes("--routes")) {
       await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, mobile:true, deviceScaleFactor:1 });
       const ref = n => "00000000-0000-4000-8000-0000000000" + n;
@@ -205,6 +262,12 @@ withBrowser(async ({ call, evaluate, until, capture, delay, errors }) => {
       await fromList(12, "upcoming-overview");
       await fromList(51, "completed-overview");
       console.log(client, "Active, Past, Back and navbar");
+      const snapshot = () => evaluate(`(() => {
+        const page = ${el("flow-management")};
+        const edit = ${el("event-check-edit")};
+        return [page.scrollTop, page.scrollHeight, ${el("event-review")}.innerText,
+          edit && getComputedStyle(edit).opacity, Boolean(${el("live-invite-new")})];
+      })()`);
       for (const [action, target] of [
         ["event-check-edit", expo ? "flow-input-name" : "studio-editor-details"],
         ["event-check-tickets", expo ? "flow-tier-0" : "studio-tier-0"],
@@ -216,16 +279,36 @@ withBrowser(async ({ call, evaluate, until, capture, delay, errors }) => {
       ]) {
         await open(12, "upcoming-overview", "&states", "en");
         if (action.startsWith("event-check")) await tap("event-review");
+        const checkPosition = expo && action.startsWith("event-check");
+        const checkReturn = expo && action === "event-check-offline";
+        if (checkPosition) {
+          await evaluate(el("flow-management") + ".scrollTop = 230");
+          await until(el("flow-management") + ".scrollTop === 230");
+        }
+        const before = checkReturn && await snapshot();
         await tap(action);
         await until(el(target), 25000);
         if (!expo) assert.ok(await evaluate("location.search.includes('" + ref(12) + "')"));
         if (action.startsWith("event-check")) {
+          if (checkReturn) await evaluate("window.holdCancellation = true");
           if (action === "event-check-wardrobe") await evaluate("window.cloakroomConfigured = true");
           if (action === "event-check-team") await tap(expo ? "flow-shortcut-summary" : "studio-shortcut-summary");
           else if (expo) await tap("flow-back");
           else await evaluate("document.querySelector('[aria-label=Back]').click()");
           await until(el("upcoming-overview"), 15000);
           assert.match(await evaluate("document.body.innerText"), /Sunrise 2/);
+          if (checkPosition) {
+            assert.equal(await evaluate(el("flow-management") + ".scrollTop"), 230, action + " scroll");
+            assert.ok(await evaluate("Boolean(" + el("event-check-offline") + ")"), action + " checklist still expanded");
+          }
+          if (checkReturn) {
+            await until("typeof window.releaseCancellation === 'function'");
+            assert.deepEqual(await snapshot(), before, "Preserve the expanded checklist during revalidation");
+            assert.equal(await evaluate(el("studio-mEdit") + ".getAttribute('aria-disabled')"), "true");
+            await evaluate("window.holdCancellation = false; window.releaseCancellation(); true");
+            await until(el("studio-mEdit") + ".getAttribute('aria-disabled') !== 'true'");
+            assert.deepEqual(await snapshot(), before, "Keep the same position after returning from offline access");
+          }
           if (action === "event-check-wardrobe") {
             await until("document.body.innerText.includes('3 of 5 ready')");
             assert.match(await evaluate("document.body.innerText"), /34 places/);
@@ -380,7 +463,22 @@ withBrowser(async ({ call, evaluate, until, capture, delay, errors }) => {
         await evaluate("window.advance(" + seconds + ")");
         await until("window.renderedClock === " + seconds);
       };
+      if (expo) await evaluate("window.quarterBars = new Set(" + el("live-bars") + ".children); true");
       await tap("admission-hour");
+      if (expo) {
+        const reused = await evaluate("[..." + el("live-bars") + ".children].filter(n => window.quarterBars.has(n)).length");
+        assert.ok(reused >= 11, "Switching ranges should reuse the animated columns, reused " + reused);
+        await evaluate("window.rangeControl = " + el("admission-range") + "; true");
+        await tap("flow-shortcut-tickets");
+        await until(el("event-orders"));
+        assert.ok(!await evaluate(el("admission-range")), "The chart is hidden behind tickets");
+        await tap("flow-shortcut-guests");
+        await until(selected("flow-shortcut-guests"));
+        await tap("flow-shortcut-summary");
+        await until(el("admission-range"));
+        assert.ok(await evaluate("window.rangeControl === " + el("admission-range")), "Returning reuses the summary");
+        assert.ok(await evaluate(selected("admission-hour")), "The selected interval survives a section change");
+      }
       for (const second of [12, 27, 42]) {
         if (second > 12) await advance(second);
         await delay(250);
@@ -447,6 +545,21 @@ withBrowser(async ({ call, evaluate, until, capture, delay, errors }) => {
       assert.equal(await evaluate(label(13)), "01:47–01:48 · 1 intrare");
       assert.ok(Math.abs(await evaluate(left(13)) - target) < 1, "resume should not slide");
       assert.doesNotMatch(await evaluate(el("entry-detail") + ".innerText"), /01:47/);
+      if (expo) {
+        await until(el("event-entry-0"));
+        await tap("flow-shortcut-tickets");
+        await until(el("event-orders"));
+        const reads = await evaluate("window.historyReads");
+        await evaluate("window.admitted = 85");
+        await advance(840);
+        await delay(250);
+        assert.equal(await evaluate("window.historyReads"), reads, "Hidden summary should not request history");
+        await tap("flow-shortcut-summary");
+        await until(el("admission-range"));
+        await until(label(14) + ".includes('01:49')");
+        await until("window.historyReads > " + reads);
+        await until(el("event-entry-0"));
+      }
       console.log(client, "3/5 stable, hour boundary, selection tracked, peak held then resized, new entry, resume");
       continue;
     }

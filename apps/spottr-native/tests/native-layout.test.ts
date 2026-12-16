@@ -280,27 +280,71 @@ test('Studio finance breakdown and activity rows remain compact on short and tal
   }
 });
 
+function editorFixture(event?: unknown) {
+  const { hooks } = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
+  const h = hooks();
+  const react = { ...React, ...h.react };
+  const editorDeps = {
+    react: { __esModule: true, default: react, ...react },
+    '@react-native-async-storage/async-storage': { getItem: async () => null },
+    '@tanstack/react-query': { useQuery: () => ({ data: event }) },
+    '@packages/app-core/events/constants': eventConstants,
+    '@packages/app-core/events/dashboardEvents': dashboardEvents,
+    '../data/events': { categories: ['TECHNO'] },
+    '../ui/KeyboardForms': { FormScrollView: 'FormScrollView', KeyboardFooter: 'KeyboardFooter' },
+    './editorDraft': studioEditor,
+    './editorDraftKey': { studioDraftPrefix: () => 'draft.' },
+    './StudioEditorControls': { EditorFocus: React.createContext(null), EditorAction: 'EditorAction', EditorField: 'EditorField',
+      EditorPoster: 'EditorPoster', EditorTarget: 'EditorTarget', e: {}, displayDate: () => '', summary: () => '',
+      useEditorText: () => ({ t: (key: string) => key, copy: (key: string) => key, language: 'en' }) },
+  };
+  const steps = studioUI('StudioEditorSteps', editorDeps);
+  return { h, steps, editorDeps };
+}
+
+test('a clean event editor lets iOS pop the whole editor from later steps, including after reverting a change', async () => {
+  const { settle } = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
+  const event = { ...emptyEvent(), id: 'existing', organizerId: 'organizer', title: 'After hours',
+    status: 'published', startTime: '2099-06-02T18:00:00Z', endTime: '2099-06-03T02:00:00Z' };
+  const { h, editorDeps, steps } = editorFixture(event);
+  let preventPop = false;
+  const { FlowEditor } = studioUI('FlowEditor', {
+    ...editorDeps, './StudioEditorSteps': steps, './StudioPages': { StudioPages: 'StudioPages' },
+    '../dashboard/common': { useDashboardQuery: () => ({}), useAction: () => ({ clear() {} }) },
+    '../dashboard/StudioBack': { StudioBackBoundary: 'StudioBackBoundary',
+      useStudioBack: (active: boolean, back: () => void, guard: boolean) => {
+        preventPop = active && guard;
+        return { back };
+      } },
+  });
+  const root = FlowEditor({ event, exit() {} });
+  const render = (step: number) => h.render(() => {
+    const stack = root.type(root.props);
+    const page = stack.props.children({ current: { step }, focused: true });
+    return elements(page.type(page.props));
+  });
+  render(0);
+  assert.equal(preventPop, true, 'waiting for a saved draft');
+  await settle();
+  const update = render(0).find((el: any) => el.type === steps.DetailsStep).props.update;
+  for (const step of [1, 2]) {
+    render(step);
+    assert.equal(preventPop, false, 'a previous form step must not consume the native POP');
+  }
+  update({ title: 'Changed' });
+  render(2);
+  assert.equal(preventPop, true, 'protect unsaved edits');
+  update({ title: event.title });
+  render(2);
+  assert.equal(preventPop, false, 'restoring the exact original clears the guard');
+  h.unmount();
+});
+
 test('Studio creation and templates keep four compact steps and one action outside keyboard-aware scrolling', async () => {
-  const {hooks, settle} = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
+  const {settle} = require('../../pulse-app/scripts/helpers/qaHarness.cjs');
   for (const event of [undefined, { ...emptyEvent(), id: 'past', organizerId: 'organizer', title: 'After hours', status: 'completed',
     endTime: '2020-06-02T18:00:00Z' }]) {
-    const h = hooks();
-    const react = { ...React, ...h.react };
-    const editorDeps = {
-      react: { __esModule: true, default: react, ...react },
-      '@react-native-async-storage/async-storage': { getItem: async () => null },
-      '@tanstack/react-query': { useQuery: () => ({ data: event }) },
-      '@packages/app-core/events/constants': eventConstants,
-      '@packages/app-core/events/dashboardEvents': dashboardEvents,
-      '../data/events': { categories: ['TECHNO'] },
-      '../ui/KeyboardForms': { FormScrollView: 'FormScrollView', KeyboardFooter: 'KeyboardFooter' },
-      './editorDraft': studioEditor,
-      './editorDraftKey': { studioDraftPrefix: () => 'draft.' },
-      './StudioEditorControls': { EditorFocus: React.createContext(null), EditorAction: 'EditorAction', EditorField: 'EditorField',
-        EditorPoster: 'EditorPoster', EditorTarget: 'EditorTarget', e: {}, displayDate: () => '', summary: () => '',
-        useEditorText: () => ({ t: (key: string) => key, copy: (key: string) => key, language: 'en' }) },
-    };
-    const steps = studioUI('StudioEditorSteps', editorDeps);
+    const { h, steps, editorDeps } = editorFixture(event);
     const { FlowEditor } = studioUI('FlowEditor', { ...editorDeps, './StudioEditorSteps': steps });
     const root = FlowEditor({ event, template: !!event, exit() {} });
     const render = () => h.render(() => {

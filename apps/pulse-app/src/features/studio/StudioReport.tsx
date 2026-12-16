@@ -78,20 +78,25 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
   if (admissions && !statistics) {
     const model = summaryModel(event, Date.now(), i18n.language, data);
     const words = model.copy;
+    const title = desktop ? words.admissions : copy("scanTools");
     const team = entryLink(event.id, "team", "scans");
     if (dialog && desktop) return <AdmissionLookup event={event} pane={dialog==="tickets"?"search":"history"}
       show={next=>open(next==="search"?"tickets":"history")} close={close}/>;
     return <main className={b.page+" "+b.dashboard} data-testid="studio-scans" data-report="scans">
-      <MobileEventNav page="scans"/>
-      <Trail event={event} title={words.admissions}/>
-      <div className={b.heading}>
-        <div><h1>{words.admissions}</h1><small>{event.title}</small></div>
+      <MobileEventNav page="scans" totals={data?.scans} backHref={back}/>
+      <Trail event={event} title={title}/>
+      <div className={desktop ? b.heading : b.heading + " " + s.phoneTools}>
+        <div><h1>{title}</h1><small>{event.title}</small></div>
         {canScan && <button className={b.pill+" "+b.primary} type="button" onClick={scan}><ScanLine/>{t("scan")}</button>}
       </div>
       {failed ? <RequestError onRetry={retry}/> : !data ? <RequestProgress/> : <>
         <Counters model={model}/>
         <div className={b.columns}>
-          <RecentEntries event={event} data={data} history={history} search={tickets} limit={5}/>
+          {desktop ? <RecentEntries event={event} data={data} history={history} search={tickets} limit={5}/> :
+            <section className={b.panel}>
+              <button type="button" className={b.line} onClick={history} data-testid="flow-report-history"><i><History/></i><strong>{words.history}</strong><ChevronRight/></button>
+              <button type="button" className={b.line} onClick={tickets} data-testid="flow-report-tickets"><i><Ticket/></i><strong>{words.search}</strong><ChevronRight/></button>
+            </section>}
           <section className={b.panel}>
             <h2>{words.prepare}</h2>
             <Link className={b.line} href={team+"&tab=links"}><i><Link2/></i><strong>{words.links}<small>{words.scanOnly}</small></strong><ChevronRight/></Link>

@@ -37,6 +37,7 @@ export const studioFlowCopy = {
     regInvite: "Invitation",
     regTotal: "{{count}} matches",
     regCount: "{{used}} / {{total}} checked in",
+    scanTools: "Scanning & statistics",
     regLog: "Entry history",
     profileSettings: {
       edit: "Edit public profile",
@@ -554,6 +555,7 @@ export const studioFlowCopy = {
     regInvite: "Invitație",
     regTotal: "{{count}} rezultate",
     regCount: "{{used}} / {{total}} validate",
+    scanTools: "Scanare și statistici",
     regLog: "Istoric intrări",
     profileSettings: {
       edit: "Editează profilul public",

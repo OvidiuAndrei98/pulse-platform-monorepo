@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState, Pressable, StyleSheet, View } from "react-native";
-import { useIsFocused } from "@react-navigation/native";
+import { useSummaryFocus } from "./SummaryPane";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { entryFrame, entryMotion, entryPlot, followEntries, type EntryFrame, type EntryPlot } from "@packages/app-core/studio/entryChart";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
@@ -9,7 +9,7 @@ export function useEntryChart(data: StudioOperations, hour: boolean, ro: boolean
   const { asOf, scans: { clockMinutes: minutes } } = data;
   const [frame, update] = useState(() => entryFrame({ asOf, minutes, hour }));
   const [selection, select] = useState<number>();
-  const focused = useIsFocused();
+  const focused = useSummaryFocus();
   const [active, setActive] = useState(AppState.currentState !== "background");
   const pausedAt = useRef<string | null>(null);
   useEffect(() => {
@@ -33,46 +33,50 @@ export function useEntryChart(data: StudioOperations, hour: boolean, ro: boolean
 const easing = Easing.out(Easing.cubic);
 type Props = { frame: EntryFrame; plot: EntryPlot; select(time?: number): void };
 
-function Column({ slot, frame, plot, select, gap, reduced }: Props & {
-  slot: EntryPlot["slots"][number]; gap: number; reduced: boolean;
-}) {
-  const { index, height, opacity, selected, time, value } = slot;
-  const animate = frame.animate && !reduced;
-  const x = useSharedValue(index + (animate && frame.slide ? 1 : 0));
-  const size = useSharedValue(height);
-  const alpha = useSharedValue(opacity);
-  const { delay, duration } = plot;
+type ColumnProps = EntryPlot["slots"][number] & Pick<EntryPlot, "delay" | "duration"> & {
+  select: Props["select"]; gap: number; count: number; animate: boolean; slide: boolean;
+};
+
+// Only pass the values this bar paints. A new snapshot object or a selection
+// on another bar shouldn't restart all of the animated styles.
+const Column = React.memo(function Column({
+  index, height, opacity, selected, time, value, label, animate, slide, count, delay, duration, select, gap,
+}: ColumnProps) {
+  const x = useSharedValue(index + (animate && slide ? 1 : 0));
   useLayoutEffect(() => {
     x.value = animate ? withTiming(index, { duration: entryMotion.slide, easing }) : index;
-    alpha.value = animate ? withTiming(opacity, { duration: entryMotion.grow, easing }) : opacity;
-  }, [x, alpha, index, opacity, animate]);
-  useLayoutEffect(() => {
-    if (!animate) size.value = height;
-    else {
-      const change = withTiming(height, { duration, easing });
-      size.value = delay ? withDelay(delay, change) : change;
-    }
-  }, [size, height, animate, duration, delay]);
-  const position = useAnimatedStyle(() => ({ transform: [{ translateX: `${100 * x.value}%` }] }));
-  const fill = useAnimatedStyle(() => ({ height: size.value, opacity: selected ? 1 : alpha.value }));
-  return <Animated.View style={[styles.slot, { width: `${100 / frame.values.length}%` }, position]}
+  }, [x, index, animate]);
+  const position = useAnimatedStyle(() => ({ transform: [{ translateX: `${100 * (animate ? x.value : index)}%` }] }));
+  const fill = useAnimatedStyle(() => {
+    if (!animate) return { height, opacity: selected ? 1 : opacity };
+    const change = withTiming(height, { duration, easing });
+    return {
+      height: delay ? withDelay(delay, change) : change,
+      opacity: selected ? 1 : withTiming(opacity, { duration: entryMotion.grow, easing }),
+    };
+  });
+  return <Animated.View style={[styles.slot, { width: `${100 / count}%` }, position]}
     pointerEvents={index < 0 ? "none" : "auto"} aria-hidden={index < 0}>
-    <Pressable accessibilityRole="button" accessibilityLabel={slot.label} accessibilityState={{ selected }}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }}
       testID={index < 0 ? undefined : "entry-slot-" + index} disabled={index < 0}
       style={[styles.hit, { paddingHorizontal: gap / 2 }]} onPress={() => select(selected ? undefined : time)}>
       <Animated.View style={[styles.bar, !value && styles.zero, selected && styles.selected, fill]}/>
     </Pressable>
   </Animated.View>;
-}
+});
 
-export function EntryBars({ compact, ...props }: Props & { compact: boolean }) {
+export const EntryBars = React.memo(function EntryBars({ compact, plot, frame, select }: Props & { compact: boolean }) {
   const reduced = useReducedMotion();
   const gap = compact ? 4 : 7;
+  // One extra column holds the outgoing interval. Each visible time retains
+  // its column during a slide; changing ranges reuses the same native views.
+  const poolSize = frame.values.length + 1;
   return <View style={[styles.plot, { marginHorizontal: -gap / 2 }]} testID="live-bars">
-    {props.plot.slots.map(slot => <Column key={props.frame.period + "-" + slot.time} {...props}
-      slot={slot} gap={gap} reduced={reduced}/>)}
+    {plot.slots.map(slot => <Column key={(slot.time / frame.period) % poolSize} {...slot}
+      animate={frame.animate && !reduced} slide={frame.slide} count={frame.values.length}
+      gap={gap} delay={plot.delay} duration={plot.duration} select={select}/>)}
   </View>;
-}
+});
 
 const styles = StyleSheet.create({
   plot: { height: 56, marginTop: 4, overflow: "hidden" },

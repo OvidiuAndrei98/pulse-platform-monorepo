@@ -46,6 +46,7 @@ import { LedgerRow, d } from "./DesktopLedger";
 import { StudioPicker } from "./StudioPicker";
 import { StudioSearch, StudioFilters, StudioFilterChips } from "./StudioFilters";
 import { brief as b } from "./EventBrief";
+import { SettingsBack, SettingsLanding } from "./SettingsBack";
 import { PromotionEventPicker, PromotionHeading } from "./PromotionSetup";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { useRailLock } from "./StudioRail";
@@ -631,16 +632,15 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
     const eligible = promotionEventChoices(events,plans,now,"",language);
     if (!expandedLayout) {
       return <StudioBackBoundary {...boundary} enabled={active}>
-        <ScrollView testID="flow-adv-overview" contentContainerStyle={[b.stack, {
-          paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom + 32,
-        }]}>
+        <SettingsLanding id="flow-adv-overview" header={
           <View style={[b.row, { gap: 12 }]}>
-            <FlowBack onPress={boundary.back} />
+            <SettingsBack onPress={boundary.back} />
             <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[b.title, { fontSize: 24, lineHeight: 30 }]}>{titles.overview}</Text>
               <Text style={b.sub}>{ui.subtitle}</Text>
             </View>
           </View>
+        }>
           {action}
           <PhoneAccountGroup title={ui.campaigns} action={
             <Pressable testID="flow-adv-all" accessibilityRole="button" style={s.all} onPress={() => push({ page: "insights" })}>
@@ -663,7 +663,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
                 title={item.title} detail={item.venue + " · " + item.schedule} value={ui.promote}
                 onPress={() => push({ page: "placement", id: item.id })} />)}
           </PhoneAccountGroup>
-        </ScrollView>
+        </SettingsLanding>
       </StudioBackBoundary>;
     }
     return <StudioBackBoundary {...boundary} enabled={active}>
@@ -809,7 +809,7 @@ function PromotionPage({ active, events, eventId, returnCampaignId, onReceipt, p
             {configuring && !showingReceipt ? <PromotionHeading step={page === "period" ? 1 : page === "checkout" ? 2 : 0}
               horizontal={horizontal} back={boundary.back} /> :
             <View style={studioTitleRow}>
-              <FlowBack onPress={boundary.back} />
+              <SettingsBack onPress={boundary.back} />
               <View style={{ flex: 1, gap: 4 }}>
                 <Text
                   testID="flow-adv-title"

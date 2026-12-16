@@ -1,12 +1,12 @@
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { ChevronRight, ScanLine, Shirt, UsersRound } from "lucide-react-native";
 import { studioDateParts, studioMonthScale, studioOverview, studioUpNext } from "@packages/app-core/studio/flow";
 import { studioWardrobeAvailability } from "@packages/app-core/wardrobe/flow";
 import { studioScanChart, type StudioOperations } from "@packages/app-core/studio/operations";
 import type { DashboardEvent } from "../dashboard/data";
-import { useNavbarScroll } from "../navigation/useNavbarScroll";
+import { OverviewScroll } from "./StudioTabPane";
 import { EventImage } from "../ui/common";
 import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
 import { profilePanel, settingsStyles } from "../profile/settingsStyles";
@@ -19,7 +19,6 @@ import { useStudioDesktop } from "./useStudioDesktop";
 import type { FlowTarget } from "./FlowHome";
 
 export type LiveProps = {
-  active: boolean;
   event: DashboardEvent;
   upcoming: readonly DashboardEvent[];
   data?: StudioOperations;
@@ -170,11 +169,10 @@ export function LiveOverview(props: LiveProps) {
   const { event, data, open, error, retry, switcher } = props;
   const internal = !event.externalTicketUrl?.trim();
   const { scanned } = studioOverview(event, data);
-  const navbar = useNavbarScroll(props.active);
   const fmt = (n?: number) => formatAmount(n, language);
   const wardrobe = studioWardrobeAvailability(data?.cloakroom, language === "ro");
   return <View style={{ flex: 1, backgroundColor: "#09090B" }}>
-    <ScrollView {...studioScrollProps} {...navbar} testID="flow-home-live" showsVerticalScrollIndicator={false}
+    <OverviewScroll live {...studioScrollProps} testID="flow-home-live" showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
       <EventSummary event={event} data={data} open={open} header={<><FlowBrand />{switcher}</>} />
       <View style={{ marginTop: 20, flexDirection: narrow ? "column" : "row", gap: 10 }}>
@@ -206,7 +204,7 @@ export function LiveOverview(props: LiveProps) {
           </View>} />
       </View>
       <NextEditions {...props} />
-    </ScrollView>
+    </OverviewScroll>
   </View>;
 }
 

@@ -1,3 +1,4 @@
+import { SettingsBack, SettingsLanding } from "./SettingsBack";
 import { FlowPayments } from "./FlowPayments";
 import { PhoneAccountGroup as AccountGroup, PhoneAccountRow as AccountRow } from "./AccountSections";
 import React, { useRef, useState } from "react";
@@ -34,6 +35,7 @@ type Props = {
   events: readonly DashboardEvent[];
   eventId?: string;
   initialPage?: Page;
+  openPage(page: Page): void;
   initialSection?: string;
   initialCollection?: Collection;
   onSection?(section: LedgerSection, collection?: Collection): void;
@@ -79,7 +81,7 @@ function Breakdown({ rows }: { rows: Sales[] }) {
   </View>;
 }
 
-function FinanceWorkspace({ events, eventId, initialPage, initialSection, initialCollection, onSection, onService, active = true, onDocuments, onAccount, onStripe, exit, dock }: Props) {
+function FinanceWorkspace({ events, eventId, initialPage, openPage, initialSection, initialCollection, onSection, onService, active = true, onDocuments, onAccount, onStripe, exit, dock }: Props) {
   const { wide, desktop, top, bottom, pad, inset, width } = useFlowLayout();
   const { language, t } = useFlowText();
   const { copy } = usePreferences("copy");
@@ -87,9 +89,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
   const expandedLayout = useStudioDesktop();
   const [selectedTab, selectTab] = useState<LedgerSection>(() => ledgerSection(initialSection ?? initialPage));
   const tab = onSection && initialSection ? ledgerSection(initialSection) : selectedTab;
-  const [phonePage, changePage] = useState<Page | undefined>(
-    initialPage ?? (initialSection === "refunds" || initialSection === "revenue" ? initialSection : undefined),
-  );
+  const phonePage = initialPage ?? (initialSection === "refunds" || initialSection === "revenue" ? initialSection : undefined);
   const page = expandedLayout ? tab === "refunds" ? "refunds" : "revenue" : phonePage ?? (eventId ? "revenue" : undefined);
   const company = useStudioProfile(expandedLayout && active && tab === "stripe");
   const [criteria, setCriteria] = useState<Partial<Record<Page, { query: string; values: StudioFilterValues }>>>({});
@@ -113,10 +113,6 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
   const tickets = activeSales.reduce((n, item) => n + item.ticketsSold, 0);
   const totals = studioRevenue(activeSales);
   const rest = activeSales.slice(2);
-  const navigate = (next?: Page) => {
-    list.current?.scrollTo({ y: 0, animated: false });
-    changePage(next); expand(undefined);
-  };
   const change = (query: string, values: StudioFilterValues) => {
     if (!page) return;
     setCriteria(prev => ({ ...prev, [page]: { query, values } }));
@@ -125,10 +121,9 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
   };
   const selection = { groups, values, onApply: (next: StudioFilterValues) => change(query, next) };
   const boundary = useStudioBack(active, () => {
-    if (expanded) expand(undefined);
-    else if (expandedLayout || eventId || !page || page === initialPage) exit();
-    else navigate();
-  }, !!expanded || (!expandedLayout && !eventId && !!page && page !== initialPage));
+    if (expandedLayout && expanded) expand(undefined);
+    else exit();
+  }, expandedLayout && !!expanded);
   const foot = wide ? bottom + (desktop ? 42 : 16) : inset + 5;
   const title = t("ledger." + (currentRefund ? "payments" : page ?? "title"));
   const period = studioFilterSelection(groups, values).find(item => item.key === "period")?.label ?? t("ledger.anytime");
@@ -182,14 +177,15 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
     const labels = financeOverviewCopy(language);
     const words = desktopLedger(language);
     return <StudioBackBoundary {...boundary} enabled={active}>
-      <ScrollView testID="flow-finance" contentContainerStyle={[b.stack, { paddingTop: top, paddingHorizontal: pad, paddingBottom: bottom + 32 }]}>
+      <SettingsLanding id="flow-finance" header={
         <View style={b.row}>
-          <FlowBack onPress={boundary.back} />
+          <SettingsBack onPress={boundary.back} />
           <View style={{ flex: 1 }}>
             <Text accessibilityRole="header" style={[b.title, { fontSize: 24, lineHeight: 30 }]}>{t("ledger.title")}</Text>
             <Text style={b.sub}>{words.events}</Text>
           </View>
         </View>
+      }>
         <AccountGroup>
           {feedback ? <View style={s.summary}>{feedback}</View> : <View testID="flow-balance" style={s.summary}>
             <Text style={b.sub}>{words.balance}</Text>
@@ -201,8 +197,8 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
               <Text style={b.sub}>{t("ledger.returned")}</Text><Text style={b.text}>{money(totals.refundedBani)}</Text>
             </View>
           </View>}
-          <AccountRow testID="flow-finance-revenue" icon={ChartSpline} title={t("ledger.revenue")} onPress={() => navigate("revenue")} />
-          <AccountRow testID="flow-finance-refunds" icon={RotateCcw} title={labels.payments} onPress={() => navigate("refunds")} />
+          <AccountRow testID="flow-finance-revenue" icon={ChartSpline} title={t("ledger.revenue")} onPress={() => openPage("revenue")} />
+          <AccountRow testID="flow-finance-refunds" icon={RotateCcw} title={labels.payments} onPress={() => openPage("refunds")} />
         </AccountGroup>
         <AccountGroup title={t("docs.documents")}>
           <AccountRow first testID="flow-finance-search" icon={FileText} title={labels.all} onPress={() => onDocuments()} />
@@ -217,7 +213,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
           <AccountRow testID="flow-finance-invoicing" icon={ReceiptText} title={t("hub.invoicing")} onPress={() => onAccount("invoicing")} />
           <AccountRow testID="flow-finance-purchases" icon={ShoppingBag} title={t("hub.purchases")} onPress={() => onAccount("purchases")} />
         </AccountGroup>
-      </ScrollView>
+      </SettingsLanding>
     </StudioBackBoundary>;
   }
   if (expandedLayout) {
@@ -322,7 +318,7 @@ function FinanceWorkspace({ events, eventId, initialPage, initialSection, initia
       <View style={{ flex: 1, flexDirection: "row", paddingHorizontal: pad, paddingTop: top, paddingBottom: foot, gap: desktop ? 37 : 26 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={studioHeader}>
-            {(!wide || page || eventId) && <FlowBack onPress={boundary.back} />}
+            {(!wide || page || eventId) && <SettingsBack onPress={boundary.back} />}
             <View style={{ flex: 1, gap: 4 }}>
               <Text accessibilityRole="header" style={[s.section, { fontSize: desktop ? 37 : wide ? 33 : 23 }]}>{title}</Text>
               {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}

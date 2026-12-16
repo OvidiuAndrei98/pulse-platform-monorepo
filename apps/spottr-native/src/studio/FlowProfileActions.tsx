@@ -128,7 +128,6 @@ export function AccountActions({ devices, dismiss, close, admin }: {
         <Text style={s.body}>{t("profileSettings.local")}</Text>
         <Text selectable style={s.title}>{user?.email}</Text>
       </> : <>
-        {__DEV__ && React.createElement(require("../dev/TouchSetting").TouchSetting)}
         <Text style={s.body}>{copy("profile.resetHint", { email: user?.email || copy("profile.yourAccount") })}</Text>
         <Action secondary testID="flow-profile-reset" icon={sent ? Check : KeyRound}
           title={copy(password.busy ? "profile.sending" : sent ? "profile.linkSent" : "profile.resetPassword")}

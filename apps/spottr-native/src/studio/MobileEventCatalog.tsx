@@ -2,11 +2,11 @@ import React, { useRef, useState, type ReactNode } from "react";
 import { FlatList, Platform, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
-  runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue,
+  runOnJS, useAnimatedReaction, useAnimatedRef, useAnimatedStyle, useDerivedValue, useSharedValue,
   type DerivedValue, type SharedValue,
 } from "react-native-reanimated";
 import { BlurTargetView } from "expo-blur";
-import { eventHeaderFrame } from "@packages/app-core/studio/eventHeader";
+import { eventHeaderFrame, type EventHeaderMode } from "@packages/app-core/studio/eventHeader";
 import type { StudioEventsTab } from "@packages/app-core/studio/filters";
 import type { DashboardEvent } from "../dashboard/data";
 import { useNavbarScroll } from "../navigation/useNavbarScroll";
@@ -43,14 +43,18 @@ type CatalogProps = {
 const rowHeight = 44;
 const controlsTop = rowHeight + 17;
 const fallback: ViewStyle = { backgroundColor: "#121418bd" };
+const eventKey = (event: DashboardEvent) => event.id;
 
 export function MobileEventCatalog(props: CatalogProps) {
-  const { top, pad, bottom } = useFlowLayout();
+  const { top, pad, bottom, height } = useFlowLayout();
   const safe = useSafeAreaInsets();
   const [controls, measure] = useState({ y: controlsTop, height: rowHeight });
   const travel = Math.max(1, top + controls.y - (safe.top + 10));
+  const canShareScroll = props.panes.length > 1 && props.panes.some(pane => pane.rows.length > 0);
   const backdropHeight = top + controls.y + controls.height + 20;
   const closed = useSharedValue(0);
+  const mode = useSharedValue<EventHeaderMode>("expanded");
+  const presented = useSharedValue(props.tab);
   const y = useSharedValue(0);
   const navbar = useNavbarScroll(props.active);
   const reduced = useReducedMotionPreference();
@@ -67,7 +71,8 @@ export function MobileEventCatalog(props: CatalogProps) {
   return <View style={s.page} testID="flow-events">
     <BlurTargetView ref={target} style={s.fill}>
       {props.panes.map(pane => <EventList key={pane.value} pane={pane} visible={pane.value === props.tab}
-        {...{ closed, y, travel, reduced, pad, bottom, navbar }} contentTop={top + controls.y + controls.height + 18}
+        {...{ closed, mode, presented, y, travel, reduced, pad, bottom, navbar }} contentTop={top + controls.y + controls.height + 18}
+        minHeight={canShareScroll ? height + travel : undefined}
         controlHeight={controls.height} catalog={props} />)}
     </BlurTargetView>
     <EventHeaderBackdrop target={target} matte={matte} style={[s.overlay, s.veil, { height: backdropHeight }, veil]} />
@@ -80,7 +85,10 @@ export function MobileEventCatalog(props: CatalogProps) {
           }
         }}>
           <View style={s.fill}>
+            {/* The native stack keeps this list mounted behind event details.
+                Stop its gestures while covered and let iOS taps work independently of the pan. */}
             <EventSegments id="studio-event-tabs" value={props.tab} onChange={props.select} material={material}
+              disabled={!props.active} pressableTaps={Platform.OS === "ios"}
               options={props.tabs.map(option => ({ ...option, testID: "studio-tab-" + option.value }))}/>
           </View>
         </Animated.View>
@@ -102,18 +110,25 @@ function TitleRow({ motion, children }: { motion: Motion; children: ReactNode })
 }
 
 // Keep one virtualized scroll node per visited tab. Only the visible list drives the shared header.
-function EventList({ pane, visible, closed, y, travel, controlHeight, reduced, pad, contentTop, bottom, navbar, catalog }: {
-  pane: Pane; visible: boolean; closed: SharedValue<number>;
+function EventList({ pane, visible, closed, mode, presented, y, travel, controlHeight, reduced, pad, contentTop, bottom, minHeight, navbar, catalog }: {
+  pane: Pane; visible: boolean; closed: SharedValue<number>; mode: SharedValue<EventHeaderMode>; minHeight?: number;
+  presented: SharedValue<StudioEventsTab>;
   y: SharedValue<number>; travel: number; controlHeight: number; reduced: boolean;
   pad: number; contentTop: number; bottom: number; navbar: ReturnType<typeof useNavbarScroll>; catalog: CatalogProps;
 }) {
   const active = catalog.active && visible;
-  const list = useRef<FlatList<DashboardEvent>>(null);
+  const list = useAnimatedRef<FlatList<DashboardEvent>>();
+  const { row } = catalog;
+  const { rows, value } = pane;
+  const renderItem = React.useCallback(({ item, index }: { item: DashboardEvent; index: number }) =>
+    <View style={index ? s.separated : undefined}>{row(item, index, rows, value)}</View>, [row, rows, value]);
   const onScroll = useCollapsibleHeader(list, {
-    active, closed, y, travel, controlHeight, reduced, searching: catalog.searching, revision: pane.revision,
+    active, closed, mode, presented, tab: value, y, travel, controlHeight, reduced, searching: catalog.searching, revision: pane.revision,
     hasQuery: pane.hasQuery, filters: pane.filters,
   });
-  return <View style={[StyleSheet.absoluteFill, !visible && s.inactive]} aria-hidden={!visible}
+  // On iOS the UI thread swaps the mounted lists and their backdrop together.
+  const visibility = useAnimatedStyle(() => ({ opacity: presented.value === value ? 1 : 0 }));
+  return <Animated.View style={[StyleSheet.absoluteFill, Platform.OS === "ios" ? visibility : !visible && s.inactive]} aria-hidden={!visible}
     importantForAccessibility={visible ? "auto" : "no-hide-descendants"} pointerEvents={visible ? "auto" : "none"}>
     <Animated.FlatList<DashboardEvent> {...studioScrollProps} {...(active && navbar)} onScroll={onScroll} ref={list} data={pane.rows}
       // Reanimated owns the UI-thread listener. Preserve FlatList's JS
@@ -121,17 +136,17 @@ function EventList({ pane, visible, closed, y, travel, controlHeight, reduced, p
       renderScrollComponent={Platform.OS === "ios" && active ? props =>
         <ScrollView {...props} onScroll={event => { props.onScroll?.(event); navbar.onScroll(event); }} /> : undefined}
       testID={visible ? "flow-events-list" : undefined} scrollsToTop={active}
-      initialNumToRender={12} windowSize={7} keyExtractor={item => item.id}
+      scrollEnabled={Platform.OS !== "ios" || active}
+      strictMode initialNumToRender={value === "active" ? 5 : 10} windowSize={7} keyExtractor={eventKey}
       showsVerticalScrollIndicator={false} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
       onEndReached={active ? catalog.more : undefined} onEndReachedThreshold={0.4}
-      contentContainerStyle={{ flexGrow: pane.rows.length ? 0 : 1,
+      // A short tab must still let the user pull the shared title back down.
+      contentContainerStyle={{ minHeight, flexGrow: pane.rows.length ? 0 : 1,
         paddingTop: contentTop, paddingHorizontal: pad, paddingBottom: bottom }}
       ListHeaderComponent={visible ? catalog.chips ?? undefined : undefined}
       ListEmptyComponent={visible ? catalog.empty : undefined}
-      renderItem={({ item, index }) => <View style={index ? s.separated : undefined}>
-        {catalog.row(item, index, pane.rows, pane.value)}
-      </View>} />
-  </View>;
+      renderItem={renderItem} />
+  </Animated.View>;
 }
 
 const s = StyleSheet.create({

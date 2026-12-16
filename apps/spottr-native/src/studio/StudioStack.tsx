@@ -47,8 +47,12 @@ type Props = {
 };
 
 function sameDestination(a: Detail, b: Detail) {
-  if ((a.page === "wardrobe" || a.page === "team" || a.page === "event" || a.page === "manage") && a.section !== b.section) return false;
-  return a.page === b.page && a.id === b.id && a.collection === b.collection && a.receipt === b.receipt &&
+  if (a.page !== b.page || a.id !== b.id) return false;
+  // Direct links can spell out the default event section. A shortcut back
+  // to it must reveal the same mounted summary, including its checklist.
+  if (a.page === "event" && (a.section ?? "summary") !== (b.section ?? "summary")) return false;
+  if ((a.page === "finance" || a.page === "wardrobe" || a.page === "team" || a.page === "manage") && a.section !== b.section) return false;
+  return a.collection === b.collection && a.receipt === b.receipt &&
     a.initialStep === b.initialStep && !!a.template === !!b.template && !!a.method === !!b.method;
 }
 

@@ -211,7 +211,7 @@ export function DesktopEvent({ details, cancel, cancelLabel, promotion, children
   return (
     <main className={s.page+" "+b.page} data-testid="studio-edition" data-report="edition" data-studio-busy={busy}>
       <MobileEventNav page={active === "summary" || active === "tickets" || active === "guests" ? active : "more"}
-        onSection={select} disabled={busy} readOnly={readOnly}/>
+        onSection={select} totals={data?.eventId === event.id ? data.scans : undefined} disabled={busy} readOnly={readOnly}/>
       <div className={b.dashboard}>
       {active==="summary" ? <>
         <EventBrief event={event} data={data} prepared={prepared && !pending} status={status} go={go} readOnly={readOnly}
