@@ -15,6 +15,8 @@ import { usePreferences } from '../usePreferences';
 import { useHomeLocation } from '../data/useHomeLocation';
 import { useHomeGenres } from '../data/homeGenres';
 import { useLocalCatalog, useLocalPromotions, seedEvent } from '../data/queries';
+import { ApiError } from '../data/http';
+import { StagingWake, stagingWake } from '../staging/StagingWake';
 import { isLive, type Event } from '../data/events';
 import { WardrobeCard } from '../wardrobe/WardrobeScreen';
 import { RefreshScrollView } from '../ui/RefreshScrollView';
@@ -132,6 +134,7 @@ function HomeContent({ header, active, account, ready, place }: {
     navigation.navigate('Tabs', { screen: 'Explore', params: home ? { home } : { manualVisit: Date.now() } });
   };
   const failure = (catalog.isError && !snapshot.events) || (snapshot.campaignsFailed && local.heroState === 'pending');
+  const unavailable = !!stagingWake && catalog.error instanceof ApiError && catalog.error.status === 503;
   const blocked = !!genresAtEditorOpen || citySheet || verify || !active;
   const renderRails = (carousel: boolean) => !!place.city && local.railsReady &&
     local.rails.filter(rail => rail.carousel === carousel).map(rail => <HomeSection key={rail.kind === 'live' ? 'tonight' : rail.kind}
@@ -147,7 +150,8 @@ function HomeContent({ header, active, account, ready, place }: {
       <HomeLoading hero /><HomeLoading />
     </View> : <>
     <View style={gutter}><WardrobeCard /></View>
-      {failure ? <View style={gutter}><Feedback title={copy('home.eventsUnavailable')} retry={() => void refresh()} /></View>
+      {stagingWake && <View style={gutter}><StagingWake config={stagingWake} active={active} unavailable={unavailable} retry={refresh} /></View>}
+      {unavailable ? null : failure ? <View style={gutter}><Feedback title={copy('home.eventsUnavailable')} retry={() => void refresh()} /></View>
         : local.heroState === 'empty' && place.city ? <View style={[s.message, gutter]}>
           <Text style={s.muted}>{copy('localHome.empty', { city: place.city })}</Text>
           <ActionButton title={copy('localHome.explore')} onPress={() => explore()} />
@@ -157,7 +161,7 @@ function HomeContent({ header, active, account, ready, place }: {
     {renderRails(true)}
     {music
       ? <HomeMusic preferences={music} editRef={editRef} canExplore={!!place.city} onEdit={() => setEditor(music)} onGenre={genre => explore('genre', genre)} />
-      : preferences.query.isError ? <View style={gutter}><Feedback title={copy('feedback.loadFailed')} retry={() => void preferences.query.refetch()} /></View> : null}
+      : preferences.query.isError && !unavailable ? <View style={gutter}><Feedback title={copy('feedback.loadFailed')} retry={() => void preferences.query.refetch()} /></View> : null}
     {renderRails(false)}
     {place.city && place.status !== 'confirmed' && place.status !== 'loading' &&
       <Pressable accessibilityRole="button" accessibilityHint={copy('localHome.chooseCity')} testID="home-city-choose"

@@ -197,6 +197,87 @@ Database bootstrap is a one-time environment operation and is not part of a
 routine deploy. Goose migrations are applied on every API deploy before the
 new staging API starts.
 
+## Start staging from SPOTTR Home
+
+The optional `spottr-staging-wake` stack is independent of the API, database
+and SPOTTR accounts. Deploy it separately from the API, only with approval.
+It creates an admin-managed Cognito pool, a public client without a secret,
+one JWT-protected HTTP API route, and a Lambda with a scoped execution role.
+There is no public signup. Membership in this dedicated pool grants start
+access independently of any app or AWS console role. Restrict enrollment to
+approved operators and disable their access here as part of offboarding.
+
+From the repository root with an authenticated AWS CLI in the staging account
+and Node 24, use the commands below. The helper assembles the template with
+the tested Lambda source. Never upload the placeholder YAML on its own.
+
+```powershell
+node infra/staging/wake/manage.cjs validate
+node infra/staging/wake/manage.cjs deploy
+node infra/staging/wake/manage.cjs config
+```
+
+The last two commands print the public API ID and client ID. Copy both lines
+to `apps/spottr-native/.env.local` for staging only. Keep the existing
+`EXPO_PUBLIC_API_URL=https://api-staging.spottr.ro/api/v1`. Restart Metro or
+rebuild the installed app for the new configuration. Expo Go still requires
+Metro. An installed Release build includes the JS bundle.
+
+Enroll one approved mailbox at a time. The CLI suppresses the invitation.
+The operator requests the one-time code in the app. No AWS credentials or
+operator addresses belong in the app configuration.
+
+```powershell
+$env:SPOTTR_WAKE_OPERATOR_EMAIL = Read-Host "Approved operator email"
+node infra/staging/wake/manage.cjs enroll
+```
+
+To revoke access, set the same variable to the address being revoked and
+run `node infra/staging/wake/manage.cjs disable`. The Lambda checks the current
+account status on every start. No user pool data is copied into SPOTTR.
+
+Home offers **Start server** when the configured staging event catalog returns
+HTTP 503. It does not interpret a loss of connectivity as a stopped service.
+The normal retry is available without operator sign-in. A start requires a
+fresh code from the approved mailbox. The control route accepts no body,
+target, or runtime parameters. It checks the deployment lock before inspecting
+ECS and again before scaling. A running or starting task keeps its deadline.
+Only a fully stopped staging service gets a task. The existing Scheduler role,
+schedule name, queue and UTC four-hour stop match `task staging:start`.
+The Lambda can create and read that schedule. A recent matching stop can
+survive an interrupted start. A stale/conflicting schedule requires operator
+review with `task staging:status`. Do not run manual capacity changes during
+deployment or while another operator is starting/stopping the service.
+
+After acknowledgement the app checks health every five seconds in foreground
+for up to three minutes. A timeout allows another health check without another
+start request. Closing the sheet cancels local checks, leaving an already
+accepted start in effect. The app reloads failed queries when healthy.
+
+### Verification
+
+```powershell
+node --test infra/staging/wake/index.test.cjs
+Set-Location apps/spottr-native
+node --import ./node_modules/tsx/dist/loader.mjs --test tests/staging-wake.test.ts
+```
+
+For browser fixtures use a separate shell with the staging API URL and the
+following **synthetic** IDs. The test intercepts the requests locally.
+
+```powershell
+$env:EXPO_PUBLIC_STAGING_WAKE_API_ID = 'abc123test'
+$env:EXPO_PUBLIC_STAGING_WAKE_CLIENT_ID = 'testclientid12345678'
+node node_modules/expo/bin/cli export --platform web --output-dir artifacts/staging-wake-web
+$env:SPOTTR_WEB_DIST = '../artifacts/staging-wake-web'
+node tests/browser-staging-wake.cjs
+```
+
+After an approved deployment, verify an unsigned POST is rejected. Wait for a
+normal stopped window before a real start. Check the deadline with
+`task staging:status`, the device's return to Home, and the next automatic
+stop. Do not interrupt an active staging session for a test.
+
 ## Native push notifications
 
 Push is optional and disabled until the server and mobile credentials are configured.

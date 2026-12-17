@@ -1,0 +1,164 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Independent phone start for the fixed SPOTTR staging ECS service.
+Rules:
+  StagingOnly:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::AccountId, '959222626220']
+        AssertDescription: Deploy only to the SPOTTR staging account
+      - Assert: !Equals [!Ref AWS::Region, eu-central-1]
+        AssertDescription: Deploy only in Frankfurt
+Resources:
+  Operators:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: spottr-staging-wake
+      UserPoolTier: ESSENTIALS
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      UsernameAttributes: [email]
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes: [email]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: admin_only
+            Priority: 1
+      Policies:
+        SignInPolicy:
+          AllowedFirstAuthFactors: [PASSWORD, EMAIL_OTP]
+  Phone:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Operators
+      ClientName: spottr-staging-phone
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      ReadAttributes: [email, email_verified]
+      WriteAttributes: [name]
+      AuthSessionValidity: 5
+      AccessTokenValidity: 5
+      IdTokenValidity: 5
+      RefreshTokenValidity: 60
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: minutes
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/spottr-staging-wake
+      RetentionInDays: 14
+  Runner:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: start-staging-only
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - Effect: Allow
+                Action: cognito-idp:AdminGetUser
+                Resource: !GetAtt Operators.Arn
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/spottr/deploy-locks/api-staging
+              - Effect: Allow
+                Action: [ecs:DescribeServices, ecs:UpdateService]
+                Resource: !Sub arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:service/pulse-cluster/pulse-api-staging-service
+              - Effect: Allow
+                Action: [scheduler:CreateSchedule, scheduler:GetSchedule]
+                Resource: !Sub arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/spottr-staging-auto-stop
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub arn:aws:iam::${AWS::AccountId}:role/pulse-staging-auto-stop-scheduler-role
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: scheduler.amazonaws.com
+  Wake:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: spottr-staging-wake
+      Role: !GetAtt Runner.Arn
+      Handler: index.handler
+      Runtime: nodejs22.x
+      Timeout: 18
+      MemorySize: 256
+      Environment:
+        Variables:
+          POOL_ID: !Ref Operators
+          CLIENT_ID: !Ref Phone
+          STOP_ROLE: !Sub arn:aws:iam::${AWS::AccountId}:role/pulse-staging-auto-stop-scheduler-role
+          STOP_DLQ: !Sub arn:aws:sqs:${AWS::Region}:${AWS::AccountId}:pulse-staging-auto-stop-dlq
+      Code:
+        ZipFile: |
+          # INSERT_STAGING_WAKE_HANDLER
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: spottr-staging-wake
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins: ['https://dev.spottr.ro', 'http://localhost:8081', 'http://localhost:8082', 'http://localhost:8083']
+        AllowHeaders: [authorization]
+        AllowMethods: [POST]
+  Auth:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref Api
+      AuthorizerType: JWT
+      Name: staging-operators
+      IdentitySource: ['$request.header.Authorization']
+      JwtConfiguration:
+        Audience: [!Ref Phone]
+        Issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${Operators}
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Wake.Arn
+      PayloadFormatVersion: '2.0'
+      TimeoutInMillis: 20000
+  Start:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /start
+      Target: !Sub integrations/${Integration}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Auth
+      AuthorizationScopes: [aws.cognito.signin.user.admin]
+  Invoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Wake
+      Principal: apigateway.amazonaws.com
+      Action: lambda:InvokeFunction
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/$default/POST/start
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [Start, Invoke]
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 1
+        ThrottlingBurstLimit: 3
+Outputs:
+  ApiId:
+    Value: !Ref Api
+  ClientId:
+    Value: !Ref Phone
+  OperatorPoolId:
+    Value: !Ref Operators

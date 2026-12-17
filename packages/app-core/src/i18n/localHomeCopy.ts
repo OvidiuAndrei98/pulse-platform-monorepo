@@ -1,5 +1,18 @@
 export const localHomeCopy = {
   en: {
+    wake: {
+      offline: 'Staging is unavailable', start: 'Start server', retry: 'Check again',
+      hint: 'Only authorized operators can start the test server. It stops automatically after 4 hours.',
+      email: 'Authorized email', send: 'Send code', code: 'Email code',
+      sent: 'Enter the code sent to {{email}}. It expires in 5 minutes.', change: 'Use another email or resend',
+      waiting: 'Waiting for staging', waitingHint: 'Home will update automatically when the server is ready.',
+      credentials: 'Check your email address and code, or request a new code.',
+      limit: 'Too many attempts. Please wait a few minutes.',
+      deploying: 'A deployment is in progress. Try again after it finishes.',
+      transitioning: 'The server is shutting down. Try again in a minute.',
+      unavailable: 'Could not confirm startup. Check the server before trying again.',
+      timeout: 'The server is taking longer than usual. Check again in a moment.',
+    },
     chooseCity: 'Choose a city for Home', cityTitle: 'Home city', savedCity: '{{city}} · Saved location',
     unknown: 'Choose your city to see nearby events.', locating: 'Finding your city…', denied: 'Location access is off. Choose your city.',
     unavailable: 'Your location is unavailable. Choose a city to continue.',
@@ -19,6 +32,19 @@ export const localHomeCopy = {
     feedDescription: 'Show your event in relevant Home lists in its city and in matching Discover results.',
   },
   ro: {
+    wake: {
+      offline: 'Staging indisponibil', start: 'Pornește serverul', retry: 'Verifică din nou',
+      hint: 'Doar administratorii autorizați pot porni serverul de test. Se oprește automat după 4 ore.',
+      email: 'Adresa de email autorizată', send: 'Trimite codul', code: 'Codul din email',
+      sent: 'Introdu codul trimis la {{email}}. Expiră în 5 minute.', change: 'Schimbă adresa sau cere alt cod',
+      waiting: 'Așteptăm serverul', waitingHint: 'Pagina principală se va actualiza automat când serverul este gata.',
+      credentials: 'Verifică adresa și codul sau cere un cod nou.',
+      limit: 'Prea multe încercări. Așteaptă câteva minute.',
+      deploying: 'Se publică o versiune nouă. Încearcă din nou după finalizare.',
+      transitioning: 'Serverul este în curs de oprire. Încearcă din nou peste un minut.',
+      unavailable: 'Nu am putut confirma pornirea. Verifică starea serverului înainte să reîncerci.',
+      timeout: 'Pornirea durează mai mult decât de obicei. Mai verifică o dată în câteva momente.',
+    },
     chooseCity: 'Alege orașul pentru Home', cityTitle: 'Orașul pentru Home', savedCity: '{{city}} · Locație salvată',
     unknown: 'Alege orașul ca să vezi evenimentele din apropiere.', locating: 'Se caută orașul…', denied: 'Accesul la locație este oprit. Alege orașul.',
     unavailable: 'Locația este indisponibilă. Poți alege orașul manual.',
