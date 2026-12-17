@@ -470,7 +470,7 @@ export class GroupsStore{
  async collection(id:string,older=false){
   if(!this.active()||this.reads.has('collection:'+id)||this.state.groups.find(g=>g.id===id)?.status!=='accepted')return;this.reads.add('collection:'+id);const version=this.version,old=this.state.collection[id]??[],gap=older?this.collectionGaps.get(id)?.[0]:undefined,before=older?gap?.before??old.at(-1)?.seq:undefined;
   this.set({collectionStatus:{...this.state.collectionStatus,[id]:'loading'},collectionError:{...this.state.collectionError,[id]:null}});
-  try{const data=parseMessages(await this.call('/outings/groups/'+id+'/messages?collection=events'+(before?'&before='+before:'')));if(!this.active()||version!==this.version)return;
+  try{const data=parseMessages(await this.call('/outings/groups/'+id+'/messages?collection=events&includeShares=true'+(before?'&before='+before:'')));if(!this.active()||version!==this.version)return;
    const boundary=this.state.groups.find(g=>g.id===id)?.visibleAfterSeq??0;
    const minimum=data.items.at(-1)?.seq;if(data.hasMore&&minimum===undefined)bad();
    if(!old.length||older&&!gap||!data.hasMore)this.collectionOldestMore.set(id,data.hasMore);

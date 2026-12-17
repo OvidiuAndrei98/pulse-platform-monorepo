@@ -10,7 +10,7 @@ function nativeFixture(newGroup=false){
   loadFriends:()=>Promise.resolve(),send:(...args:any[])=>{writes.push(['send',...args]);return reply.promise},create:(...args:any[])=>{writes.push(['create',...args]);return reply.promise},
  }};
  const symbols=(...names:string[])=>Object.fromEntries(names.map(name=>[name,name]));
- const mocks={react:{...h.react,memo:(fn:any)=>fn,useLayoutEffect:h.react.useEffect},'react-native':{...symbols('View','ScrollView','Pressable','FlatList','ActivityIndicator'),Platform:{OS:'ios'},useWindowDimensions:()=>({width:390,height:844})},
+ const mocks={'./GroupPin':{GroupPin:'GroupPin'},'./GroupBallot':{GroupBallot:'GroupBallot'},'./ChatEdge':{ChatEdge:'ChatEdge'},react:{...h.react,memo:(fn:any)=>fn,useLayoutEffect:h.react.useEffect},'react-native':{...symbols('View','ScrollView','Pressable','FlatList','ActivityIndicator'),Platform:{OS:'ios'},useWindowDimensions:()=>({width:390,height:844})},
   '@react-navigation/native':{useNavigation:()=>({navigate:(...args:any[])=>navigated.push(args),replace:(...args:any[])=>navigated.push(['replace',...args])}),useIsFocused:()=>true},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom:34,left:0,right:0})},'lucide-react-native':symbols('Check','Plus','UsersRound'),
   '@packages/app-core/social/groups':{GROUP_MEMBER_LIMIT:8,matchingFriendGroups,groupMembershipCounts},'./useGroups':{useGroups:()=>model},'../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},
   '../ui/Text':symbols('Text'),'../ui/ActionButton':symbols('ActionButton'),'../ui/FormInput':symbols('FormInput'),'./GroupComposerInput':symbols('GroupComposerInput'),'../ui/common':symbols('Feedback','Loading'),'../ui/KeyboardForms':symbols('FormScrollView'),

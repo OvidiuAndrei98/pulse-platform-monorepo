@@ -205,6 +205,13 @@ func TestCatalogFestivalKeepsSecondNightThroughMessagePromotion(t *testing.T) {
 	if len(search(last, true)) != 0 {
 		t.Fatal("closing promoted as a third night")
 	}
+	// Legacy overlaps may start later than a festival and otherwise fill page 1.
+	for i := 1; i <= 20; i++ {
+		catalogEvent(t, f, fmt.Sprintf("%s-legacy-%d", prefix, i), "Bucuresti", boundary.Add(-time.Duration(i)*time.Minute), end)
+	}
+	if got := search(second, true); len(got) != 20 || got[0].ID != sid(event) || got[0].CheckProgram || !got[1].CheckProgram {
+		t.Fatal("unconfirmed overlaps displaced a confirmed session on the first page")
+	}
 	g := makeGroup(t, f, true)
 	want(t, f.call("POST", "/groups/"+g.ID+"/messages", map[string]string{"requestId": key(t, f), "eventId": sid(event)}, f.users[1]), 201)
 	before, _ := messagesAs(t, f, g, f.users[0], "")

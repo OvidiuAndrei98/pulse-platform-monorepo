@@ -1,9 +1,9 @@
 "use client";
 import {useEffect,useMemo,useState} from 'react';
-import {Check,ChevronDown,Plus,Search} from 'lucide-react';
+import {Check,ChevronDown,ChevronUp,Plus,Search} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {groupCatalogKey} from '@packages/app-core/social/groups';
-import {catalogEntries} from '@packages/app-core/events/program';
+import {catalogEntries,catalogRows} from '@packages/app-core/events/program';
 import {validPickedEvent,type OutingPlan,type PickedEvent} from '@packages/app-core/outings/model';
 import {outingDate} from '@packages/app-core/outings/presentation';
 import {ActionButton,IconButton} from '@/components/ui/ActionButton';
@@ -22,18 +22,20 @@ export function GroupEventChooser({model,context,plan,onSelect,submittingId,from
  const {t,i18n}=useTranslation();
  const [search,setSearch]=useState(''),[page,setPage]=useState(1),[debouncing,setDebouncing]=useState(true);
  const [expanded,setExpanded]=useState<string>(),[now,setNow]=useState(()=>new Date());
+ const [showAdvisories,setShowAdvisories]=useState(false);
  const key=groupCatalogKey(search,context),current=model.catalogKey===key;
  const proposing=!!context||from==='friends';
  const loading=debouncing||!current||model.catalogStatus==='loading'&&page===1||model.catalogStatus==='idle';
  const failed=current&&model.catalogStatus==='error';
  useEffect(()=>{
-  setDebouncing(true);setExpanded(undefined);
+  setDebouncing(true);setExpanded(undefined);setShowAdvisories(false);
   const timer=setTimeout(()=>{setPage(1);setDebouncing(false);void model.store.catalog(search,context)},search||embedded?220:0);
   return()=>clearTimeout(timer);
  },[search,context?.date,context?.city,model.store,embedded]);
  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),30000);return()=>clearInterval(timer)},[]);
  const entries=useMemo(()=>!current||loading||failed?[]:catalogEntries(model.events,context,proposing,i18n.language,t,now),
   [current,loading,failed,model.events,context?.date,context?.city,proposing,i18n.language,t,now]);
+ const rows=useMemo(()=>catalogRows(entries,showAdvisories),[entries,showAdvisories]);
  const reload=()=>{setPage(1);void model.store.catalog(search,context)};
  const select=(event:PickedEvent)=>{
   if(proposing&&!validPickedEvent(event,context?.date??event.outingDate,context?.city??event.city)){reload();return}
@@ -53,7 +55,12 @@ export function GroupEventChooser({model,context,plan,onSelect,submittingId,from
    failed?<StatusNotice kind="error" title={t(model.catalogError==='groups.actionForbidden'?'groups.actionForbidden':'groups.eventPickerError')}
     detail={model.catalogError&&model.catalogError!=='groups.failed'&&model.catalogError!=='groups.actionForbidden'?t(model.catalogError):undefined}
     action={reload} actionLabel={t('common.retry')} busy={model.catalogLoading}/>:
-   entries.length?<div className={s.eventList}>{entries.map(({event,choices,readOnly})=>{
+   rows.length?<div className={s.eventList}>{rows.map(row=>{
+    if('advisoryCount' in row)return <ActionButton key="advisories" data-testid="group-toggle-advisories"
+      type="button" tone="ghost" aria-expanded={showAdvisories} onClick={()=>setShowAdvisories(value=>!value)}>
+      {showAdvisories?<ChevronUp size={18}/>:<ChevronDown size={18}/>}{t('groups.scheduleToCheck',{count:row.advisoryCount})}
+    </ActionButton>;
+    const {event,choices,readOnly}=row;
     const added=!!plan?.options.some(option=>option.eventId===event.id)||selectedId===event.id;
     const multiple=choices.length>1,open=expanded===event.id;
     const disabled=submittingId!==null||added||!!plan&&plan.options.length>=8;
@@ -63,7 +70,7 @@ export function GroupEventChooser({model,context,plan,onSelect,submittingId,from
     const Icon=added||submittingId===event.id?Check:multiple?ChevronDown:Plus;
     const hint=event.checkProgram?t('groups.checkSchedule'):multiple?t('eventProgram.choose'):choices[0]?.note;
     return <div key={event.id} className={s.stack} style={{gap:6}}>
-     <EventPreview title={event.title} startTime={choices[0]?.pick.sessionStartTime??event.startTime} imageUrl={event.bannerUrl}
+     <EventPreview title={event.title} startTime={event.checkProgram&&readOnly?undefined:choices[0]?.pick.sessionStartTime??event.startTime} imageUrl={event.bannerUrl}
       location={event.locationName} city={event.city} href={readOnly?'/events/'+event.id:undefined}
       action={readOnly?undefined:<IconButton data-testid={(from==='night'?'group-select-event-':plan?'group-propose-event-':'group-send-event-')+event.id}
        label={t(buttonLabel)+' · '+event.title} aria-busy={submittingId===event.id} aria-expanded={multiple?open:undefined}

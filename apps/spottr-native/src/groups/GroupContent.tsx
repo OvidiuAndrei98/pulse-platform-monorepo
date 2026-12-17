@@ -1,6 +1,7 @@
 import React from 'react';
 import {StyleSheet,View,type StyleProp,type ViewStyle} from 'react-native';
-import {ChevronRight} from 'lucide-react-native';
+import {GroupPin} from './GroupPin';
+import {CalendarDays,ChevronRight} from 'lucide-react-native';
 import {LinearGradient} from 'expo-linear-gradient';
 import {groupMembershipCounts,type FriendGroup} from '@packages/app-core/social/groups';
 import {conversationTitle,conversationPreview,groupEventDate,groupNightDate,outingTitle,outingContextLabel,pinnedOutingPresentation} from '@packages/app-core/social/groupPresentation';
@@ -97,9 +98,18 @@ export function EventPreview({title,startTime,imageUrl,location,city,stage,separ
 export function OutingSummary({plan,onPress,testID,compact=false,otherCount=0}:{plan:OutingPlan;onPress:()=>void;testID?:string;compact?:boolean;otherCount?:number}){
  const {copy,language}=usePreferences('copy'),event=plan.options.find(o=>o.eventId===plan.chosenEventId);
  const state=plan.lifecycle==='cancelled'?'groups.cancelled':plan.lifecycle==='completed'?'groups.completed':event?'groups.chosen':plan.options.length?'groups.suggestionsCount':'groups.noEventChosen';
- if(compact){const pinned=pinnedOutingPresentation([plan],language,copy);return <OutingPressable testID={testID} accessibilityLabel={pinned?.title??outingTitle(plan,language)} onPress={onPress} style={[s.summary,{minHeight:52,paddingVertical:6}]}>
-  {event&&<EventImage uri={event.imageUrl} style={{width:34,height:38,borderRadius:8}}/>}<View style={s.flex}><Text numberOfLines={1} style={[g.muted,{color:colors.text,fontWeight:'600'}]}>{pinned?.title??outingTitle(plan,language)}</Text><Text numberOfLines={1} style={g.caption}>{pinned?.subtitle??plan.city}{otherCount>0?' · '+copy('groups.moreOutings',{count:otherCount}):''}</Text></View><ChevronRight size={17} color={colors.muted}/>
- </OutingPressable>;
+ if(compact){
+  const pinned=pinnedOutingPresentation([plan],language,copy);
+  const title=pinned?.title??outingTitle(plan,language);
+  const options=pinned?.covers??[];
+  const more=otherCount>0?copy('groups.moreOutings',{count:otherCount}):'';
+  const vote=options.length>1?copy('groups.ballotVote'):'';
+  return <GroupPin testID={testID} label={[title,pinned?.subtitle,vote,more].filter(Boolean).join(', ')} onPress={onPress}>
+   {options.length?<View style={{flexDirection:'row'}}>{options.map((option,i)=><View key={option.eventId} style={{width:34,height:40,marginLeft:i?-13:0,transform:[{rotate:options.length===1?'0deg':i?'7deg':'-7deg'}],borderRadius:9,overflow:'hidden',backgroundColor:colors.raised}}><EventImage uri={option.imageUrl} style={StyleSheet.absoluteFill}/></View>)}</View>:<CalendarDays size={26} color={colors.muted}/>}
+   <View style={s.flex}><Text style={[g.muted,{color:colors.text,fontWeight:'600'}]}>{title}</Text><Text style={g.caption}>{pinned?.subtitle??plan.city}{more?' · '+more:''}</Text></View>
+   {!!vote&&<Text style={[g.caption,{color:'#ff6a92',fontWeight:'600'}]}>{vote}</Text>}
+   <ChevronRight size={17} color={vote?'#ff6a92':colors.muted}/>
+  </GroupPin>;
  }
  const title=event?.title??outingTitle(plan,language);
  const context=outingContextLabel({...plan,title:event?.title??plan.title},language);

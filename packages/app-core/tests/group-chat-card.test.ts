@@ -53,6 +53,24 @@ test('permissions, private order, receipt and current membership precede any pay
  sample.group.visibleAfterSeq=sample.message.seq;
  assert.equal(project(sample),undefined);
 });
+test('outing moves include both calendar dates, even at the start of loaded history',t=>{
+ t.mock.timers.enable({apis:['Date'],now});
+ const {message}=chatCase(2,now);
+ const previous={...message,outingContext:{...message.outingContext,outingDate:'2026-12-19'}};
+ const moved={...message,seq:2,username:'Franco',outingContext:{...message.outingContext,previousDate:'2026-12-19',outingDate:'2026-12-23'}};
+ for(const history of [groupOutingPredecessors([previous,moved]),new Map()]){
+  const en=groupChatUpdate([moved],history,'en',copy);
+  assert.equal(en?.summary,'Franco moved the outing from Saturday, 19 December to Wednesday, 23 December.');
+  assert.equal(en?.emphasis,'Wednesday, 23 December');
+  const ro=groupChatUpdate([moved],history,'ro',(key,values)=>translate('ro',key,values));
+  assert.equal(ro?.summary,'Franco a mutat ieșirea de sâmbătă, 19 decembrie pe miercuri, 23 decembrie.');
+ }
+ const nextYear={...moved,outingContext:{...moved.outingContext,previousDate:'2026-12-31',outingDate:'2027-01-01'}};
+ assert.equal(groupChatUpdate([nextYear],new Map(),'en',copy)?.summary,
+  'Franco moved the outing from Thursday, 31 December 2026 to Friday, 1 January 2027.');
+ const unknown={...moved,outingContext:{...moved.outingContext,previousDate:undefined}};
+ assert.doesNotMatch(groupChatUpdate([unknown],new Map(),'en',copy)?.summary??'',/moved the outing from/);
+});
 test('a change reversed within the same round has no visible audit row',()=>{
  const sample=chatCase(2,now),first=sample.message;
  const next={...first,id:'next',seq:2,outingContext:{...first.outingContext,outingDate:'2026-12-26'}};

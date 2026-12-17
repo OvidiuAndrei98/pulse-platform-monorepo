@@ -20,8 +20,21 @@ const flatten = (value: any): any => {
   return value ?? {};
 };
 
-function fixture(bottomInset: number) {
+function fixture(bottomInset: number, platform = 'ios') {
   const keyboard = { height: { value: 0 }, progress: { value: 0 } };
+  let scopedKeyboard = keyboard;
+  let handler: Record<string, (event: any) => void> = {};
+  const listeners = new Map<string, (event: any) => void>();
+  const reactions: (() => void)[] = [];
+  const cleanup: (() => void)[] = [];
+  let scrollLocked = false;
+  const navigation = {
+    isFocused: () => true,
+    addListener(event: string, callback: (event: any) => void) {
+      listeners.set(event, callback);
+      return () => listeners.delete(event);
+    },
+  };
   const contexts: any[] = [];
   const react = {
     ...React,
@@ -32,17 +45,27 @@ function fixture(bottomInset: number) {
     },
     useContext: (context: any) => context.value,
     useMemo: (callback: () => unknown) => callback(),
+    useState: () => [scrollLocked, (next: boolean) => { scrollLocked = next; }],
+    useLayoutEffect(effect: () => void | (() => void)) {
+      const release = effect();
+      if (release) cleanup.push(release);
+    },
   };
   const interpolate = (value: number, input: number[], output: number[]) =>
     output[0]! + (value - input[0]!) / (input[1]! - input[0]!) * (output[1]! - output[0]!);
   const deps: Record<string, any> = {
     react: { __esModule: true, default: react, ...react },
+    'react-native': { Platform: { OS: platform } },
+    '@react-navigation/native': { useNavigation: () => navigation },
     'react-native-reanimated': {
       __esModule: true, default: { View: 'NativeAnimatedView' }, interpolate,
       useSharedValue: (value: number) => ({ value }),
       useAnimatedStyle: animatedStyle,
+      useAnimatedReaction(read: () => unknown, write: (frame: unknown) => void) {
+        reactions.push(() => write(read()));
+      },
     },
-    '../../hooks': { useReanimatedKeyboardAnimation: () => keyboard },
+    '../../hooks': { useReanimatedKeyboardAnimation: () => scopedKeyboard },
     '../../reanimated': { useAnimatedStyle: animatedStyle },
   };
   const load = (file: string): any => {
@@ -68,25 +91,41 @@ function fixture(bottomInset: number) {
   deps['./groupChatGeometry'] = appGeometry;
   deps['react-native-keyboard-controller'] = {
     KeyboardStickyView: sticky, KeyboardChatScrollView: 'KeyboardChatScrollView',
-    useReanimatedKeyboardAnimation: () => keyboard,
+    KeyboardContext: { Provider: 'KeyboardProvider' },
+    useKeyboardContext: () => ({ reanimated: keyboard }),
+    useGenericKeyboardHandler: (callbacks: typeof handler) => { handler = callbacks; },
+    useReanimatedKeyboardAnimation: () => scopedKeyboard,
   };
   const app = load(resolve(__dirname, '../src/groups/GroupChatKeyboard.native.tsx'));
   const provider = app.GroupChatKeyboardProvider({ bottomInset, children: null });
   contexts[0].value = provider.props.value;
+  const child = provider.props.children;
+  const scope = typeof child?.type === 'function' ? child.type(child.props) : child;
+  if (scope?.type === 'KeyboardProvider') scopedKeyboard = scope.props.value.reanimated;
   let viewportInset = 0;
-  const list = app.GroupChatScrollView.render({ bottomInset, keyboardDismissMode: 'interactive',
+  const renderList = () => app.GroupChatScrollView.render({ bottomInset, keyboardDismissMode: 'interactive',
     onViewportInset: (value: number) => { viewportInset = value; },
   }, null);
+  const list = renderList();
   const dock = app.GroupComposerDock({ bottomInset, children: React.createElement('Composer') });
   return {
-    list, dock, geometry, appGeometry,
+    list, renderList, dock, geometry, appGeometry,
+    emit(event: string, closing = false) { listeners.get(event)?.({ data: { closing } }); },
+    frozen() { return list.props.freeze?.value ?? list.props.freeze; },
+    unmount() { cleanup.forEach(release => release()); assert.equal(listeners.size, 0); },
     hiddenList: () => app.GroupChatScrollView.render({ bottomInset, active: false, onViewportInset: (value: number) => { viewportInset = value; } }, null),
     hiddenDock: () => app.GroupComposerDock({ bottomInset, active: false, children: React.createElement('Composer') }),
     get viewportInset() { return viewportInset; },
     layout(height: number) { dock.props.onLayout({ nativeEvent: { layout: { height } } }); },
-    frame(height: number, progress: number) {
-      keyboard.height.value = -height;
-      keyboard.progress.value = progress;
+    frame(height: number, progress: number, phase = 'onInteractive', duration = 250) {
+      // The installed iOS provider publishes the destination on start. Only
+      // its movement handler receives intermediate programmatic frames.
+      if (platform !== 'ios' || phase === 'onStart' || phase === 'onInteractive') {
+        keyboard.height.value = -height;
+        keyboard.progress.value = progress;
+      }
+      handler[phase]?.({ height, progress, duration, target: 7 });
+      reactions.forEach(run => run());
       const rendered = sticky.render(dock.props, null);
       return {
         sticky: flatten(rendered.props.style),
@@ -95,6 +134,84 @@ function fixture(bottomInset: number) {
     },
   };
 }
+
+test('iOS background tap and reopening follow movement frames instead of the announced destination', () => {
+  const f = fixture(34);
+  const position = (progress: number, phase: string) => f.frame(300 * progress, progress, phase).sticky.transform[0].translateY;
+  assert.equal(position(1, 'onStart'), 0);
+  assert.equal(position(0.25, 'onMove'), -70.5);
+  assert.equal(position(0.75, 'onMove'), -211.5);
+  assert.equal(position(1, 'onEnd'), -282);
+  assert.equal(position(0, 'onStart'), -282);
+  assert.equal(position(0.5, 'onMove'), -141);
+  assert.equal(position(0, 'onEnd'), 0);
+  assert.equal(position(1, 'onStart'), 0);
+  assert.equal(position(0.5, 'onMove'), -141);
+  assert.equal(position(0, 'onStart'), -141, 'reversing mid-flight must preserve the visible frame');
+  assert.equal(position(0.25, 'onMove'), -70.5);
+  assert.equal(position(0, 'onEnd'), 0);
+  f.unmount();
+});
+
+test('slow interactive iOS back keeps chat and composer together until cancel or pop', () => {
+  const f = fixture(34);
+  f.layout(122);
+  const open = f.frame(300, 1);
+  f.list.props.onContentInsetChange({ top: 404 });
+  assert.equal(f.frozen(), false);
+  assert.equal(f.frame(0, 0, 'onStart').sticky.transform[0].translateY, -282,
+    'keyboardWillHide can arrive before transitionStart on the JS thread');
+  f.frame(290, 0.96, 'onMove');
+  f.emit('transitionStart', true);
+  assert.equal(f.frozen(), true, 'the chat is still focused while the back gesture is held');
+  const dragging = f.renderList();
+  assert.equal(dragging.props.scrollEnabled, false);
+  dragging.props.onContentInsetChange({ top: 122 });
+  assert.equal(f.viewportInset, 404);
+  for (const progress of [0.95, 0.65, 0.45, 0, 0.4, 0.9, 1]) {
+    const frame = f.frame(300 * progress, progress);
+    assert.equal(frame.sticky.transform[0].translateY, open.sticky.transform[0].translateY);
+    assert.equal(frame.wrapper.paddingHorizontal, open.wrapper.paddingHorizontal);
+  }
+  f.emit('gestureCancel');
+  assert.equal(f.frozen(), false);
+  assert.notEqual(f.renderList().props.scrollEnabled, false);
+  assert.equal(f.frame(150, 0.5).sticky.transform[0].translateY, -141);
+  f.emit('transitionStart', true);
+  assert.equal(f.frame(0, 0).sticky.transform[0].translateY, -141);
+  f.emit('transitionEnd', true);
+  assert.equal(f.frozen(), true, 'a successful pop must not jump at the last frame');
+  f.unmount();
+});
+
+test('a pop starting before keyboardWillHide keeps the visible row even through keyboardDidHide', () => {
+  const f = fixture(34);
+  f.frame(300, 1, 'onEnd');
+  f.emit('transitionStart', true);
+  const hidden = f.frame(0, 0, 'onStart', 0);
+  assert.equal(hidden.sticky.transform[0].translateY, -282);
+  assert.equal(f.frame(0, 0, 'onEnd', 0).sticky.transform[0].translateY, -282);
+  f.frame(300, 1, 'onEnd');
+  f.emit('gestureCancel');
+  assert.equal(f.frame(300, 1).sticky.transform[0].translateY, -282);
+  f.unmount();
+});
+
+test('returning to the chat reconciles the keyboard and Android keeps its existing behavior', () => {
+  const f = fixture(34);
+  f.frame(300, 1);
+  f.emit('transitionStart', true);
+  f.frame(0, 0);
+  f.emit('transitionStart', false);
+  assert.equal(f.frozen(), false);
+  assert.equal(f.frame(0, 0).sticky.transform[0].translateY, 0);
+  f.unmount();
+  const android = fixture(12, 'android');
+  android.emit('transitionStart', true);
+  assert.equal(android.frozen(), false);
+  assert.equal(android.frame(300, 1).sticky.transform[0].translateY, -304);
+  android.unmount();
+});
 
 test('native composer uses the installed sticky driver for opening, interactive dismissal and cancellation', () => {
   for (const bottomInset of [12, 34]) {

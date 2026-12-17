@@ -3,7 +3,22 @@ import path from 'node:path';
 import test from 'node:test';
 const {hooks,modules,find}=require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 
-function adapter(bottom=34){const h=hooks();const Sheet=modules({react:h.react,'react-native':{View:'View',useWindowDimensions:()=>({height:844,width:390})},'lucide-react-native':{X:'CloseIcon'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom})},'../ui/AppSheet':{AppSheet:'RealAppSheet'},'../ui/AppSheetScrollView':{AppSheetScrollView:'RealSheetScroll'},'./GroupGlassControls':{GroupGlassButton:'ExistingGlassButton'},'./GroupBack':{GroupBack:'ExistingBack'},'../ui/Text':{Text:'Text'},'../ui/theme':{colors:{bg:'#000',raised:'#111'}},'../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},'./GroupPage':{g:{heading:{fontSize:18}}}}).load(path.resolve(__dirname,'../src/groups/GroupActionSheet.tsx')).GroupActionSheet;return (props:any)=>h.render(()=>Sheet(props))}
+function adapter(bottom=34,os='ios'){const h=hooks();const Sheet=modules({react:h.react,'react-native':{Platform:{OS:os},Keyboard:{addListener:()=>assert.fail('AppSheet owns the native keyboard')},View:'View',useWindowDimensions:()=>({height:844,width:390})},'lucide-react-native':{X:'CloseIcon'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom})},'../ui/AppSheet':{AppSheet:'RealAppSheet'},'../ui/AppSheetScrollView':{AppSheetScrollView:'RealSheetScroll'},'./GroupGlassControls':{GroupGlassButton:'ExistingGlassButton'},'./GroupBack':{GroupBack:'ExistingBack'},'../ui/Text':{Text:'Text'},'../ui/theme':{colors:{bg:'#000',raised:'#111'}},'../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},'./GroupPage':{g:{heading:{fontSize:18}}}}).load(path.resolve(__dirname,'../src/groups/GroupActionSheet.tsx')).GroupActionSheet;return (props:any)=>h.render(()=>Sheet(props))}
+
+test('rename uses a stable native snap point and only AppSheet manages keyboard movement',()=>{
+ for(const os of ['ios','android']){
+  const render=adapter(34,os);
+  let presented=0;
+  const props={title:'Rename',keyboardForm:'rename',children:'name',contentEstimate:52,footer:'save',closing:false,onPresented:()=>presented++};
+  const sheet=render(props);
+  assert.equal(sheet.props.embedded,false);
+  sheet.props.onPresented();
+  assert.equal(presented,1);
+  const footer=sheet.props.footer;
+  footer.props.onLayout({nativeEvent:{layout:{height:44+12+42}}});
+  assert.equal(render(props).props.height,sheet.props.height,'Initial footer measurement must not trigger another snap');
+ }
+});
 
 test('short action sheets request closing first and expose completion only through the real sheet dismissal',()=>{
  let requested=0,dismissed=0;const body={type:'ActualForm',props:{}},save={type:'Save',props:{}},Sheet=adapter(),props={title:'Rename',children:body,footer:save,closing:false,onRequestClose:()=>requested++,onDismiss:()=>dismissed++};

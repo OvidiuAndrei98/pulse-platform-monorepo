@@ -1,0 +1,30 @@
+.page{display:flex;flex-direction:column;gap:12px;min-width:0;color:white;overflow-wrap:anywhere}
+.line,.copy,.tools,.voters{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pick,.hit,.photo{border:0;background:transparent;padding:0;cursor:pointer;color:#ff5882;font-weight:600;min-height:44px;font-size:.875rem}
+.tile{position:relative;isolation:isolate;border-radius:24px;min-height:196px;padding:13px 13px 8px;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.photo,.photo img,.photo:after{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;object-fit:cover}
+.photo{background:#242429}
+.photo:after{content:'';background:linear-gradient(#08080e52,#08080e8c,#07070bed)}
+.tile[data-selected=true] .photo:after{box-shadow:inset 0 0 0 2px #ff0050}
+.line,.copy{pointer-events:none;position:relative}
+.line button,.tools{pointer-events:auto}
+.tools{margin-left:auto}
+.copy{align-items:flex-start;margin-top:auto}
+.copy strong{font-size:1.5rem;font-weight:700;letter-spacing:-.04em;line-height:1.14}
+.copy small{display:block;font-size:.81rem;font-weight:500;color:#f7f7fa;margin-top:3px}
+.price{padding:6px 9px;border-radius:16px;background:#121217a8;font-size:.75rem;font-weight:600;max-width:48%}
+.voters{justify-content:flex-start;gap:0;min-width:0;font-size:.8rem;font-weight:600}
+.voters span:not(:last-child),.voters span:not(:last-child)>*{display:grid;place-items:center;overflow:hidden;border-radius:50%;width:23px;height:23px;flex-shrink:0;font-size:.68rem}
+.voters span+span:not(:last-child){margin-left:-7px}
+.voters span:last-child{margin-left:5px}
+.hit,.pick{display:grid;place-items:center;flex-shrink:0;color:white}
+.hit span,.pick span{display:flex;align-items:center;justify-content:center;gap:4px;border-radius:28px}
+.hit span{background:#ffffff30;min-width:90px;min-height:36px;font-size:.82rem;padding:6px 12px}
+.pick{width:44px}
+.pick span{width:28px;height:28px;border:1.5px solid #ddd;background:#10101455}
+.hit[aria-pressed=true] span,.pick[aria-checked=true] span{background:#ff0050;border-color:#ff0050}
+.hit:disabled,.pick:disabled{opacity:.65;cursor:default}
+.note,.error{margin:0;padding:8px;font-size:.8125rem;text-align:center;color:#b8b8c2}
+.error{color:#ff5882}
+.page .line:last-child{flex-direction:row-reverse}
+.page .hit[aria-pressed=true] span{background:#a20b3b70;color:#ff88aa}

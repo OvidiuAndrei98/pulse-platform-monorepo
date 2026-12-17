@@ -206,9 +206,9 @@ withBrowser(async ({call, evaluate, until: poll, click, input, delay, capture, e
     await open(detail,'availability',{actor:2});await until(node('group-empty-propose'));
     assert.equal(await evaluate('document.querySelectorAll("[role=radio],[role=combobox]").length'),0,'An undecided outing no longer inserts an availability response step');
     await shot('current-undecided');
-    await open(detail,'proposals',{actor:2,variant:'many-proposals'});await until(node('group-more-proposals'));
-    assert.equal(await evaluate('document.querySelectorAll(\'[data-testid^="group-proposal-"]\').length'),3);await shot('current-many-proposals');
-    await press('group-more-proposals');assert.equal(await evaluate('document.querySelectorAll(\'[data-testid^="group-proposal-"]\').length'),8);
+    await open(detail,'proposals',{actor:2,variant:'many-proposals'});await until(node('group-proposal-'+id(47)));
+    assert.equal(await evaluate('document.querySelectorAll(\'[data-testid^="group-proposal-0000"]\').length'),8);
+    await shot('current-many-proposals');
     assert.equal(await evaluate('window.__permanentGroups.writes.length'),0);
 
     // A changed context resets affected answers; old messages remain historical.

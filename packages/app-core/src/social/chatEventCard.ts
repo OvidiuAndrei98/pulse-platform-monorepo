@@ -1,4 +1,5 @@
 import type {Copy} from '../i18n/translate';
+import {eventMonthScale} from '../events/dateFormat';
 import {planningSessions,planningCityKey,type OutingPlan} from '../outings/model';
 import type {GroupMessage,FriendGroup,SharedEvent} from './groups';
 import {groupMessageDay,changeNotice,decisionState,groupEventReferencePresentation,groupEventStamp,groupNightDate} from './groupPresentation';
@@ -47,7 +48,7 @@ export function chatEventCard({group,actor,event,message,compact=false,wasChosen
  if(!actor||group.status!=='accepted'||!group.members.some(m=>m.userId===actor&&m.status==='accepted')
   ||message&&message.seq<=group.visibleAfterSeq)return;
  if(!event||message?.eventId&&message.eventId!==event.id||!['published','cancelled','postponed'].includes(event.status))return;
- const binding=groupEventReferencePresentation(event,message,group.outings,compact,wasChosen);
+ const binding=groupEventReferencePresentation(event,message,group.outings,compact,wasChosen,now);
  const {plan,option,state}=binding;
  const id=message?.id,idea=!message?.outingId;
  const cancelled=state==='event-cancelled'||event.status==='cancelled'||option?.eventStatus==='cancelled';
@@ -88,7 +89,9 @@ export function chatEventCard({group,actor,event,message,compact=false,wasChosen
  const showChange=allowed&&canonical&&!previous&&!!changed&&plan?.chosenEventId===event.id&&changed.decisionRound===plan.decisionRound;
  const old=showChange&&!cancelled&&!postponed&&!invalid&&changed.previousStartTime?groupEventStamp(changed.previousStartTime,language)?.time:undefined;
  const start=showChange&&changed.startTime||option?.startTime||event.startTime;
- const stamp=postponed?undefined:groupEventStamp(start,language);
+ const date=postponed?undefined:groupEventStamp(start,language);
+ const monthLabel=date?.month.replace(/\.$/,'').toUpperCase()??'';
+ const stamp=date&&{...date,monthLabel,monthScale:eventMonthScale(monthLabel)};
  const oldTime=old!==stamp?.time?old:undefined;
  const title=option?.title||event.title,location=showChange&&changed.location||option?.location||event.location||event.city;
  const priorStamp=state==='previous'?groupEventStamp(message?.outingContext?.startTime||option?.startTime||event.startTime,language,now):undefined;

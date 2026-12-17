@@ -2,13 +2,13 @@
 // This checks wiring and web geometry, not UIKit sheets, keyboards or Liquid Glass.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {withBrowser}=require('./browser-harness.cjs');
-const origin=process.env.GROUPS_NATIVE_URL||'http://localhost:8083';
-if(!['localhost','127.0.0.1'].includes(new URL(origin).hostname))throw Error('LOCAL_PREVIEW_REQUIRED');
 const source=fs.readFileSync(path.resolve(__dirname,'../../pulse-app/scripts/groups.browser.cjs'),'utf8'),start=source.indexOf('function(){'),end=source.indexOf('}.toString()})()`',start);
 if(start<0||end<start)throw Error('Shared browser fixture not found');
 const fixture=source.slice(start,end+1),photo=path.resolve(__dirname,'../public/party-event.webp'),existed=fs.existsSync(photo);
 if(!existed)fs.copyFileSync(path.resolve(__dirname,'../assets/party-event.webp'),photo);
-withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
+withBrowser(async({base,call,evaluate,until,click,input,delay,capture,errors})=>{
+ const origin=process.env.GROUPS_NATIVE_URL||(process.env.SPOTTR_WEB_DIST?base:'http://localhost:8083');
+ if(!['localhost','127.0.0.1'].includes(new URL(origin).hostname))throw Error('LOCAL_PREVIEW_REQUIRED');
  const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),group=id(20),plan=id(30);
  await call('Page.addScriptToEvaluateOnNewDocument',{source:`{
   const mode=new URL(location.href).searchParams.get('case'),actor=['settings-member','availability','picker-empty','picker-error','edit'].includes(mode)?2:1,id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');

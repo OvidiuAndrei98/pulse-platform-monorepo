@@ -122,6 +122,7 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 	selection, _ := ctx.Value(outingPurchaseKey{}).(*OutingRecipientsRequest)
 	ids := []string{}
 	var session pgtype.UUID
+	var admissionSessions []pgtype.UUID
 	var tierID string
 	// A single named selection corresponds to exactly one offer. The server
 	// derives the session from the saved plan and checks any explicit scope.
@@ -259,6 +260,12 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 				session = sessions[0]
 			}
 		}
+		// The chosen night scopes the outing, but a named pass reserves every
+		// session it covers. Keep the NULL scope for single-night editions.
+		admissionSessions = sessions
+		if len(admissionSessions) == 0 {
+			admissionSessions = []pgtype.UUID{{}}
+		}
 		for _, id := range ids {
 			if id != common.UUIDToString(buyer) && !transferable {
 				return nil, &checkoutRequestError{http.StatusConflict, "TICKET_GIFT_WINDOW_CLOSED"}
@@ -269,7 +276,8 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 		return ids, nil
 	}
 	for _, id := range ids {
-		var memberAllowed, hasAdmission, uncertain, held bool
+		var memberAllowed, hasAdmission, uncertain, held, otherAdmission bool
+		var heldSession pgtype.UUID
 		var version string
 		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u WHERE u.id=$2::uuid AND u.is_active AND (
     CASE WHEN NULLIF($1::text,'') IS NOT NULL THEN EXISTS(SELECT 1 FROM outing_plans p
@@ -278,8 +286,13 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
       WHERE p.id=NULLIF($1::text,'')::uuid)
     ELSE u.id=$4::uuid OR EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted' AND
       ((f.user_id=$4::uuid AND f.friend_id=u.id) OR (f.friend_id=$4::uuid AND f.user_id=u.id))) END)),
-    a.usable OR a.entered, a.uncertain, a.reserved OR a.offered, a.access_version
-    FROM outing_admission($3,$2::uuid,$5) a`, selection.PlanID, id, event, buyer, session).Scan(&memberAllowed, &hasAdmission, &uncertain, &held, &version)
+    bool_or(a.usable OR a.entered), bool_or(a.uncertain), bool_or(a.reserved OR a.offered),
+    (array_agg(s.id ORDER BY a.reserved DESC, a.offered DESC, s.id))[1],
+    bool_or((a.usable OR a.entered) AND s.id IS DISTINCT FROM $5::uuid),
+    COALESCE(max(a.access_version) FILTER (WHERE s.id IS NOT DISTINCT FROM $5::uuid),'')
+    FROM unnest($6::uuid[]) s(id)
+    CROSS JOIN LATERAL outing_admission($3,$2::uuid,s.id) a`, selection.PlanID, id, event, buyer, session, admissionSessions).
+			Scan(&memberAllowed, &hasAdmission, &uncertain, &held, &heldSession, &otherAdmission, &version)
 		if err != nil {
 			return nil, err
 		}
@@ -287,7 +300,7 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 			return nil, recipientConflict("review_recipients")
 		}
 		if held {
-			return nil, pendingRecipientConflict(ctx, tx, event, buyer, id, session)
+			return nil, pendingRecipientConflict(ctx, tx, event, buyer, id, heldSession)
 		}
 		if uncertain {
 			return nil, recipientConflict("access_unknown")
@@ -296,7 +309,7 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 		if extra != nil {
 			// Paid individual supplement only. The reviewed total, fees and any
 			// promo are rechecked by reserveOrder before inventory is changed.
-			if selection.PlanID != "" || len(ids) != 1 || id != common.UUIDToString(buyer) || !hasAdmission ||
+			if selection.PlanID != "" || len(ids) != 1 || id != common.UUIDToString(buyer) || !hasAdmission || otherAdmission ||
 				extra.TicketTypeID != tierID || version == "" || extra.AccessVersion != version {
 				return nil, recipientConflict("review_recipients")
 			}

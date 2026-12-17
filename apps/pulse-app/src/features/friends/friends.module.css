@@ -144,7 +144,14 @@
 .highlight { display: grid; min-width: 0; gap: 12px; color: var(--foreground); text-decoration: none; border-radius: 24px; }
 .highlight:active,.chooseGroup:active { opacity: .8; }
 .highlight:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
-.outingCard { display: flex; align-items: center; gap: 12px; min-height: 100px; min-width: 0; padding: 16px; background: var(--ui-raised); border-radius: 24px; }
+.outingCard { display: flex; align-items: center; gap: 14px; min-height: 100px; min-width: 0; padding: 15px; background: var(--ui-raised); border-radius: 23px; }
+.outingCard .outingCopy strong { font-size: 1.0625rem; letter-spacing: -.3px; }
+.outingCovers { display: flex; position: relative; flex: none; }
+.outingCovers:has(> :nth-child(2)) { width: 69px; height: 65px; }
+.outingThumb { display: grid; place-items: center; width: 50px; height: 61px; border: 2px solid var(--ui-raised); border-radius: 13px; overflow: hidden; background: var(--ui-surface); color: var(--muted-foreground); }
+.outingThumb img { width: 100%; height: 100%; object-fit: cover; }
+.outingThumb:first-child:not(:only-child) { position: absolute; top: 0; left: 1px; transform: rotate(-9deg); }
+.outingThumb + .outingThumb { position: absolute; top: 5px; left: 19px; transform: rotate(8deg); }
 .outingCard[data-compact=true] { min-height: 68px; background: none; padding: 8px 0; }
 .poster {
   position: relative; isolation: isolate; overflow: hidden; min-height: clamp(190px,52vw,265px);

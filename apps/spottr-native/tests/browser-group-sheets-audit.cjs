@@ -44,8 +44,10 @@ withBrowser(async({base,call,evaluate,until:poll,input,delay,capture,errors})=>{
   }
   await open('/groups/'+group+'/outings/'+plan,3);await press('group-edit-context');await until(node('group-night-editor'));const editor=await shot('night-editor-'+width,'group-night-editor');
   if(editor.contentViewport){assert.ok(editor.contentViewport.height<650,'Editor is a short action sheet, not a full page');assert.ok(Math.abs(editor.contentViewport.bottom-editor.height)<2,'Editor content reaches the sheet bottom without an empty overdrag gap')}
-  await open('/groups/'+group+'/outings/'+plan,3,'proposals-owner');await until(node('group-choose-destination'));await press('group-choose-destination');await until(node('group-destination-sheet'));await press('group-choose-'+id(10));const destination=await shot('destination-'+width,'group-destination-sheet');
-  assert.ok(destination.contentViewport&&Math.abs(destination.contentViewport.bottom-destination.height)<2,'Destination sheet reaches the bottom without an empty overdrag gap');
+  await open('/groups/'+group+'/outings/'+plan,3,'proposals-owner');await until(node('group-confirm-choice'));
+  await press('group-choose-'+id(10));
+  const destination=await shot('destination-'+width);
+  assert.ok(destination.footer&&!destination.dialogs,'Destination uses one list with a visible inline confirmation');
   await open('/groups/'+group+'/info',8);await until(node('group-info-name'));await shot('info-eight-'+width);assert.ok(await evaluate(`${node('group-info-name')}.getBoundingClientRect().height<=102`),'Auto group title is bounded while full member names remain below');
   await press('group-info-rename');await until(node('group-rename-input'));await shot('rename-'+width,'group-info-action');
  }

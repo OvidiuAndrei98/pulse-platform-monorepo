@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { type OutingPlan } from '../src/outings/model';
-import { eligibleTicketTier, giftWindowOpen, outingTicketActions, recipientStatusKey, selectTicketRecipients, ticketCheckoutSelection } from '../src/outings/experience';
+import { currentTicketReview, eligibleTicketTier, giftWindowOpen, outingTicketActions, planTicketOffers, purchaseScopeChanged, recipientStatusKey, selectTicketRecipients, ticketCheckoutSelection } from '../src/outings/experience';
 import { checkoutTotals } from '../src/checkout/totals';
 import { hasTicketCode } from '../src/tickets/wallet';
 
@@ -14,6 +14,43 @@ const plan:OutingPlan={id:'outing',title:'Night',ownerId:'me',status:'accepted',
  members:[me,member('yes'),member('declined',{attendance:'no'}),member('undecided',{attendance:'unanswered'}),member('held',{reserved:true}),member('gift',{ticketState:'offered'}),member('payment',{ticketState:'processing'}),member('used',{ticketState:'used'}),member('pending',{status:'pending'}),member('unknown',{ticketState:'unknown'})],
  options:[{eventId:'event',sessionId:'s2',title:'Night',location:'Club',startTime,endTime,available:true,ticketAvailability:'on_sale'}]};
 const cart={plan,people:[],actor:'me',transferable:true};
+
+test('a ticket for a friend never includes the purchaser or their extra-ticket confirmation',()=>{
+ const targeted=selectTicketRecipients({...cart,friendsOnly:true,ids:['yes']});
+ assert.deepEqual(targeted.selected,['yes']);
+ assert.equal(targeted.supplement,undefined);
+ const noTicket=selectTicketRecipients({...cart,plan:{...plan,members:[member('me'),member('yes')]},friendsOnly:true});
+ assert.deepEqual(noTicket.toggleAll(),['yes']);
+ assert.deepEqual(noTicket.toggle('me'),[]);
+});
+test('a solo member with an invitation never gets a generic Buy for friends action',()=>{
+ const wallet=[{id:'mine',eventId:'event',sessionIds:['s2'],isValidated:false,endTime}];
+ const solo=outingTicketActions({...plan,members:[me,member('invited',{status:'pending'})]},'me',wallet,[],now);
+ assert.equal(solo.friendIds.size,0);
+ assert.equal(solo.canBuySelf,false);
+ assert.equal(solo.canBuyExtra,true);
+ const group=outingTicketActions(plan,'me',wallet,[],now);
+ assert.deepEqual([...group.friendIds],['yes','declined','undecided']);
+ assert.equal(outingTicketActions({...plan,giftPurchasesAvailable:false},'me',wallet,[],now).friendIds.size,0);
+ assert.equal(outingTicketActions({...plan,myCheckoutReservation:{orderId:'payment'}},'me',wallet,[],now).friendIds.size,0);
+});
+test('the cheapest transferable offer comes first and terms must be current',()=>{
+ const general={id:'g',name:'General',sessionIds:['s2'],priceRon:50,capacity:4,ticketsSold:1,startSales:'2026-11-01T10:00:00Z',endSales:startTime};
+ const vip={...general,id:'vip',name:'VIP',priceRon:75};
+ const expired={...general,id:'pass',sessionIds:['s1','s2'],priceRon:20};
+ const event={organizerId:'org',status:'published',startTime,endTime,ticketTypes:[vip,expired,general],program:{sessions:[{id:'s1',startTime:'2026-12-01T15:00:00Z'},{id:'s2',startTime}]}};
+ const catalogue=planTicketOffers(event,plan,now,'friends');
+ assert.deepEqual(catalogue.types,[general,vip]);assert.equal(catalogue.needsChoice,true);
+ const review=(e=event,p=plan)=>currentTicketReview(e,p,'me',['yes','undecided'],'g',undefined,false,now);
+ assert.ok(review());
+ assert.notEqual(review(),review({...event,ticketTypes:[{...general,priceRon:53}]}));
+ assert.notEqual(review(),review({...event,ticketTypes:[{...general,sessionIds:['s2','s3']}]}));
+ assert.equal(review({...event,ticketTypes:[{...general,capacity:2}]}),undefined);
+ assert.equal(review(event,{...plan,members:[me,member('yes')]}),undefined);
+ assert.ok(purchaseScopeChanged(plan,{...plan,decisionRound:3}));
+ assert.ok(purchaseScopeChanged(plan,{...plan,sessionId:'s1'}));
+ assert.ok(purchaseScopeChanged(plan,{...plan,membershipId:'another'}));
+});
 
 test('bulk and manual choices exclude unrelated, unknown and duplicate admission',()=>{
  const s=selectTicketRecipients(cart);

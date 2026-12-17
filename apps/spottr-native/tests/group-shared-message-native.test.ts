@@ -22,10 +22,10 @@ function fixture({received=false,associated=true,image=true,width=390,longTitle=
  const navigation:any[]=[],writes:any[]=[];
  const model:any={ready:true,user:{id:id(1)},groups:[group],messages:{[group.id]:[message]},messageErrors:{},eventDrafts:{},readErrors:{},drafts:{},revoked:[],more:{},collection:{},historyMore:{},friends:[],store:{read:()=>Promise.resolve(true),getSnapshot:()=>({error:null,readErrors:{}}),loadPlan:async()=>null,proposeFriendsEvent:async(...args:any[])=>{writes.push(args);return plan},planAction:async(...args:any[])=>{writes.push(args);return plan}}};
  const copy=(key:string)=>({'groups.viewOuting':'Open outing','groups.suggestDirect':'Propose outing','outings.v2.proposeShort':'Propose','groups.destinationPending':'Choosing the destination'}[key]??key);
- const mocks:any={react,
+ const mocks:any={'./GroupPin':{GroupPin:'GroupPin'},'./GroupBallot':{GroupBallot:'GroupBallot'},'./ChatEdge':{ChatEdge:'ChatEdge'},react,
   'react-native-reanimated':{__esModule:true,default:{View:'AnimatedPoster'},LinearTransition:{duration:()=>({reduceMotion:()=>({})})},ReduceMotion:{System:'system'}},
   './GroupGlassControls':symbols('GroupGlassButton','GroupControlSurface'),'./GroupActionSheet':symbols('GroupActionSheet'),
-  '../ui/usePageInsets':{usePageInsets:()=>({top:60,bottom:34,left:0,right:0})},'react-native':{...symbols('View','FlatList','ScrollView','Pressable','ActivityIndicator'),Platform:{OS:'ios'},StyleSheet:{create:(v:any)=>v,flatten,absoluteFill:{position:'absolute',top:0,right:0,bottom:0,left:0}},useWindowDimensions:()=>({width,height:844})},
+  '../ui/usePageInsets':{usePageInsets:()=>({top:60,bottom:34,left:0,right:0})},'react-native':{Animated:{Value:class {setValue(){} }},...symbols('View','FlatList','ScrollView','Pressable','ActivityIndicator'),Platform:{OS:'ios'},StyleSheet:{create:(v:any)=>v,flatten,absoluteFill:{position:'absolute',top:0,right:0,bottom:0,left:0}},useWindowDimensions:()=>({width,height:844})},
   '@react-navigation/native':{useNavigation:()=>({navigate:(...args:any[])=>navigation.push(args),canGoBack:()=>true,goBack(){}}),useIsFocused:()=>true},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom:34})},
   'lucide-react-native':symbols('ArrowUp','BellOff','CalendarDays','Check','Images','Plus','UsersRound','ChevronRight'),'expo-linear-gradient':symbols('LinearGradient'),
   './useGroups':{useGroups:()=>model},'../usePreferences':{usePreferences:()=>({copy,language:'en'})},'../auth/AuthProvider':{useAuth:()=>({user:model.user})},'../ui/theme':{colors,tokens,screenPadding},
@@ -34,7 +34,7 @@ function fixture({received=false,associated=true,image=true,width=390,longTitle=
   './GroupChatKeyboard':symbols('GroupChatKeyboardProvider','GroupChatScrollView','GroupComposerDock'),'../ui/AccentPressable':symbols('AccentPressable'),'./readPosterTone':{readGroupPosterTone:async()=>false},
   '../outings/PlanTicketRecipients':symbols('PlanTicketRecipients'),'../checkout/useCheckoutReservation':{useCheckoutReservation:()=>({busy:false,error:null,open(){},resume(){},cancel(){}})}};
  // Keep the synthetic date in the same 365-day window as the planner.
- const loader=modules(mocks,{Date:class extends Date{static now(){return Date.parse('2099-11-15T21:00:00Z')}}}),screen=loader.load(path.resolve(__dirname,'../src/groups/GroupsScreen.tsx'));
+ const loader=modules(mocks,{requestAnimationFrame:(fn:()=>void)=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout,Date:class extends Date{static now(){return Date.parse('2099-11-15T21:00:00Z')}}}),screen=loader.load(path.resolve(__dirname,'../src/groups/GroupsScreen.tsx'));
  const root=render(h,()=>screen.FriendGroupScreen({id:group.id})),list=find(root,(n:any)=>n.props?.testID==='group-messages');
  const component=list.props.renderItem({item:list.props.data[0]});
  const messageCell=render(hooks(),()=>component.type(component.props));

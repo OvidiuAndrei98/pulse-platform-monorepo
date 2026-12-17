@@ -99,3 +99,43 @@ func TestFriendsSummaryIncludesGroupsOutsideInboxPage(t *testing.T) {
 		t.Fatal("eligible outing was lost to inbox pagination")
 	}
 }
+
+func TestFriendsSummaryPreviewsOnlyEligibleOptionsInPlanOrder(t *testing.T) {
+	f := seed(t)
+	mustExec(t, f.pool, `UPDATE events SET title='First',banner_url='first.jpg' WHERE id=$1`, f.event)
+	mustExec(t, f.pool, `UPDATE events SET title='Second' WHERE id=$1`, f.otherEvent)
+	third := rowID(t, f.pool, `INSERT INTO events(organizer_id,title,category,location_name,city,vibe,latitude,longitude,start_time,end_time,google_place_id,status)
+		SELECT organizer_id,'Third',category,location_name,city,vibe,latitude,longitude,start_time,end_time,google_place_id||'-3',status FROM events WHERE id=$1 RETURNING id`, f.event)
+	t.Cleanup(func() { mustExec(t, f.pool, `DELETE FROM events WHERE id=$1`, third) })
+	g := makeGroup(t, f, true)
+	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.event)})
+	path := "/plans/" + p.ID
+	for _, event := range []string{sid(f.otherEvent), sid(third)} {
+		want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": event}, f.users[1]), 200)
+	}
+	get := func(total int) []friendsOutingDestination {
+		t.Helper()
+		w := f.call("GET", "/friends-summary", nil, f.users[1])
+		want(t, w, 200)
+		var page friendsOutingPage
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Items) != 1 {
+			t.Fatalf("invalid summary: %s (%v)", w.Body.String(), err)
+		}
+		if page.Items[0].ProposalCount != total {
+			t.Fatalf("expected %d eligible proposals, got %d", total, page.Items[0].ProposalCount)
+		}
+		return page.Items[0].Proposals
+	}
+	if got := get(3); len(got) != 0 {
+		t.Fatalf("chosen event mixed with proposals: %+v", got)
+	}
+	chosen := readAs(t, f, p.ID, f.users[0])
+	want(t, f.call("POST", path+"/reopen", map[string]any{"revision": chosen.Revision, "reason": "other"}, f.users[0]), 200)
+	if got := get(3); len(got) != 2 || got[0].Title != "First" || got[0].ImageURL != "first.jpg" || got[1].Title != "Second" || got[1].StartTime.IsZero() {
+		t.Fatalf("expected first two previews: %+v", got)
+	}
+	mustExec(t, f.pool, `UPDATE events SET status='cancelled' WHERE id=$1`, f.event)
+	if got := get(2); len(got) != 2 || got[0].Title != "Second" || got[1].Title != "Third" {
+		t.Fatalf("cancelled event leaked or blocked a valid option: %+v", got)
+	}
+}

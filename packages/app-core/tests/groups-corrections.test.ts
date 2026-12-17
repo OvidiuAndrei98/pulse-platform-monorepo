@@ -76,6 +76,16 @@ test('changing night or city removes old-context results immediately while the n
  assert.equal(store.getSnapshot().events[0]?.id,id(2));assert.equal(store.getSnapshot().catalogStatus,'success');
 });
 
+test('a late successful catalog for the previous night cannot replace the selected sessions',async()=>{
+ const previous=deferred<PlanEvent[]>(),changed={...context,date:'2026-12-31'};
+ const store=setup(async path=>path.includes('nightDate='+context.date)?previous.promise:[event(2,'2026-12-31T19:00:00Z')]);
+ const pending=store.catalog('',context);
+ await store.catalog('',changed);
+ previous.resolve([event(1)]);await pending;
+ assert.equal(store.getSnapshot().catalogKey,groupCatalogKey('',changed));
+ assert.deepEqual(store.getSnapshot().events.map(row=>row.id),[id(2)]);
+});
+
 test('a delayed failed catalog cannot overwrite the new context or its success state',async()=>{
  const old=deferred<PlanEvent[]>();
  const store=setup(async path=>path==='/friends'?[]:path.includes('q=old')?old.promise:[event(2)]);

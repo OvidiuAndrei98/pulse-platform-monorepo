@@ -17,7 +17,7 @@ import s from './groups.module.css';
 import previous from './previousPlan.module.css';
 
 type Model=ReturnType<typeof useGroups>;
-export function GroupEventReference({event,message,group,model,compact=false,wasChosen=false}:{event:SharedEvent;message?:GroupMessage;group:FriendGroup;model:Model;compact?:boolean;wasChosen?:boolean}){
+export function GroupEventReference({collectionView,event,message,group,model,compact=false,wasChosen=false}:{collectionView?:(actions:React.ReactNode,restriction?:string)=>React.ReactNode;event:SharedEvent;message?:GroupMessage;group:FriendGroup;model:Model;compact?:boolean;wasChosen?:boolean}){
  const {t:copy,i18n:{language}}=useTranslation(),router=useRouter(),actor=model.user?.properties.id,store=model.store;
  const [buying,setBuying]=useState(false),[broken,setBroken]=useState('');
  const onOuting=(id:string,action?:'move'|'reopen')=>router.push('/groups/'+group.id+'/outings/'+id+(action?'?action='+action:''));
@@ -49,7 +49,7 @@ export function GroupEventReference({event,message,group,model,compact=false,was
   if(pending.current||Date.now()<guard.current||!access)return;
   switch(access.route){
    case 'wallet':router.push('/users/me/tickets');return;
-   case 'order':router.push('/users/me/invoices');return;
+   case 'order':if(plan?.myOrderId)router.push('/users/me/invoices?orderId='+encodeURIComponent(plan.myOrderId));return;
    case 'event':details();return;
    case 'plan':if(association)onOuting(association);return;
    case 'tickets':setBuying(true);
@@ -59,7 +59,7 @@ export function GroupEventReference({event,message,group,model,compact=false,was
  const accessButton=access&&<button type="button" className={s.glassTag} data-testid="group-reference-tickets" onClick={personal}><Ticket size={16} aria-hidden/>{access.label}</button>;
  const image=card.imageUrl&&broken!==card.imageUrl?<img alt="" src={card.imageUrl} onError={()=>setBroken(card.imageUrl!)}/>:null;
  return <article className={s.chatCard} data-testid="group-event-reference" data-reference-state={state} data-reference-message={message?.referenceMessageId??message?.id} data-event-id={event.id} data-plan-id={association}>
- {state==='previous'&&!card.cancelled?<div className={previous.row}>
+ {collectionView?collectionView(proposal||accessButton,restriction):state==='previous'&&!card.cancelled?<div className={previous.row}>
   <button type="button" className={previous.link} data-testid="group-previous-event" onClick={details}>
    <span className={previous.cover}>{image}</span>
    <span className={previous.text}>
@@ -80,8 +80,14 @@ export function GroupEventReference({event,message,group,model,compact=false,was
    {proposal}{!card.cancelled&&accessButton}
   </div>
   <div className={s.posterInfo}>
-   <div><strong>{card.title}</strong><span>{card.location}{stamp?' · ':''}{card.oldTime?<><del>{card.oldTime}</del> <b>{stamp?.time}</b></>:stamp?.time}</span></div>
-   {stamp&&<div className={s.posterDay}>{stamp.day}<span>{stamp.month.replace('.','')}</span></div>}
+   <div className={s.posterDetails} data-testid="group-poster-details">
+    <strong>{card.title}</strong>
+    <span>{card.location}{stamp&&card.location?' · ':''}{card.oldTime?<><del>{card.oldTime}</del> <b>{stamp?.time}</b></>:stamp?.time}</span>
+   </div>
+   {stamp&&<div className={s.posterDay} data-testid="group-poster-date">
+    <strong>{stamp.day}</strong>
+    <span style={{transform:`scale(${1.6*stamp.monthScale}, var(--month-stretch))`}}>{stamp.monthLabel}</span>
+   </div>}
   </div>
   {card.notice&&<p className={s.cardNotice} role="status"><Clock3 size={16} aria-hidden/>{card.notice}</p>}
   {plan&&card.canRespond&&<DecisionPoll store={store} plan={plan} group={group} actor={actor} testId="group-message-response" disabled={model.busy} onChange={answer=>store.planAction(group.id,plan.id,'attendance',{answer,decisionRound:plan.decisionRound},{feedback:'inline'})}/>}

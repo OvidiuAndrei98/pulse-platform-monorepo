@@ -80,7 +80,15 @@ async function check(client,language){
    const selected=expo?"group-night-selected-event":"group-night-event-menu";
    await until(node(selected));
    await press("ribbon-day-"+second);
-   await until(node("group-check-program-"+id(15)));
+   await until(node("group-toggle-advisories"));
+   const advisory=node("group-check-program-"+id(15));
+   assert.equal(await evaluate("!!"+advisory),false,"Unconfirmed dates should start collapsed");
+   await press("group-toggle-advisories");
+   await until(advisory);
+   assert.ok(await evaluate(node(choose)+".getBoundingClientRect().top < "+advisory+".getBoundingClientRect().top"));
+   assert.ok(await evaluate("!document.body.innerText.includes('18:00')"),"Prior opening time is not a confirmed session on this night");
+   await press("group-toggle-advisories");
+   await until("!"+advisory);
    assert.equal(await evaluate(node("ribbon-day-"+second)+".getAttribute('data-event-availability')"),"available");
    assert.equal(await evaluate(node("ribbon-day-"+first)+".getAttribute('data-event-availability')"),"unknown");
    assert.match(await evaluate(node("ribbon-day-"+second)+".getAttribute('aria-label')"),language==="ro"?/Evenimente disponibile/:/Events available/);

@@ -168,6 +168,102 @@ func TestStaleGroupConsentCannotAuthorizeAnotherRecipient(t *testing.T) {
 	}
 }
 
+func TestOutingPassOverlapAcrossGroups(t *testing.T) {
+	for _, tc := range []struct {
+		name                        string
+		pass, passFirst, concurrent bool
+	}{
+		{"B then A+B", true, false, false},
+		{"A+B then B", true, true, false},
+		{"B versus A+B", true, false, true},
+		{"B versus A", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := paymentSecurityTestPool(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			f := seedFreeBookingFixture(t, pool)
+			members := []pgtype.UUID{f.buyerID, f.secondBuyerID}
+			var a, b pgtype.UUID
+			if err := pool.QueryRow(ctx, `SELECT gen_random_uuid(),gen_random_uuid()`).Scan(&a, &b); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `UPDATE events SET end_time=start_time+interval '26 hours',program=jsonb_build_object('mode','daily','sessions',jsonb_build_array(
+  jsonb_build_object('id',$2::uuid,'date',(start_time AT TIME ZONE 'Europe/Bucharest')::date,
+    'startTime',start_time,'endTime',start_time+interval '2 hours'),
+  jsonb_build_object('id',$3::uuid,'date',((start_time+interval '24 hours') AT TIME ZONE 'Europe/Bucharest')::date,
+    'startTime',start_time+interval '24 hours','endTime',start_time+interval '26 hours'))) WHERE id=$1`, f.eventID, a, b); err != nil {
+				t.Fatal(err)
+			}
+			plans := []string{purchasePlan(t, pool, f, members), purchasePlan(t, pool, f, members)}
+			tiers := []pgtype.UUID{f.freeTicketID, f.paidTicketID}
+			sessions := []pgtype.UUID{a, b}
+			for i, id := range sessions {
+				covered := []pgtype.UUID{id}
+				if tc.pass && i == 0 {
+					covered = sessions
+				}
+				if _, err := pool.Exec(ctx, `UPDATE ticket_types SET price_ron=50,session_ids=$2 WHERE id=$1`, tiers[i], covered); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := pool.Exec(ctx, `UPDATE outing_plans SET destination_session_id=$2,outing_date=((e.start_time AT TIME ZONE 'Europe/Bucharest')::date+$3::int)
+ FROM events e WHERE outing_plans.id=$1::uuid AND e.id=chosen_event_id`, plans[i], id, i); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h := &CheckoutHandler{db: pool, queries: db.New(pool)}
+			total := int64(5425)
+			quote := testQuote(t, h, ctx, f, &total, 425)
+			reserve := func(i int) error {
+				selection := &OutingRecipientsRequest{PlanID: plans[i], DecisionRound: 1, SessionID: common.UUIDToString(sessions[i]), RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}}
+				run := context.WithValue(quote, outingPurchaseKey{}, selection)
+				_, _, _, _, _, _, err := h.reserveOrder(run, f.eventID, members[i], []string{f.buyerEmail, f.secondBuyerEmail}[i], nil, map[string]int32{common.UUIDToString(tiers[i]): 1}, 1, "", BillingDetailsRequest{Type: "individual", Country: "RO"})
+				return err
+			}
+			var results [2]error
+			if tc.concurrent {
+				start := make(chan struct{})
+				var wg sync.WaitGroup
+				for i := range 2 {
+					wg.Go(func() { <-start; results[i] = reserve(i) })
+				}
+				close(start)
+				wg.Wait()
+			} else {
+				first := 1
+				if tc.passFirst {
+					first = 0
+				}
+				if err := reserve(first); err != nil {
+					t.Fatal(err)
+				}
+				results[1-first] = reserve(1 - first)
+			}
+			var conflicts, orders, sold int
+			for _, err := range results {
+				if err == nil {
+					continue
+				}
+				var conflict *checkoutSelectionError
+				if !errors.As(err, &conflict) || conflict.reason != "pending_access" || conflict.orderID != "" {
+					t.Fatalf("unexpected conflict %v", err)
+				}
+				conflicts++
+			}
+			if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM orders WHERE event_id=$1),sum(tickets_sold) FROM ticket_types WHERE event_id=$1`, f.eventID).Scan(&orders, &sold); err != nil {
+				t.Fatal(err)
+			}
+			want := 2
+			if tc.pass {
+				want = 1
+			}
+			if orders != want || sold != want || conflicts != 2-want {
+				t.Fatalf("orders=%d sold=%d conflicts=%d, wanted %d reservations", orders, sold, conflicts, want)
+			}
+		})
+	}
+}
+
 func TestOutingSessionAdmissionAndScan(t *testing.T) {
 	pool := paymentSecurityTestPool(t)
 	f := seedFreeBookingFixture(t, pool)

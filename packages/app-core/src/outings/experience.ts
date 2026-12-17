@@ -1,5 +1,8 @@
 import {planningToday,type OutingPlan} from './model';
 import type {components} from '@packages/api-client/schema';
+import { getTicketAvailability, getRemainingTicketCapacity, groupTicketOfferReason } from '../checkout/ticketAvailability';
+import { checkoutTotals } from '../checkout/totals';
+import type { EventCommission } from '../events/serviceFee';
 
 export function planNextAction(plan:OutingPlan,actor?:string) {
  if(plan.status==='pending')return 'invited';
@@ -45,10 +48,11 @@ export function giftWindowOpen(event:{startTime:string;giftPurchasesAvailable?:b
 export function selectTicketRecipients({plan,people,actor,transferable,ids,friendsOnly=false}:{
  plan?:OutingPlan; people:Recipient[]; actor:string; transferable:boolean; ids?:readonly string[]; friendsOnly?:boolean;
 }) {
- const roster=plan?eligiblePlanRecipients(plan):people.filter(person=>person.status==='accepted');
+ const accepted=plan?eligiblePlanRecipients(plan):people.filter(person=>person.status==='accepted');
+ const roster=friendsOnly?accepted.filter(person=>person.userId!==actor):accepted;
  const me=roster.find(person=>person.userId===actor);
  const selectable=(person:Recipient)=>{
-   if (person.status!=='accepted'||recipientHasPendingAccess(person)||person.userId!==actor&&!transferable) return false;
+   if (person.status!=='accepted'||recipientHasPendingAccess(person)||(person.userId!==actor?!transferable:friendsOnly)) return false;
    // The friends list outside a group deliberately has no admission data.
    // Permit only a manual request. Checkout still verifies admission under lock.
    return !plan ? person.userId!==actor : person.ticketState==='none'&&person.hasTicket===false;
@@ -106,7 +110,58 @@ export function outingTicketActions(plan:OutingPlan|undefined,actor:string|undef
  const needsWallet=active&&!owned.length&&person.ticketState==='valid';
  const checkStatus=waiting?recipientStatusKey(person,actor!):needsWallet?'groups.verifyingAccess':undefined;
  const purchaseAllowed=active&&!recoverable&&!incoming&&!checkStatus;
- return {person,owned,incoming,blocked,active,hasOrder,purchaseAllowed,entryClosed,otherSession,checkStatus};
+ const selling=purchaseAllowed&&option?.available&&option.ticketAvailability==='on_sale';
+ const canGift=selling&&plan?.giftPurchasesAvailable!==false&&Date.parse(option.startTime)>now;
+ const friends=canGift&&plan&&actor?selectTicketRecipients({plan,people:[],actor,transferable:true,friendsOnly:true}).available:[];
+ const friendIds=new Set(friends.map(m=>m.userId));
+ const canBuySelf=selling&&person.ticketState==='none'&&person.hasTicket===false;
+ const canBuyExtra=selling&&owned.length>0&&!!person.myAccessVersion&&option.priceRon!==0;
+ return {person,owned,incoming,blocked,active,hasOrder,purchaseAllowed,entryClosed,otherSession,checkStatus,friendIds,canBuySelf,canBuyExtra};
+}
+
+type PlanOffer=Parameters<typeof getTicketAvailability>[0]&{
+ name:string;description?:string|null;priceRon:number;sessionIds?:readonly string[];
+};
+export function ticketRights(offer:PlanOffer) {
+ return JSON.stringify([offer.name,offer.description??'',(offer.sessionIds??[]).slice().sort()]);
+}
+
+/** Match the whole pass to the transfer window. A cheaper pass starting
+ * yesterday must not hide a transferable single-night ticket for tonight. */
+export function planTicketOffers<T extends PlanOffer>(
+ event:(Parameters<typeof giftWindowOpen>[0]&{ticketTypes?:readonly T[]|null})|null|undefined,
+ plan:OutingPlan|undefined,now:number,mode:'friends'|'extra'|'standard',
+) {
+ const offers=event?.ticketTypes?.filter(type=>eligibleTicketTier(plan,type,now));
+ const onSale=offers?.filter(type=>getTicketAvailability(type,now)==='available')??[];
+ const types=onSale.filter(type=>mode==='friends'?!!event&&giftWindowOpen(event,type,plan,now):mode!=='extra'||type.priceRon>0)
+  .sort((a,b)=>a.priceRon-b.priceRon);
+ const needsChoice=new Set(types.map(ticketRights)).size>1;
+ const unavailable=onSale.length&&!types.length?(mode==='friends'?'outings.v2.giftWindowClosed':'groups.ticketNotListed'):undefined;
+ return {offers,types,needsChoice,unavailable};
+}
+
+export function purchaseScopeChanged(source:OutingPlan|undefined,verified:OutingPlan|undefined) {
+ return !!source&&(!verified||verified.status!=='accepted'||verified.destinationInvalid||
+   source.id!==verified.id||source.groupId!==verified.groupId||source.chosenEventId!==verified.chosenEventId||
+   source.decisionRound!==verified.decisionRound||source.membershipId!==verified.membershipId||source.sessionId!==verified.sessionId);
+}
+
+/** Recheck the reviewed terms before handing off to paid or free checkout.
+ * The server independently revalidates the final reservation under lock. */
+export function currentTicketReview<T extends PlanOffer>(
+ event:EventCommission&Parameters<typeof giftWindowOpen>[0]&Omit<Parameters<typeof groupTicketOfferReason>[0],'ticketTypes'>&
+  {ticketTypes?:readonly T[]|null;organizerAbsorbsServiceFee?:boolean},
+ plan:OutingPlan,actor:string,ids:string[],typeId:string,discount:number|undefined,extra:boolean,now:number,
+) {
+ const type=event.ticketTypes?.find(t=>t.id===typeId);
+ if(!type||!ids.length||groupTicketOfferReason(event,actor,now)||!eligibleTicketTier(plan,type,now)||
+    getTicketAvailability(type,now)!=='available'||getRemainingTicketCapacity(type)<ids.length||
+    !plan.members.some(m=>m.userId===actor&&m.status==='accepted')||plan.myPendingPayment||plan.myCheckoutReservation)return;
+ const cart=selectTicketRecipients({plan,people:[],actor,ids,transferable:giftWindowOpen(event,type,plan,now)});
+ if(extra?!cart.supplement||ids.length!==1||ids[0]!==actor||!type.priceRon:cart.selected.length!==ids.length)return;
+ const {subtotal,fee,total}=checkoutTotals(event,{[type.id]:ids.length},discount);
+ return JSON.stringify([ticketRights(type),subtotal,fee,total,extra?cart.supplement:null]);
 }
 export type OutingCheckoutRecovery = {
  kind:'review_selection'|'review_outing'|'review_extra'|'pending_access'|'existing_payment'|'gift_window_closed'|'uncertain';

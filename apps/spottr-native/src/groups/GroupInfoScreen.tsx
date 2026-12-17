@@ -1,8 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {LinearGradient} from 'expo-linear-gradient';
-import {useWindowDimensions,StyleSheet,ScrollView,Switch,View} from 'react-native';
+import {useWindowDimensions,StyleSheet,ScrollView,Switch,View,Platform,type TextInputInstance} from 'react-native';
 import {useIsFocused,useNavigation} from '@react-navigation/native';
-import {Bell,CalendarDays,Check,ArrowUpRight,Images,Info,LogOut,Trash2,UserRoundCog} from 'lucide-react-native';
+import {Bell,CalendarDays,Check,ArrowUpRight,Images,ShieldCheck,LogOut,Trash2,UserRoundCog} from 'lucide-react-native';
+import {groupNameInput} from '@packages/app-core/social/groupCollections';
 import {GROUP_MEMBER_LIMIT,groupMembershipCounts,type FriendGroup} from '@packages/app-core/social/groups';
 import {conversationTitle,groupLeaveRestriction,infoTiles} from '@packages/app-core/social/groupPresentation';
 import {GroupAccess,GroupPage,GroupSettingRow,g} from './GroupPage';
@@ -23,7 +24,7 @@ export function GroupInfoScreen({groupId}:{groupId:string}){
  const model=useGroups(groupId),{copy,language}=usePreferences(),navigation=useNavigation<any>(),focused=useIsFocused();
  const group=model.groups.find(group=>group.id===groupId),owner=group?.ownerId===model.user?.id;
  const [panel,setPanel]=useState<Panel|null>(null),[closing,setClosing]=useState(false),[muteError,setMuteError]=useState<string|null>(null);
- const [privacy,setPrivacy]=useState(false);
+ const [privacy,setPrivacy]=useState(false),[fullName,setFullName]=useState(false);
  const [muteDraft,setMuteDraft]=useState<{scope:string;muted:boolean}|null>(null);
  const muteScope=groupId+':'+(model.user?.id??'')+':'+(group?.membershipId??group?.joinedAt??'');
  const muted=muteDraft?.scope===muteScope?muteDraft.muted:!!group?.muted;
@@ -56,20 +57,21 @@ export function GroupInfoScreen({groupId}:{groupId:string}){
  const tiles=group&&infoTiles(group,language,copy);
  const actor=model.user?.id,admin=owner&&model.ready&&group?.status==='accepted'&&!model.revoked.includes(groupId);
  const accepted=(group?.members??[]).filter(m=>m.status==='accepted'),invited=(group?.members??[]).filter(m=>m.status==='pending');
- const others=accepted.filter(m=>m.userId!==actor),faces=(others.length?others:accepted).slice(0,3);
  const ordered=[...accepted].sort((a,b)=>Number(b.userId===actor)-Number(a.userId===actor));
+ const faces=ordered.slice(0,2);
  const [menuVersion,setMenuVersion]=useState(0);
- useEffect(()=>{setPanel(null);setPrivacy(false);setMuteError(null)},[muteScope]);
+ useEffect(()=>{setPanel(null);setPrivacy(false);setFullName(false);setMuteError(null)},[muteScope]);
  const name=group?conversationTitle(group,actor,true):'';
  const edit=admin?<OutingPressable static testID="group-info-rename" accessibilityLabel={copy('groups.renameTitle')} onPress={()=>open({kind:'rename'})} style={styles.action}><Text style={styles.actionText}>{copy('groups.infoEdit')}</Text></OutingPressable>:undefined;
  const row=(member:FriendGroup['members'][number])=>{
   const pending=member.status==='pending',mine=member.userId===actor;
-  const caption=pending?copy('groups.infoInviteSent'):member.userId===group?.ownerId?copy('groups.adminRole'):mine?member.username:null;
   return <View key={member.userId} testID={'group-info-member-'+member.userId} style={[g.row,styles.person]}>
    <MemberAvatar name={member.username} uri={member.avatarUrl} userId={member.userId} size={40}/>
    <View style={{flex:1,minWidth:0,gap:2}}>
-    <Text style={styles.personName}>{mine?copy('groups.infoMe'):member.username}</Text>{!!caption&&<Text style={g.caption}>{caption}</Text>}
+    <Text style={styles.personName}>{mine?copy('groups.infoMe'):member.username}</Text>
+    {pending&&<Text style={g.caption}>{copy('groups.pending')}</Text>}
    </View>
+   {!pending&&member.userId===group?.ownerId&&<Text style={g.caption}>{copy('groups.infoAdmin')}</Text>}
    {admin&&!mine&&<GroupMenu key={menuVersion+member.status} testID={'group-member-menu-'+member.userId} label={copy('groups.infoMemberActions',{name:member.username})} items={[
     ...(!pending?[{id:'transfer',label:copy('groups.transfer'),icon:UserRoundCog,testID:'group-transfer-'+member.userId,onPress:()=>open({kind:'transfer',userId:member.userId,status:member.status})}]:[]),
     {id:'remove',label:copy(pending?'groups.cancelInvitation':'groups.removeMember',{name:member.username}),icon:Trash2,destructive:true,testID:'group-remove-'+member.userId,onPress:()=>open({kind:'remove',userId:member.userId,status:member.status})}
@@ -83,7 +85,10 @@ export function GroupInfoScreen({groupId}:{groupId:string}){
      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{flexDirection:'row'}}>
       {faces.map((m,i)=><View key={m.userId} style={[styles.face,{marginLeft:i?-11:0,zIndex:3-i}]}><MemberAvatar name={m.username} userId={m.userId} uri={m.avatarUrl} size={52}/></View>)}
      </View>
-     <Text testID="group-info-name" numberOfLines={group.name.trim()?undefined:3} accessibilityLabel={name} style={styles.name}>{name}</Text>
+     <View style={{flex:1,minWidth:0,gap:3}}>
+      <Text testID="group-info-name" numberOfLines={fullName?undefined:2} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{expanded:fullName}} onPress={()=>setFullName(value=>!value)} style={styles.name}>{name}</Text>
+      <Text style={g.caption}>{copy('groups.members',{count:counts.accepted})}{counts.pending?' · '+copy('groups.invitedCount',{count:counts.pending}):''}</Text>
+     </View>
     </View>
     {tiles&&<View style={[styles.tiles,{flexDirection:stacked?'column':'row'}]}>
      {(['outings','shared'] as const).map(kind=>{
@@ -102,37 +107,42 @@ export function GroupInfoScreen({groupId}:{groupId:string}){
       </OutingPressable>
      })}
     </View>}
-    <View style={{gap:10}}>
     <View testID="group-accepted-members">
      <View style={[g.row,styles.sectionHead]}>
-      <Text accessibilityRole="header" style={styles.heading}>{copy('groups.infoMemberCount',{count:counts.accepted})}</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{copy('groups.infoMembers')}</Text>
       {admin&&<OutingPressable static testID="group-info-invite" accessibilityLabel={copy('groups.inviteFriends')} disabled={group.members.length>=GROUP_MEMBER_LIMIT} onPress={()=>open({kind:'invite'})} style={styles.action}><Text style={styles.actionText}>{copy('groups.infoInvite')}</Text></OutingPressable>}
      </View>
-     {ordered.map(row)}
+     <View style={styles.panel}>
+      {ordered.map(row)}
+      {!!invited.length&&<View testID="group-pending-invitations">{invited.map(row)}</View>}
+     </View>
      {admin&&group.members.length>=GROUP_MEMBER_LIMIT&&<Text style={g.muted}>{copy('groups.inviteLimit',{count:GROUP_MEMBER_LIMIT})}</Text>}
     </View>
-    {!!invited.length&&<View testID="group-pending-invitations"><View style={[styles.sectionHead,{minHeight:32}]}><Text accessibilityRole="header" style={styles.heading}>{copy('groups.pendingInvitations')}</Text></View>{invited.map(row)}</View>}
+    <View style={styles.panel}>
+     <GroupSettingRow testID="group-info-notifications" title={copy('groups.notifications')} icon={Bell}><Switch testID="group-info-mute" accessibilityLabel={copy('groups.notifications')} value={!muted} disabled={model.busy||muteDraft?.scope===muteScope} thumbColor="#fff" {...(Platform.OS==='web'?{activeThumbColor:'#fff'}:{})} trackColor={{false:colors.line,true:colors.accent}} onValueChange={enabled=>void toggleNotifications(enabled)}/></GroupSettingRow>
+     {muteError&&<Feedback compact title={copy(muteError)} retry={()=>void toggleNotifications(muted)}/>}
+     <GroupSettingRow testID="group-info-privacy" title={copy('groups.privacyTitle')} icon={ShieldCheck} expanded={privacy} onPress={()=>setPrivacy(value=>!value)}/>
+     {privacy&&<View style={{gap:8,paddingBottom:12}}><Text testID="group-history-visibility" style={g.muted}>{copy('groups.infoHistory')}</Text><Text style={g.muted}>{copy('groups.privacy')}</Text></View>}
     </View>
-    <View style={{gap:6}}>
-     <Text testID="group-history-visibility" style={g.muted}>{copy('groups.infoHistory')}</Text>
-     <GroupSettingRow testID="group-info-notifications" title={copy('groups.notifications')} subtitle={copy(muted?'groups.notificationsMuted':'groups.notificationsOn')} icon={Bell}><Switch testID="group-info-mute" accessibilityLabel={copy('groups.notifications')} value={!muted} disabled={model.busy||muteDraft?.scope===muteScope} trackColor={{false:colors.line,true:colors.accent}} onValueChange={enabled=>void toggleNotifications(enabled)}/></GroupSettingRow>
-     {muteError&&<Text accessibilityRole="alert" style={g.error}>{copy(muteError)}</Text>}
-     <GroupSettingRow testID="group-info-privacy" title={copy('groups.privacyTitle')} icon={Info} expanded={privacy} onPress={()=>setPrivacy(value=>!value)}/>
-     {privacy&&<Text style={g.muted}>{copy('groups.privacy')}</Text>}
-     <GroupSettingRow testID="group-info-leave" title={copy('groups.leave')} icon={LogOut} danger onPress={()=>open({kind:'leave'})}/>
-    </View>
+    <OutingPressable static testID="group-info-leave" accessibilityLabel={copy('groups.leave')} style={styles.leave} onPress={()=>open({kind:'leave'})}>
+     <LogOut size={18} color={colors.danger}/><Text style={[g.body,{color:colors.danger}]}>{copy('groups.leave')}</Text>
+    </OutingPressable>
    </>}
   </ScrollView></GroupAccess>
   {panel&&group?.status==='accepted'&&!model.revoked.includes(groupId)&&<GroupInfoAction key={muteScope+':'+panel.kind+':'+panel.userId} group={group} model={model} panel={panel} closing={closing} close={close} dismissed={dismissed} onLeave={leave} leaveRestriction={leaveRestriction}/>}
  </GroupPage>;
 }
 const styles=StyleSheet.create({
+ nameField:{minHeight:52,fontSize:17,fontFamily:'Inter_400Regular',lineHeight:24,paddingHorizontal:16,paddingVertical:13,color:'#fff',backgroundColor:'rgba(255,255,255,.07)',borderRadius:16,borderCurve:'continuous'},
+ nameFieldFocused:{backgroundColor:'rgba(255,255,255,.105)'},
  content:{paddingHorizontal:18,paddingTop:0,paddingBottom:46,gap:20,maxWidth:596},
  action:{minWidth:44,minHeight:44,justifyContent:'center',alignItems:'flex-end'},
  actionText:{fontSize:14.5,lineHeight:20,fontWeight:'600',color:'#ff3869'},
- identity:{alignItems:'center',gap:12,marginBottom:4},
+ identity:{flexDirection:'row',alignItems:'center',gap:12,marginTop:4},
  face:{borderWidth:2,borderRadius:28,borderColor:colors.bg,overflow:'hidden'},
- name:{fontSize:22,fontWeight:'700',letterSpacing:-.65,lineHeight:27,textAlign:'center',color:colors.text},
+ name:{fontSize:22,fontWeight:'600',letterSpacing:-.65,lineHeight:27,color:colors.text},
+ panel:{backgroundColor:colors.raised,borderRadius:24,borderCurve:'continuous',paddingHorizontal:14,paddingVertical:2},
+ leave:{alignSelf:'center',minHeight:44,flexDirection:'row',alignItems:'center',gap:8},
  tiles:{gap:11,marginBottom:6},
  tile:{minWidth:0,minHeight:178,borderCurve:'continuous',borderRadius:26,overflow:'hidden',gap:6},
  tileTop:{flexDirection:'row',justifyContent:'space-between',minHeight:59,alignItems:'flex-start'},
@@ -147,9 +157,15 @@ const styles=StyleSheet.create({
  person:{minHeight:58,paddingVertical:6},
  personName:{fontSize:15.5,lineHeight:21,fontWeight:'600',color:colors.text}
 });
-function GroupInfoAction({group,model,panel,closing,close,dismissed,onLeave,leaveRestriction}:{group:FriendGroup;model:ReturnType<typeof useGroups>;panel:Panel;closing:boolean;close:()=>void;dismissed:()=>void;onLeave:()=>Promise<unknown>;leaveRestriction:ReturnType<typeof groupLeaveRestriction>}){
+type InfoActionProps={group:FriendGroup;model:ReturnType<typeof useGroups>;closing:boolean;close:()=>void;dismissed:()=>void};
+export function GroupInviteSheet(props: InfoActionProps){
+ return <GroupInfoAction {...props} panel={{kind:'invite'}}/>;
+}
+function GroupInfoAction({group,model,panel,closing,close,dismissed,onLeave,leaveRestriction}:InfoActionProps & {panel:Panel;onLeave?:()=>Promise<unknown>;leaveRestriction?:ReturnType<typeof groupLeaveRestriction>}){
  const {copy}=usePreferences(),[name,setName]=useState(group.name),[q,setQ]=useState(''),[selected,setSelected]=useState<string[]>([]),[error,setError]=useState<string|null>(null),[saving,setSaving]=useState(false);
  const alive=useRef(true),pending=useRef(false);useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
+ const input=useRef<TextInputInstance>(null),focusRequested=useRef(false);
+ const [focused,setFocused]=useState(false);
  useEffect(()=>{if(panel.kind==='invite')void model.store.loadFriends()},[panel.kind,model.store]);
  const target=group.members.find(member=>member.userId===panel.userId),title=copy(panel.kind==='rename'?'groups.rename':panel.kind==='invite'?'groups.inviteFriends':panel.kind==='leave'?'groups.leave':panel.kind==='transfer'?'groups.transfer':target?.status==='pending'?'groups.cancelInvitation':'groups.remove');
  const available=model.friends.filter(friend=>!group.members.some(member=>member.userId===friend.id)&&friend.username.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()));
@@ -159,20 +175,32 @@ function GroupInfoAction({group,model,panel,closing,close,dismissed,onLeave,leav
  useEffect(()=>{if(!authorized)close()},[authorized]);
  const current=useRef(!closing);current.current=!closing&&authorized;
  const save=async()=>{
-  if(pending.current||closing||!authorized||invalidInvite||panel.kind==='leave'&&leaveRestriction)return;pending.current=true;setSaving(true);setError(null);
+  if(pending.current||disabled)return;pending.current=true;setSaving(true);setError(null);
   const run=(payload:Parameters<typeof model.store.action>[1])=>model.store.action(group.id,payload);
   let ok:unknown;
   try{
    if(panel.kind==='rename')ok=await run({action:'rename',name:name.trim()});
    else if(panel.kind==='invite'){
     ok=true;for(const userId of selected){const result=await run({action:'invite',userId});if(!result){ok=false;break}if(alive.current)setSelected(old=>old.filter(id=>id!==userId))}
-   }else ok=panel.kind==='leave'?await onLeave():await run({action:panel.kind==='transfer'?'transfer-admin':'remove',userId:panel.userId!});
+   }else ok=panel.kind==='leave'?await onLeave?.():await run({action:panel.kind==='transfer'?'transfer-admin':'remove',userId:panel.userId!});
    if(alive.current&&current.current){if(ok){if(panel.kind!=='leave')close()}else setError(model.store.getSnapshot().error??'groups.failed')}
   }finally{pending.current=false;if(alive.current)setSaving(false)}
  };
  const disabled=closing||!authorized||(panel.kind==='rename'?!name.trim()||name.trim()===group.name:panel.kind==='invite'?!!invalidInvite:panel.kind==='leave'&&!!leaveRestriction);
- return <GroupActionSheet title={title} testID="group-info-action" contentEstimate={panel.kind==='invite'?320:80} closing={closing} onRequestClose={close} onDismiss={dismissed} footer={!closing&&authorized?<ActionButton testID={panel.kind==='rename'?'group-rename-save':panel.kind==='invite'?'group-invite-save':'group-info-confirm'} title={panel.kind==='rename'?copy('groups.save'):title} tone={panel.kind==='leave'||panel.kind==='remove'?'danger':'primary'} disabled={disabled||saving} accessibilityState={{busy:saving}} onPress={()=>void save()}/>:undefined}>
-  {panel.kind==='rename'?<FormInput testID="group-rename-input" inSheet value={name} onChangeText={setName} accessibilityLabel={copy('groups.name')} maxLength={80} returnKeyType="done" onSubmitEditing={()=>{if(!disabled)void save()}}/>:panel.kind==='invite'?<>
+ const rename=panel.kind==='rename';
+ const focusName=()=>{
+  if(focusRequested.current||!current.current||!alive.current||!input.current)return;
+  focusRequested.current=true;
+  input.current.focus();
+ };
+ return <GroupActionSheet keyboardForm={rename?'rename':panel.kind==='invite'?'invite':undefined}
+   onPresented={rename?focusName:undefined} title={title} testID="group-info-action" contentEstimate={rename?52:panel.kind==='invite'?320:80} closing={closing} onRequestClose={close} onDismiss={dismissed} footer={!closing&&authorized?<ActionButton testID={panel.kind==='rename'?'group-rename-save':panel.kind==='invite'?'group-invite-save':'group-info-confirm'} title={panel.kind==='rename'?copy('groups.save'):title} tone={panel.kind==='leave'||panel.kind==='remove'?'danger':'primary'} disabled={disabled||saving} accessibilityState={{busy:saving}} onPress={()=>void save()}/>:undefined}>
+  {rename?<FormInput ref={input} testID="group-rename-input" variant="bare" focusOwner="container" inSheet
+   style={[styles.nameField,focused&&styles.nameFieldFocused]} value={name}
+   onFocus={()=>{focusRequested.current=true;setFocused(true)}} onBlur={()=>setFocused(false)}
+   onChangeText={value=>setName(groupNameInput(value))} placeholder={copy('groups.name')}
+   accessibilityLabel={copy('groups.name')} returnKeyType="done" editable={!saving}
+   submitBehavior="submit" onSubmitEditing={()=>void save()}/>:panel.kind==='invite'?<>
    <Text testID="group-invite-history" style={g.muted}>{copy('groups.infoHistory')}</Text>
    <GroupSearchField value={q} onChangeText={setQ} label={copy('groups.selectFriends')} inSheet/>
    {model.friendsLoading?<Loading/>:model.friendsError?<Feedback compact title={copy(model.friendsError)} retry={()=>void model.store.loadFriends()}/>:!available.length?<Text style={g.muted}>{copy(q.trim()?'groups.inviteNoMatches':model.friends.length?'groups.noFriendsAvailable':'groups.infoNoFriends')}</Text>:available.map(friend=><OutingPressable testID={'group-invite-friend-'+friend.id} key={friend.id} accessibilityRole="checkbox" aria-checked={selected.includes(friend.id)} accessibilityState={{checked:selected.includes(friend.id)}} disabled={saving||!selected.includes(friend.id)&&selected.length>=GROUP_MEMBER_LIMIT-group.members.length} onPress={()=>setSelected(old=>old.includes(friend.id)?old.filter(id=>id!==friend.id):[...old,friend.id])} style={[g.row,{minHeight:56}]}><MemberAvatar name={friend.username} uri={friend.avatarUrl} userId={friend.id}/><Text style={[g.body,{flex:1}]}>{friend.username}</Text><View style={[g.selectionMark,selected.includes(friend.id)&&g.selectionMarkOn]}>{selected.includes(friend.id)&&<Check size={14} color={colors.onAction}/>}</View></OutingPressable>)}

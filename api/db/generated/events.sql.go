@@ -957,7 +957,9 @@ WHERE ($2::VARCHAR = '' OR $2 IS NULL OR e.category = ANY(string_to_array($2::VA
   )
   AND ($17::TEXT = '' OR
       lower(e.title || ' ' || e.location_name || ' ' || e.city || ' ' || e.category || ' ' || e.id::text) LIKE $17)
-ORDER BY e.start_time DESC, e.id ASC
+ORDER BY ($10::boolean AND e.program IS NULL AND
+          e.start_time < ($9::date + time '06:00') AT TIME ZONE 'Europe/Bucharest') ASC,
+         e.start_time DESC, e.id ASC
 LIMIT $19 OFFSET $18
 `
 
@@ -1015,6 +1017,7 @@ type ListEventsRow struct {
 	Lineup                     interface{}        `json:"lineup"`
 }
 
+// Keep unconfirmed legacy overlaps after confirmed sessions across all pages.
 func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListEventsRow, error) {
 	rows, err := q.db.Query(ctx, listEvents,
 		arg.UserID,

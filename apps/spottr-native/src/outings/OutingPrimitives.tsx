@@ -37,7 +37,7 @@ function MemberAvatarActivity({id,owner,missing}:{id?:string;owner?:string;missi
  useQuery({queryKey:publicProfileKey(id??'',owner),queryFn:({signal})=>profilesApi.profile(id!,signal),enabled:focused&&!!owner&&!!id&&missing,staleTime:60_000,retry:false});
  return null;
 }
-export function MemberAvatar({name,uri,userId,size=36}:{name:string;uri?:string;userId?:string;size?:number}) {
+export function MemberAvatar({name,uri,userId,size=36,initialBackground}:{name:string;uri?:string;userId?:string;size?:number;initialBackground?:string}) {
  const {user}=useAuth('account'),id=isOutingId(userId)?userId.toLowerCase():undefined;
  const friends=useQuery<Friend[]>({queryKey:['friends',user?.id],queryFn:async({signal})=>parseFriends(await accountApi('/friends',{signal})),enabled:false});
  const known=uri?.trim()||(id===user?.id?user?.avatarUrl:undefined)||friends.data?.find(friend=>friend.id===id)?.avatarUrl;
@@ -45,6 +45,11 @@ export function MemberAvatar({name,uri,userId,size=36}:{name:string;uri?:string;
  // cache instead of leaving a known member permanently at their initials.
  const profile=useQuery({queryKey:publicProfileKey(id??'',user?.id),queryFn:({signal})=>profilesApi.profile(id!,signal),enabled:false,staleTime:60_000,retry:false});
  const source=known||profile.data?.avatarUrl;
+ if(initialBackground)return <>
+   <MemberAvatarActivity id={id} owner={user?.id} missing={!known}/>
+   <SocialPhoto uri={source} initial={name} initialSize={10} initialColor="#fff"
+     style={{width:size,height:size,borderRadius:size/2,backgroundColor:initialBackground}}/>
+ </>;
  const photo=<SocialPhoto uri={source} initial={name} initialSize={size<30?10:13} style={{width:size-2,height:size-2,borderRadius:(size-2)/2}}/>;
  return <><MemberAvatarActivity id={id} owner={user?.id} missing={!known}/>{supportsLiquidGlass?<GlassSurface testID="outing-member-photo" interactive={false} pointerEvents="none" style={{width:size,height:size,borderRadius:size/2,alignItems:'center',justifyContent:'center'}}>{photo}</GlassSurface>:<View testID="outing-member-photo" style={{width:size,height:size,borderRadius:size/2,alignItems:'center',justifyContent:'center',backgroundColor:colors.surface}} accessible={false}>{photo}</View>}</>;
 }

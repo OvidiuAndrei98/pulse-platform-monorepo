@@ -1,7 +1,7 @@
 "use client";
 import {useState} from 'react';
 import Link,{type LinkProps} from 'next/link';
-import {ArrowRight,CalendarDays,CalendarPlus,ChevronRight,Plus,Ticket,X} from 'lucide-react';
+import {ArrowRight,CalendarDays,CalendarPlus,ChevronRight,ImageIcon,Plus,Ticket,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import type {FriendsOuting} from '@packages/app-core/social/friendsOutings';
 import {friendsHighlight} from '@packages/app-core/social/friendsOutings';
@@ -9,6 +9,13 @@ import {ActionButton,ActionLink,IconButton} from '@/components/ui/ActionButton';
 import {SearchPopover} from '@/components/SearchPopover';
 import {MemberAvatar} from '@/features/outings/OutingPrimitives';
 import s from './friends.module.css';
+
+function OutingCover({uri}:{uri?:string}){
+  const [failed,setFailed]=useState<string>();
+  return <span className={s.outingThumb} data-testid="friends-outing-cover">
+    {uri&&failed!==uri?<img src={uri} alt="" onError={()=>setFailed(uri)}/>:<ImageIcon size={18}/>}
+  </span>;
+}
 
 export function OutingHighlight({item,actor,compact=false,onNavigate}:{item:FriendsOuting;actor:string;compact?:boolean;onNavigate?:LinkProps['onNavigate']}){
   const {t,i18n}=useTranslation(),content=friendsHighlight(item,actor,i18n.language,(key,values)=>String(t(key,values)));
@@ -35,12 +42,13 @@ export function OutingHighlight({item,actor,compact=false,onNavigate}:{item:Frie
       </span>
       <span className={s.meta}>{content.groupLine}</span><span className={s.accent}>{content.action}</span>
     </span></>:<span className={s.outingCard} data-compact={compact||undefined}>
-      <span className={s.symbol} aria-hidden><span>{content.weekday}</span><strong>{content.day}</strong></span>
+      {content.covers.length ? <span data-testid="friends-outing-covers" aria-hidden className={s.outingCovers}>
+        {content.covers.map((uri,index)=><OutingCover key={index} uri={uri}/>)}
+      </span>:<span className={s.symbol} aria-hidden><span>{content.weekday}</span><strong>{content.day}</strong></span>}
       <span className={s.outingCopy}>
         <span className={s.meta}>{content.groupLine}</span>
         <strong>{content.title}</strong>
-        {compact&&<span className={s.meta}>{content.date}</span>}
-        {!compact&&<span className={s.accent}>
+        {compact&&item.destination?<span className={s.meta}>{content.date}</span>:<span className={s.accent}>
           {item.stage==='choosing'&&!item.proposalCount&&<Plus size={14} aria-hidden/>}{content.action}
         </span>}
       </span>

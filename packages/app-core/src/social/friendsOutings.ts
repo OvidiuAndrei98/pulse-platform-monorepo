@@ -2,13 +2,17 @@ import type {components} from '@packages/api-client/schema';
 import {validCalendarDay} from '../events/discoveryFilters';
 import {isOutingId} from '../outings/model';
 import type {Copy} from '../i18n/translate';
-import {friendsOutingPresentation} from './groupPresentation';
+import {friendsOutingPresentation, groupEventStamp} from './groupPresentation';
 
 export type FriendsOuting = components['schemas']['FriendsOutingSummary'];
 type FriendsOutingPage = components['schemas']['FriendsOutingPage'];
 const stages = ['ongoing', 'upcoming', 'choosing', 'replace_destination'];
 const ticketStates = ['unknown','none','processing','offered','valid','used','expired'];
 const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
+function validPreview(event: NonNullable<FriendsOuting['destination']> | undefined) {
+  return !!event && typeof event.title === 'string' && time(event.startTime)
+    && (event.imageUrl === undefined || typeof event.imageUrl === 'string');
+}
 
 export function parseFriendsOutingPage(value: unknown): FriendsOutingPage {
   const page = value as Partial<FriendsOutingPage> | null;
@@ -23,10 +27,13 @@ export function parseFriendsOutingPage(value: unknown): FriendsOutingPage {
         || item.myTicketState !== undefined && !ticketStates.includes(item.myTicketState)
         || item.confirmedCount !== undefined && (!Number.isInteger(item.confirmedCount) || item.confirmedCount < 0 || item.confirmedCount > item.members.length)
         || item.proposalCount !== undefined && (!Number.isInteger(item.proposalCount) || item.proposalCount < 0)) return false;
+      if (item.proposals !== undefined && (!Array.isArray(item.proposals)
+        || item.proposals.length > Math.min(2, item.proposalCount ?? 0)
+        || item.stage !== 'choosing' && item.proposals.length > 0
+        || !item.proposals.every(validPreview))) return false;
       const event = item.destination;
       return item.stage === 'ongoing' || item.stage === 'upcoming'
-        ? !!event && typeof event.title === 'string' && time(event.startTime) && Date.parse(event.startTime)<Date.parse(item.endsAt)
-          && (event.imageUrl === undefined || typeof event.imageUrl === 'string')
+        ? !!event && validPreview(event) && Date.parse(event.startTime)<Date.parse(item.endsAt)
         : event === undefined;
     })) throw new Error('Invalid friends outing summary');
   return page as FriendsOutingPage;
@@ -58,17 +65,26 @@ export function friendsHighlight(item: FriendsOuting, actor: string, language: s
     .format(new Date(item.outingDate + 'T12:00:00Z')).replace(/\.$/u,'').toLocaleUpperCase(locale);
   const day = String(Number(item.outingDate.slice(-2)));
   const venue = [item.location, item.city].filter(Boolean).join(' · ');
-  const date = [live ? copy('friendsHub.happening') : '', content.date].filter(Boolean).join(' · ');
+  const count = item.stage === 'choosing' ? item.proposalCount ?? 0 : 0;
+  const stamp = count ? groupEventStamp(item.outingDate + 'T12:00Z', language) : undefined;
+  const date = stamp ? [stamp.day,stamp.month,stamp.year].filter(Boolean).join('\u00a0')
+    : [live ? copy('friendsHub.happening') : '', content.date].filter(Boolean).join(' · ');
   const ticket = item.destination && item.myTicketState === 'valid' ? copy('friendsHub.haveTicket') : '';
   const participants = item.confirmedCount ? copy(item.confirmedCount === 1 ? 'friendsHub.oneComing' : 'groups.comingCount', {count:item.confirmedCount}) : '';
-  const groupLine = [item.destination ? participants : '',content.group,!item.destination ? item.city : ''].filter(Boolean).join(' · ');
-  const title = item.stage === 'choosing' ? copy('groups.whereNext') : content.title;
+  // The count is authoritative, even with missing posters or a pre-preview server.
+  const covers = item.destination ? [item.destination.imageUrl]
+    : Array.from({length:Math.min(count, 2)}, (_, i) => item.proposals?.[i]?.imageUrl);
+  const groupLine = item.destination ? [participants,content.group].filter(Boolean).join(' · ')
+    : [content.group,date,!count && item.city].filter(Boolean).join(' · ');
+  const singleTitle = count === 1 ? item.proposals?.[0]?.title : undefined;
+  const title = item.stage !== 'choosing' ? content.title : singleTitle || copy(count ? 'groups.ballotTitle' : 'groups.whereNext');
   const action = item.destination ? copy('groups.detailsLink') : item.stage === 'replace_destination' ? copy('groups.otherEvent')
-    : item.proposalCount ? copy('friendsHub.compareIdeas', {count:item.proposalCount}) : copy('groups.proposeEvent');
+    : count === 1 ? copy('groups.ballotOne') : count ? copy('groups.suggestionsCount', {count}) : copy('groups.proposeEvent');
   const members = item.members.filter(person => person.userId !== actor);
   const avatars = (members.length ? members : item.members).slice(0,3);
-  const label = [title,date,item.destination ? venue : '',groupLine,ticket,action].filter(Boolean).join(', ');
-  return {...content, title, action, day, weekday, live, date, ticket, avatars, venue, groupLine, label};
+  const label = [title,item.destination && date,item.destination && venue,groupLine,ticket,
+    count > 1 ? copy('friendsHub.compareIdeas',{count}) : action].filter(Boolean).join(', ');
+  return {...content, title, action, day, weekday, live, date, ticket, avatars, venue, groupLine, label, covers};
 }
 
 export function isFriendsInboxEmpty(groupCount: number, loaded: boolean, hasMore: boolean | undefined, error: string | null, hasOuting: boolean) {

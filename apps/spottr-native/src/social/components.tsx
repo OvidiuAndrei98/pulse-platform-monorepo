@@ -14,12 +14,12 @@ import { colors } from '../ui/theme';
 import {GroupSearchField} from '../groups/GroupGlassControls';
 import { formatDate } from '../data/events';
 
-export function SocialPhoto({ uri, style, contain, initial, initialSize = 12 }: { uri?: string; style: StyleProp<ViewStyle>; contain?: boolean; initial?: string; initialSize?: number }) {
+export function SocialPhoto({ uri, style, contain, initial, initialSize = 12, initialColor = colors.accent }: { uri?: string; style: StyleProp<ViewStyle>; contain?: boolean; initial?: string; initialSize?: number; initialColor?: string }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [uri]);
   return <View style={[{ overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff09' }, style]}>
     {uri && !failed ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit={contain ? 'contain' : 'cover'} draggable={false} onError={() => setFailed(true)} />
-      : initial ? <Text style={{ color: colors.accent, fontSize: initialSize, fontWeight: '600' }}>{initial.slice(0, 1).toUpperCase()}</Text> : <ImageIcon color="#ff004459" size={24} />}
+      : initial ? <Text style={{ color: initialColor, fontSize: initialSize, fontWeight: '600' }}>{initial.slice(0, 1).toUpperCase()}</Text> : <ImageIcon color="#ff004459" size={24} />}
   </View>;
 }
 export function FriendIdentity({ friend, open, size = 44, fallback }: { friend: Friend; open: () => void; size?: number; fallback?: string }) {

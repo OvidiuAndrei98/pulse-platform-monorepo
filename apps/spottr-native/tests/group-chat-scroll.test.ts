@@ -15,8 +15,8 @@ function fixture(platform='ios'){
  const model:any={ready:true,loading:false,hasLoadedList:true,eventDrafts:{},messageErrors:{},user:{id:uid},groups:[group],messages:{[gid]:[message(1)]},drafts:{[gid]:'Hello'},revoked:[],more:{},collection:{},historyMore:{},friends:[],
   store:{read:(_id:string,seq:number)=>{reads.push(seq);return Promise.resolve(true)},send:()=>sent.promise}};
  const symbols=(names:string[])=>Object.fromEntries(names.map(name=>[name,name]));
- const mocks:any={
-  react,'react-native':{...symbols(['ActivityIndicator','FlatList','Pressable','ScrollView','View']),Platform:{OS:platform},StyleSheet:{create:(styles:unknown)=>styles},useWindowDimensions:()=>({width:390,height:844})},
+ const mocks:any={'./GroupPin':{GroupPin:'GroupPin'},'./GroupBallot':{GroupBallot:'GroupBallot'},'./ChatEdge':{ChatEdge:'ChatEdge'},
+  react,'react-native':{Animated:{Value:class {setValue(){} }},...symbols(['ActivityIndicator','FlatList','Pressable','ScrollView','View']),Platform:{OS:platform},StyleSheet:{create:(styles:unknown)=>styles},useWindowDimensions:()=>({width:390,height:844})},
   '@react-navigation/native':{useNavigation:()=>({navigate(){},canGoBack:()=>true,goBack(){}}),useIsFocused:()=>focused},
   'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:60,bottom:34,left:0,right:0})},'lucide-react-native':symbols(['ArrowUp','BellOff','CalendarDays','Check','ChevronRight','Images','Plus','UsersRound']),
   '@packages/app-core/social/groups':{groupChatMenu,groupMembershipCounts:()=>({accepted:2,pending:0}),preferredGroupOuting:()=>undefined},
@@ -34,7 +34,7 @@ function fixture(platform='ios'){
   '../outings/PlanTicketRecipients':symbols(['PlanTicketRecipients']),
   '../checkout/useCheckoutReservation':{useCheckoutReservation:()=>({busy:false,error:null,open(){},resume(){},cancel(){}})},
  };
- const {FriendGroupScreen}=modules(mocks).load(path.resolve(__dirname,'../src/groups/GroupsScreen.tsx'));
+ const {FriendGroupScreen}=modules(mocks,{requestAnimationFrame:(fn:()=>void)=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout,}).load(path.resolve(__dirname,'../src/groups/GroupsScreen.tsx'));
  const render=()=>h.render(()=>FriendGroupScreen({id:gid}));
  const byID=(root:any,id:string)=>find(root,(node:any)=>node.props?.testID===id);
  let root=render();

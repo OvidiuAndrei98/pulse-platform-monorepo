@@ -194,6 +194,7 @@ type Querier interface {
 	ListAdminRefundsRequiringAttention(ctx context.Context) ([]ListAdminRefundsRequiringAttentionRow, error)
 	ListBillingInvoiceItems(ctx context.Context, orderID pgtype.UUID) ([]ListBillingInvoiceItemsRow, error)
 	ListEventAttendees(ctx context.Context, eventID pgtype.UUID) ([]ListEventAttendeesRow, error)
+	// Keep unconfirmed legacy overlaps after confirmed sessions across all pages.
 	ListEvents(ctx context.Context, arg ListEventsParams) ([]ListEventsRow, error)
 	// One pass per event, before aggregating the ticket types. Keep the existing
 	// holder definition (tier ownership) and require order ownership for sales.

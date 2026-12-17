@@ -658,10 +658,13 @@ func (h *Handler) messages(w http.ResponseWriter, r *http.Request, actor pgtype.
 		}
 	}
 	collection := r.URL.Query().Get("collection") == "events"
+	// New clients group equivalent covers but expose each original share.
+	// Keep canonical-only pages and the tile counter for older clients.
+	includeShares := collection && r.URL.Query().Get("includeShares") == "true"
 	rows, err := tx.Query(r.Context(), groupMessageProjection+`
  AND ($3::bigint=0 OR msg.seq<$3) AND (NOT $4::boolean OR msg.kind='event')
- AND (NOT $4::boolean OR msg.outing_id IS NULL OR reference.id=msg.id)
- ORDER BY msg.seq DESC LIMIT 51`, id, actor, before, collection)
+ AND (NOT $4::boolean OR $5::boolean OR msg.outing_id IS NULL OR reference.id=msg.id)
+ ORDER BY msg.seq DESC LIMIT 51`, id, actor, before, collection, includeShares)
 	if err != nil {
 		return err
 	}

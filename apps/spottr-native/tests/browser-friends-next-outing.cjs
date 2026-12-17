@@ -46,11 +46,13 @@ withBrowser(async ({base, call, evaluate, until, click, capture, delay, errors})
     }
     if(mode==='live')event.startTime=new Date(Date.now()-60_000).toISOString();
     const item={groupId:main.id,outingId:plan.id,groupName:main.name,outingDate:plan.outingDate,endsAt:plan.expiresAt,
-      city:'București',location:named?'Control Club':undefined,confirmedCount:named?2:0,myTicketState:named?'valid':undefined,proposalCount:mode==='ideas'?3:0,
+      city:'București',location:named?'Control Club':undefined,confirmedCount:named?2:0,myTicketState:named?'valid':undefined,proposalCount:mode==='ideas'?3:mode==='suggestion'?1:0,
+      proposals:['ideas','suggestion'].includes(mode)?[event,qa.events[1]].slice(0,mode==='ideas'?2:1)
+        .map((row,i)=>({title:row.title,startTime:row.startTime,imageUrl:i&&new URL(location.href).searchParams.has('noImage')?undefined:photo})):undefined,
       members:main.members.filter(member=>member.status==='accepted'),stage:mode==='live'?'ongoing':named||preserve?'upcoming':mode==='cancelled'?'replace_destination':'choosing',
       ...(named||preserve?{destination:{title:event.title,startTime:event.startTime,imageUrl:mode==='missing'?'/missing-qa-poster.webp':photo}}:{})};
     if(mode==='choosing'||mode==='cancelled')main.outings=[{...plan,chosenEventId:undefined,lifecycle:'choosing_event',options:[]}];
-    qa.cards=named||preserve||mode==='choosing'||mode==='ideas'||mode==='cancelled'?[item]:[];
+    qa.cards=named||preserve||mode==='choosing'||mode==='ideas'||mode==='suggestion'||mode==='cancelled'?[item]:[];
     if(mode==='multi')qa.cards.push({...item,outingId:id(134),outingDate:qa.events[2].startTime.slice(0,10),endsAt:qa.events[2].endTime,destination:{...item.destination,title:qa.events[2].title,startTime:qa.events[2].startTime}});
     if(mode==='many') {
       const another={...plan,id:id(133),groupId:third.id,title:'Rooftop date'};
@@ -165,15 +167,16 @@ withBrowser(async ({base, call, evaluate, until, click, capture, delay, errors})
       const widths=process.argv.includes('--desktop-only')?[1024]:[390,320,430,1024];
       for(const width of widths){
         await call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<600});
-        for(const mode of ['one','choosing','ideas','chosen','multi']){
-          await landing(mode);
+        for(const mode of ['one','choosing','suggestion','ideas','chosen','multi']){
+          await landing(mode==='ideas'&&width===320?'ideas&noImage':mode);
           await until(`window.__friendsQA?.mode==='${mode}' && ${node('friends-conversations')} && ${node(mode==='one'?'friends-proposal-prompt':'friends-next-outing-card')}`,60000);
           await assertLayout(1);
           assert.equal(await evaluate(`!!${node('friends-conversations-title')}`),false);
           assert.equal(await evaluate(`!!${node('friends-see-all-outings')}`),mode==='multi');
+          assert.equal(await evaluate('document.querySelectorAll("[data-testid=friends-outing-cover]").length'),mode==='ideas'?2:mode==='suggestion'?1:0);
           const expected=ro
-            ? {one:'Propune o ieșire',choosing:'Unde ieșim?',ideas:'3 idei · Compară',chosen:'Ai bilet',multi:'2 vin'}
-            : {one:'Propose an outing',choosing:'Where are we going?',ideas:'3 ideas · Compare',chosen:'You have a ticket',multi:'2 coming'};
+            ? {one:'Propune o ieșire',choosing:'Unde ieșim?',suggestion:'Propus',ideas:'3 propuneri',chosen:'Ai bilet',multi:'2 vin'}
+            : {one:'Propose an outing',choosing:'Where are we going?',suggestion:'Proposed',ideas:'3 suggestions',chosen:'You have a ticket',multi:'2 coming'};
           await until(match(mode==='one'?'friends-proposal-prompt':'friends-next-outing-card',expected[mode]));
           await shot(mode+'-'+width);
           if(mode==='one'&&width===390){

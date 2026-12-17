@@ -3332,6 +3332,8 @@ export interface components {
             confirmedCount?: number;
             /** Format: int32 */
             proposalCount?: number;
+            /** @description First available proposals in plan order while choosing. The total is proposalCount. */
+            proposals?: components["schemas"]["FriendsOutingDestination"][];
             /** @enum {string} */
             myTicketState?: "unknown" | "none" | "processing" | "offered" | "valid" | "used" | "expired";
         };
@@ -8920,6 +8922,7 @@ export interface operations {
                 before?: number;
                 collection?: "events";
                 references?: string;
+                includeShares?: boolean;
             };
             header?: never;
             path: {

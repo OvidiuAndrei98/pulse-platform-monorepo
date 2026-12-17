@@ -60,18 +60,19 @@ export function TicketsScreen() {
     event={wallet.presented.event} preferUnused={false} tickets={all.filter(item => item.eventId === wallet.presented!.event.eventId)} onClose={wallet.close} />}</>;
 }
 
-export function OrdersScreen() {
+export function OrdersScreen({route}: {route?: {params?: {orderId?: string}}}) {
   const { copy, language } = usePreferences(), link = useOpenLink();
-  const query = useOrders(), orders = query.data ?? [];
+  const orderId = route?.params?.orderId;
+  const query = useOrders(), orders = (query.data ?? []).filter(order=>!orderId||order.id===orderId);
   const [copied,setCopied]=useState<string>(),[copyFailed,setCopyFailed]=useState<string>();
   const copyID=async(id:string)=>{
     setCopied(undefined);setCopyFailed(undefined);
     try {if(await Clipboard.setStringAsync(id))setCopied(id);else setCopyFailed(id);}
     catch{setCopyFailed(id);}
   };
-  return <AccountPage id="invoices-page" title={copy('orders.title')} subtitle={copy('orders.history')}>
+  return <AccountPage id="invoices-page" title={copy('orders.title')} subtitle={orderId?undefined:copy('orders.history')}>
     {query.isError&&<Feedback compact title={copy('feedback.loadFailed')} retry={()=>void query.refetch()}/>}
-    {query.isPending?<Loading/>:!orders.length?!query.isError&&<View style={{padding:24,gap:8,alignItems:'center'}}><Receipt size={22} color={colors.muted}/><Text style={title}>{copy('orders.transactionsEmpty')}</Text><Text style={[muted,{textAlign:'center'}]}>{copy('orders.transactionsEmptyHint')}</Text></View>:<View style={profilePanel}>{orders.map((order,index)=>{
+    {query.isPending?<Loading/>:orderId&&!orders.length?!query.isError&&<Feedback compact title={copy('groups.orderUnavailable')} retry={()=>void query.refetch()}/>:!orders.length?!query.isError&&<View style={{padding:24,gap:8,alignItems:'center'}}><Receipt size={22} color={colors.muted}/><Text style={title}>{copy('orders.transactionsEmpty')}</Text><Text style={[muted,{textAlign:'center'}]}>{copy('orders.transactionsEmptyHint')}</Text></View>:<View style={profilePanel}>{orders.map((order,index)=>{
       const hasInvoice=isInvoiceOrder(order), refunded=order.status==='refunded'||order.refundedAmountBani>0;
       const chargeStatus=orderStatusKey(order.status, order.stripeRefundStatus);
       return <React.Fragment key={order.id}>

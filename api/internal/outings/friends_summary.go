@@ -19,19 +19,20 @@ type friendsOutingDestination struct {
 }
 
 type friendsOutingSummary struct {
-	City           string                    `json:"city,omitempty"`
-	Location       string                    `json:"location,omitempty"`
-	ConfirmedCount int                       `json:"confirmedCount"`
-	ProposalCount  int                       `json:"proposalCount"`
-	MyTicketState  string                    `json:"myTicketState,omitempty"`
-	GroupID        string                    `json:"groupId"`
-	OutingID       string                    `json:"outingId"`
-	GroupName      string                    `json:"groupName"`
-	Members        []groupMember             `json:"members"`
-	OutingDate     string                    `json:"outingDate"`
-	EndsAt         time.Time                 `json:"endsAt"`
-	Stage          string                    `json:"stage"`
-	Destination    *friendsOutingDestination `json:"destination,omitempty"`
+	City           string                     `json:"city,omitempty"`
+	Location       string                     `json:"location,omitempty"`
+	ConfirmedCount int                        `json:"confirmedCount"`
+	ProposalCount  int                        `json:"proposalCount"`
+	Proposals      []friendsOutingDestination `json:"proposals,omitempty"`
+	MyTicketState  string                     `json:"myTicketState,omitempty"`
+	GroupID        string                     `json:"groupId"`
+	OutingID       string                     `json:"outingId"`
+	GroupName      string                     `json:"groupName"`
+	Members        []groupMember              `json:"members"`
+	OutingDate     string                     `json:"outingDate"`
+	EndsAt         time.Time                  `json:"endsAt"`
+	Stage          string                     `json:"stage"`
+	Destination    *friendsOutingDestination  `json:"destination,omitempty"`
 }
 
 type friendsOutingPage struct {
@@ -99,10 +100,7 @@ func readFriendsOutings(ctx context.Context, q queryer, actor pgtype.UUID, now t
 			CASE WHEN page.valid_event THEN page.banner_url END,
 			CASE WHEN page.valid_event THEN page.start_time END,
 			COALESCE(members.items,'[]'::jsonb),COALESCE(page.city,''),CASE WHEN page.valid_event THEN page.location_name ELSE '' END,members.confirmed,
-            (SELECT count(*) FROM outing_plan_options o JOIN events e ON e.id=o.event_id
-             CROSS JOIN LATERAL event_night_sessions(e,page.outing_date) s
-             WHERE o.plan_id=page.id AND e.status='published' AND outing_location_key(page.city)=outing_location_key(e.city)
-              AND s.session_id IS NOT DISTINCT FROM o.session_id AND LEAST(s.end_time,s.last_entry_at)>$2),
+			proposals.total, COALESCE(proposals.previews,'[]'::jsonb),
             CASE WHEN page.valid_event THEN CASE
               WHEN admission.usable THEN 'valid' WHEN admission.offered THEN 'offered' WHEN admission.processing THEN 'processing'
               WHEN admission.entered THEN 'used' WHEN admission.uncertain OR admission.reserved THEN 'unknown'
@@ -110,6 +108,19 @@ func readFriendsOutings(ctx context.Context, q queryer, actor pgtype.UUID, now t
                  AND ((page.destination_session_id IS NULL AND tt.session_ids IS NULL) OR page.destination_session_id=ANY(tt.session_ids))) THEN 'none'
               ELSE 'unknown' END ELSE '' END
 		FROM page
+		CROSS JOIN LATERAL (
+			SELECT count(*) AS total,
+				jsonb_agg(jsonb_build_object('title',option.title,'imageUrl',COALESCE(option.banner_url,''),
+					'startTime',option.start_time) ORDER BY option.rank)
+					FILTER (WHERE page.stage='choosing' AND option.rank<=2) AS previews
+			FROM (
+				SELECT e.title,e.banner_url,s.start_time,row_number() OVER (ORDER BY o.position) AS rank
+				FROM outing_plan_options o JOIN events e ON e.id=o.event_id
+				CROSS JOIN LATERAL event_night_sessions(e,page.outing_date) s
+				WHERE o.plan_id=page.id AND e.status='published' AND outing_location_key(page.city)=outing_location_key(e.city)
+					AND s.session_id IS NOT DISTINCT FROM o.session_id AND LEAST(s.end_time,s.last_entry_at)>$2
+			) option
+		) proposals
         LEFT JOIN LATERAL outing_admission(page.chosen_event_id,$1,page.destination_session_id) admission ON page.valid_event
 		LEFT JOIN LATERAL (
 			SELECT jsonb_agg(jsonb_build_object('userId',u.id,'username',u.username,
@@ -130,7 +141,8 @@ func readFriendsOutings(ctx context.Context, q queryer, actor pgtype.UUID, now t
 		var title, image *string
 		var start *time.Time
 		if err := rows.Scan(&row.GroupID, &row.OutingID, &row.GroupName, &row.OutingDate,
-			&row.EndsAt, &row.Stage, &title, &image, &start, &row.Members, &row.City, &row.Location, &row.ConfirmedCount, &row.ProposalCount, &row.MyTicketState); err != nil {
+			&row.EndsAt, &row.Stage, &title, &image, &start, &row.Members, &row.City, &row.Location,
+			&row.ConfirmedCount, &row.ProposalCount, &row.Proposals, &row.MyTicketState); err != nil {
 			return page, err
 		}
 		if title != nil && start != nil {

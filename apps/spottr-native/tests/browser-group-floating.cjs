@@ -23,6 +23,7 @@ function measure(id){
 }
 async function run(language){
  await withBrowser(async({base,call,evaluate,until,click,capture,errors,delay,input})=>{
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'no-preference'}]});
   const bootstrap=baseFixture.replace("preferredLanguage:'en'","preferredLanguage:'"+language+"'");
   const helpers='const idQA='+id.toString()+';('+install.toString()+')(idQA,"'+language+'");window.measure=()=>('+measure.toString()+')(idQA);';
   await call('Page.addScriptToEvaluateOnNewDocument',{source:'if(location.protocol==="http:"){('+bootstrap+')();'+helpers+'}'});
@@ -45,7 +46,7 @@ async function run(language){
     let s=await read();
     assert.ok(!s.overflow&&s.pin&&s.last.bottom<=s.bottom.top+1,JSON.stringify(s));
     assert.ok(s.pane.top<s.pin.top&&s.pane.bottom>s.bottom.top);
-    near(s.fade.bottom,s.top.bottom+14);assert.equal(s.barColor,'rgba(0, 0, 0, 0)');
+    near(s.fade.bottom,s.pin.top+1);assert.equal(s.barColor,'rgba(0, 0, 0, 0)');
     await shot('rest-'+w);
     await scroll(s.offset+s.top.bottom+12-s.sender.top);
     s=await read();
@@ -62,6 +63,9 @@ async function run(language){
     assert.ok(after.received.top<after.pin.bottom);
     assert.ok(await evaluate('(()=>{const b=measure().bar,p=measure().pin;return [[b,"group-chat-bar"],[p,"group-summary"]].every(([r,key])=>qaNode(key).contains(document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2)))})()'));
     await shot('scroll-'+w);
+    for (const [edge,blur] of [['group-header-fade','blur(14px)'],['group-dock-fade','blur(11px)']]) {
+     assert.deepEqual(await evaluate('(()=>{const s=getComputedStyle(qaNode("'+edge+'"));return [s.backdropFilter,s.opacity]})()'),[blur,'1']);
+    }
     console.log(language,w,'card',cardWidth,'header',s.top.height,'dock',s.bottom.height);
    }
    await size(390,844);await scroll(0);

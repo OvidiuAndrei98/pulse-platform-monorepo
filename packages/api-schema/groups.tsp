@@ -5,7 +5,10 @@ model FriendGroupMember {userId:string;username:string;avatarUrl?:string;status:
 model FriendGroup {id:string;name:string;ownerId:string;status:"pending"|"accepted";revision:int64;lastSeq:int64;visibleAfterSeq:int64;joinedAt?:utcDateTime;activityAt?:utcDateTime;unread:int32;muted:boolean;preview:string;previewKind?:"text"|"event"|"outing";previewAuthor?:string;previewDate?:string;previewUpdated?:boolean;members:FriendGroupMember[];outings:OutingPlan[];outingsHasMore:boolean;membershipId?:string;previewContext?:GroupOutingMessageContext;activeOutingCount?:int32;nextOutingDate?:string;sharedEventCount?:int32;sharedEventPosters?:string[];}
 model GroupOutingsPage {items:OutingPlan[];hasMore:boolean;}
 model FriendsOutingDestination {title:string;imageUrl?:string;startTime:utcDateTime;}
-model FriendsOutingSummary {groupId:string;outingId:string;groupName:string;members:FriendGroupMember[];outingDate:string;endsAt:utcDateTime;stage:"ongoing"|"upcoming"|"choosing"|"replace_destination";destination?:FriendsOutingDestination;city?:string;location?:string;confirmedCount?:int32;proposalCount?:int32;myTicketState?:"unknown"|"none"|"processing"|"offered"|"valid"|"used"|"expired";}
+model FriendsOutingSummary {groupId:string;outingId:string;groupName:string;members:FriendGroupMember[];outingDate:string;endsAt:utcDateTime;stage:"ongoing"|"upcoming"|"choosing"|"replace_destination";destination?:FriendsOutingDestination;city?:string;location?:string;confirmedCount?:int32;proposalCount?:int32;
+ @doc("First available proposals in plan order while choosing. The total is proposalCount.")
+ @maxItems(2) proposals?:FriendsOutingDestination[];
+ myTicketState?:"unknown"|"none"|"processing"|"offered"|"valid"|"used"|"expired";}
 model FriendsOutingPage {items:FriendsOutingSummary[];hasMore:boolean;}
 model SharedGroupEvent {id:string;title:string;imageUrl:string;location:string;city:string;startTime:utcDateTime;endTime:utcDateTime;status:string;program?:EventProgram;}
 model GroupOutingMessageContext {
@@ -34,7 +37,7 @@ model OutingContextImpact {availabilityResponses:int32;eventPreferences:int32;at
  @post @route("/groups") create(@body body:CreateFriendGroup):FriendGroup;
  @get @route("/groups/{groupID}") group(@path groupID:string):FriendGroup;
  @post @route("/groups/{groupID}/actions") action(@path groupID:string,@body body:FriendGroupAction):OutingMutationResult;
- @get @route("/groups/{groupID}/messages") messages(@path groupID:string,@query before?:int64,@query collection?:"events",@query references?:string):GroupMessages;
+ @get @route("/groups/{groupID}/messages") messages(@path groupID:string,@query before?:int64,@query collection?:"events",@query references?:string,@query includeShares?:boolean):GroupMessages;
  @post @route("/groups/{groupID}/messages") send(@path groupID:string,@body body:SendGroupMessage):OutingMutationResult;
  @post @route("/groups/{groupID}/outings") outing(@path groupID:string,@body body:CreateGroupOuting):OutingPlan;
  @get @route("/groups/{groupID}/outings") history(@path groupID:string,@query before?:string):GroupOutingsPage;

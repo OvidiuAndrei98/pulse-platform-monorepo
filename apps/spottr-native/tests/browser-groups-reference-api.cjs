@@ -161,13 +161,17 @@ withBrowser(async ({call, evaluate, until: poll, capture, delay, errors}) => {
 
   const chooseInUI=async(eventId)=>{
     await open(1,detail);await click('group-outing-menu');await click('group-menu-reopen');
-    await until(node('group-preference-'+eventId));
-    await click('group-preference-'+eventId);await until(checked('group-preference-'+eventId));
+    await click('group-confirm-reopen');
+    const toggle='group-preference-'+eventId+'-toggle';
+    const supported=node(toggle)+".getAttribute('aria-selected')==='true'";
+    await until(node(toggle));
+    await click(toggle);await until(supported);
     const comparing=await api(1,'/outings/plans/'+planId);
     check(!comparing.chosenEventId&&comparing.members.filter(member=>member.status==='accepted').every(member=>member.attendance==='unanswered'),'Event preference does not choose the destination or manufacture attendance');
-    await click('group-preference-'+eventId);await until('!('+checked('group-preference-'+eventId)+')');
-    await click('group-choose-destination');await until(node('group-destination-sheet'));
-    await click('group-choose-'+eventId);await click('group-confirm-choice');await until('!'+node('group-destination-sheet'));
+    await click(toggle);await until('!('+supported+')');
+    await until(node('group-confirm-choice'));
+    check(!await evaluate(node('group-destination-sheet')),'Selection shares the original list');
+    await click('group-choose-'+eventId);await click('group-confirm-choice');
     await until(node('group-attendance-yes'));
   };
   await chooseInUI(fixture.eventIds[1]);

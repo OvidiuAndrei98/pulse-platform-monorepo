@@ -130,6 +130,7 @@ function CheckoutContent(props: Parameters<typeof useCheckoutController>[0]) {
       <CheckoutReservationActions model={model.reservationActions} onClosed={model.reservationActions.onClosed}/>
     </LinearGradient></KeyboardFooter>
     {reviewPlan&&user&&outing&&<PlanTicketRecipients plan={reviewPlan} actor={user.id} reviewCheckout={{ids:outing.recipientIds,tier:Object.keys(model.quantities)[0]??'',promo:promo.applied??undefined}}
+      purchaseTarget={outing.recipientIds.includes(user.id)?undefined:outing.recipientIds[0]}
       onClose={continued=>{setReviewPlan(undefined);if(!continued)navigation.goBack()}}/>}
   </View>;
 }

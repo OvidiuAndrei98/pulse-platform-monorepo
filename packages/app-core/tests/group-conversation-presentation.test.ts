@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { groupConversationRows, isCanonicalGroupReference, referencedGroupOuting, pinnedOutingPresentation } from '../src/social/groupPresentation';
+import { groupConversationRows, isCanonicalGroupReference, referencedGroupOuting, pinnedOutingPresentation, groupChatUpdate, groupOutingPredecessors, visibleGroupRows } from '../src/social/groupPresentation';
 import { preferredGroupOuting, type GroupMessage } from '../src/social/groups';
 import { translate } from '../src/i18n/translate';
 import type { OutingPlan } from '../src/outings/model';
@@ -18,6 +18,34 @@ const message = (seq: number, patch: Partial<GroupMessage> = {}): GroupMessage =
   id: id(100 + seq), requestId: id(200 + seq), seq, kind: 'outing', content: '', outingId: id(20),
   senderId: id(seq % 2 ? 2 : 3), username: seq % 2 ? 'Ana' : 'Radu', createdAt: `2026-11-15T12:${String(seq).padStart(2, '0')}:00Z`,
   outingContext: { title: '2026-11-18', city: 'Bucuresti', decisionRound: 1, outingDate: '2026-11-18', candidateDates: ['2026-11-18'] }, ...patch,
+});
+
+test('consecutive changes of night keep the first and final dates, including at a pagination boundary', t => {
+  t.mock.timers.enable({apis:['Date'],now});
+  const dates=['2026-11-17','2026-11-18','2026-11-19','2026-11-20'];
+  const moves=dates.slice(1).map((date,i)=>message(i+1,{senderId:id(2),username:'Ana',outingContext:{
+    ...message(0).outingContext!,title:date,decisionRound:i+2,source:'member',change:'context',changeId:id(400+i),
+    outingDate:date,previousDate:dates[i],candidateDates:[date],
+  }}));
+  const rows=(input:GroupMessage[])=>visibleGroupRows(input,[plan()],groupOutingPredecessors(input),'en',en);
+  for(const input of [moves,[...moves].reverse()]){
+    const result=rows(input);
+    assert.equal(result.length,1);
+    const row=result[0]!;
+    if(row.kind!=='updates')throw new Error('expected grouped changes');
+    assert.deepEqual(row.messages,moves);
+    assert.equal(groupChatUpdate(row.messages,groupOutingPredecessors(input),'en',en)?.summary,
+      'Ana moved the outing from Tuesday, 17 November to Friday, 20 November.');
+  }
+  const middle=moves[1]!;
+  for(const change of [{reconfirm:true},{change:'cancelled' as const},{chosenEventId:id(30)},{sessionId:id(31)},{previousDate:'2026-11-15'},{title:'Special occasion'}]){
+    const separate=rows([moves[0]!,{...middle,outingContext:{...middle.outingContext!,...change}},moves[2]!]);
+    assert.equal(separate.length,3,JSON.stringify(change));
+    if(change.reconfirm){
+      const current=separate[1]!;
+      assert.ok(current.kind==='updates'&&groupChatUpdate(current.messages,groupOutingPredecessors(current.messages),'en',en)?.summary.includes('Still coming?'));
+    }
+  }
 });
 
 test('history grouping preserves both list directions and every original author, timestamp and snapshot', () => {
@@ -104,7 +132,7 @@ test('pinned comparison has one date and never presents its first proposal as co
   const summary = pinnedOutingPresentation([p], 'en', en, now)!;
   assert.match(summary.title, /20/);
   assert.equal(summary.event, undefined);
-  assert.equal(summary.subtitle, 'Bucuresti · Choosing the destination');
+  assert.equal(summary.subtitle, 'Proposed · Bucuresti');
   assert.doesNotMatch(summary.title + summary.subtitle, /Not selected|2026-11-20/);
   const empty = pinnedOutingPresentation([plan()], 'en', en, now)!;
   assert.equal(empty.subtitle, 'Bucuresti · No suggestions yet');

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { canOfferTransfer, eventPlanningContext, matchesPlanningContext, parsePlanSourceEvent, planningSessions, sessionEntryClosed } from '../src/outings/model';
-import { catalogEntries, editableProgram, programDate, programEditor, programPreview, publicProgram, validateProgram } from '../src/events/program';
+import { catalogEntries, catalogRows, editableProgram, programDate, programEditor, programPreview, publicProgram, validateProgram } from '../src/events/program';
 import { validPickedEvent } from '../src/outings/model';
 import { translate } from '../src/i18n/translate';
 import { venueTime } from '../src/events/dateTimeValues';
@@ -52,6 +52,10 @@ test('one result per edition, explicit entry choice, and no reuse after a change
   const legacy={...event,program:undefined};
   assert.equal(catalogEntries([legacy],{city,date},true,'ro',copy,now).length,0);
   assert.equal(catalogEntries([{...legacy,checkProgram:true}],{city,date},true,'ro',copy,now)[0].readOnly,true);
+  const mixed=catalogEntries([{...legacy,id:id(8),checkProgram:true},event],{city,date},true,'ro',copy,now);
+  assert.deepEqual(catalogRows(mixed,false),[mixed[1],{advisoryCount:1}]);
+  assert.deepEqual(catalogRows(mixed,true),[mixed[1],{advisoryCount:1},mixed[0]]);
+  assert.equal(mixed[1].choices[0].pick.sessionStartTime,second.startTime);
   const secondShow={...second,id:id(7),startTime:'2026-12-21T20:00:00Z'};
   const overlapping={...event,program:{mode:'daily' as const,sessions:[first,second,secondShow]}};
   const sameNight=catalogEntries([overlapping],{city,date},true,'ro',copy,now);

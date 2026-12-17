@@ -18,10 +18,10 @@ import {GroupActionSheet} from './GroupActionSheet';
 import {AttendanceResponse,EventPreference} from './GroupOutingCard';
 import {groupStyles as g} from './groupStyles';
 
-type Props={message:GroupMessage;group:FriendGroup;actor?:string;busy:boolean;store:GroupsStore;onEvent:(id:string)=>void;onOuting:(id:string,action?:'move'|'reopen')=>void;onTickets?:(plan:OutingPlan)=>void;onPastTickets?:(order?:boolean)=>void;compact?:boolean;wasChosen?:boolean};
+type Props={collectionView?:(actions:React.ReactNode,restriction?:string)=>React.ReactNode;message:GroupMessage;cardWidth?:number;group:FriendGroup;actor?:string;busy:boolean;store:GroupsStore;onEvent:(id:string)=>void;onOuting:(id:string,action?:'move'|'reopen')=>void;onTickets?:(plan:OutingPlan)=>void;onPastTickets?:(orderId?:string)=>void;compact?:boolean;wasChosen?:boolean};
 const expand=LinearTransition.duration(245).reduceMotion(ReduceMotion.System);
 
-export function GroupEventReference({message,group,actor,busy,store,onEvent,onOuting,onTickets,onPastTickets,compact=false,wasChosen=false}:Props){
+export function GroupEventReference({collectionView,message,cardWidth,group,actor,busy,store,onEvent,onOuting,onTickets,onPastTickets,compact=false,wasChosen=false}:Props){
  const {copy,language}=usePreferences('copy'),event=message.event;
  const pending=useRef(false),guard=useRef(0);
  const [working,setWorking]=useState(false),[slow,setSlow]=useState(false),[failure,setFailure]=useState(''),[choose,setChoose]=useState(false);
@@ -45,10 +45,16 @@ export function GroupEventReference({message,group,actor,busy,store,onEvent,onOu
  };
  if(!card||!event)return <Text style={g.muted}>{copy('groups.eventUnavailable')}</Text>;
  const {plan,stamp,access,state,chosen,coming,compare,restriction}=card;
+ const narrow=!!cardWidth&&cardWidth<280;
+ const venueSize=narrow?14:15;
+ const titleSize=narrow?25:30;
+ const heading={fontSize:titleSize,lineHeight:Math.round(titleSize*1.1),letterSpacing:-.04*titleSize};
+ const subtitle={fontSize:venueSize,lineHeight:venueSize+5};
+ const daySize=narrow?30:32;
  const open=()=>association&&!card.cancelled?onOuting(association):onEvent(event.id);
  const personal=()=>{
   if(pending.current||Date.now()<guard.current||!access)return;
-  if(access.route==='wallet'||access.route==='order')return onPastTickets?.(access.route==='order');
+  if(access.route==='wallet'||access.route==='order')return onPastTickets?.(access.route==='order'?plan?.myOrderId:undefined);
   if(access.route==='event')return onEvent(event.id);
   if(access.route==='tickets'&&plan&&onTickets)return onTickets(plan);
   if(association)onOuting(association);
@@ -58,7 +64,7 @@ export function GroupEventReference({message,group,actor,busy,store,onEvent,onOu
   <GroupGlassButton glassShape="capsule" testID={testID} accessibilityLabel={text} disabled={disabled} onPress={action} style={s.glass}>{icon}<Text style={s.badge}>{text}</Text></GroupGlassButton>;
  const proposal=card.propose&&badge(failure?copy('common.retry'):card.propose,slow?<ActivityIndicator size="small" color="white"/>:<CalendarPlus color="white" size={16}/>,()=>void propose(),'group-create-outing',working);
  return <View testID={'group-event-reference-'+message.id} {...(Platform.OS==='web'?{dataSet:{referenceState:state,referenceMessage:message.referenceMessageId??message.id,planId:association}}:{})}>
- {state==='previous'&&!card.cancelled?<View style={s.previous}>
+ {collectionView?collectionView(proposal||(access&&badge(access.label,<Ticket size={16} color="white"/>,personal,'group-reference-past-tickets')),restriction):state==='previous'&&!card.cancelled?<View style={s.previous}>
    <OutingPressable static testID="group-previous-event" accessibilityLabel={[copy('groups.previousPlan'),card.title,card.previousMeta].filter(Boolean).join(', ')} onPress={()=>onEvent(event.id)} style={s.previousLink}>
     <EventImage uri={card.imageUrl} fallback="neutral" style={s.previousImage}/>
     <View style={{flex:1,minWidth:0,gap:3}}>
@@ -81,11 +87,14 @@ export function GroupEventReference({message,group,actor,busy,store,onEvent,onOu
    {access&&!card.cancelled&&badge(access.label,<Ticket color="white" size={16}/>,personal,'group-chat-response-tickets')}
   </View>
   <View pointerEvents="none" style={s.meta}>
-   <View style={{flex:1,minWidth:0,gap:5}}>
-    <Text style={s.title}>{card.title}</Text>
-    <Text style={s.line}>{card.location}{stamp?'  ·  ':''}{!!card.oldTime&&<Text style={s.strike}>{card.oldTime}</Text>}<Text style={card.oldTime?s.newTime:s.line}>{card.oldTime?'  ':''}{stamp?.time}</Text></Text>
+   <View style={s.details} testID="group-poster-details">
+    <Text style={[s.title,heading]}>{card.title}</Text>
+    <Text style={[s.line,subtitle]}>{card.location}{stamp&&card.location?' · ':''}{!!card.oldTime&&<Text style={s.strike}>{card.oldTime}</Text>}{card.oldTime?<Text style={s.newTime}> {stamp?.time}</Text>:stamp?.time}</Text>
    </View>
-   {stamp&&<View style={{alignItems:'center'}}><Text style={s.day}>{stamp.day}</Text><Text style={s.month}>{stamp.month.replace('.','').toUpperCase()}</Text></View>}
+   {stamp&&<View style={[s.date,{minWidth:venueSize*2.8}]} testID="group-poster-date">
+    <Text style={[s.title,{fontSize:daySize,lineHeight:heading.lineHeight,letterSpacing:-.04*daySize}]}>{stamp.day}</Text>
+    <Text style={[s.month,{fontSize:daySize/1.6,lineHeight:subtitle.lineHeight,transform:[{scaleX:1.6*stamp.monthScale},{scaleY:narrow?1.07:1.03}]}]}>{stamp.monthLabel}</Text>
+   </View>}
   </View>
   {!!card.notice&&<View pointerEvents="none" accessibilityLiveRegion="polite" style={s.note}><Clock3 color="#ff739e" size={16}/><Text style={s.line}>{card.notice}</Text></View>}
   {plan&&card.canRespond&&<AttendanceResponse compact store={store} plan={plan} group={group} actor={actor} busy={busy} onRespond={answer=>store.planAction(group.id,plan.id,'attendance',{answer,decisionRound:plan.decisionRound},{feedback:'inline'})} getError={()=>store.getSnapshot().error} testID="group-chat-response"/>}
@@ -117,11 +126,12 @@ const s=StyleSheet.create({
  glass:{minHeight:Platform.OS==='android'?48:44,maxWidth:'100%',flexDirection:'row',alignItems:'center',paddingHorizontal:11,borderRadius:24,borderWidth:1,borderColor:'#ffffff30',backgroundColor:'#110d14a8',gap:5},
  badge:{color:'#fff',fontSize:13,fontWeight:'600',flexShrink:1},
  status:{backgroundColor:'#1a101cd9',paddingHorizontal:11,paddingVertical:9,borderRadius:18,overflow:'hidden',color:'#ffcbd9'},
- meta:{flex:1,flexGrow:1,flexShrink:0,flexBasis:'auto',alignItems:'flex-end',padding:6,paddingTop:24,flexDirection:'row',gap:8},
- title:{fontSize:32,letterSpacing:-1.3,fontWeight:'800',color:'#fff'},
- line:{fontSize:14,fontWeight:'500',color:'#fff',flexShrink:1},
- day:{fontSize:34,fontWeight:'800',lineHeight:36,color:'#fff'},
- month:{fontSize:13,color:'#ff719c',fontWeight:'800'},
+ meta:{marginTop:'auto',padding:6,paddingTop:24,flexDirection:'row',alignItems:'flex-end',gap:12},
+ details:{flex:1,minWidth:0,gap:3},
+ title:{fontWeight:'800',color:'#fff',includeFontPadding:false},
+ line:{fontSize:14,fontWeight:'500',color:'#fff',flexShrink:1,includeFontPadding:false},
+ date:{alignItems:'center',flexShrink:0,paddingBottom:2.5},
+ month:{color:'#ff416b',fontWeight:'700',includeFontPadding:false,marginHorizontal:-8,transformOrigin:'center 12%'},
  strike:{textDecorationLine:'line-through',color:'#eee'},
  newTime:{color:'#ff9db7',fontWeight:'700'},
  note:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:6,paddingBottom:6},

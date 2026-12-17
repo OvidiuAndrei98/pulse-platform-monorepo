@@ -16,6 +16,10 @@ function cases(){
  qa.group.members=['Franco','Ana','Mihai','Irina','Alexandra','Cristian'].map((username,i)=>({...base,avatarUrl:undefined,username,userId:id(1+i)}));
  p.members=qa.group.members.map((m,i)=>({...m,attendance:i===4?'unanswered':i===5?'no':'yes',hasTicket:i<2,ticketState:i<2?'valid':i===2?'offered':'none'}));
  p.members[0].myAccessVersion='a'.repeat(64);
+ p.myOrderId=id(81);
+ if(kind==='solo'){p.members.splice(1);qa.group.members.splice(1);qa.group.members.push({...base,username:'Dan',userId:id(65),status:'pending'})}
+ if(kind==='tiers')qa.events[0].ticketTypes.unshift({...qa.events[0].ticketTypes[0],id:id(61),name:'VIP',priceRon:90});
+ if(kind==='stock')qa.events[0].ticketTypes[0].capacity=1;
  p.giftPurchasesAvailable=true;
  p.confirmedCount=4;
  if(kind==='cancelled'){p.destinationInvalid=true;p.lifecycle='cancelled';p.myOrderId=id(81);p.options[0].eventStatus='cancelled';p.options[0].available=false}
@@ -30,6 +34,10 @@ function cases(){
  window.fetch=async(input,init={})=>{
   const url=new URL(typeof input==='string'?input:input.url,location.href);
   const reply=(object,status=200)=>new Response(JSON.stringify(object),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+  if(url.pathname.endsWith('/users/me/orders'))return reply([81,82].map(n=>({
+   id:id(n),eventTitle:n===81?'Authorized order':'Different order',status:'completed',createdAt:'2026-01-01T10:00:00Z',
+   invoiceRequested:false,paidTotalBani:5425,refundedAmountBani:0,orderTotalBani:5425
+  })));
   if(url.pathname.endsWith('/outings/plans/'+p.id))return reply(p);
   if(url.pathname.endsWith('/tickets/book')){
    qa.attempts++;qa.body=JSON.parse(init.body);
@@ -43,7 +51,6 @@ function cases(){
 const node=key=>'document.querySelector('+JSON.stringify('[data-testid="'+key+'"]')+')';
 const row=n=>node('outing-recipient-'+id(n));
 const selected=n=>'('+row(n)+'.checked || '+row(n)+'.getAttribute("aria-checked")==="true")';
-const locked=n=>'('+row(n)+'.disabled || '+row(n)+'.getAttribute("aria-disabled")==="true")';
 process.env.SPOTTR_WEB_DIST||='../artifacts/ticket-v3';
 withBrowser(async({base,call,evaluate,until,click,capture,errors,delay})=>{
  await call('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('spottr-native.session.v1',JSON.stringify({version:1,token:'local-ticket-matrix',user:{id:'"+id(1)+"',username:'Franco',email:'surface@example.invalid',role:'user',hasPassword:true,preferredLanguage:'en'}}));("+fixture+")();("+cases.toString()+")()"});
@@ -71,26 +78,51 @@ withBrowser(async({base,call,evaluate,until,click,capture,errors,delay})=>{
     await evaluate(node(recovery)+'.scrollIntoView({block:"center"})');return;
    }
    await until(node('group-my-ticket'),40000);await delay(400);
-   await click(name==='web'?'group-buy-more':'group-buy');
-   await until(node('group-ticket-select-without'),20000);await delay(600);
-   for(const n of [1,2,3])assert.ok(await evaluate(locked(n)));
-   await click('group-ticket-select-without');await until(selected(4));
-   for(const n of [1,2,3,5,6])assert.ok(await evaluate('!'+selected(n)));
-   if(kind!=='empty'){await click('outing-recipient-'+id(5));await until(selected(5))}
+   assert.ok(await evaluate('!'+node('group-buy-more')+'&&!'+node('group-buy')+'&&!'+node('group-my-order')),'no generic purchase or order for a ticket owner');
+   for(const n of [1,2,3])assert.ok(await evaluate('!'+node('group-get-ticket-'+id(n))));
+   if(kind==='solo'){assert.ok(await evaluate('document.body.innerText.includes("Dan")&&!document.querySelector("[data-testid^=group-get-ticket]")'));return}
+   if(kind==='extra'){await click('outing-self-extra');await until(node('outing-recipients-continue'));return}
+   await click('group-get-ticket-'+id(4));await until(row(4),20000);await delay(600);
+   assert.ok(await evaluate(selected(4)));
+   for(const n of [1,2,3])assert.ok(await evaluate('!'+row(n)));
+   for(const n of [5,6])assert.ok(await evaluate('!'+selected(n)));
+   assert.ok(await evaluate('!'+node(name==='web'?'group-ticket-recipients':'group-recipient-sheet')+'.querySelector("[data-testid=outing-self-extra]")'));
+   if(kind==='tiers'){
+    await until(node('outing-tier-'+id(60))+'.getAttribute("aria-checked")==="true"');
+    await click('outing-tier-'+id(61));
+    await until(node('outing-recipients-continue')+'.textContent.includes("96")');
+    return;
+   }
+   if(kind!=='empty'&&kind!=='price'){await click('outing-recipient-'+id(5));await until(selected(5))}
   };
   const shot=async label=>{
    await delay(800);
    assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
-   if(['paid','extra','race','empty'].includes(label)){
-    const footer=node(label==='empty'?(name==='web'?'group-ticket-total':'outing-ticket-total'):'outing-recipients-continue');
+   if(['paid','extra','race','tiers'].includes(label)){
+    const footer=node('outing-recipients-continue');
     await until(footer+'?.getBoundingClientRect().bottom<=innerHeight+1');
    }
-   await capture('v3-tickets-'+name+'-'+label);console.log('PASS',name,label);
+   await capture('final-tickets-'+name+'-'+label);console.log('PASS',name,label);
   };
+  await open('solo',390);await shot('solo');
+  await open('tiers',320);await shot('tiers');
+  await open('stock',390);
+  await until(node('outing-stock-warning'));
+  await shot('stock');
+  await open('price',430);
+  await evaluate('window.__permanentGroups.events[0].ticketTypes[0].priceRon=70');
+  await click('outing-recipients-continue');
+  await until(node('outing-revised-selection'));
+  await until(node(name==='web'?'group-ticket-total':'outing-ticket-total')+'.textContent.includes("75")');
+  assert.equal(await evaluate('window.__permanentGroups.attempts'),0);
+  await shot('price');
   await open('paid',390);
   await until(node(name==='web'?'group-ticket-total':'outing-ticket-total')+'.textContent.includes("107")');
   await shot('paid');
-  await click('outing-self-extra');
+  await click('outing-recipient-'+id(4));await click('outing-recipient-'+id(5));
+  await until('!'+node('outing-recipients-continue')+'&&!'+node(name==='web'?'group-ticket-total':'outing-ticket-total'));
+  await shot('deselected');
+  await open('extra',390);
   await until('!'+row(1)+'&&'+node('outing-recipients-continue'));
   await shot('extra');
   assert.equal(await evaluate('window.__permanentGroups.attempts'),0);
@@ -98,7 +130,7 @@ withBrowser(async({base,call,evaluate,until,click,capture,errors,delay})=>{
    await open(kind,kind==='race'?430:320);
    await click('outing-recipients-continue');
    await until(node('outing-revised-selection'));
-   assert.ok(await evaluate(locked(4)+'&&!'+selected(4)));
+   assert.ok(await evaluate('!'+row(4)));
    if(kind==='race')assert.ok(await evaluate(selected(5)+'&&!!'+node('outing-recipients-continue')));
    else assert.ok(await evaluate('!'+node('outing-recipients-continue')));
    await shot(kind);
@@ -106,6 +138,9 @@ withBrowser(async({base,call,evaluate,until,click,capture,errors,delay})=>{
    assert.deepEqual(await evaluate('window.__permanentGroups.body.outing.recipientIds'),kind==='race'?[id(4),id(5)]:[id(4)]);
   }
   await open('cancelled',name==='web'?1280:390);await shot('cancelled');
+  await click('group-my-order');await until(node('invoice-'+id(81)),30000);
+  assert.ok(await evaluate('!'+node('invoice-'+id(82))));
+  await shot('exact-order');
   for(const kind of ['recipient','reserved','submitted']){await open(kind,390);await shot(kind)}
  }
  assert.deepEqual(errors,[]);

@@ -64,6 +64,7 @@ async function check(language){
  await warm.arrayBuffer();
  console.log("Next group route ready");
  await withBrowser(async({call,evaluate,until,click,input,delay,capture,errors})=>{
+  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'no-preference'}]});
   const open=async mode=>{
    await evaluate("setTimeout(()=>location.assign("+JSON.stringify(origin+mode)+"),0)");
    const deadline=Date.now()+120000;
@@ -87,7 +88,7 @@ async function check(language){
    await size(390,844);
    await open("pending");
    await until("qaLayout().sent?.card");
-   assert.deepEqual(await evaluate('(()=>{const h=qaNode("group-chat-top").querySelector("header");return [h.getBoundingClientRect().top,...[h,h.nextElementSibling].map(n=>getComputedStyle(n).backgroundImage.startsWith("linear-gradient"))]})()'),[0,true,true]);
+   assert.deepEqual(await evaluate('(()=>{const h=qaNode("group-chat-top").querySelector("header");return [h.getBoundingClientRect().top,getComputedStyle(h).backgroundImage,getComputedStyle(qaNode("group-header-fade")).backdropFilter]})()'),[0,"none","blur(14px)"]);
    for(const [width,height] of process.argv[3]==="focus"?[[390,844]]:[[320,680],[390,844],[430,930],[820,1080],[1440,960]]){
     await size(width,height);
     await scroll("qaLayout().max");
@@ -96,6 +97,8 @@ async function check(language){
     near(info.chat.top,info.viewport.top);near(info.chat.bottom,info.viewport.bottom);
     assert.ok(info.last.bottom<=info.bottom.top+1,"last message overlaps composer");
     assert.ok(info.pin,"pinned summary is absent");
+    near(await evaluate('qaNode("group-header-fade").getBoundingClientRect().bottom'),info.pin.top+1);
+    near(await evaluate('qaNode("group-dock-fade").getBoundingClientRect().top'),await evaluate('qaNode("group-composer-field").getBoundingClientRect().top'));
     await shot("rest-"+width);
     await until("qaLayout().received?.card");
     await scroll("qaLayout().offset+qaLayout().received.avatar.top-qaLayout().top.bottom");
@@ -114,6 +117,9 @@ async function check(language){
     near((await measure()).pin.top,info.pin.top);
     assert.ok((await measure()).received.card.top<info.pin.bottom);
     await shot("scroll-"+width);
+    for(const [edge,blur] of [["group-header-fade","blur(14px)"],["group-dock-fade","blur(11px)"]]){
+     assert.deepEqual(await evaluate('(()=>{const s=getComputedStyle(qaNode("'+edge+'"));return [s.backdropFilter,s.opacity]})()'),[blur,"1"]);
+    }
     console.log(language,width,"card width",received.card.width,"insets",info.top.height,info.bottom.height);
    }
    await size(390,844);

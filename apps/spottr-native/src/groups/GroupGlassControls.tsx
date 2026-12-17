@@ -10,9 +10,9 @@ import {GlassInputSurface} from '../ui/GlassInputSurface';
 import {useReducedTransparencyPreference} from '../ui/useReducedTransparencyPreference';
 import type {GlassSurfaceProps} from '../ui/glassSurfaceTypes';
 
-export function GroupControlSurface({children,style,tintColor,glassEffectStyle,...props}:React.ComponentProps<typeof View>&Pick<GlassSurfaceProps,'tintColor'|'glassEffectStyle'>){
+export function GroupControlSurface({children,style,tintColor,glassEffectStyle,interactive=false,...props}:React.ComponentProps<typeof View>&Pick<GlassSurfaceProps,'tintColor'|'glassEffectStyle'|'interactive'>){
  const reduced=useReducedTransparencyPreference();
- return supportsLiquidGlass&&!reduced?<GlassSurface {...props} interactive={false} style={style} tintColor={tintColor} glassEffectStyle={glassEffectStyle}>{children}</GlassSurface>:<View {...props} style={style}>{children}</View>;
+ return supportsLiquidGlass&&!reduced?<GlassSurface {...props} interactive={interactive} style={style} tintColor={tintColor} glassEffectStyle={glassEffectStyle}>{children}</GlassSurface>:<View {...props} style={style}>{children}</View>;
 }
 export function GroupGlassButton({style,glassShape,...props}:React.ComponentProps<typeof GlassPressable>){
  const reduced=useReducedTransparencyPreference();

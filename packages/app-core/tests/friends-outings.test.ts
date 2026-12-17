@@ -13,6 +13,27 @@ const g:FriendGroup={id:id(1),name:'Friends',ownerId:id(2),status:'accepted',rev
 const item:FriendsOuting={groupId:g.id,outingId:p.id,groupName:g.name,members:[{userId:id(2),username:'Ana',status:'accepted'}],
   outingDate:p.outingDate!,endsAt:p.expiresAt,stage:'choosing'};
 
+test('Friends uses a single proposal, stacked previews and the full count without confusing plans',()=>{
+  const first={title:'One',imageUrl:'one.jpg',startTime:'2030-07-05T19:00:00Z'};
+  const second={title:'Two',startTime:'2030-07-05T20:00:00Z'};
+  const page=(proposalCount:number,proposals:unknown)=>parseFriendsOutingPage({items:[{...item,proposalCount,proposals}],hasMore:false}).items[0]!;
+  const render=(input:FriendsOuting)=>friendsHighlight(input,id(1),'en',(key,values)=>translate('en',key,values));
+  assert.deepEqual(render(item).covers,[]);
+  const single=render(page(1,[first]));
+  assert.equal(single.title,first.title);
+  assert.equal(single.action,'Proposed');
+  assert.deepEqual(single.covers,['one.jpg']);
+  const many=render(page(6,[first,second]));
+  assert.equal(many.title,'Where to?');
+  assert.ok(many.groupLine.includes(many.date));
+  assert.match(many.action,/6/);
+  assert.deepEqual(many.covers,['one.jpg',undefined]);
+  assert.deepEqual(render(page(2,undefined)).covers,[undefined,undefined]);
+  assert.throws(()=>page(2,[first,second,first]));
+  assert.throws(()=>page(1,[first,second]));
+  assert.throws(()=>page(1,[{...first,imageUrl:false}]));
+});
+
 test('one accepted group requires a successful and complete inbox independent of the number of outings',()=>{
   const inbox={groups:[g],hasLoadedList:true,groupsHasMore:false,listError:null};
   assert.equal(singleFriendsGroup(inbox)?.id,g.id);
@@ -34,7 +55,9 @@ test('Friends shows only confirmed participation and personal access in the acti
     assert.ok(active.label.includes(active.ticket));
     assert.equal(render({...chosen,myTicketState:'used'}).ticket,'');
     assert.equal(render({...item,myTicketState:'valid'}).ticket,'');
-    assert.equal(render({...item,proposalCount:2}).action,lang==='ro'?'2 idei · Compară':'2 ideas · Compare');
+    const comparing=render({...item,proposalCount:2});
+    assert.equal(comparing.action,lang==='ro'?'2 propuneri':'2 suggestions');
+    assert.ok(comparing.label.includes(lang==='ro'?'2 idei · Compară':'2 ideas · Compare'));
   }
   for(const invalid of [{confirmedCount:2},{proposalCount:-1},{location:42},{myTicketState:'invalid'}]){
     assert.throws(()=>parseFriendsOutingPage({items:[{...chosen,...invalid}],hasMore:false}));

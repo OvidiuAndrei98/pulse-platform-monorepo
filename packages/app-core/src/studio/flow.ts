@@ -67,17 +67,7 @@ export function studioDateParts(startTime: string, language: string) {
   };
 }
 
-// Inter Bold advances in em for the short months returned by studioDateParts.
-// Fit the whole word to a typical two-digit day, even for narrow dates like 11.
-const monthWidth: Record<string, number> = {
-  IAN: 1.79, JAN: 2.07, FEB: 1.86, MAR: 2.33, APR: 2.05, MAI: 1.96, MAY: 2.33,
-  IUN: 1.77, JUN: 2.08, IUL: 1.58, JUL: 1.88, AUG: 2.21, SEP: 1.91, SEPT: 2.58,
-  OCT: 2.18, NOV: 2.24, NOI: 1.81, DEC: 2.07,
-};
-
-export function studioMonthScale(month: string) {
-  return 1.2 / (monthWidth[month.toUpperCase()] ?? 2.07);
-}
+export { eventMonthScale as studioMonthScale } from "../events/dateFormat";
 
 export function studioOverview(event: Parameters<typeof studioEventMetrics>[0], data?: StudioOperations) {
   const fallback = studioEventMetrics(event);

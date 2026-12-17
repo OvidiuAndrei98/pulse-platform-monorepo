@@ -97,6 +97,18 @@ export function catalogEntries(events:PlanEvent[], context:{date?:string;city?:s
   return entries;
 }
 
+export type CatalogRow = CatalogEntry | {advisoryCount:number};
+/** Keep session choices visible, including on an older API returning advisory overlaps first. */
+export function catalogRows(entries:CatalogEntry[], showAdvisories:boolean):CatalogRow[] {
+  const confirmed:CatalogEntry[]=[], advisories:CatalogEntry[]=[];
+  for (const entry of entries) {
+    if (entry.readOnly && entry.event.checkProgram) advisories.push(entry);
+    else confirmed.push(entry);
+  }
+  if (!advisories.length) return entries;
+  return [...confirmed, {advisoryCount:advisories.length}, ...(showAdvisories ? advisories : [])];
+}
+
 // Only an explicit organizer choice creates access windows. Leave the final
 // calendar day as closing information until the organizer adds another entry.
 function seedProgram(mode: EventProgram["mode"], start: string, end: string, newId: () => string): EventProgram {

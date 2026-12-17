@@ -1,7 +1,7 @@
 import React from 'react';
 import {StyleSheet,View} from 'react-native';
 import {LinearGradient} from 'expo-linear-gradient';
-import {ArrowRight,CalendarDays,CalendarPlus,ChevronRight,Plus,Ticket,X} from 'lucide-react-native';
+import {ArrowRight,CalendarDays,CalendarPlus,ChevronRight,ImageIcon,Plus,Ticket,X} from 'lucide-react-native';
 import Svg,{Circle,Path} from 'react-native-svg';
 import type {FriendsOuting} from '@packages/app-core/social/friendsOutings';
 import {friendsHighlight} from '@packages/app-core/social/friendsOutings';
@@ -12,6 +12,12 @@ import {EventImage} from '../ui/common';
 import {Text} from '../ui/Text';
 import {colors,tokens} from '../ui/theme';
 import {SocialPhoto} from './components';
+
+function OutingCover({uri}:{uri?:string}){
+  const [failed,setFailed]=React.useState<string>();
+  return uri&&failed!==uri?<EventImage uri={uri} style={StyleSheet.absoluteFill} fallback="neutral" fadeIn={false} onError={()=>setFailed(uri)}/>
+    :<ImageIcon size={18} color={colors.muted}/>;
+}
 
 export function OutingHighlight({item,actor,open,compact=false}:{item:FriendsOuting;actor:string;open:()=>void;compact?:boolean}){
   const {copy,language}=usePreferences('copy'),content=friendsHighlight(item,actor,language,copy);
@@ -38,11 +44,16 @@ export function OutingHighlight({item,actor,open,compact=false}:{item:FriendsOut
       </View>
       <Text style={[s.meta,s.group]}>{content.groupLine}</Text><Text style={s.accent}>{content.action}</Text>
     </View></>:<View style={[s.card,compact&&s.listRow]}>
-      <View style={s.symbol}><Text style={s.weekday}>{content.weekday}</Text><Text style={s.day}>{content.day}</Text></View>
+      {content.covers.length ? <View testID="friends-outing-covers" style={content.covers.length===1?s.singleCover:s.stack}>
+        {content.covers.map((uri,index)=><View key={index} testID="friends-outing-cover"
+          style={[s.thumb,content.covers.length===2&&(index===0?s.back:s.front)]}>
+          <OutingCover uri={uri}/>
+        </View>)}
+      </View>:<View style={s.symbol}><Text style={s.weekday}>{content.weekday}</Text><Text style={s.day}>{content.day}</Text></View>}
       <View style={s.textColumn}>
         <Text style={s.meta}>{content.groupLine}</Text>
         <Text style={compact?s.rowTitle:s.cardTitle}>{content.title}</Text>
-        {compact?<Text style={s.meta}>{content.date}</Text>:<View style={s.actionLine}>
+        {compact&&item.destination?<Text style={s.meta}>{content.date}</Text>:<View style={s.actionLine}>
           {item.stage==='choosing'&&!item.proposalCount&&<Plus size={14} color={colors.accent}/>}<Text style={s.accent}>{content.action}</Text>
         </View>}
       </View>
@@ -93,7 +104,12 @@ export function FriendsProposal({open,dismiss,group}:{open:()=>void;dismiss?:()=
 
 const s=StyleSheet.create({
   highlight:{gap:12,width:'100%'},
-  card:{minHeight:100,padding:16,borderRadius:24,backgroundColor:colors.raised,flexDirection:'row',alignItems:'center',gap:12},
+  card:{minHeight:100,padding:15,borderRadius:23,backgroundColor:colors.raised,flexDirection:'row',alignItems:'center',gap:14},
+  stack:{width:69,height:65,flexShrink:0},
+  singleCover:{width:50,height:61,flexShrink:0},
+  thumb:{width:50,height:61,overflow:'hidden',borderRadius:13,borderWidth:2,borderColor:colors.raised,backgroundColor:colors.surface,alignItems:'center',justifyContent:'center'},
+  back:{position:'absolute',top:0,left:1,transform:[{rotate:'-9deg'}]},
+  front:{position:'absolute',top:5,left:19,transform:[{rotate:'8deg'}]},
   poster:{minHeight:204,paddingVertical:15,paddingHorizontal:16,borderRadius:24,backgroundColor:colors.raised,overflow:'hidden',justifyContent:'space-between',gap:32},
   posterTitle:{flexDirection:'row',alignItems:'center',gap:6},
   title:{fontSize:28,fontWeight:'700',letterSpacing:-.8,color:'#fff'},
@@ -107,7 +123,7 @@ const s=StyleSheet.create({
   day:{fontSize:26,fontWeight:'700',color:colors.text},
   textColumn:{flex:1,minWidth:0,gap:4},
   meta:{color:colors.muted,fontSize:13,lineHeight:19},
-  cardTitle:{color:colors.text,fontSize:19,fontWeight:'700',letterSpacing:-.5},
+  cardTitle:{color:colors.text,fontSize:17,fontWeight:'700',letterSpacing:-.3},
   rowTitle:{color:colors.text,fontSize:16,fontWeight:'600'},
   actionLine:{flexDirection:'row',alignItems:'center',gap:6},
   accent:{color:colors.accent,fontSize:13,fontWeight:'600',flexShrink:1},

@@ -119,7 +119,10 @@ WHERE (sqlc.arg(category)::VARCHAR = '' OR sqlc.arg(category) IS NULL OR e.categ
   )
   AND (sqlc.arg(search_pattern)::TEXT = '' OR
       lower(e.title || ' ' || e.location_name || ' ' || e.city || ' ' || e.category || ' ' || e.id::text) LIKE sqlc.arg(search_pattern))
-ORDER BY e.start_time DESC, e.id ASC
+-- Keep unconfirmed legacy overlaps after confirmed sessions across all pages.
+ORDER BY (sqlc.arg(include_unconfirmed)::boolean AND e.program IS NULL AND
+          e.start_time < (sqlc.narg(night_date)::date + time '06:00') AT TIME ZONE 'Europe/Bucharest') ASC,
+         e.start_time DESC, e.id ASC
 LIMIT sqlc.arg(req_limit) OFFSET sqlc.arg(req_offset);
 
 -- name: ListEventsWithStats :many

@@ -5192,6 +5192,15 @@
               "type": "string"
             },
             "explode": false
+          },
+          {
+            "name": "includeShares",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -10255,6 +10264,14 @@
           "proposalCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendsOutingDestination"
+            },
+            "maxItems": 2,
+            "description": "First available proposals in plan order while choosing. The total is proposalCount."
           },
           "myTicketState": {
             "type": "string",

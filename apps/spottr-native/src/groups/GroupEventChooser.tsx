@@ -1,9 +1,9 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {FlatList,View} from 'react-native';
 import {useNavigation} from '@react-navigation/native';
-import {Check,ChevronDown,ChevronRight,Plus} from 'lucide-react-native';
+import {Check,ChevronDown,ChevronRight,ChevronUp,Plus} from 'lucide-react-native';
 import {groupCatalogKey} from '@packages/app-core/social/groups';
-import {catalogEntries,type CatalogEntry} from '@packages/app-core/events/program';
+import {catalogEntries,catalogRows,type CatalogRow} from '@packages/app-core/events/program';
 import {validPickedEvent,type OutingPlan,type PickedEvent} from '@packages/app-core/outings/model';
 import {outingDate} from '@packages/app-core/outings/presentation';
 import {useGroups} from './useGroups';
@@ -25,10 +25,11 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
  const {copy,language}=usePreferences(),navigation=useNavigation<any>();
  const [q,setQ]=useState(''),[page,setPage]=useState(1),[debouncing,setDebouncing]=useState(true);
  const [expanded,setExpanded]=useState<string>(),[now,setNow]=useState(()=>new Date());
+ const [showAdvisories,setShowAdvisories]=useState(false);
  const context=override??(plan?{date:plan.outingDate,city:plan.city}:undefined);
  const key=groupCatalogKey(q,context),current=model.catalogKey===key,proposing=!!context||!!fromFriends;
  useEffect(()=>{
-  setDebouncing(true);setExpanded(undefined);
+  setDebouncing(true);setExpanded(undefined);setShowAdvisories(false);
   const request=()=>{setPage(1);setDebouncing(false);void model.store.catalog(q,context)};
   if(!q.trim()&&!embedded){request();return}
   const timer=setTimeout(request,220);return()=>clearTimeout(timer);
@@ -37,6 +38,7 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
  const loading=debouncing||!current||model.catalogStatus==='idle'||model.catalogLoading&&page===1,failed=current&&model.catalogStatus==='error';
  const entries=useMemo(()=>!current||loading||failed?[]:catalogEntries(model.events,context,proposing,language,copy,now),
   [current,loading,failed,model.events,context?.date,context?.city,proposing,language,copy,now]);
+ const rows=useMemo(()=>catalogRows(entries,showAdvisories),[entries,showAdvisories]);
  const retry=()=>{setPage(1);void model.store.catalog(q,context)};
  const select=(event:PickedEvent)=>{
   if(proposing&&!validPickedEvent(event,context?.date??event.outingDate,context?.city??event.city)){retry();return}
@@ -50,7 +52,12 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
   {!!q.trim()?<ActionButton title={copy('groups.clearSearch')} tone="secondary" onPress={()=>setQ('')}/>:onNext&&<ActionButton testID="group-next-night" title={copy('eventProgram.next')} tone="secondary" onPress={onNext}/>}
  </View>;
  const more=current&&!loading&&model.catalogMore&&!failed?<ActionButton title={copy('outings.more')} tone="ghost" busy={model.catalogLoading} onPress={()=>{setPage(page+1);void model.store.catalog(q,context,page+1)}}/>:undefined;
- const result=({event,choices,readOnly}:CatalogEntry)=>{
+ const result=(row:CatalogRow)=>{
+  if('advisoryCount' in row)return <ActionButton key="advisories" testID="group-toggle-advisories"
+   tone="ghost" title={copy('groups.scheduleToCheck',{count:row.advisoryCount})}
+   icon={showAdvisories?<ChevronUp size={18}/>:<ChevronDown size={18}/>}
+   accessibilityState={{expanded:showAdvisories}} onPress={()=>setShowAdvisories(value=>!value)}/>;
+  const {event,choices,readOnly}=row;
   const added=plan?.options.some(o=>o.eventId===event.id),multiple=choices.length>1,open=expanded===event.id;
   const disabled=submittingId!==null||model.busy||!readOnly&&(added||!!plan&&plan.options.length>=8);
   const hint=added?copy('groups.alreadyProposed'):event.checkProgram?copy('groups.checkSchedule'):
@@ -60,7 +67,7 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
   const Icon=readOnly?ChevronRight:added||submittingId===event.id?Check:multiple?ChevronDown:Plus;
   return <View key={event.id} style={{gap:6}}>
    <EventPreview testID={(readOnly?'group-check-program-':'group-send-event-')+event.id} title={event.title}
-    startTime={choices[0]?.pick.sessionStartTime??event.startTime} imageUrl={event.bannerUrl} location={event.locationName} city={event.city}
+    startTime={event.checkProgram&&readOnly?undefined:choices[0]?.pick.sessionStartTime??event.startTime} imageUrl={event.bannerUrl} location={event.locationName} city={event.city}
     accessibilityLabel={[event.title,choices[0]?.label,hint,readOnly&&copy('groups.detailsLink')].filter(Boolean).join(', ')}
     disabled={disabled} onPress={action} trailing={<Icon size={20} color={colors.accent}/>}>
     {!!hint&&<Text style={s.caption}>{hint}</Text>}
@@ -71,7 +78,7 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
  };
  const search=<GroupSearchField label={copy('groups.search')} value={q} onChangeText={setQ}/>;
  if(embedded)return <View testID="group-event-picker" style={{gap:12}}>{search}
-  <View testID="group-picker-results" style={{gap:12}}>{entries.length?entries.map(result):empty}{more}</View>
+  <View testID="group-picker-results" style={{gap:12}}>{rows.length?rows.map(result):empty}{more}</View>
  </View>;
  return <View testID="group-event-picker" style={{flex:1}}>
   <View style={{padding:20,gap:12,width:'100%',maxWidth:760,alignSelf:'center'}}>
@@ -80,7 +87,7 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
     {onEdit&&<ActionButton testID="group-picker-edit-context" title={copy('groups.change')} tone="ghost" size="compact" onPress={onEdit} style={{paddingHorizontal:4}}/>}
    </View>}{search}
   </View>
-  <FlatList testID="group-picker-results" data={entries} keyExtractor={row=>row.event.id} initialNumToRender={10} maxToRenderPerBatch={8} windowSize={7}
+  <FlatList testID="group-picker-results" data={rows} keyExtractor={row=>'advisoryCount' in row?'advisories':row.event.id} initialNumToRender={10} maxToRenderPerBatch={8} windowSize={7}
    keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{paddingHorizontal:20,paddingBottom:32,gap:12,width:'100%',maxWidth:760,alignSelf:'center'}}
    ListEmptyComponent={empty} ListFooterComponent={more} renderItem={({item})=>result(item)}/>
  </View>;

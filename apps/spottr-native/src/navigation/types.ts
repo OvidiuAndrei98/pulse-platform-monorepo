@@ -5,7 +5,7 @@ export type ProfileParamList = {
   Admin: RootParamList['Admin'];
   SavedEvents: undefined;
   Tickets: undefined;
-  Orders: undefined;
+  Orders: { orderId?: string } | undefined;
 };
 export type FriendsParamList = { FriendsHome: undefined; FriendsManage: undefined };
 export type HomeShortcut = {
@@ -37,7 +37,7 @@ export type RootParamList = {
   GroupEventPicker: {groupId:string;planId?:string;selectionSourceKey?:string;date?:string;city?:string;fromFriends?:boolean};
   GroupNewOuting: {groupId:string;pickedEvent?:import('@packages/app-core/outings/model').PlanEvent};
   Tickets: undefined;
-  Orders: undefined;
+  Orders: { orderId?: string } | undefined;
   SavedEvents: undefined;
   PublicProfile: { id: string };
   Legal: { document: 'terms' | 'privacy' };

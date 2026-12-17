@@ -1,7 +1,7 @@
 "use client";
 
-import {useEffect,useRef,useState} from 'react';
-import {useRouter} from 'next/navigation';
+import {Suspense,useEffect,useRef,useState} from 'react';
+import {useRouter,useSearchParams} from 'next/navigation';
 import {Copy,ExternalLink,Receipt} from 'lucide-react';
 import {ApiClient,type ReadableSchema} from '@packages/api-client/client';
 import {useDataProvider} from '@/core/DataProviderContext';
@@ -19,6 +19,11 @@ import s from '@/components/profile/ProfileSettings.module.css';
 type UserOrder=ReadableSchema<'UserOrderResponse'>;
 
 export default function OrdersPage(){
+  return <Suspense><MyOrders/></Suspense>;
+}
+
+function MyOrders(){
+  const orderId=useSearchParams().get('orderId');
   const {user,loading}=useDataProvider(),{t}=useTranslation(),router=useRouter();
   const {data,pending,error,retry}=useClientQuery<UserOrder[]>(
     user?'invoices:'+user.properties.id:null,()=>ApiClient.instance.get('/users/me/orders'),[],10000,
@@ -31,12 +36,13 @@ export default function OrdersPage(){
     catch{setCopy({id,ok:false,owner});}
   };
   useEffect(()=>{if(!loading&&!user)router.replace('/login?returnTo=%2Fusers%2Fme%2Finvoices');},[loading,user,router]);
-  const orders=data.filter(isVisibleTransaction);
+  const orders=data.filter(order=>isVisibleTransaction(order)&&(!orderId||order.id===orderId));
   return <main className="app-page-spacing mx-auto min-h-screen max-w-3xl pb-32 text-foreground" data-testid="invoices-page">
-    <AccountHeader title={t('orders.title')} description={t('orders.history')}/>
+    <AccountHeader title={t('orders.title')} description={orderId?undefined:t('orders.history')}/>
     <div className="mt-5">
       {loading||!user||pending?<StatusNotice kind="loading" title={t('common.loading')}/>:
         error?<RequestError onRetry={retry}/>:
+        orderId&&!orders.length?<StatusNotice kind="error" title={t('groups.orderUnavailable')}/>:
         !orders.length?<div className={s.emptyOrders}><Receipt size={22} aria-hidden/><strong>{t('orders.transactionsEmpty')}</strong><p>{t('orders.transactionsEmptyHint')}</p></div>:
         <div className={s.group+' '+s.ordersGroup}>{orders.map(order=>{
           const hasInvoice=isInvoiceOrder(order),refunded=order.status==='refunded'||Number(order.refundedAmountBani)>0;

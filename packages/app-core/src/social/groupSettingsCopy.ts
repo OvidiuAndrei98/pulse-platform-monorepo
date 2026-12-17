@@ -1,4 +1,6 @@
 const en={
+ infoNoPast:'No past outings yet.',
+ infoMembers:'Members',infoAdmin:'Admin',infoPast:'Past',infoVote:'See vote',infoWhere:'Where to?',infoSources:'Shared in chat',infoShares:'Shared {{times}} times',infoVotes_one:'{{count}} vote',infoVotes_other:'{{count}} votes',infoUnknownSource:'Original message',infoPickDay:'Date to decide',
  infoEdit:'Edit',infoInvite:'Invite',infoMemberCount:'Members · {{count}}',infoMe:'You',infoInviteSent:'Invitation sent',
  infoHistory:'New members only see messages sent after they join.',
  infoMemberActions:'Actions for {{name}}',infoJoinChanged:'Membership changed. Check the list again.',
@@ -17,6 +19,8 @@ const en={
  historyLoadFailed:'We couldn’t load this group’s nights. Please try again.',collectionLoadFailed:'We couldn’t load the shared events. Please try again.',
 };
 const ro={
+ infoNoPast:'Încă nu sunt ieșiri trecute.',
+ infoMembers:'Membri',infoAdmin:'Admin',infoPast:'Trecute',infoVote:'Vezi votul',infoWhere:'Unde mergem?',infoSources:'Trimis în chat',infoShares:'Trimis de {{times}} ori',infoVotes_one:'{{count}} vot',infoVotes_few:'{{count}} voturi',infoVotes_other:'{{count}} voturi',infoUnknownSource:'Mesaj original',infoPickDay:'Data de ales',
  infoEdit:'Editează',infoInvite:'Invită',infoMemberCount:'Membri · {{count}}',infoMe:'Tu',infoInviteSent:'Invitație trimisă',
  infoHistory:'Membrii noi văd doar mesajele trimise după ce intră în grup.',
  infoMemberActions:'Acțiuni pentru {{name}}',infoJoinChanged:'Membrii grupului s-au schimbat. Verifică lista din nou.',
