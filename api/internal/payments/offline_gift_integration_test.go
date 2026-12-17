@@ -123,7 +123,7 @@ func TestPaidGiftAfterOfflinePackAcceptsOnlyUnexposedCredential(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, checkErr := lockCheckoutRecipients(ctx, check, f.eventID, recipient, 1)
+			_, checkErr := lockCheckoutRecipients(ctx, check, f.eventID, recipient, 1, map[string]int32{common.UUIDToString(f.ticketType): 1})
 			_ = check.Rollback(ctx)
 			if (checkErr != nil) != packBeforePayment {
 				t.Fatalf("self-purchase must be blocked only while gift acceptance remains possible: %v", checkErr)

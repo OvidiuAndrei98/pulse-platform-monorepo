@@ -397,6 +397,7 @@ function GroupOutingRoute({
       groupId={route.params.groupId}
       planId={route.params.planId}
       historyMessageId={route.params.historyMessageId}
+      initialAction={route.params.action}
     />
   );
 }

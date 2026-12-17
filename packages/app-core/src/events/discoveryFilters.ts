@@ -92,8 +92,9 @@ export function validCalendarDay(value: unknown): value is string {
 export function shiftCalendarDay(value: string, days: number) {
   const date=new Date(value+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10);
 }
+const localDateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:DISCOVERY_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
 export function productToday(now=new Date()) {
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:DISCOVERY_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+  const parts=localDateFormat.formatToParts(now);
   const get=(key:string)=>parts.find(part=>part.type===key)!.value;
   return `${get('year')}-${get('month')}-${get('day')}`;
 }

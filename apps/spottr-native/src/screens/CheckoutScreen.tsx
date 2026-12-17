@@ -19,7 +19,10 @@ import { StateSurface, ValueText } from '../ui/StateMotion';
 import { ArrowRight, Ticket } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { useAuth } from '../auth/AuthProvider';
+import { accountApi, useAuth } from '../auth/AuthProvider';
+import { useState } from 'react';
+import { parsePlans, type OutingPlan } from '@packages/app-core/outings/model';
+import { PlanTicketRecipients } from '../outings/PlanTicketRecipients';
 
 import { Text } from '../ui/Text';
 import { Feedback, Loading } from '../ui/common';
@@ -42,6 +45,32 @@ export function CheckoutScreen(props: Props) {
 }
 function CheckoutContent(props: Parameters<typeof useCheckoutController>[0]) {
   const model = useCheckoutController(props);
+  const {user,controller}=useAuth('account');
+  const {outing,recipientActor}=props.route.params;
+  const [reviewPlan,setReviewPlan]=useState<OutingPlan>();
+  const [reviewError,setReviewError]=useState('');
+  const [checking,setChecking]=useState(false);
+  const review=async()=>{
+    if(!outing?.planId||!user||model.outingRecovery?.kind==='existing_payment'||model.outingRecovery?.kind==='review_outing'){
+      model.recoverOuting();return;
+    }
+    const token=controller.getToken();
+    setChecking(true);setReviewError('');
+    try{
+      const fresh=parsePlans([await accountApi('/outings/plans/'+outing.planId,{token})])[0]!;
+      if(controller.getToken()!==token||!props.navigation.isFocused())return;
+      if(fresh.destinationInvalid||fresh.chosenEventId!==model.eventId||fresh.decisionRound!==outing.decisionRound||fresh.membershipId!==outing.membershipId||fresh.sessionId!==outing.sessionId){
+        props.navigation.goBack();return;
+      }
+      if(model.outingRecovery?.kind==='uncertain'){
+        const own=fresh.myPendingPayment??fresh.myCheckoutReservation;
+        if(own)await model.reservationActions.resume(own.orderId);
+        return;
+      }
+      setReviewPlan(fresh);
+    }catch{if(controller.getToken()===token)setReviewError('feedback.loadFailed')}
+    finally{setChecking(false)}
+  };
   const {
     advance,
     available,
@@ -67,6 +96,7 @@ function CheckoutContent(props: Parameters<typeof useCheckoutController>[0]) {
     isOwnEvent,
   } = model;
 
+  if(recipientActor&&recipientActor!==user?.id)return <Feedback title={copy('groups.accessLost')}/>;
   const prices = totals && <View style={s.prices}>
     <Price label={copy('checkout.tickets')} value={formatRon(totals.subtotal)} />
     {promo.applied && totals.discount > 0 && <Price accent label={copy('checkout.discount', { code: promo.applied.code, percent: promo.applied.discountPercent })} value={'-' + formatRon(totals.discount)} />}
@@ -95,9 +125,11 @@ function CheckoutContent(props: Parameters<typeof useCheckoutController>[0]) {
       </View>}
     </FormScrollView>
     <KeyboardFooter><LinearGradient onLayout={event => setFooterHeight(event.nativeEvent.layout.height)} colors={['#0000001a', '#000000b3', '#000000']} style={[s.footer, { paddingBottom: Math.max(28, safe.bottom) }]}>
-      {error && <Text testID="checkout-error" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[billingStyles.error, { lineHeight: 18, marginBottom: 12 }]}>{copy(error)}</Text>}
-      {model.outingRecovery?<UIActionButton testID="checkout-outing-recovery" busy={busy} disabled={busy} onPress={model.recoverOuting} style={s.cta}><Text style={{color:'white',fontSize:14,fontWeight:'600'}}>{copy(model.outingRecovery.actionKey)}</Text></UIActionButton>:<UIActionButton testID="checkout-next" accessibilityRole="button" disabled={blocked} onPress={() => void (step === 2 ? pay() : advance())} style={[s.cta, blocked && { opacity: 0.4 }]}>{busy ? <ActivityIndicator size="small" color="white" /> : step === 2 ? <Ticket size={16} color="white" /> : <ArrowRight size={16} color="white" />}<Text style={{ color: 'white', fontSize: 14, fontWeight: '600' }}>{copy(busy ? 'checkout.preparingPayment' : step === 2 ? 'checkout.confirmAndPay' : step === 1 ? 'checkout.continueToSummary' : 'common.next', { total: formatRon(totals?.total ?? 0) })}</Text></UIActionButton>}
+      {error && <Text testID="checkout-error" accessibilityRole="alert" accessibilityLiveRegion="polite" style={[billingStyles.error, { lineHeight: 18, marginBottom: 12 }]}>{copy(reviewError||error)}</Text>}
+      {model.outingRecovery?<UIActionButton testID="checkout-outing-recovery" busy={busy||checking} disabled={busy||checking} onPress={()=>void review()} style={s.cta}><Text style={{color:'white',fontSize:14,fontWeight:'600'}}>{copy(model.outingRecovery.actionKey)}</Text></UIActionButton>:<UIActionButton testID="checkout-next" accessibilityRole="button" disabled={blocked} onPress={() => void (step === 2 ? pay() : advance())} style={[s.cta, blocked && { opacity: 0.4 }]}>{busy ? <ActivityIndicator size="small" color="white" /> : step === 2 ? <Ticket size={16} color="white" /> : <ArrowRight size={16} color="white" />}<Text style={{ color: 'white', fontSize: 14, fontWeight: '600' }}>{copy(busy ? 'checkout.preparingPayment' : step === 2 ? 'checkout.confirmAndPay' : step === 1 ? 'checkout.continueToSummary' : 'common.next', { total: formatRon(totals?.total ?? 0) })}</Text></UIActionButton>}
       <CheckoutReservationActions model={model.reservationActions} onClosed={model.reservationActions.onClosed}/>
     </LinearGradient></KeyboardFooter>
+    {reviewPlan&&user&&outing&&<PlanTicketRecipients plan={reviewPlan} actor={user.id} reviewCheckout={{ids:outing.recipientIds,tier:Object.keys(model.quantities)[0]??'',promo:promo.applied??undefined}}
+      onClose={continued=>{setReviewPlan(undefined);if(!continued)navigation.goBack()}}/>}
   </View>;
 }

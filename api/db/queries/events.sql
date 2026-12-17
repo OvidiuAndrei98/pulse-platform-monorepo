@@ -19,7 +19,7 @@ SELECT
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
-    e.end_time, e.is_live, e.created_at,
+    e.end_time, e.is_live, e.created_at, e.program,
     
     (
         SELECT COUNT(*) 
@@ -45,6 +45,7 @@ SELECT
             SELECT json_agg(
                 json_build_object(
                     'id', tt.id,
+                    'session_ids', tt.session_ids,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,
@@ -87,9 +88,16 @@ WHERE (sqlc.arg(category)::VARCHAR = '' OR sqlc.arg(category) IS NULL OR e.categ
   AND (sqlc.arg(vibe)::VARCHAR = '' OR sqlc.arg(vibe) IS NULL OR e.vibe = ANY(string_to_array(sqlc.arg(vibe)::VARCHAR, ',')))
   AND (sqlc.narg(starts_after)::TIMESTAMPTZ IS NULL OR e.end_time > sqlc.narg(starts_after))
   AND (sqlc.narg(starts_before)::TIMESTAMPTZ IS NULL OR e.start_time < sqlc.narg(starts_before))
-  -- An outing night is occurrence-start eligibility, unlike the generic
-  -- Discover overlap interval. Filter before LIMIT/OFFSET, not after a page.
-  AND (sqlc.narg(occurrence_starts_after)::TIMESTAMPTZ IS NULL OR e.start_time >= sqlc.narg(occurrence_starts_after))
+  -- Keep Discover overlap separate. A declared morning session may even end
+  -- before the selected 06:00 boundary. EXISTS avoids duplicate editions.
+  AND (sqlc.narg(night_date)::date IS NULL OR
+       EXISTS (SELECT FROM event_night_sessions(e, sqlc.narg(night_date)::date) s
+               WHERE s.end_time > CURRENT_TIMESTAMP) OR
+       (sqlc.arg(include_unconfirmed)::boolean AND e.program IS NULL
+         AND e.end_time > CURRENT_TIMESTAMP
+         AND e.start_time < (sqlc.narg(night_date)::date + time '06:00') AT TIME ZONE 'Europe/Bucharest'
+         AND e.end_time > (sqlc.narg(night_date)::date + time '06:00') AT TIME ZONE 'Europe/Bucharest'
+         AND (e.end_time AT TIME ZONE 'Europe/Bucharest')::date > sqlc.narg(night_date)::date))
   -- Filtre geolocație cu nume clare
   AND (sqlc.narg(lat_min)::FLOAT IS NULL OR e.latitude BETWEEN sqlc.narg(lat_min) AND sqlc.narg(lat_max))
   AND (sqlc.narg(lon_min)::FLOAT IS NULL OR e.longitude BETWEEN sqlc.narg(lon_min) AND sqlc.narg(lon_max))
@@ -148,6 +156,7 @@ SELECT
         jsonb_agg(
             jsonb_build_object(
                 'id', tt.id,
+                'session_ids', tt.session_ids,
                 'name', tt.name,
                 'price_ron', tt.price_ron,
                 'capacity', tt.capacity,
@@ -196,13 +205,14 @@ GROUP BY e.id, issued.sold, issued.scanned, issued.holders
 ORDER BY e.start_time DESC;
 
 -- name: CreateEvent :one
-INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(mark_published)::BOOLEAN, sqlc.narg(vat_percentage)::NUMERIC, sqlc.narg(external_ticket_url)::TEXT)
+INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(mark_published)::BOOLEAN, sqlc.narg(vat_percentage)::NUMERIC, sqlc.narg(external_ticket_url)::TEXT, sqlc.narg(program)::jsonb)
 RETURNING *; 
 
 -- name: EditEvent :one
 UPDATE events
 SET title = $2,
+    program = COALESCE(sqlc.narg(program)::jsonb, events.program),
     vat_percentage = sqlc.narg(vat_percentage)::NUMERIC,
     external_ticket_url = sqlc.narg(external_ticket_url)::TEXT,
     description = $3,
@@ -258,7 +268,7 @@ SELECT
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
-    e.end_time, e.is_live, e.created_at,
+    e.end_time, e.is_live, e.created_at, e.program,
     
     -- Numărul total de check-ins (vizibil public)
     (
@@ -288,6 +298,7 @@ SELECT
             SELECT json_agg(
                 json_build_object(
                     'id', tt.id,
+                    'session_ids', tt.session_ids,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,
@@ -376,6 +387,7 @@ SELECT
             SELECT json_agg(
                 json_build_object(
                     'id', tt.id,
+                    'session_ids', tt.session_ids,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,

@@ -24,6 +24,9 @@ export function parseTickets(value: unknown): UserTicket[] {
           (key) => typeof row[key] !== "string" || !row[key].trim(),
         ) ||
         typeof row.isValidated !== "boolean" ||
+        (row.admissionBlocked!==undefined&&typeof row.admissionBlocked!=='boolean') ||
+        (row.sessionIds!==undefined&&(!Array.isArray(row.sessionIds)||row.sessionIds.length>128||row.sessionIds.some((id:unknown)=>typeof id!=='string'||!id))) ||
+        (row.transferDeadline!==undefined&&!Number.isFinite(Date.parse(row.transferDeadline))) ||
         (row.orderId !== undefined && (typeof row.orderId !== 'string' || !row.orderId.trim())) ||
         !Number.isFinite(Date.parse(row.startTime)) ||
         !Number.isFinite(Date.parse(row.endTime))

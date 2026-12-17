@@ -36,8 +36,8 @@ WHERE event_id = $1
 FOR UPDATE;
 
 -- name: CreateTicketType :exec
-INSERT INTO ticket_types (event_id, name, description, price_ron, capacity, start_sales, end_sales)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO ticket_types (event_id, name, description, price_ron, capacity, start_sales, end_sales, session_ids)
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(session_ids)::uuid[]);
 
 -- name: IncrementTicketsSold :exec
 UPDATE ticket_types
@@ -407,7 +407,8 @@ SET
     capacity = $4,
     start_sales = $5,
     end_sales = $6,
-    description = $7
+    description = $7,
+    session_ids = sqlc.narg(session_ids)::uuid[]
 WHERE id = $1
   AND event_id = $8;
 
@@ -439,6 +440,7 @@ WHERE tickets.id = $1 AND tickets.is_validated = FALSE
       SELECT 1 FROM orders o JOIN events e ON e.id=o.event_id
       WHERE o.id = tickets.order_id AND o.status = 'completed'
         AND e.status IN ('published','scheduled','completed') AND e.end_time>sqlc.arg(admission_at)
+        AND ticket_session_open(e.id, tickets.ticket_type_id, sqlc.arg(admission_at))
         AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0
         AND NOT o.stripe_refund_needs_attention
   )
@@ -514,11 +516,20 @@ WITH amounts AS (
     LEFT JOIN order_items oi ON oi.order_id = t.order_id AND oi.ticket_type_id = t.ticket_type_id
     WHERE t.order_id IN (SELECT own.order_id FROM tickets own WHERE own.user_id = $1)
 )
-SELECT t.*, tt.name AS ticket_type_name, e.id AS event_id, e.title AS event_title,
+SELECT t.*, tt.name AS ticket_type_name, tt.session_ids,
+       (e.status NOT IN ('published','scheduled') OR o.stripe_refund_status<>'none'
+        OR (tt.session_ids IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)
+          AND LEAST(s.end_time,s.last_entry_at)>CURRENT_TIMESTAMP))
+        OR o.stripe_amount_refunded_bani>0 OR o.stripe_refund_needs_attention OR EXISTS(
+          SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed'
+        ))::boolean AS admission_blocked,
+       ticket_transfer_deadline(e.id, tt.id)::timestamptz AS transfer_deadline, e.id AS event_id, e.title AS event_title,
        CASE WHEN NOT t.is_validated AND e.status IN ('published','scheduled') AND e.end_time > now()
          AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
          THEN COALESCE(c.code, '') ELSE '' END::text AS manual_code,
-       e.location_name, e.start_time, e.end_time,
+       e.location_name, COALESCE((SELECT min(s.start_time) FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)),e.start_time)::timestamptz AS start_time,
+       COALESCE((SELECT max(s.end_time) FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)),e.end_time)::timestamptz AS end_time,
        COALESCE(oi.unit_price_ron, tt.price_ron) AS unit_price_ron,
        COALESCE(op.company_name, '') AS organizer_company_name,
        COALESCE(op.cui, '') AS organizer_cui,
@@ -581,7 +592,8 @@ WHERE i.event_id = $1 AND i.validation_hash = $2;
 UPDATE invitation_tickets
 SET validated_at = CURRENT_TIMESTAMP, validated_by_user_id = sqlc.narg(validated_by_user_id)
 WHERE invitation_tickets.id = $1 AND validated_at IS NULL AND revoked_at IS NULL
-  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>sqlc.arg(admission_at))
+  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>sqlc.arg(admission_at)
+    AND ticket_session_open(e.id, invitation_tickets.ticket_type_id, sqlc.arg(admission_at)))
 RETURNING invitation_tickets.validated_at;
 
 -- name: GetInvitationTicketType :one
@@ -619,12 +631,14 @@ FROM outing_ticket_recipients a
 JOIN tickets t ON t.id=a.ticket_id
 JOIN ticket_transfers x ON x.ticket_id=a.ticket_id AND x.recipient_id=a.recipient_id
 WHERE t.user_id=$1 AND a.recipient_id<>$1 AND NOT t.offline_credential_exposed
+  AND NOT t.is_validated AND ticket_transfer_deadline(a.event_id,t.ticket_type_id)>CURRENT_TIMESTAMP
   AND x.status='pending' AND x.expires_at>CURRENT_TIMESTAMP;
 
 -- name: ListUserOrderTicketRecipients :many
 SELECT a.order_id::text AS order_id, COALESCE(a.ticket_id::text,'')::text AS ticket_id, a.recipient_name,
   CASE WHEN a.recipient_id=$1 THEN 'self'
-    WHEN x.status='pending' AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed) THEN 'expired'
+    WHEN x.status='pending' AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed OR t.is_validated
+      OR ticket_transfer_deadline(a.event_id,t.ticket_type_id)<=CURRENT_TIMESTAMP) THEN 'expired'
     ELSE COALESCE(x.status,'processing') END::text AS status
 FROM outing_ticket_recipients a JOIN orders o ON o.id=a.order_id
 LEFT JOIN tickets t ON t.id=a.ticket_id

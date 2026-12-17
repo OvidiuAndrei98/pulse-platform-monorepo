@@ -183,11 +183,17 @@ func (h *CheckoutHandler) checkoutRecoverySelectionReason(ctx context.Context, o
 	var changed, denied bool
 	err := h.db.QueryRow(ctx, `SELECT
  EXISTS(SELECT 1 FROM outing_ticket_recipients a LEFT JOIN outing_plans p ON p.id=a.plan_id
-  WHERE a.order_id=$1 AND a.plan_id IS NOT NULL AND (p.id IS NULL OR p.chosen_event_id IS DISTINCT FROM a.event_id OR p.decision_round<>a.decision_round OR p.expires_at<=CURRENT_TIMESTAMP)),
+  WHERE a.order_id=$1 AND a.plan_id IS NOT NULL AND (p.id IS NULL OR p.chosen_event_id IS DISTINCT FROM a.event_id OR p.decision_round<>a.decision_round OR p.expires_at<=CURRENT_TIMESTAMP OR p.destination_invalid
+    OR p.destination_session_id IS NOT NULL AND NOT EXISTS(
+      SELECT 1 FROM events e CROSS JOIN LATERAL event_night_sessions(e,p.outing_date) s
+      JOIN order_items i ON i.order_id=a.order_id JOIN ticket_types tt ON tt.id=i.ticket_type_id
+      WHERE e.id=a.event_id AND s.session_id=p.destination_session_id AND s.session_id=ANY(tt.session_ids)
+        AND LEAST(s.end_time,s.last_entry_at)>CURRENT_TIMESTAMP))),
  NOT EXISTS(SELECT 1 FROM events e WHERE e.id=$3 AND e.status='published' AND e.end_time>CURRENT_TIMESTAMP) OR
  EXISTS(SELECT 1 FROM outing_ticket_recipients a LEFT JOIN users recipient ON recipient.id=a.recipient_id
   JOIN events e ON e.id=a.event_id WHERE a.order_id=$1 AND (NOT COALESCE(recipient.is_active,FALSE) OR e.status<>'published' OR e.end_time<=CURRENT_TIMESTAMP OR
-   (a.recipient_id<>$2 AND (e.ticket_transfers_locked OR e.start_time<=CURRENT_TIMESTAMP)) OR
+   (a.recipient_id<>$2 AND (e.ticket_transfers_locked OR COALESCE(
+      (SELECT min(ticket_transfer_deadline(e.id,i.ticket_type_id)) FROM order_items i WHERE i.order_id=a.order_id),e.start_time)<=CURRENT_TIMESTAMP)) OR
    (a.plan_id IS NOT NULL AND (NOT EXISTS(SELECT 1 FROM outing_plans p JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.status='accepted'
       JOIN outing_plan_members pm ON pm.plan_id=p.id AND pm.user_id=gm.user_id AND pm.status='accepted' WHERE p.id=a.plan_id AND gm.user_id=$2)
       OR NOT EXISTS(SELECT 1 FROM outing_plans p JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.status='accepted'

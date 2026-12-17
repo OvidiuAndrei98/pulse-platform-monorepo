@@ -128,8 +128,8 @@ func TestGroupFreeTicketsForSelfFriendAndExplicitExtra(t *testing.T) {
 		if status, _ := book(sid(actor), false, p.DecisionRound); status != 409 {
 			t.Fatalf("extra accepted without consent status=%d", status)
 		}
-		if status, _ := book(sid(actor), true, p.DecisionRound); status != 200 {
-			t.Fatalf("explicit extra refused status=%d", status)
+		if status, _ := book(sid(actor), true, p.DecisionRound); status != 409 {
+			t.Fatalf("legacy flag authorized duplicate admission status=%d", status)
 		}
 	}
 	if status, _ := book(sid(f.users[0]), true, p.DecisionRound+1); status != 409 {
@@ -143,7 +143,7 @@ func TestGroupFreeTicketsForSelfFriendAndExplicitExtra(t *testing.T) {
 	if err := f.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM tickets t JOIN orders o ON o.id=t.order_id WHERE o.event_id=$1),(SELECT tickets_sold FROM ticket_types WHERE id=$2),EXISTS(SELECT 1 FROM orders WHERE event_id=$1 AND (total_amount<>0 OR invoice_requested OR stripe_payment_intent_id IS NOT NULL OR stripe_checkout_session_id IS NOT NULL))`, f.otherEvent, tier).Scan(&tickets, &sold, &charged); err != nil {
 		t.Fatal(err)
 	}
-	if tickets != 4 || sold != 4 || charged {
+	if tickets != 2 || sold != 2 || charged {
 		t.Fatalf("free inventory/charge mismatch tickets=%d sold=%d charged=%v", tickets, sold, charged)
 	}
 	got = readAs(t, f, p.ID, f.users[1])

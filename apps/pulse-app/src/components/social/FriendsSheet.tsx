@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowUpRight, Check, Search, X, Loader2 } from "lucide-react";
+import { UserMinus, Check, Search, X, Loader2 } from "lucide-react";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import { useTranslation } from "react-i18next";
 import type { PublicProfile } from "@/core/DataProvider";
@@ -27,6 +27,7 @@ export function FriendsSheet({
   requestsLoading,
   respondingId,
   onRespond,
+  onRemove,
   error, onRetry, requestsError, onRetryRequests,
 }: {
   open: boolean;
@@ -37,6 +38,7 @@ export function FriendsSheet({
   requestsLoading: boolean;
   respondingId: string | null;
   onRespond: (request: PublicProfile, status: "accepted" | "declined") => Promise<void>;
+  onRemove: (id: string) => Promise<void>;
   error?: boolean;
   onRetry: () => void;
   requestsError?: boolean;
@@ -44,6 +46,7 @@ export function FriendsSheet({
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  const [confirming, setConfirming] = useState<string>();
   const matches = friends.filter((friend) =>
     friend.username
       .toLocaleLowerCase()
@@ -71,13 +74,19 @@ export function FriendsSheet({
   return (
     <Drawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={value => {
+        if (!value) {
+          setConfirming(undefined);
+          setQuery("");
+        }
+        onOpenChange(value);
+      }}
       shouldScaleBackground={false}
       fixed
       closeThreshold={0.35}
       repositionInputs={false}
     >
-      <DrawerContent data-friends-sheet sideInset showHandle={false} lockDocument={false} className="mx-auto h-[90svh] max-w-xl rounded-t-4xl border-none p-0 touch-none">
+      <DrawerContent data-testid="friends-sheet" data-friends-sheet sideInset showHandle={false} lockDocument={false} className="mx-auto h-[90svh] max-w-xl rounded-t-4xl border-none p-0 touch-none">
         <DrawerHandleOverlay />
         <header data-drawer-keyboard-header className="shrink-0 px-5 pb-5 pt-9 text-left">
           <div>
@@ -91,7 +100,8 @@ export function FriendsSheet({
         </header>
         <label data-vaul-no-drag className="ui-input-shell mx-5 mb-4 flex shrink-0 items-center gap-3 rounded-2xl bg-[#161616] px-4">
           <Search className="h-4 w-4 shrink-0 text-white/40" aria-hidden="true" />
-          <UIInput type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          <UIInput type="search" data-testid="friends-sheet-search" value={query}
+            onChange={(event) => { setConfirming(undefined); setQuery(event.target.value); }}
             placeholder={t("friends.searchPlaceholder")} aria-label={t("friends.searchPlaceholder")}
             className="h-12 min-w-0 flex-1 bg-transparent text-base" bare />
         </label>
@@ -146,12 +156,31 @@ export function FriendsSheet({
             <div className="h-28 animate-pulse rounded-xl bg-white/5" />
           ) : error ? <RequestError onRetry={onRetry} /> : matches.length ? (
             matches.map((friend) => (
-              <div
-                key={friend.id}
-                className="mb-1.5 flex items-center gap-3 rounded-3xl bg-[#19191c] p-3.5 transition-colors hover:bg-white/[0.04]"
-              >
-                {profile(friend)}
-                <ArrowUpRight aria-hidden="true" className="pointer-events-none h-4 w-4 shrink-0 text-white/25" />
+              <div key={friend.id}>
+                <div className="flex min-h-[68px] items-center gap-3 py-3">
+                  {profile(friend)}
+                  <button
+                    type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/5 text-[#a1a1aa]"
+                    data-testid={"friend-remove-" + friend.id} aria-expanded={confirming === friend.id}
+                    aria-label={t("friends.remove", {name: friend.username})} disabled={!!respondingId}
+                    onClick={() => setConfirming(confirming === friend.id ? undefined : friend.id)}>
+                    <UserMinus aria-hidden="true" size={17} />
+                  </button>
+                </div>
+                {confirming === friend.id && (
+                  <div className="mb-2 rounded-2xl bg-[#19191c] p-3.5 text-sm font-semibold">
+                    <p className="wrap-anywhere" aria-live="polite">{t("friends.confirmRemoval", {name: friend.username})}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" data-testid="friend-remove-cancel" disabled={!!respondingId}
+                        onClick={() => setConfirming(undefined)} className="min-h-11 grow rounded-full bg-white/5 px-3">{t("common.cancel")}</button>
+                      <button type="button" data-testid="friend-remove-confirm" disabled={!!respondingId}
+                        className="min-h-11 grow rounded-full bg-white/5 px-3 text-[#ff718c]"
+                        onClick={async () => {await onRemove(friend.id); setConfirming(undefined);}}>
+                        {respondingId === friend.id ? <Loader2 className="mx-auto size-4 animate-spin"/> : t("friends.confirmAction")}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ))
           ) : (
@@ -159,14 +188,6 @@ export function FriendsSheet({
               {t(friends.length ? "friends.noMatch" : "friends.emptyHint")}
             </p>
           )}
-          <Link
-            href="/users/me/friends"
-            onClick={() => onOpenChange(false)}
-            className="mt-5 flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#161616] px-4 text-sm font-semibold text-white transition hover:bg-white/10"
-          >
-            {t("feed.manageFriends")}
-            <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-primary" />
-          </Link>
         </div>
       </DrawerContent>
     </Drawer>

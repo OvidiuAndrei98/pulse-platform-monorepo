@@ -112,7 +112,7 @@ test('pinned comparison has one date and never presents its first proposal as co
   const chosen = pinnedOutingPresentation([{ ...p, chosenEventId: id(30) }], 'en', en, now)!;
   assert.equal(chosen.title, 'Not selected');
   assert.equal(chosen.event, p.options[0]);
-  assert.match(chosen.subtitle, /20.* · Bucuresti/);
+  assert.match(chosen.subtitle, /20.* · 23:00 · 0 coming/);
 });
 
 test('history copy counts versions without inventing change types or attributing a single author', () => {

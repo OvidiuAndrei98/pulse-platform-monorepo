@@ -38,6 +38,7 @@ import {
   formatRon,
 } from "@packages/app-core/events/serviceFee";
 import { formatEventDateTime } from "@/features/events/dateFormat";
+import { EventProgramDetails } from "@/components/EventProgramDetails";
 import { useTranslation } from "react-i18next";
 import { shareEvent } from "@/lib/native/share";
 import { routeForPlatform } from "@/lib/native/navigation";
@@ -597,6 +598,7 @@ export function EventDetailsSheet({
 
           {/* LINEUP */}
           <EventLineup artists={event.lineup} />
+              <EventProgramDetails event={event}/>
 
           {/* SECTIUNE BILETE */}
           {!externalTicketURL && ticketTypes.length > 0 && (

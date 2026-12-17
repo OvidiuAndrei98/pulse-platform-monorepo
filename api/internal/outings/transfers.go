@@ -17,6 +17,7 @@ import (
 )
 
 type transfer struct {
+	SessionIDs    []string  `json:"sessionIds,omitempty"`
 	ID            string    `json:"id"`
 	TicketID      string    `json:"ticketId"`
 	EventID       string    `json:"eventId"`
@@ -30,22 +31,22 @@ type transfer struct {
 	BlockedReason string    `json:"blockedReason,omitempty"`
 }
 
-const transferSelect = `SELECT x.id::text,x.ticket_id::text,o.event_id::text,e.title,x.sender_id::text,s.username,
+const transferSelect = `SELECT x.id::text,x.ticket_id::text,o.event_id::text,e.title,x.sender_id::text,s.username,tt.session_ids::text[],
     CASE WHEN x.status='accepted' OR u.id=$1 OR x.sender_id=$1 AND EXISTS(SELECT 1 FROM outing_ticket_recipients a WHERE a.ticket_id=x.ticket_id AND a.recipient_id=x.recipient_id) THEN COALESCE(x.recipient_id::text,'') ELSE '' END,
     CASE WHEN x.status='accepted' OR u.id=$1 OR x.sender_id=$1 AND EXISTS(SELECT 1 FROM outing_ticket_recipients a WHERE a.ticket_id=x.ticket_id AND a.recipient_id=x.recipient_id) THEN COALESCE(u.username,'') ELSE '' END,
-    CASE WHEN x.status='pending' AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed OR e.start_time<=CURRENT_TIMESTAMP
+    CASE WHEN x.status='pending' AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed OR ticket_transfer_deadline(e.id,t.ticket_type_id)<=CURRENT_TIMESTAMP
         OR NOT s.is_active
         OR e.status NOT IN ('published','scheduled') OR o.status<>'completed' OR o.stripe_refund_status<>'none'
         OR o.stripe_amount_refunded_bani>0 OR o.stripe_refund_needs_attention OR t.is_validated OR t.user_id IS DISTINCT FROM x.sender_id
         OR EXISTS(SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed')) THEN 'expired' ELSE x.status END,x.expires_at,
     CASE WHEN x.status IN ('pending','expired') AND t.offline_credential_exposed THEN 'offline_snapshot'
-      WHEN x.status IN ('pending','expired') AND e.start_time<=CURRENT_TIMESTAMP THEN 'event_started' ELSE '' END
+      WHEN x.status IN ('pending','expired') AND ticket_transfer_deadline(e.id,t.ticket_type_id)<=CURRENT_TIMESTAMP THEN 'event_started' ELSE '' END
     FROM ticket_transfers x JOIN tickets t ON t.id=x.ticket_id JOIN orders o ON o.id=t.order_id JOIN events e ON e.id=o.event_id
-    JOIN users s ON s.id=x.sender_id LEFT JOIN users u ON u.id=x.recipient_id `
+    JOIN ticket_types tt ON tt.id=t.ticket_type_id JOIN users s ON s.id=x.sender_id LEFT JOIN users u ON u.id=x.recipient_id `
 
 func scanTransfer(row pgx.Row) (transfer, error) {
 	var x transfer
-	err := row.Scan(&x.ID, &x.TicketID, &x.EventID, &x.EventTitle, &x.SenderID, &x.SenderName, &x.RecipientID, &x.RecipientName, &x.Status, &x.ExpiresAt, &x.BlockedReason)
+	err := row.Scan(&x.ID, &x.TicketID, &x.EventID, &x.EventTitle, &x.SenderID, &x.SenderName, &x.SessionIDs, &x.RecipientID, &x.RecipientName, &x.Status, &x.ExpiresAt, &x.BlockedReason)
 	return x, err
 }
 func (h *Handler) listTransfers(w http.ResponseWriter, r *http.Request, actor pgtype.UUID) error {
@@ -77,7 +78,7 @@ func expireTransfers(ctx context.Context, q queryer, actor pgtype.UUID) error {
         FROM tickets t,orders o,events e
         WHERE x.status='pending' AND t.id=x.ticket_id AND o.id=t.order_id AND e.id=o.event_id
         AND ($1::uuid IS NULL OR x.sender_id=$1 OR x.recipient_id=$1 OR x.recipient_id IS NULL AND x.recipient_email=(SELECT lower(email) FROM users WHERE id=$1))
-        AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed OR e.start_time<=CURRENT_TIMESTAMP
+        AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed OR ticket_transfer_deadline(e.id,t.ticket_type_id)<=CURRENT_TIMESTAMP
           OR NOT EXISTS(SELECT 1 FROM users sender WHERE sender.id=x.sender_id AND sender.is_active)
           OR e.status NOT IN ('published','scheduled') OR o.status<>'completed' OR o.stripe_refund_status<>'none'
           OR o.stripe_amount_refunded_bani>0 OR o.stripe_refund_needs_attention OR t.is_validated OR t.user_id IS DISTINCT FROM x.sender_id
@@ -95,7 +96,7 @@ func deliverTransferNotifications(ctx context.Context, q queryer) error {
       FROM ticket_transfers x JOIN users u ON (x.recipient_id=u.id OR x.recipient_id IS NULL AND lower(u.email)=x.recipient_email) AND u.is_active
       JOIN users sender ON sender.id=x.sender_id AND sender.is_active
       JOIN tickets t ON t.id=x.ticket_id JOIN orders o ON o.id=t.order_id JOIN events e ON e.id=o.event_id
-      WHERE x.status='pending' AND x.notified_at IS NULL AND x.expires_at>CURRENT_TIMESTAMP AND NOT t.offline_credential_exposed AND e.start_time>CURRENT_TIMESTAMP
+      WHERE x.status='pending' AND x.notified_at IS NULL AND x.expires_at>CURRENT_TIMESTAMP AND NOT t.offline_credential_exposed AND ticket_transfer_deadline(e.id,t.ticket_type_id)>CURRENT_TIMESTAMP
         AND (x.recipient_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM users other WHERE lower(other.email)=lower(u.email) AND other.is_active AND other.id<>u.id))
       ORDER BY x.created_at FOR UPDATE OF x SKIP LOCKED LIMIT 50
     ), sent AS (
@@ -151,7 +152,7 @@ func lockTransferTicket(ctx context.Context, tx pgx.Tx, ticketID pgtype.UUID, re
 	if err != nil {
 		return t, err
 	}
-	err = tx.QueryRow(ctx, `SELECT start_time,status FROM events WHERE id=$1 FOR UPDATE`, t.eventID).Scan(&t.start, &t.eventStatus)
+	err = tx.QueryRow(ctx, `SELECT ticket_transfer_deadline(e.id,t.ticket_type_id),e.status FROM events e JOIN tickets t ON t.id=$2 WHERE e.id=$1 FOR UPDATE OF e`, t.eventID, ticketID).Scan(&t.start, &t.eventStatus)
 	if err != nil {
 		return t, err
 	}

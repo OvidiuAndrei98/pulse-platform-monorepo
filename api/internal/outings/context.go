@@ -169,47 +169,18 @@ func (h *Handler) editContext(w http.ResponseWriter, r *http.Request, actor pgty
 		}
 	}
 	impact := contextImpact{TicketsUnaffected: true}
-	err = tx.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM outing_plan_availability WHERE plan_id=$1),(SELECT count(*) FROM outing_plan_reactions WHERE plan_id=$1),(SELECT count(*) FROM outing_attendance WHERE plan_id=$1 AND decision_round=$2)`, id, round).Scan(&impact.AvailabilityResponses, &impact.EventPreferences, &impact.AttendanceResponses)
+	err = tx.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM outing_plan_availability WHERE plan_id=$1),(SELECT count(*) FROM outing_plan_reactions WHERE plan_id=$1),(SELECT count(*) FROM outing_attendance a JOIN outing_plans p ON p.id=a.plan_id JOIN friend_group_members m ON m.group_id=p.group_id AND m.user_id=a.user_id AND m.status='accepted' AND m.joined_at<=a.responded_at WHERE a.plan_id=$1 AND a.decision_round=$2)`, id, round).Scan(&impact.AvailabilityResponses, &impact.EventPreferences, &impact.AttendanceResponses)
 	if err != nil {
 		return err
 	}
-	rows, err = tx.Query(r.Context(), `SELECT event_id FROM outing_plan_options WHERE plan_id=$1`, id)
+	options, compatible, err := compatibleProposals(r.Context(), tx, id, oldDay, dates, req.City)
 	if err != nil {
 		return err
 	}
-	options := []pgtype.UUID{}
-	for rows.Next() {
-		var event pgtype.UUID
-		if err = rows.Scan(&event); err != nil {
-			break
-		}
-		options = append(options, event)
-	}
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	chosenFits := !chosen.Valid
-	for _, event := range options {
-		fits := false
-		if day != "" {
-			fits, err = eventFitsPlan(r.Context(), tx, event, day, req.City)
-			if err != nil {
-				return err
-			}
-		}
-		if fits {
-			impact.ProposalsKept++
-		} else {
-			impact.ProposalsIncompatible++
-		}
-		if event == chosen {
-			chosenFits = fits
-		}
-	}
+	impact.ProposalsKept = len(compatible)
+	impact.ProposalsIncompatible = len(options) - len(compatible)
+	selection, chosenFits := compatible[chosen]
+	chosenFits = chosenFits && day != ""
 	impact.DestinationCleared = chosen.Valid && !chosenFits
 	if !req.ConfirmImpact && (len(options) > 0 || impact.AvailabilityResponses > 0 || impact.EventPreferences > 0 || impact.AttendanceResponses > 0 || chosen.Valid) {
 		return contextConflict{Code: "CONTEXT_CONFIRMATION_REQUIRED", Impact: &impact}
@@ -236,6 +207,12 @@ func (h *Handler) editContext(w http.ResponseWriter, r *http.Request, actor pgty
 			return err
 		}
 	}
+	if err = applyCompatibleProposals(r.Context(), tx, id, options, compatible); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(r.Context(), `UPDATE outing_plan_members SET arrival_status='not_set',arrival_updated_at=NULL,needs_ticket=false WHERE plan_id=$1 AND (arrival_status<>'not_set' OR arrival_updated_at IS NOT NULL OR needs_ticket)`, id); err != nil {
+		return err
+	}
 	targetChosen := chosen
 	if !chosenFits {
 		targetChosen = pgtype.UUID{}
@@ -244,7 +221,14 @@ func (h *Handler) editContext(w http.ResponseWriter, r *http.Request, actor pgty
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(r.Context(), `UPDATE outing_plans SET title=$2,city=$3,outing_date=NULLIF($4,'')::date,chosen_event_id=$5,decision_round=decision_round+1,reopened_from_revision=NULL,decision_at=NULL,deadline_reminded_at=NULL,deadline_closed_notified_at=NULL,expires_at=COALESCE((SELECT end_time FROM events WHERE id=$5),$6),destination_start_time=(SELECT start_time FROM events WHERE id=$5),destination_location=(SELECT location_name FROM events WHERE id=$5) WHERE id=$1`, id, targetTitle, req.City, day, targetChosen, nightEnd); err != nil {
+	var start *time.Time
+	if targetChosen.Valid {
+		start = &selection.Start
+		nightEnd = selection.End
+	} else {
+		selection = groupSession{}
+	}
+	if _, err = tx.Exec(r.Context(), `UPDATE outing_plans SET title=$2,city=$3,outing_date=NULLIF($4,'')::date,chosen_event_id=$5,decision_round=decision_round+1,reopened_from_revision=NULL,decision_at=NULL,deadline_reminded_at=NULL,deadline_closed_notified_at=NULL,expires_at=$6,destination_start_time=$7,destination_location=NULLIF($8,''),destination_session_id=$9,destination_invalid=false,meeting_point=NULL,meeting_at=NULL WHERE id=$1`, id, targetTitle, req.City, day, targetChosen, nightEnd, start, selection.Location, selection.ID); err != nil {
 		return err
 	}
 	if targetChosen.Valid {
@@ -252,7 +236,7 @@ func (h *Handler) editContext(w http.ResponseWriter, r *http.Request, actor pgty
 			return err
 		}
 	}
-	if err = notifyGroupDecision(r.Context(), tx, id, actor, targetChosen, "friend_group_changed"); err != nil {
+	if err = notifyGroupDecision(r.Context(), tx, id, actor, targetChosen, "friend_group_changed", "context", oldDay, oldCity); err != nil {
 		return err
 	}
 	return respondContext(r.Context(), tx, w, id, actor)
@@ -267,5 +251,65 @@ func respondContext(ctx context.Context, tx pgx.Tx, w http.ResponseWriter, id, a
 		return err
 	}
 	router.RespondWithJSON(w, 200, p)
+	return nil
+}
+
+type contextProposal struct {
+	event     pgtype.UUID
+	sessionID string
+}
+
+// A poll can retain an idea for any candidate date. When it closes, check the
+// chosen date again and release the slots for ideas that no longer fit.
+func compatibleProposals(ctx context.Context, tx pgx.Tx, id pgtype.UUID, oldDay string, dates []string, city string) ([]contextProposal, map[pgtype.UUID]groupSession, error) {
+	rows, err := tx.Query(ctx, `SELECT event_id,COALESCE(session_id::text,'') FROM outing_plan_options WHERE plan_id=$1`, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	options, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (contextProposal, error) {
+		var p contextProposal
+		err := row.Scan(&p.event, &p.sessionID)
+		return p, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	compatible := make(map[pgtype.UUID]groupSession)
+	for _, option := range options {
+		for _, candidate := range dates {
+			sessionID := option.sessionID
+			if oldDay != "" && candidate != oldDay {
+				sessionID = ""
+			}
+			selected, e := resolveGroupSession(ctx, tx, option.event, candidate, city, sessionID)
+			if oldDay == "" && sessionID != "" && errors.Is(e, invalid("EVENT_UNAVAILABLE")) {
+				// The proposal may have retained another poll candidate's session.
+				selected, e = resolveGroupSession(ctx, tx, option.event, candidate, city, "")
+			}
+			if errors.Is(e, invalid("EVENT_UNAVAILABLE")) || errors.Is(e, invalid("SESSION_REQUIRED")) {
+				continue
+			}
+			if e != nil {
+				return nil, nil, e
+			}
+			compatible[option.event] = selected
+			break
+		}
+	}
+	return options, compatible, nil
+}
+
+func applyCompatibleProposals(ctx context.Context, tx pgx.Tx, id pgtype.UUID, options []contextProposal, compatible map[pgtype.UUID]groupSession) error {
+	for _, option := range options {
+		var err error
+		if selected, ok := compatible[option.event]; ok {
+			_, err = tx.Exec(ctx, `UPDATE outing_plan_options SET session_id=$3 WHERE plan_id=$1 AND event_id=$2 AND session_id IS DISTINCT FROM $3`, id, option.event, selected.ID)
+		} else {
+			_, err = tx.Exec(ctx, `DELETE FROM outing_plan_options WHERE plan_id=$1 AND event_id=$2`, id, option.event)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	return nil
 }

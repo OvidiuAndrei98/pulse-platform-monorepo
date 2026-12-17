@@ -1,6 +1,7 @@
 import type { FieldPath } from "react-hook-form";
 import { orderedPerformers, venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
 import { basicsFields, scheduleFields } from "@packages/app-core/events/editorSections";
+import { validateProgram } from "@packages/app-core/events/program";
 import { eventFormSchema, eventSubmission, getDefaultValues, type EventFormValues } from "@/app/dashboard/components/EventsForm";
 import type { Event, UpdateEventPayload } from "@/core/DataProvider";
 import i18n from "@/i18n";
@@ -16,16 +17,16 @@ export function draftValues(original?: Event, template?: Event) {
   }, wallTime);
   if (!template) return values;
   return {
-    ...values, startTime:"", endTime:"", publishAt:"", ticketTypesRevision:undefined,
+    ...values, startTime:"", endTime:"", publishAt:"", ticketTypesRevision:undefined, program:undefined,
     ticketingMode:"spottr" as const, externalTicketUrl:"",
     lineup:values.lineup.map(({ id, ...artist }) => artist),
-    ticketTypes:values.ticketTypes.map(({ id, ticketsSold, ...ticket }) => ({...ticket,startSales:"",endSales:""})),
+    ticketTypes:values.ticketTypes.map(({ id, ticketsSold, sessionIds, ...ticket }) => ({...ticket,startSales:"",endSales:""})),
   };
 }
 
 function stepOf(field: string): Panel {
   if (basicsFields.some(key => field === key)) return "details";
-  if (scheduleFields.some(key => field === key)) return "date";
+  if (field.startsWith("program") || scheduleFields.some(key => field === key)) return "date";
   if (field.startsWith("lineup")) return "lineup";
   return field === "status" || field === "publishAt" ? "review" : "tickets";
 }
@@ -52,6 +53,9 @@ export function editorValidation(values: Draft, original?: Event) {
         endSales:resolve(`ticketTypes.${index}.endSales`,ticket.endSales,current?.endSales)};
     }),
   };
+  const checked = validateProgram(normalized, original?.program);
+  normalized.program = checked.program;
+  for (const [field, key] of Object.entries(checked.errors)) errors.set(field as FieldPath<Draft>,i18n.t(key));
   if (!normalized.googlePlaceId.trim()) errors.set("locationName",i18n.t("formValidation.locationRequired"));
   if (!Number.isFinite(normalized.latitude) || Math.abs(normalized.latitude)>90) errors.set("latitude",i18n.t("formValidation.latitudeRequired"));
   if (!Number.isFinite(normalized.longitude) || Math.abs(normalized.longitude)>180) errors.set("longitude",i18n.t("formValidation.longitudeRequired"));

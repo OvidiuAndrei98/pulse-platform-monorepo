@@ -2881,6 +2881,7 @@ export interface components {
             evidenceUrl?: string;
         };
         CreateEventPayload: {
+            program?: components["schemas"]["EventProgram"];
             title: string;
             description?: string;
             category: string;
@@ -2925,6 +2926,8 @@ export interface components {
             dates?: string[];
             eventId?: string;
             sourceMessageId?: string;
+            sessionId?: string;
+            membershipId?: string;
         };
         CreateInvitationPayload: {
             label: string;
@@ -2994,6 +2997,7 @@ export interface components {
             requestId: string;
         };
         CreateTicketTypePayload: {
+            sessionIds?: string[];
             name: string;
             /** Format: int32 */
             priceRon: number;
@@ -3093,7 +3097,15 @@ export interface components {
             likeCount: number;
             liked: boolean;
         };
+        EventProgram: {
+            /** @enum {string} */
+            mode: "single" | "continuous" | "daily";
+            sessions: components["schemas"]["EventSession"][];
+        };
         EventResponse: {
+            program?: components["schemas"]["EventProgram"];
+            /** @description Legacy overlap shown for information only. No confirmed access session on the requested night. */
+            checkProgram?: boolean;
             giftPurchasesAvailable?: boolean;
             /** Format: int32 */
             commissionRateBps?: number;
@@ -3166,6 +3178,19 @@ export interface components {
             members: components["schemas"]["SafetyGroupMemberResponse"][];
             messages: components["schemas"]["SafetyGroupMessageResponse"][];
         };
+        EventSession: {
+            /** @description Stable UUID within the edition. Keep when adjusting hours. */
+            id: string;
+            /** @description Declared Europe/Bucharest program day (YYYY-MM-DD), including early morning exceptions. */
+            date: string;
+            /** Format: date-time */
+            startTime: string;
+            /** Format: date-time */
+            endTime: string;
+            /** Format: date-time */
+            lastEntryAt?: string;
+            cancelled?: boolean;
+        };
         EventSocialResponse: {
             /** Format: int64 */
             interestedCount: number;
@@ -3234,6 +3259,14 @@ export interface components {
             members: components["schemas"]["FriendGroupMember"][];
             outings: components["schemas"]["OutingPlan"][];
             outingsHasMore: boolean;
+            membershipId?: string;
+            previewContext?: components["schemas"]["GroupOutingMessageContext"];
+            /** Format: int32 */
+            activeOutingCount?: number;
+            nextOutingDate?: string;
+            /** Format: int32 */
+            sharedEventCount?: number;
+            sharedEventPosters?: string[];
         };
         FriendGroupAction: {
             /** @enum {string} */
@@ -3243,6 +3276,7 @@ export interface components {
             muted?: boolean;
             /** Format: int64 */
             seq?: number;
+            membershipId?: string;
         };
         FriendGroupMember: {
             userId: string;
@@ -3250,6 +3284,7 @@ export interface components {
             avatarUrl?: string;
             /** @enum {string} */
             status: "pending" | "accepted";
+            membershipId?: string;
         };
         FriendGroupMessage: {
             id: string;
@@ -3291,6 +3326,14 @@ export interface components {
             /** @enum {string} */
             stage: "ongoing" | "upcoming" | "choosing" | "replace_destination";
             destination?: components["schemas"]["FriendsOutingDestination"];
+            city?: string;
+            location?: string;
+            /** Format: int32 */
+            confirmedCount?: number;
+            /** Format: int32 */
+            proposalCount?: number;
+            /** @enum {string} */
+            myTicketState?: "unknown" | "none" | "processing" | "offered" | "valid" | "used" | "expired";
         };
         GroupMessages: {
             items: components["schemas"]["FriendGroupMessage"][];
@@ -3307,6 +3350,29 @@ export interface components {
             outingDate?: string;
             candidateDates: string[];
             chosenEventId?: string;
+            /** @enum {string} */
+            source?: "member" | "organizer";
+            changeId?: string;
+            /** Format: int64 */
+            revision?: number;
+            /** @enum {string} */
+            change?: "cancelled" | "moved" | "time" | "location" | "schedule" | "reopened" | "chosen" | "context";
+            /** Format: date-time */
+            startTime?: string;
+            /** Format: date-time */
+            endTime?: string;
+            location?: string;
+            eventTitle?: string;
+            /** Format: date-time */
+            previousStartTime?: string;
+            previousLocation?: string;
+            previousDate?: string;
+            previousCity?: string;
+            sessionId?: string;
+            eventDate?: string;
+            eventCity?: string;
+            /** @description Only true for the authenticated viewer whose prior response was invalidated. */
+            reconfirm?: boolean;
         };
         GroupOutingsPage: {
             items: components["schemas"]["OutingPlan"][];
@@ -3651,6 +3717,8 @@ export interface components {
             answer: "yes" | "maybe" | "no" | "unanswered";
             /** Format: int32 */
             decisionRound: number;
+            membershipId?: string;
+            requestId?: string;
         };
         OutingAvailability: {
             date: string;
@@ -3703,6 +3771,8 @@ export interface components {
             /** Format: int64 */
             revision?: number;
             sourceMessageId?: string;
+            sessionId?: string;
+            membershipId?: string;
         };
         OutingEventVote: {
             eventId: string;
@@ -3711,6 +3781,7 @@ export interface components {
             remove?: boolean;
             /** Format: int64 */
             revision?: number;
+            membershipId?: string;
         };
         OutingMeeting: {
             place: string;
@@ -3736,6 +3807,11 @@ export interface components {
             attendance?: "yes" | "maybe" | "no" | "unanswered";
             /** @enum {string} */
             ticketState?: "unknown" | "none" | "processing" | "offered" | "valid" | "used" | "expired";
+            hasEntered?: boolean;
+            reserved?: boolean;
+            /** @enum {string} */
+            myAccessStatus?: "refunded" | "transferred" | "other_session" | "revoked";
+            myAccessVersion?: string;
         };
         OutingMutationResult: {
             ok: boolean;
@@ -3748,6 +3824,13 @@ export interface components {
             imageUrl?: string;
             /** Format: date-time */
             startTime: string;
+            /** Format: date-time */
+            endTime?: string;
+            /** Format: date-time */
+            salesStartAt?: string;
+            /** Format: date-time */
+            lastEntryAt?: string;
+            sessionId?: string;
             available: boolean;
             referenceMessageId?: string;
             proposedBy?: string;
@@ -3766,6 +3849,11 @@ export interface components {
             sessionId?: string;
         };
         OutingPlan: {
+            membershipId?: string;
+            sessionId?: string;
+            destinationInvalid?: boolean;
+            destinationChange?: components["schemas"]["GroupOutingMessageContext"];
+            myOrderId?: string;
             /** Format: date-time */
             createdAt?: string;
             groupId?: string;
@@ -3819,13 +3907,24 @@ export interface components {
             title: string;
             /** Format: date-time */
             changedAt: string;
+            sessionId?: string;
+            /** @description Only the viewer's own valid or used ticket for this exact prior event and session. */
+            hasTicket?: boolean;
         };
         OutingPurchase: {
             planId?: string;
             /** Format: int32 */
             decisionRound: number;
             recipientIds: string[];
+            sessionId?: string;
+            membershipId?: string;
+            /** @description Legacy field. Never authorizes an additional ticket. */
             extraConfirmed?: boolean;
+            /** @description A separate, single-recipient purchase by the holder. The server verifies holder, admission version, tier and current price. */
+            selfExtra?: {
+                accessVersion: string;
+                ticketTypeId: string;
+            };
         };
         OutingReaction: {
             userId: string;
@@ -4229,6 +4328,7 @@ export interface components {
             /** Format: date-time */
             endTime: string;
             status: string;
+            program?: components["schemas"]["EventProgram"];
         };
         SocialFeedItemResponse: {
             /** @enum {string} */
@@ -4650,6 +4750,7 @@ export interface components {
             name: string;
         };
         TicketTransfer: {
+            sessionIds?: string[];
             /** @enum {string} */
             blockedReason?: "offline_snapshot" | "event_started";
             id: string;
@@ -4666,6 +4767,8 @@ export interface components {
             expiresAt: string;
         };
         TicketTypeResponse: {
+            /** @description Access windows for this edition. One ticket grants a single admission in any assigned session. */
+            sessionIds?: string[];
             id: string;
             name: string;
             /** Format: int32 */
@@ -4709,6 +4812,8 @@ export interface components {
             viewerKey: string;
         };
         UpdateEventPayload: {
+            /** @description Omitting preserves the saved program. Send single with no sessions to explicitly choose one party. */
+            program?: components["schemas"]["EventProgram"];
             id?: string;
             /**
              * Format: date-time
@@ -4760,6 +4865,7 @@ export interface components {
             confirmImpact?: boolean;
         };
         UpdateTicketTypePayload: {
+            sessionIds?: string[];
             /** @description Existing ID for edits. Omit only when adding a new type. */
             id?: string;
             name: string;
@@ -4855,6 +4961,10 @@ export interface components {
             cui?: string;
         };
         UserTicketResponse: {
+            admissionBlocked?: boolean;
+            sessionIds?: string[];
+            /** Format: date-time */
+            transferDeadline?: string;
             assignedRecipientId?: string;
             /** Format: int64 */
             ticketPriceBani: number;
@@ -7705,6 +7815,8 @@ export interface operations {
                 startsAfter?: string;
                 /** @description Selected outing night in Europe/Bucharest, using [06:00, next local 06:00), applied before pagination. */
                 nightDate?: string;
+                /** @description Also include checkProgram advisories for legacy multi-day overlaps. */
+                includeUnconfirmed?: boolean;
                 startsBefore?: string;
                 isLive?: boolean;
                 latMin?: number;
@@ -8711,6 +8823,7 @@ export interface operations {
             query?: {
                 beforeActivity?: string;
                 beforeGroup?: string;
+                matchMembers?: string;
             };
             header?: never;
             path?: never;

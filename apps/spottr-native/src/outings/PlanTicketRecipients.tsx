@@ -4,9 +4,9 @@ import type {BottomSheetScrollViewMethods} from '@gorhom/bottom-sheet';
 import {useNavigation} from '@react-navigation/native';
 import {useQuery} from '@tanstack/react-query';
 import {randomUUID} from 'expo-crypto';
-import {Check,ChevronRight,Ticket} from 'lucide-react-native';
-import {eligiblePlanRecipients,recipientHasPendingAccess,outingCheckoutRecovery,type OutingCheckoutRecovery} from '@packages/app-core/outings/experience';
-import {groupTicketLabel} from '@packages/app-core/social/groups';
+import {Check,ChevronRight,Clock,Ticket} from 'lucide-react-native';
+import {selectTicketRecipients,recipientStatusKey,eligibleTicketTier,giftWindowOpen,ticketCheckoutSelection,type RecipientPromo,outingCheckoutRecovery,type OutingCheckoutRecovery} from '@packages/app-core/outings/experience';
+import {parsePlans} from '@packages/app-core/outings/model';
 import {getTicketAvailability,getRemainingTicketCapacity,groupTicketOfferReason} from '@packages/app-core/checkout/ticketAvailability';
 import {checkoutTotals} from '@packages/app-core/checkout/totals';
 import {formatRon} from '@packages/app-core/events/serviceFee';
@@ -24,97 +24,144 @@ import {colors} from '../ui/theme';
 import {openAccountPage} from '../navigation/accountNavigation';
 
 export type RecipientTaskDraft={scope:string;ids:string[];tier:string};
-type Props={plan?:OutingPlan;eventId?:string;actor:string;onClose:()=>void;onReviewSelection?:()=>void;onRecoverCheckout?:(orderId:string)=>Promise<void>;friendsOnly?:boolean;draftRef?:React.MutableRefObject<RecipientTaskDraft|null>;pendingInvitations?:number};
-export function PlanTicketRecipients({plan,eventId,actor,onClose,onReviewSelection,onRecoverCheckout,friendsOnly=false,draftRef,pendingInvitations}:Props){
+type Props={plan?:OutingPlan;eventId?:string;actor:string;onClose:(continued?:boolean)=>void;reviewCheckout?:{ids:string[];tier:string;promo?:RecipientPromo};onReviewSelection?:()=>void;onRecoverCheckout?:(orderId:string)=>Promise<void>;friendsOnly?:boolean;draftRef?:React.MutableRefObject<RecipientTaskDraft|null>;pendingInvitations?:number};
+export function PlanTicketRecipients({plan:sourcePlan,reviewCheckout,eventId,actor,onClose,onReviewSelection,onRecoverCheckout,friendsOnly=false,draftRef,pendingInvitations}:Props){
  const {copy,language}=usePreferences(),navigation=useNavigation<any>(),auth=useAuth('account');
- const id=plan?.chosenEventId??eventId??'',query=useEvent(id),event=query.data;
- const people=useQuery({queryKey:['gift-friends',actor],enabled:!plan,queryFn:({signal})=>accountApi<PlanFriend[]>('/friends',{signal})});
- const eligible:OutingPlan['members']=plan?eligiblePlanRecipients(plan):[
-  {userId:actor,username:auth.user?.username??'',status:'accepted',ticketState:'unknown'},
-  ...(people.data??[]).map(friend=>({userId:friend.id,username:friend.username,avatarUrl:friend.avatarUrl,status:'accepted' as const,ticketState:'unknown' as const})),
- ];
- const taskScope=actor+':'+(plan?.id??id)+':'+(plan?.decisionRound??0)+':'+id+':'+friendsOnly;
- const cached=draftRef?.current?.scope===taskScope?draftRef.current:undefined;
- const [ids,setIds]=useState<string[]>(()=>cached?.ids??(!friendsOnly&&plan?.members.some(m=>m.userId===actor&&m.status==='accepted'&&m.ticketState==='none'&&m.hasTicket===false&&!recipientHasPendingAccess(m))?[actor]:[]));
- const [tier,setTier]=useState(cached?.tier??''),[extra,setExtra]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const id=sourcePlan?.chosenEventId??eventId??'',query=useEvent(id),event=query.data;
+ const people=useQuery({queryKey:['gift-friends',actor],enabled:!sourcePlan,queryFn:({signal})=>accountApi<PlanFriend[]>('/friends',{signal})});
+ const verified=useQuery({queryKey:['ticket-recipients',actor,sourcePlan?.membershipId,sourcePlan?.id,sourcePlan?.decisionRound,sourcePlan?.revision],enabled:!!sourcePlan,refetchOnMount:'always',retry:false,gcTime:0,
+   queryFn:async({signal})=>parsePlans([await accountApi('/outings/plans/'+sourcePlan!.id,{signal})])[0]!});
+ const plan=verified.data??sourcePlan;
+ const friends:OutingPlan['members']=(people.data??[]).map(friend=>({userId:friend.id,username:friend.username,avatarUrl:friend.avatarUrl,status:'accepted'}));
+ const taskScope=[actor,sourcePlan?.membershipId,sourcePlan?.id,sourcePlan?.decisionRound,sourcePlan?.sessionId,id,friendsOnly].join(':');
+ const cached=reviewCheckout??(draftRef?.current?.scope===taskScope?draftRef.current:undefined);
+ const [chosen,setChosen]=useState<string[]|undefined>(cached?.ids),[tier,setTier]=useState(cached?.tier??''),[extra,setExtra]=useState<string>(),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [review,setReview]=useState(!!reviewCheckout),[promo,setPromo]=useState<RecipientPromo|undefined>(reviewCheckout?.promo);
  const [page,setPage]=useState<'main'|'types'>('main'),scroll=useRef<BottomSheetScrollViewMethods>(null),mainOffset=useRef(0),restoring=useRef(false),restoreFrame=useRef<number|null>(null),purchasePending=useRef(false);
  const freeKey=useRef<{fingerprint:string;key:string}|null>(null),alive=useRef(true);
  const [closing,setClosing]=useState(false),afterDismiss=useRef<null|(()=>void)>(null),dismissed=useRef(false),closeRequested=useRef(false),scopeToken=useRef(auth.controller.getToken());
  const [recovery,setRecovery]=useState<OutingCheckoutRecovery>();
  const currentTask=useRef(taskScope);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;if(restoreFrame.current!==null)cancelAnimationFrame(restoreFrame.current)}},[]);
- useEffect(()=>{if(draftRef)draftRef.current={scope:taskScope,ids:[...ids],tier}},[taskScope,ids.join(','),tier,draftRef]);
  const showPage=(next:'main'|'types')=>{restoring.current=true;setPage(next);if(restoreFrame.current!==null)cancelAnimationFrame(restoreFrame.current);restoreFrame.current=requestAnimationFrame(()=>{scroll.current?.scrollTo({y:next==='main'?mainOffset.current:0,animated:false});restoreFrame.current=requestAnimationFrame(()=>{restoring.current=false;restoreFrame.current=null})})};
- const types=event?.ticketTypes.filter(t=>getTicketAvailability(t,Date.now())==='available')??[],selected=types.find(t=>t.id===tier);
+ const now=Date.now();
+ const offers=event?.ticketTypes?.filter(type=>eligibleTicketTier(plan,type,now));
+ const types=offers?.filter(type=>getTicketAvailability(type,now)==='available')??[],selected=types.find(type=>type.id===tier);
  useEffect(()=>{if(!tier&&types[0])setTier(types[0].id)},[tier,types]);
- const total=event&&selected&&ids.length?checkoutTotals(event,{[selected.id]:ids.length}):undefined;
- const transferable=plan?plan.giftPurchasesAvailable!==false:!!event&&event.giftPurchasesAvailable!==false&&Date.parse(event.startTime)>Date.now();
- useEffect(()=>{if(currentTask.current===taskScope)return;currentTask.current=taskScope;setIds(!friendsOnly&&plan?.members.some(member=>member.userId===actor&&member.status==='accepted'&&member.ticketState==='none'&&member.hasTicket===false)?[actor]:[]);setTier('');setExtra(false);setRecovery(undefined);setError('outings.v2.destinationChanged')},[taskScope]);
- const selectable=(member:OutingPlan['members'][number])=>!recipientHasPendingAccess(member)&&(member.userId===actor||transferable);
- const withoutTickets=eligible.filter(member=>member.ticketState==='none'&&member.hasTicket===false&&selectable(member));
- const eligibleKey=eligible.map(member=>member.userId+':'+member.ticketState+':'+selectable(member)).join('|');
- useEffect(()=>{setIds(previous=>{const kept=previous.filter(id=>eligible.some(member=>member.userId===id&&selectable(member)));return kept.length===previous.length?previous:kept});setExtra(false)},[eligibleKey]);
- const warning=ids.some(id=>eligible.some(m=>m.userId===id&&(m.ticketState==='valid'||m.hasTicket===true)));
- const unknown=ids.some(id=>eligible.some(m=>m.userId===id&&(m.ticketState===undefined||m.ticketState==='unknown')));
- const savedOption=plan?.options?.find(option=>option.eventId===id);
+ const transferable=!!event&&giftWindowOpen(event,selected,plan,now);
+ const cart=selectTicketRecipients({plan,people:friends,actor,transferable,ids:chosen,friendsOnly});
+ const {roster:eligible,selectable}=cart;
+ const unit=event&&selected?checkoutTotals(event,{[selected.id]:1},promo?.discountPercent):undefined;
+ const supplement=cart.supplement&&selected&&selected.priceRon>0?cart.supplement:undefined;
+ const confirmation=supplement&&JSON.stringify([actor,id,plan?.sessionId,tier,unit?.total,supplement]);
+ const selfOnly=!!confirmation&&confirmation===extra;
+ const ids=selfOnly?[actor]:cart.selected;
+ const quantities=selected?{[selected.id]:ids.length}:{};
+ const totals=event&&selected&&ids.length?checkoutTotals(event,quantities,promo?.discountPercent):undefined;
+ const selection=ticketCheckoutSelection(plan,ids,selfOnly?{accessVersion:supplement!,ticketTypeId:tier}:undefined);
+ const removed=cart.removed.length>0;
+ const changed=review||removed;
+ const [conflictId,setConflictId]=useState<string>();
+ const pendingName=eligible.find(m=>m.userId===conflictId&&(m.ticketState==='processing'||m.reserved))?.username;
+ const needsRefresh=!!plan&&eligible.some(m=>!m.ticketState||m.ticketState==='unknown'||m.reserved||m.ticketState==='offered'||m.ticketState==='processing');
+ const showContinue=selfOnly||cart.available.length>0&&(!changed||ids.length>0);
+ const savedOption=plan?.options?.find(option=>option.eventId===id&&option.sessionId===plan.sessionId);
  const summary=event??(savedOption&&{title:savedOption.title,startTime:savedOption.startTime,bannerUrl:savedOption.imageUrl,locationName:savedOption.location});
- const offerReason=event?groupTicketOfferReason(event,actor):undefined;
- const checking=query.isPending||query.isFetching&&(!event||!!offerReason);
- const unavailable=checking?'groups.ticketChecking':query.isError||!event?'groups.ticketCheckFailed':offerReason??(!eligible.some(selectable)?'groups.ticketNoRecipients':undefined);
+ const startTime=savedOption?.startTime??summary?.startTime;
+ const offerReason=event?groupTicketOfferReason({...event,ticketTypes:offers},actor):undefined;
+ const contextChanged=!!sourcePlan&&(!!plan?.destinationInvalid||plan?.chosenEventId!==sourcePlan.chosenEventId||plan?.decisionRound!==sourcePlan.decisionRound||plan?.membershipId!==sourcePlan.membershipId||plan?.sessionId!==sourcePlan.sessionId);
+ const stillValid=!!selected&&ids.length>0&&ids.length<=8&&getRemainingTicketCapacity(selected)>=ids.length&&(!plan||!!plan.decisionRound)&&!contextChanged;
+ const canChooseType=types.length>1||!selected&&types.length>0;
+ const hasFriend=ids.some(userId=>userId!==actor);
+ const choose=(ids:string[])=>{setChosen(ids);setExtra(undefined)};
+ const changeType=(id:string)=>{setTier(id);setPromo(undefined);setExtra(undefined);setError('')};
+ useEffect(()=>{if(extra!==confirmation)setExtra(undefined)},[confirmation]);
+ const resetExtra=()=>setExtra(undefined);
+ const refreshable=recovery&&recovery.kind!=='uncertain'&&recovery.kind!=='existing_payment'&&recovery.kind!=='review_outing';
+ const checking=query.isPending||!!sourcePlan&&verified.isFetching||query.isFetching&&(!event||!!offerReason);
+ const unavailable=checking?'groups.ticketChecking':query.isError||!!sourcePlan&&verified.isError||!event?'groups.ticketCheckFailed':contextChanged?'outings.v2.destinationChanged':offerReason;
  const blocked=!!unavailable||!!recovery;
- const valid=!blocked&&!query.isFetching&&!!selected&&ids.length>0&&ids.length<=8&&getRemainingTicketCapacity(selected)>=ids.length&&ids.every(id=>eligible.some(m=>m.userId===id&&selectable(m)))&&(!(warning||unknown)||extra)&&(!plan||!!plan.decisionRound);
- const selection={...(plan?{planId:plan.id}:{}),decisionRound:plan?.decisionRound??0,recipientIds:ids,...(extra?{extraConfirmed:true}:{})};
+ // A removed recipient never comes back silently when a reservation expires.
+ useEffect(()=>{
+  if(blocked||!removed||!selected||!plan)return;
+  setReview(true);setChosen(cart.selected);
+  setConflictId(eligible.find(m=>cart.removed.includes(m.userId)&&(m.ticketState==='processing'||m.reserved))?.userId);
+  scroll.current?.scrollTo({y:0,animated:false});
+ },[blocked,removed,selected,plan,cart.selected,cart.removed,eligible]);
+ const valid=!blocked&&!query.isFetching&&stillValid;
+ useEffect(()=>{if(currentTask.current===taskScope)return;currentTask.current=taskScope;setChosen(undefined);setTier('');setExtra(undefined);setRecovery(undefined);setError('outings.v2.destinationChanged')},[taskScope]);
+ useEffect(()=>{if(draftRef&&!checking&&!blocked)draftRef.current={scope:taskScope,ids:[...cart.selected],tier}},[taskScope,cart.selected.join(','),tier,draftRef,checking,blocked]);
+ const refresh=async()=>{
+  if(busy)return;
+  setBusy(true);
+  try{
+   const [offer,roster]=await Promise.all([query.refetch(),sourcePlan?verified.refetch():people.refetch()]);
+   if(!alive.current||auth.controller.getToken()!==scopeToken.current)return;
+   if(offer.isError||roster.isError){setError('feedback.loadFailed');return}
+   if(recovery)setReview(true);
+   resetExtra();setRecovery(undefined);setError('');
+  }catch{if(alive.current)setError('feedback.loadFailed')}finally{if(alive.current)setBusy(false)}
+ };
+ useEffect(()=>{if(refreshable&&!busy)void refresh()},[recovery]);
  const continuePurchase=async()=>{
+  if(valid&&!selfOnly)setChosen(ids);
   if(!valid||!selected||busy||purchasePending.current||recovery||closeRequested.current||auth.controller.getToken()!==scopeToken.current)return;
-  if(selected.priceRon>0){closeRequested.current=true;afterDismiss.current=()=>navigation.navigate('Checkout',{eventId:id,quantities:{[selected.id]:ids.length},outing:selection,recipientNames:ids.map(id=>eligible.find(m=>m.userId===id)!.username)});setClosing(true);return}
+  if(selected.priceRon>0){closeRequested.current=true;afterDismiss.current=()=>{const params={eventId:id,quantities,outing:selection,recipientNames:ids.map(id=>eligible.find(m=>m.userId===id)!.username),recipientPromo:promo,recipientActor:actor};if(reviewCheckout)navigation.replace('Checkout',params);else navigation.navigate('Checkout',params)};setClosing(true);return}
   purchasePending.current=true;setBusy(true);setError('');const token=auth.controller.getToken(),body={items:[{ticketTypeId:selected.id,quantity:ids.length}],outing:selection},fingerprint=JSON.stringify(body);
   if(freeKey.current?.fingerprint!==fingerprint)freeKey.current={fingerprint,key:randomUUID()};
   try{await accountApi('/events/'+id+'/tickets/book',{method:'POST',body,token,idempotencyKey:freeKey.current.key});if(!alive.current||closeRequested.current||auth.controller.getToken()!==token)return;
    void queryClient.invalidateQueries({queryKey:['tickets']});void queryClient.invalidateQueries({queryKey:['ticket-transfers']});closeRequested.current=true;afterDismiss.current=()=>{if(ids.every(person=>person!==actor))navigation.navigate('TicketTransfers');else openAccountPage(navigation,'Tickets')};setClosing(true);
   }catch(cause){if(alive.current&&!closeRequested.current&&auth.controller.getToken()===token){const action=outingCheckoutRecovery(cause);setRecovery(action);setError(action?.messageKey??'eventSheet.purchaseError')}}finally{purchasePending.current=false;if(alive.current)setBusy(false)}
  };
- const solo=eligible.length===1&&eligible[0]?.userId===actor&&!friendsOnly,pendingCount=pendingInvitations??plan?.members.filter(member=>member.status==='pending').length??0,forFriends=ids.some(person=>person!==actor);
- const recoveryButton=recovery?<OutingAction testID="outing-recipient-recovery" title={copy(recovery.actionKey)} onPress={()=>{closeRequested.current=true;afterDismiss.current=recovery.kind==='existing_payment'&&recovery.orderId?()=>onRecoverCheckout?void onRecoverCheckout(recovery.orderId!):navigation.navigate('CheckoutReturn',{eventId:id,nativeOrderId:recovery.orderId}):()=>{void queryClient.invalidateQueries({queryKey:['event',id]});onReviewSelection?.()};setClosing(true)}}/>:undefined;
- const footer=<View style={{gap:10}}>
-  <View testID="outing-ticket-total" style={{gap:3}}><View style={s.totalRow}><Text style={o.label}>{copy('checkout.total')}{total&&<Text style={o.caption}> · {copy('checkout.ticketCount',{count:ids.length})}</Text>}</Text><Text style={s.amount}>{total?formatRon(total.total):'—'}</Text></View>
-   {!!total&&total.fee>0&&<Text style={o.caption}>{copy('groups.ticketFeeDetail',{subtotal:formatRon(total.subtotal),fee:formatRon(total.fee)})}</Text>}
-   {!ids.length&&<Text testID="outing-selection-hint" style={o.caption}>{copy('groups.ticketSelectionRequired')}</Text>}
-  </View>
-  <OutingAction testID="outing-recipients-continue" title={copy('groups.continueTickets')} disabled={!valid||closing||page!=='main'} busy={busy} onPress={()=>void continuePurchase()}/>
+ const pendingCount=pendingInvitations??plan?.members.filter(member=>member.status==='pending').length??0;
+ const recoveryButton=recovery?<OutingAction testID="outing-recipient-recovery" title={copy(recovery.actionKey)} busy={busy} onPress={()=>{if(refreshable){void refresh();return}closeRequested.current=true;afterDismiss.current=recovery.kind==='existing_payment'&&recovery.orderId?()=>onRecoverCheckout?void onRecoverCheckout(recovery.orderId!):navigation.navigate('CheckoutReturn',{eventId:id,nativeOrderId:recovery.orderId}):()=>{void queryClient.invalidateQueries({queryKey:['event',id]});onReviewSelection?.()};setClosing(true)}}/>:undefined;
+ const detail=totals??unit;
+ const footer=<View style={{gap:6}}>
+   <View testID="outing-ticket-total" style={{gap:3}}><View style={s.totalRow}><Text style={o.label}>{copy('checkout.total')}</Text><Text style={s.amount}>{formatRon(totals?.total??0)}</Text></View>
+    {!!detail&&<Text style={o.caption}>{copy('groups.ticketFeeDetail',{subtotal:formatRon(detail.subtotal-detail.discount),fee:formatRon(detail.fee)})}</Text>}
+   </View>
+   {showContinue&&<OutingAction testID="outing-recipients-continue" title={selfOnly?copy('groups.confirmSelfExtra',{type:selected?.name??'',price:formatRon(unit!.total)}):copy(changed?'groups.reviewRecipients':'groups.continueTickets')} disabled={!valid||closing||page!=='main'} busy={busy} onPress={()=>void continuePurchase()}/>}
+   {supplement&&!selfOnly&&<OutingPressable testID="outing-self-extra" disabled={busy} style={s.extra} onPress={()=>setExtra(confirmation)}><Text style={o.body}>{copy('groups.selfExtra')}</Text></OutingPressable>}
  </View>;
- const canChooseType=types.length>1||!selected&&types.length>0;
  const choosingType=page==='types'&&!blocked;
  useEffect(()=>{if(blocked&&page==='types')setPage('main')},[blocked,page]);
- const ticketSummary=<View style={s.tierRow}>
-  <Ticket size={17} color={colors.muted}/>
-  <Text style={[o.label,s.flex]}>{selected?.name??copy('groups.selectTicketType')}</Text>
-  {selected&&<Text style={s.unitPrice}>{copy('groups.pricePerPerson',{price:formatRon(selected.priceRon)})}</Text>}
-  {canChooseType&&<ChevronRight size={16} color={colors.muted}/>}
+ const ticketSummary=summary&&<View testID="outing-ticket-context" style={s.eventRow}>
+  <EventImage uri={summary.bannerUrl} fallback="neutral" style={s.photo}/>
+  <View style={s.identity}><Text style={s.eventName}>{summary.title}</Text>
+   <Text style={o.caption}>{[groupEventDate(startTime!,language),summary.locationName].filter(Boolean).join(' · ')}</Text>
+   {!blocked&&<Text style={o.caption}>{selected?.name??copy('groups.selectTicketType')}{unit?' · '+copy('groups.priceWithFees',{price:formatRon(unit.total)}):''}</Text>}
+  </View>
+  {!blocked&&!selfOnly&&canChooseType&&<ChevronRight size={18} color={colors.muted}/>}
  </View>;
- return <GroupActionSheet testID="group-recipient-sheet" title={copy(choosingType?'groups.selectTicketType':'groups.ticketEntry')} onBack={choosingType?()=>showPage('main'):undefined} scrollRef={scroll} onScroll={event=>{if(page==='main'&&!restoring.current)mainOffset.current=event.nativeEvent.contentOffset.y}} closing={closing} contentEstimate={blocked?88:190+Math.min(8,eligible.length)*56} onRequestClose={()=>{closeRequested.current=true;afterDismiss.current=null;setClosing(true)}} onDismiss={()=>{if(dismissed.current||!alive.current)return;dismissed.current=true;const action=afterDismiss.current;afterDismiss.current=null;onClose();if(auth.controller.getToken()===scopeToken.current)action?.()}} footer={choosingType||blocked?undefined:footer}>
-  {choosingType?<View testID="outing-ticket-types" accessibilityRole="radiogroup" accessibilityLabel={copy('groups.selectTicketType')} style={s.pass}>{types.map(type=><OutingPressable key={type.id} testID={'outing-ticket-type-'+type.id} accessibilityRole="radio" aria-checked={selected?.id===type.id} accessibilityState={{checked:selected?.id===type.id,disabled:busy}} disabled={busy} onPress={()=>{setTier(type.id);setError('');showPage('main')}} style={s.typeOption}><View style={s.identity}><Text style={o.label}>{type.name}</Text>{!!type.description&&<Text style={o.caption}>{type.description}</Text>}</View><Text style={s.unitPrice}>{formatRon(type.priceRon)}</Text><View style={[s.mark,selected?.id===type.id&&s.selectedMark]}>{selected?.id===type.id&&<Check size={14} color={colors.onAction}/>}</View></OutingPressable>)}</View>:<View testID="outing-ticket-main" style={{gap:20}}>
-   {summary&&<View style={s.pass}>
-    <View testID="outing-ticket-context" style={s.eventRow}>
-     <EventImage uri={summary.bannerUrl} fallback="neutral" style={s.photo}/>
-     <View style={s.identity}><Text style={s.eventName}>{summary.title}</Text><Text style={o.caption}>{[groupEventDate(summary.startTime,language),summary.locationName].filter(Boolean).join(' · ')}</Text></View>
+ return <GroupActionSheet testID="group-recipient-sheet" title={copy(choosingType?'groups.selectTicketType':selfOnly?'groups.selfExtra':'groups.ticketRecipients')} onBack={choosingType?()=>showPage('main'):selfOnly?resetExtra:undefined} scrollRef={scroll} onScroll={event=>{if(page==='main'&&!restoring.current)mainOffset.current=event.nativeEvent.contentOffset.y}} closing={closing} contentEstimate={blocked?88:190+Math.min(8,eligible.length)*56} onRequestClose={()=>{closeRequested.current=true;afterDismiss.current=null;setClosing(true)}} onDismiss={()=>{if(dismissed.current||!alive.current)return;dismissed.current=true;const action=afterDismiss.current;afterDismiss.current=null;onClose(!!action);if(auth.controller.getToken()===scopeToken.current)action?.()}} footer={choosingType||blocked?undefined:footer}>
+  {choosingType?<View testID="outing-ticket-types" accessibilityRole="radiogroup" accessibilityLabel={copy('groups.selectTicketType')} style={s.pass}>{types.map(type=><OutingPressable key={type.id} testID={'outing-ticket-type-'+type.id} accessibilityRole="radio" aria-checked={selected?.id===type.id} accessibilityState={{checked:selected?.id===type.id,disabled:busy}} disabled={busy} onPress={()=>{changeType(type.id);showPage('main')}} style={s.typeOption}><View style={s.identity}><Text style={o.label}>{type.name}</Text>{!!type.description&&<Text style={o.caption}>{type.description}</Text>}</View><Text style={s.unitPrice}>{formatRon(checkoutTotals(event!,{[type.id]:1}).total)}</Text><View style={[s.mark,selected?.id===type.id&&s.selectedMark]}>{selected?.id===type.id&&<Check size={14} color={colors.onAction}/>}</View></OutingPressable>)}</View>:<View testID="outing-ticket-main" style={{gap:12}}>
+   {!blocked&&!selfOnly&&canChooseType?<OutingPressable testID="outing-select-ticket-type" accessibilityLabel={[copy('groups.selectTicketType'),selected?.name,unit&&copy('groups.priceWithFees',{price:formatRon(unit.total)})].filter(Boolean).join(', ')} disabled={busy} onPress={()=>showPage('types')}>{ticketSummary}</OutingPressable>:ticketSummary}
+   {blocked?<View testID="outing-ticket-status" style={{gap:10,alignItems:'flex-start'}}><Text accessibilityRole={recovery||unavailable==='groups.ticketCheckFailed'?'alert':undefined} accessibilityLiveRegion="polite" style={o.body}>{copy(error||recovery?.messageKey||unavailable!)}</Text>
+    {recoveryButton??(unavailable==='groups.ticketCheckFailed'?<OutingAction testID="outing-ticket-retry" size="compact" tone="secondary" title={copy('common.retry')} busy={busy} onPress={()=>void refresh()}/>:null)}
+   </View>:!selfOnly&&<>
+   {changed&&<View accessibilityRole="alert" testID="outing-revised-selection" style={s.notice}>{!!pendingName&&<Text style={o.label}>{copy('groups.anotherBuyer',{name:pendingName})}</Text>}<Text style={o.body}>{copy('groups.selectionChanged')}</Text></View>}
+   <View style={{gap:4}}>
+    <View style={[o.row,{justifyContent:'space-between',gap:8,flexWrap:'wrap',minHeight:44}]}><Text style={o.label}>{copy('checkout.ticketCount',{count:ids.length})}</Text>
+     {!!cart.automatic.length&&<OutingPressable testID="group-ticket-select-without" disabled={busy} style={s.extra} onPress={()=>choose(cart.toggleAll())}><Text style={[o.label,{color:colors.accent}]}>{copy(cart.allSelected?'groups.clearRecipients':'groups.allWithoutTicket')}</Text></OutingPressable>}
     </View>
-    {!blocked&&types.length>0&&(canChooseType?<OutingPressable testID="outing-select-ticket-type" accessibilityLabel={[copy('groups.selectTicketType'),selected?.name,selected&&copy('groups.pricePerPerson',{price:formatRon(selected.priceRon)})].filter(Boolean).join(', ')} disabled={busy} onPress={()=>showPage('types')}>{ticketSummary}</OutingPressable>:ticketSummary)}
-   </View>}
-   {blocked?<View testID="outing-ticket-status" style={{gap:10,alignItems:'flex-start'}}><Text accessibilityRole={recovery||unavailable==='groups.ticketCheckFailed'?'alert':undefined} accessibilityLiveRegion="polite" style={o.body}>{copy(recovery?.messageKey??unavailable!)}</Text>
-    {recoveryButton??(unavailable==='groups.ticketCheckFailed'||unavailable==='groups.ticketNoRecipients'&&!!onReviewSelection?<OutingAction testID="outing-ticket-retry" size="compact" tone="secondary" title={copy('common.retry')} onPress={()=>{void query.refetch();if(unavailable==='groups.ticketNoRecipients')onReviewSelection?.()}}/>:null)}
-   </View>:<>
-   <View style={{gap:6}}>
-    <View style={[o.row,{justifyContent:'space-between',gap:8,flexWrap:'wrap'}]}><Text style={o.label}>{copy(solo?'groups.ticketsForYou':'groups.ticketsForWho')}</Text>{!!plan&&eligible.length>1&&withoutTickets.length>0&&<OutingAction title={copy('groups.selectWithoutTicketsShort')} accessibilityLabel={copy('groups.selectWithoutTickets')} size="compact" tone="ghost" onPress={()=>{setExtra(false);setIds(withoutTickets.slice(0,8).map(m=>m.userId))}}/>}</View>
+    {eligible.map(member=>{
+     const checked=ids.includes(member.userId),disabled=busy||!selectable(member)||ids.length>=8&&!checked;
+     const name=member.userId===actor?copy('groups.ticketsYou'):member.username,status=copy(plan?recipientStatusKey(member,actor):'groups.manualGift');
+     const Row=disabled?View:OutingPressable;
+     return <Row key={member.userId} testID={'outing-recipient-'+member.userId} accessible accessibilityRole="checkbox" accessibilityLabel={[name,status].join(', ')} aria-checked={checked} aria-disabled={disabled} accessibilityState={{checked,disabled}} style={[o.row,{minHeight:54,gap:12,paddingVertical:6}]} {...(!disabled&&{onPress:()=>choose(cart.toggle(member.userId))})}>
+      <MemberAvatar name={member.username} uri={member.avatarUrl} userId={member.userId} size={38}/>
+      <View style={s.identity}><Text style={o.label}>{name}</Text><Text style={o.caption}>{status}</Text></View>
+      {selectable(member)?<View style={[s.mark,checked&&s.selectedMark]}>{checked&&<Check size={14} color={colors.onAction}/>}</View>:member.ticketState==='valid'?<Ticket size={18} color={colors.muted}/>:<Clock size={18} color={colors.muted}/>}
+     </Row>
+    })}
+    {!cart.available.length&&<Text style={o.caption}>{copy('groups.ticketNoRecipients')}</Text>}
+    {needsRefresh&&<OutingAction tone="ghost" size="compact" title={copy('groups.refreshRecipients')} disabled={busy} onPress={()=>void refresh()}/>}
+    {pendingCount>0&&<Text testID="outing-pending-invitations" style={o.caption}>{copy('groups.invitedCount',{count:pendingCount})}</Text>}
+    {hasFriend&&<Text style={o.caption}>{copy('groups.friendTicketDelivery')}</Text>}
     {eligible.length>8&&<Text style={o.caption}>{copy('groups.ticketRecipientLimit',{count:8})}</Text>}
     {!transferable&&eligible.some(member=>member.userId!==actor)&&<Text style={o.caption}>{copy('outings.v2.giftWindowClosed')}</Text>}
-    {eligible.map(member=>{const checked=ids.includes(member.userId),disabled=busy||!selectable(member)||ids.length>=8&&!checked,isMe=member.userId===actor,ticketState=member.ticketState??(member.hasTicket===true?'valid':'unknown');return <OutingPressable key={member.userId} testID={'outing-recipient-'+member.userId} accessibilityRole="checkbox" accessibilityLabel={[member.username,isMe&&!solo&&copy('groups.ticketsYou'),ticketState!=='none'&&copy(groupTicketLabel(ticketState))].filter(Boolean).join(', ')} aria-checked={checked} accessibilityState={{checked,disabled}} disabled={disabled} style={[o.row,{minHeight:56,gap:12,paddingVertical:8,opacity:disabled?.5:1}]} onPress={()=>{setExtra(false);setIds(rows=>rows.includes(member.userId)?rows.filter(id=>id!==member.userId):rows.length<8?[...rows,member.userId]:rows)}}>
-     <MemberAvatar name={member.username} uri={member.avatarUrl} userId={member.userId} size={36}/><View style={s.identity}><Text style={o.label}>{member.username}{isMe&&!solo&&<Text style={o.caption}> · {copy('groups.ticketsYou')}</Text>}</Text>{ticketState!=='none'&&<Text style={o.caption}>{copy(groupTicketLabel(ticketState))}</Text>}</View><View style={[s.mark,checked&&s.selectedMark]}>{checked&&<Check size={14} color={colors.onAction}/>}</View>
-    </OutingPressable>})}
-    {pendingCount>0&&<Text testID="outing-pending-invitations" style={o.caption}>{copy('groups.invitedCount',{count:pendingCount})}</Text>}
-    {forFriends&&<Text style={o.caption}>{copy('groups.friendTicketDelivery')}</Text>}
    </View>
    {!plan&&people.isError&&<OutingAction title={copy('common.retry')} onPress={()=>void people.refetch()}/>}
-   {(warning||unknown)&&<View style={{gap:8}}><Text style={o.caption}>{copy(warning?'groups.extraHint':'groups.unknownTicketConfirm')}</Text><OutingPressable testID="outing-extra-confirmation" accessibilityRole="checkbox" aria-checked={extra} accessibilityState={{checked:extra}} onPress={()=>setExtra(!extra)} style={[o.row,{minHeight:44}]}>{extra&&<Check size={18} color={colors.accent}/>}<Text style={[o.caption,{flex:1}]}>{copy('groups.extra')}</Text></OutingPressable></View>}
    {!!error&&<Text accessibilityRole="alert" style={o.error}>{copy(error)}</Text>}
    {!!tier&&!selected&&<Text style={o.caption}>{copy('groups.ticketSelectionUnavailable')}</Text>}
    </>}
@@ -123,12 +170,12 @@ export function PlanTicketRecipients({plan,eventId,actor,onClose,onReviewSelecti
 }
 const s=StyleSheet.create({
  pass:{backgroundColor:colors.surface,borderRadius:18,paddingHorizontal:14},
- eventRow:{flexDirection:'row',alignItems:'center',paddingVertical:14,gap:12},
+ eventRow:{flexDirection:'row',alignItems:'center',paddingVertical:4,gap:12},
  photo:{width:52,height:52,borderRadius:12},
  identity:{flex:1,minWidth:0,gap:3},
  eventName:{fontSize:17,lineHeight:22,color:colors.text,fontWeight:'700',letterSpacing:-.25},
- flex:{flex:1,minWidth:0},
- tierRow:{minHeight:48,paddingVertical:10,flexDirection:'row',alignItems:'center',gap:9,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.line},
+ extra:{minHeight:44,justifyContent:'center'},
+ notice:{gap:4,padding:13,borderRadius:17,backgroundColor:'rgba(224,144,66,.14)'},
  unitPrice:{fontSize:13,lineHeight:18,color:colors.text,maxWidth:'44%',textAlign:'right',fontVariant:['tabular-nums']},
  typeOption:{flexDirection:'row',alignItems:'center',gap:10,minHeight:56,paddingVertical:10},
  mark:{width:22,height:22,borderWidth:1,borderRadius:11,borderColor:colors.inputBorder,alignItems:'center',justifyContent:'center',flexShrink:0},

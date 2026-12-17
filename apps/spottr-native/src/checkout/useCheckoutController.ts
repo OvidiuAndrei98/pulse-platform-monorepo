@@ -47,7 +47,7 @@ export function useCheckoutController({ route, navigation }: Props) {
   const reservation=useCheckoutReservation(eventId);
   const setQuantitiesLocked:React.Dispatch<React.SetStateAction<Quantities>>=()=>{};
   const { user, controller, ready } = useAuth('account'), { copy, language } = usePreferences(), safe = useSafeAreaInsets();
-  const query = useEvent(eventId), event = query.data, now = useEventClock(event), promo = usePromoCode(eventId);
+  const query = useEvent(eventId), event = query.data, now = useEventClock(event), promo = usePromoCode(eventId,route.params.recipientPromo);
   const [quantities, setQuantities] = useState<Quantities>(()=>initialTicketQuantities(route.params.quantities,ticketTypeId));
   useEffect(()=>{if(event)setQuantities(current=>retainAvailableTickets(event.ticketTypes,current,now));},[event,now]);
   const [step, setStep] = useState(0), [furthest, setFurthest] = useState(0);
@@ -228,6 +228,14 @@ export function useCheckoutController({ route, navigation }: Props) {
           : { name: error instanceof Error ? error.name : 'UnknownError', message: error instanceof Error ? error.message : 'Unknown failure' });
         const recovery=outingCheckoutRecovery(error);
         if(recovery){setOutingRecovery(recovery);setError(recovery.messageKey);return}
+        if(route.params.outing&&intent.current&&(!(error instanceof ApiError)||!isDefinitiveCheckoutRejection(error.status))){
+          setOutingRecovery({kind:'uncertain',messageKey:'groups.uncertainPayment',actionKey:'outings.v2.checkingPayment'});
+          setError('groups.uncertainPayment');return;
+        }
+        if(route.params.outing&&error instanceof ApiError&&error.status===409){
+          setOutingRecovery({kind:'review_selection',messageKey:'groups.selectionChanged',actionKey:'groups.reviewRecipients'});
+          setError('groups.selectionChanged');return;
+        }
         if (error instanceof ApiError && isDefinitiveCheckoutRejection(error.status)) intent.current = null;
         const failure = checkoutFailure(error);
         setError(failure.messageKey);

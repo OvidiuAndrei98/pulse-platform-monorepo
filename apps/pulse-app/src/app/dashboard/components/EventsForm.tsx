@@ -28,6 +28,7 @@ export const ticketTypeSchema = z
     startSales: z.string().min(1, i18n.t("formValidation.salesStartRequired")),
     endSales: z.string().min(1, i18n.t("formValidation.salesEndRequired")),
     ticketsSold: z.number().optional(),
+    sessionIds: z.array(z.string().uuid()).optional(),
   })
   .refine((ticket) => ticket.capacity >= stockFloor(ticket), {
     message: i18n.t("ticketForm.stockFloor"),
@@ -80,6 +81,13 @@ export const eventFormSchema = z
     organizerAbsorbsServiceFee: z.boolean().default(false),
     vatPercentage: z.number().optional(),
     ticketTypes: z.array(ticketTypeSchema),
+    program: z.object({
+      mode: z.enum(["single","continuous","daily"]),
+      sessions: z.array(z.object({
+        id: z.string().uuid(), date: z.string(), startTime: z.string(), endTime: z.string(),
+        lastEntryAt: z.string().optional(), cancelled: z.boolean().optional(),
+      })).max(128),
+    }).optional(),
     ticketTypesRevision: z.string().optional(),
     removedTicketTypeIds: z.array(z.string().uuid()).optional(),
     lineup: z.array(lineupArtistSchema).default([]),
@@ -162,10 +170,14 @@ export function getDefaultValues(
     organizerAbsorbsServiceFee: values?.organizerAbsorbsServiceFee ?? false,
     vatPercentage: values?.vatPercentage,
     ticketTypesRevision: values?.ticketTypesRevision,
+    program: values?.program && { ...values.program, sessions: values.program.sessions.map(s => ({
+      ...s, startTime:formatTime(s.startTime), endTime:formatTime(s.endTime), lastEntryAt:s.lastEntryAt && formatTime(s.lastEntryAt),
+    })) },
     removedTicketTypeIds: [],
     ticketTypes:
       values?.ticketTypes?.map((ticket) => ({
         id: ticket.id,
+        sessionIds: ticket.sessionIds,
         name: ticket.name || "",
         priceRon: ticket.priceRon ?? 0,
         capacity: ticket.capacity ?? 100,

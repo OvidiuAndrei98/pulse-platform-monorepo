@@ -3532,6 +3532,16 @@
             "explode": false
           },
           {
+            "name": "includeUnconfirmed",
+            "in": "query",
+            "required": false,
+            "description": "Also include checkProgram advisories for legacy multi-day overlaps.",
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
+          },
+          {
             "name": "startsBefore",
             "in": "query",
             "required": false,
@@ -5016,6 +5026,15 @@
           },
           {
             "name": "beforeGroup",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "matchMembers",
             "in": "query",
             "required": false,
             "schema": {
@@ -8763,6 +8782,9 @@
           "status"
         ],
         "properties": {
+          "program": {
+            "$ref": "#/components/schemas/EventProgram"
+          },
           "title": {
             "type": "string"
           },
@@ -8910,6 +8932,12 @@
             "type": "string"
           },
           "sourceMessageId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "membershipId": {
             "type": "string"
           }
         }
@@ -9150,6 +9178,12 @@
           "endSales"
         ],
         "properties": {
+          "sessionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "name": {
             "type": "string"
           },
@@ -9455,6 +9489,30 @@
           }
         }
       },
+      "EventProgram": {
+        "type": "object",
+        "required": [
+          "mode",
+          "sessions"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "single",
+              "continuous",
+              "daily"
+            ]
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventSession"
+            },
+            "maxItems": 128
+          }
+        }
+      },
       "EventResponse": {
         "type": "object",
         "required": [
@@ -9479,6 +9537,13 @@
           "stats"
         ],
         "properties": {
+          "program": {
+            "$ref": "#/components/schemas/EventProgram"
+          },
+          "checkProgram": {
+            "type": "boolean",
+            "description": "Legacy overlap shown for information only. No confirmed access session on the requested night."
+          },
           "giftPurchasesAvailable": {
             "type": "boolean"
           },
@@ -9687,6 +9752,40 @@
             "items": {
               "$ref": "#/components/schemas/SafetyGroupMessageResponse"
             }
+          }
+        }
+      },
+      "EventSession": {
+        "type": "object",
+        "required": [
+          "id",
+          "date",
+          "startTime",
+          "endTime"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable UUID within the edition. Keep when adjusting hours."
+          },
+          "date": {
+            "type": "string",
+            "description": "Declared Europe/Bucharest program day (YYYY-MM-DD), including early morning exceptions."
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastEntryAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancelled": {
+            "type": "boolean"
           }
         }
       },
@@ -9903,6 +10002,29 @@
           },
           "outingsHasMore": {
             "type": "boolean"
+          },
+          "membershipId": {
+            "type": "string"
+          },
+          "previewContext": {
+            "$ref": "#/components/schemas/GroupOutingMessageContext"
+          },
+          "activeOutingCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nextOutingDate": {
+            "type": "string"
+          },
+          "sharedEventCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sharedEventPosters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -9938,6 +10060,9 @@
           "seq": {
             "type": "integer",
             "format": "int64"
+          },
+          "membershipId": {
+            "type": "string"
           }
         }
       },
@@ -9964,6 +10089,9 @@
               "pending",
               "accepted"
             ]
+          },
+          "membershipId": {
+            "type": "string"
           }
         }
       },
@@ -10113,6 +10241,32 @@
           },
           "destination": {
             "$ref": "#/components/schemas/FriendsOutingDestination"
+          },
+          "city": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "confirmedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "proposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "myTicketState": {
+            "type": "string",
+            "enum": [
+              "unknown",
+              "none",
+              "processing",
+              "offered",
+              "valid",
+              "used",
+              "expired"
+            ]
           }
         }
       },
@@ -10175,6 +10329,73 @@
           },
           "chosenEventId": {
             "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "member",
+              "organizer"
+            ]
+          },
+          "changeId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "moved",
+              "time",
+              "location",
+              "schedule",
+              "reopened",
+              "chosen",
+              "context"
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "location": {
+            "type": "string"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "previousStartTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previousLocation": {
+            "type": "string"
+          },
+          "previousDate": {
+            "type": "string"
+          },
+          "previousCity": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "eventDate": {
+            "type": "string"
+          },
+          "eventCity": {
+            "type": "string"
+          },
+          "reconfirm": {
+            "type": "boolean",
+            "description": "Only true for the authenticated viewer whose prior response was invalidated."
           }
         }
       },
@@ -11348,6 +11569,12 @@
           "decisionRound": {
             "type": "integer",
             "format": "int32"
+          },
+          "membershipId": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
           }
         }
       },
@@ -11512,6 +11739,12 @@
           },
           "sourceMessageId": {
             "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string"
           }
         }
       },
@@ -11538,6 +11771,9 @@
           "revision": {
             "type": "integer",
             "format": "int64"
+          },
+          "membershipId": {
+            "type": "string"
           }
         }
       },
@@ -11630,6 +11866,24 @@
               "used",
               "expired"
             ]
+          },
+          "hasEntered": {
+            "type": "boolean"
+          },
+          "reserved": {
+            "type": "boolean"
+          },
+          "myAccessStatus": {
+            "type": "string",
+            "enum": [
+              "refunded",
+              "transferred",
+              "other_session",
+              "revoked"
+            ]
+          },
+          "myAccessVersion": {
+            "type": "string"
           }
         }
       },
@@ -11672,6 +11926,21 @@
           "startTime": {
             "type": "string",
             "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "salesStartAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastEntryAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionId": {
+            "type": "string"
           },
           "available": {
             "type": "boolean"
@@ -11739,6 +12008,21 @@
           "options"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "destinationInvalid": {
+            "type": "boolean"
+          },
+          "destinationChange": {
+            "$ref": "#/components/schemas/GroupOutingMessageContext"
+          },
+          "myOrderId": {
+            "type": "string"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -11896,6 +12180,13 @@
           "changedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "hasTicket": {
+            "type": "boolean",
+            "description": "Only the viewer's own valid or used ticket for this exact prior event and session."
           }
         }
       },
@@ -11919,8 +12210,31 @@
               "type": "string"
             }
           },
+          "sessionId": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string"
+          },
           "extraConfirmed": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Legacy field. Never authorizes an additional ticket."
+          },
+          "selfExtra": {
+            "type": "object",
+            "properties": {
+              "accessVersion": {
+                "type": "string"
+              },
+              "ticketTypeId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accessVersion",
+              "ticketTypeId"
+            ],
+            "description": "A separate, single-recipient purchase by the holder. The server verifies holder, admission version, tier and current price."
           }
         }
       },
@@ -13299,6 +13613,9 @@
           },
           "status": {
             "type": "string"
+          },
+          "program": {
+            "$ref": "#/components/schemas/EventProgram"
           }
         }
       },
@@ -14443,6 +14760,12 @@
           "expiresAt"
         ],
         "properties": {
+          "sessionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "blockedReason": {
             "type": "string",
             "enum": [
@@ -14501,6 +14824,13 @@
           "endSales"
         ],
         "properties": {
+          "sessionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Access windows for this edition. One ticket grants a single admission in any assigned session."
+          },
           "id": {
             "type": "string"
           },
@@ -14629,6 +14959,14 @@
           "status"
         ],
         "properties": {
+          "program": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EventProgram"
+              }
+            ],
+            "description": "Omitting preserves the saved program. Send single with no sessions to explicitly choose one party."
+          },
           "id": {
             "type": "string"
           },
@@ -14785,6 +15123,12 @@
           "endSales"
         ],
         "properties": {
+          "sessionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "id": {
             "type": "string",
             "description": "Existing ID for edits. Omit only when adding a new type."
@@ -15061,6 +15405,19 @@
           "organizerFiscalAddress"
         ],
         "properties": {
+          "admissionBlocked": {
+            "type": "boolean"
+          },
+          "sessionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "transferDeadline": {
+            "type": "string",
+            "format": "date-time"
+          },
           "assignedRecipientId": {
             "type": "string"
           },

@@ -1,25 +1,32 @@
 "use client";
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Check} from 'lucide-react';
+import {useLayoutEffect,useEffect,useRef,useState,type ReactNode} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {OutingPlan} from '@packages/app-core/outings/model';
-import {GroupActionError,type FriendGroup} from '@packages/app-core/social/groups';
+import {GroupActionError,type GroupsStore,type FriendGroup} from '@packages/app-core/social/groups';
 import {decisionState} from '@packages/app-core/social/groupPresentation';
 import {MemberAvatar} from '@/features/outings/OutingPrimitives';
 import s from './groups.module.css';
 
 type Attendance='yes'|'no'|'unanswered';
 type Context={plan:OutingPlan;group?:FriendGroup;actor?:string;disabled?:boolean;testId:string};
-export function DecisionPoll({plan,group,actor,onChange,disabled,testId,heading=false,action}:Context&{onChange:(value:Attendance)=>Promise<unknown>|void;heading?:boolean;action?:ReactNode}){
- const {t}=useTranslation(),state=decisionState(plan,actor,{group}),scope=plan.id+':'+plan.decisionRound+':'+actor;
+export function DecisionPoll({plan,store,group,actor,onChange,disabled,testId,heading=false,action}:Context&{store?:GroupsStore;onChange:(value:Attendance)=>Promise<unknown>|void;heading?:boolean;action?:ReactNode}){
+ const {t}=useTranslation(),state=decisionState(plan,actor,{group}),scope=[group?.id,group?.membershipId,group?.joinedAt,plan.id,plan.decisionRound,actor].join(':');
  const current:Attendance=state.current==='yes'||state.current==='no'?state.current:'unanswered';
- const {selected,pending,failed,toggle}=useAttendanceResponse(scope,current,state.canVote&&!!plan.chosenEventId,!!disabled,onChange);
+ const {selected,pending,failed,toggle,retry}=useAttendanceResponse(scope,current,state.canVote&&!!plan.chosenEventId,!!disabled,onChange);
+ const owner=useRef({});
+ useLayoutEffect(()=>{
+  if(!actor||!store||!group)return;
+  store.previewAttendance(group,plan,actor,pending?selected:undefined,owner.current);
+  return ()=>store.previewAttendance(group,plan,actor,undefined,owner.current);
+ },[store,scope,pending,selected]);
  const choices=state.choices.filter(choice=>choice.value!=='maybe'),question=t('groups.comingQuestion');
  return <section className={s.decisionPoll} data-testid={testId} data-value={current==='unanswered'?'':current} aria-label={question}>
   {heading&&<div className={s.pollHeading}><h2>{t('groups.yourResponse')}</h2></div>}
-  <div className={s.attendanceBar}><div className={s.attendanceActions} role="group" aria-label={question}>{choices.map(choice=>{const active=selected===choice.value,label=t(choice.value==='yes'?'groups.comingYes':'groups.comingNo');return <button type="button" className={s.attendanceChoice} key={choice.value} data-testid={testId+'-'+choice.value} aria-pressed={active} aria-label={active?label+' · '+t('groups.withdrawResponse'):label} disabled={!state.canVote||!!disabled&&!pending} onClick={()=>toggle(choice.value as 'yes'|'no')}>
-   {label}
+  <div className={s.attendanceBar}><div className={s.attendanceActions+" "+s.answerTrack} data-answer={selected} role="group" aria-label={question}>{choices.map(choice=>{const active=selected===choice.value,label=t(choice.value==='yes'?'groups.comingYes':'groups.comingNo');return <button type="button" className={s.attendanceChoice} key={choice.value} data-testid={testId+'-'+choice.value} aria-pressed={active} aria-label={active?label+' · '+t('groups.withdrawResponse'):label} disabled={!state.canVote||!!disabled&&!pending} onClick={()=>toggle(choice.value as 'yes'|'no')}>
+   {active&&<Check size={15} aria-hidden/>}{label}
   </button>})}</div>{action&&<span className={s.responseAction}>{action}</span>}</div>
-  {failed&&<p className={s.error} role="alert">{t(failed)}</p>}
+  {failed&&<p className={s.error} role="alert">{t(failed)} {retry&&<button type="button" onClick={retry}>{t("common.retry")}</button>}</p>}
  </section>;
 }
 
@@ -27,6 +34,7 @@ export function DecisionPoll({plan,group,actor,onChange,disabled,testId,heading=
  * a failed write restores the last acknowledged selection instead of hiding it. */
 function useAttendanceResponse(scope:string,current:Attendance,enabled:boolean,busy:boolean,onChange:(value:Attendance)=>Promise<unknown>|void){
  const [desired,setDesired]=useState<Attendance>(),[failed,setFailed]=useState(''),[cycle,setCycle]=useState(0);
+ const lastFailure=useRef<Attendance|undefined>(undefined);
  const ref=useRef({scope,confirmed:current,desired:undefined as Attendance|undefined,running:false,alive:true});
  const latest=useRef({enabled,busy,onChange});latest.current={enabled,busy,onChange};
  if(ref.current.scope===scope&&!ref.current.running&&ref.current.desired===undefined)ref.current.confirmed=current;
@@ -46,7 +54,7 @@ function useAttendanceResponse(scope:string,current:Attendance,enabled:boolean,b
     if(!state.alive||state!==ref.current)return;
     const key=error instanceof GroupActionError?error.key:'groups.responseSaveError';
     const invalidContext=['groups.responseContextChanged','groups.contextStale','groups.accessLost','groups.sessionEnded','groups.invitationPending'].includes(key);
-    if(state.desired===value||invalidContext){state.desired=undefined;setDesired(undefined);setFailed(key)}
+    if(state.desired===value||invalidContext){state.desired=undefined;setDesired(undefined);lastFailure.current=invalidContext?undefined:value;setFailed(key)}
    }finally{
     state.running=false;
     if(!state.alive||state!==ref.current)return;
@@ -56,7 +64,7 @@ function useAttendanceResponse(scope:string,current:Attendance,enabled:boolean,b
   })();
  },[scope,desired,busy,enabled,cycle]);
  const toggle=(value:'yes'|'no')=>{const state=ref.current;if(!latest.current.enabled||latest.current.busy&&!state.running&&state.desired===undefined)return;const selected=state.desired??state.confirmed;state.desired=selected===value?'unanswered':value;setFailed('');setDesired(state.desired)};
- return {selected:desired??current,pending:desired!==undefined,failed,toggle};
+ return {selected:desired??current,pending:desired!==undefined,failed,toggle,retry:!lastFailure.current?undefined:()=>{if(!enabled||busy||ref.current.scope!==scope)return;ref.current.desired=lastFailure.current;setDesired(lastFailure.current);setFailed('')}};
 }
 
 /** Independent support for an event; choosing the destination is a separate owner action. */

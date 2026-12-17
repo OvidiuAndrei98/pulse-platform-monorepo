@@ -3,12 +3,13 @@ package events
 import "encoding/json"
 
 type TicketTypeInput struct {
-	Name        string `json:"name"`
-	PriceRon    int32  `json:"priceRon"`
-	Capacity    int32  `json:"capacity"`
-	StartSales  string `json:"startSales"`
-	EndSales    string `json:"endSales"`
-	Description string `json:"description"`
+	SessionIDs  []string `json:"sessionIds,omitempty"`
+	Name        string   `json:"name"`
+	PriceRon    int32    `json:"priceRon"`
+	Capacity    int32    `json:"capacity"`
+	StartSales  string   `json:"startSales"`
+	EndSales    string   `json:"endSales"`
+	Description string   `json:"description"`
 }
 
 type ArtistInput struct {
@@ -22,6 +23,7 @@ type ArtistInput struct {
 }
 
 type CreateEventRequest struct {
+	Program                    *EventProgram     `json:"program,omitempty"`
 	VATPercentage              *float64          `json:"vatPercentage"`
 	Title                      string            `json:"title"`
 	Description                string            `json:"description"`
@@ -44,16 +46,18 @@ type CreateEventRequest struct {
 }
 
 type EditTicketTypeInput struct {
-	ID          *string `json:"id,omitempty"`
-	Name        string  `json:"name"`
-	PriceRon    int32   `json:"priceRon"`
-	Capacity    int32   `json:"capacity"`
-	Description string  `json:"description"`
-	StartSales  string  `json:"startSales"`
-	EndSales    string  `json:"endSales"`
+	SessionIDs  []string `json:"sessionIds,omitempty"`
+	ID          *string  `json:"id,omitempty"`
+	Name        string   `json:"name"`
+	PriceRon    int32    `json:"priceRon"`
+	Capacity    int32    `json:"capacity"`
+	Description string   `json:"description"`
+	StartSales  string   `json:"startSales"`
+	EndSales    string   `json:"endSales"`
 }
 
 type EditEventRequest struct {
+	Program                    *EventProgram         `json:"program,omitempty"`
 	ExpectedUpdatedAt          json.RawMessage       `json:"expectedUpdatedAt,omitempty"`
 	VATPercentage              *float64              `json:"vatPercentage"`
 	Title                      string                `json:"title"`

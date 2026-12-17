@@ -28,14 +28,14 @@ const calendarItemCount = (calendar: DateRibbonCalendar) => calendar.count;
 type RibbonKeyEvent = Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
 
 type RibbonDayLabel = { day: string; weekday: string; number: number; month: string; full: string };
-const RibbonDay = React.memo(function RibbonDay({ label, selected, preview, today, onPick, context, contextWidth, hasEvents }: {
+const RibbonDay = React.memo(function RibbonDay({ label, selected, preview, today, onPick, context, contextWidth, hasEvents, marker }: {
   label: RibbonDayLabel; selected: boolean; preview: boolean; today: string; onPick: (day: string) => void;
-  context: RibbonDayLabel[]; contextWidth: number; hasEvents?: boolean;
+  context: RibbonDayLabel[]; contextWidth: number; hasEvents?: boolean; marker?: string;
 }) {
   const past = label.day < today;
   return <Pressable testID={'ribbon-day-' + label.day} accessibilityRole="button" tabIndex={Platform.OS === 'web' ? -1 : undefined}
     {...(Platform.OS === 'web' ? { dataSet: { eventAvailability: hasEvents === undefined ? 'unknown' : hasEvents ? 'available' : 'empty' } } : {})}
-    accessibilityLabel={label.full} accessibilityState={{ selected, disabled: past }} aria-pressed={selected}
+    accessibilityLabel={marker ? label.full + ', ' + marker : label.full} accessibilityState={{ selected, disabled: past }} aria-pressed={selected}
     disabled={past} onPress={() => onPick(label.day)} style={[s.day, past && s.pastDay]}>
     {label.day === today && <View pointerEvents="none" accessibilityElementsHidden aria-hidden style={[s.pastContext, { width: contextWidth }]}>
       <View style={[s.contextRow, { width: context.length * STEP }]}>
@@ -47,16 +47,17 @@ const RibbonDay = React.memo(function RibbonDay({ label, selected, preview, toda
     <Text style={[s.weekday, preview && s.centerText]}>{label.weekday}</Text>
     <Text style={[s.number, hasEvents === false && s.emptyNumber, preview && s.centerText, selected && !preview && s.selectedNumber]}>{label.number}</Text>
     <Text style={[s.month, preview && s.centerText]}>{label.month}</Text>
+    {!!marker && <View style={{position:'absolute',right:4,bottom:9,width:5,height:5,borderRadius:3,backgroundColor:preview?'white':colors.accent}}/>}
   </Pressable>;
 });
 
 export type DateRibbonSelectionHandle={finish:()=>string};
-export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress, source, expanded, calendarMotion, searching = false, center = null, minimumDay, maximumDay,onPreviewDay,selectionController }: {
+export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress, source, expanded, calendarMotion, searching = false, center = null, minimumDay, maximumDay,onPreviewDay,selectionController,planningDayWithEvents }: {
   filters: EventFilters; onChange: (filters: EventFilters) => void;
   onOpenChange: (open: boolean) => void; progress: SharedValue<number>; source: DateRibbonSource; expanded: boolean;
   calendarMotion: SharedValue<DiscoveryControlPose>; searching?: boolean; center?: readonly [number, number] | null;
   /** Planning may start before 06:00 on the previous nightlife date. Discover keeps its defaults. */
-  minimumDay?: string; maximumDay?: string;
+  minimumDay?: string; maximumDay?: string; planningDayWithEvents?:string|null;
   /** Forms display the day under the marker and can finish a gesture before navigation. */
   onPreviewDay?:(day:string)=>void;selectionController?:React.Ref<DateRibbonSelectionHandle>;
 }) {
@@ -71,10 +72,11 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
   const calendar = useMemo(() => {const base=dateRibbonCalendar(today);return maximumDay?{...base,count:Math.max(1,Math.min(base.count,dateRibbonDayIndex(base,maximumDay)+1))}:base}, [today,maximumDay]);
   // Reuse Home's fully paginated catalogue; a date-filtered list cannot prove
   // that another day is empty. Unknown/error states keep their normal colors.
-  const catalogue = useHomeEvents(expanded && !searching);
-  const eventRanges = useMemo(() => catalogue.data && !catalogue.isError
+  const planning = planningDayWithEvents !== undefined;
+  const catalogue = useHomeEvents(!planning && expanded && !searching);
+  const eventRanges = useMemo(() => !planning && catalogue.data && !catalogue.isError
     ? dateRibbonEventRanges(catalogue.data, filters, center) : undefined,
-    [catalogue.data, catalogue.isError, filters.categories, filters.vibes, filters.city, filters.q,
+    [planning, catalogue.data, catalogue.isError, filters.categories, filters.vibes, filters.city, filters.q,
       filters.distance, center?.[0], center?.[1], today]);
   const availability = useMemo(() => {
     const cache = new Map<string, boolean>();
@@ -301,7 +303,8 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
                 if (!dragging.current && !momentum.current) { clearTimer(); timer.current = setTimeout(settle, 160); }
               }}
               renderItem={({ item: day }) => <RibbonDay label={labels.day(day)} selected={Boolean(selectedRange && day >= selectedRange.first && day <= selectedRange.last)} preview={preview === day}
-                today={today} onPick={pickDay} context={labels.context} contextWidth={paddingLeft} hasEvents={availability(day)}/>}/>
+                today={today} onPick={pickDay} context={labels.context} contextWidth={paddingLeft} hasEvents={day===planningDayWithEvents||availability(day)}
+                marker={day===planningDayWithEvents?copy('eventProgram.known'):undefined}/>}/>
             </DateRibbonMask>
           </Animated.View>
           </View>

@@ -38,7 +38,7 @@ test('explicit conversation names are preserved; only genuinely unnamed groups d
 test('conversation previews localize structured outings without reinterpreting ordinary text',()=>{
  const group=g({previewKind:'outing',previewAuthor:'Ana',preview:'2026-11-18',previewDate:'2026-11-18'});
  assert.match(conversationPreview(group,'en',en),/^Ana proposed an outing for 18 Nov/);assert.doesNotMatch(conversationPreview(group,'en',en),/2026-11-18/);
- assert.equal(conversationPreview({...group,previewUpdated:true},'en',en),'Ana updated the outing');
+ assert.equal(conversationPreview({...group,previewUpdated:true},'en',en),'The outing is on Wed 18 November.');
  assert.equal(conversationPreview(g({previewKind:'event',preview:'AFTER DARK',previewAuthor:'Ana'}),'en',en),'Ana shared AFTER DARK');
  assert.equal(conversationPreview(g({previewKind:'text',preview:'2026-11-18'}),'en',en),'2026-11-18');
  assert.equal(conversationPreview(g({status:'pending',preview:'private'}),'en',en),'Invitation pending');

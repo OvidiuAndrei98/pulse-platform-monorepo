@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,12 +32,21 @@ func TestFriendsBrowserFixtureServer(t *testing.T) {
 		t.Skip("opt-in loopback browser fixture")
 	}
 	f := seed(t)
-	listener, err := net.Listen("tcp4", "127.0.0.1:8086")
+	port, prefix := "8086", "friends-browser-"
+	if raw := os.Getenv("SPOTTR_FRIENDS_BROWSER_PORT"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 8084 || n > 65535 {
+			t.Fatal("invalid loopback test port")
+		}
+		port = strconv.Itoa(n)
+		prefix += port + "-"
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:"+port)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { listener.Close() })
-	base := "http://127.0.0.1:8086"
+	base := "http://" + listener.Addr().String()
 	media := base + "/__fixture/party.webp"
 	names := []string{"QA Ana Creator", "QA Radu Member", "QA Mara Invited"}
 	for i := range names {
@@ -175,22 +185,29 @@ func TestFriendsBrowserFixtureServer(t *testing.T) {
 		actors = append(actors, map[string]string{"id": sid(f.users[i]), "email": f.emails[i], "token": token, "username": names[i], "avatarUrl": media})
 	}
 	data, _ := json.MarshalIndent(map[string]any{"testOnly": true, "baseUrl": base, "groupId": g.ID, "planId": p.ID, "availabilityPlanId": flexible.ID, "night": day, "availabilityNights": []string{later, later2}, "eventIds": []string{sid(f.event), sid(f.otherEvent)}, "freeEventId": sid(f.otherEvent), "freeTicketTypeId": sid(freeTier), "nativeFreeEventId": sid(nativeFreeEvent), "nativeFreeTicketTypeId": sid(nativeFreeTier), "webFreeEventId": sid(webFreeEvent), "webFreeTicketTypeId": sid(webFreeTier), "actors": actors}, "", "  ")
-	path := filepath.Join("..", "..", ".tmp", "friends-browser-fixture.json")
+	path := filepath.Join("..", "..", ".tmp", prefix+"fixture.json")
 	if err = os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if prefix != "friends-browser-" {
+		t.Cleanup(func() { _ = os.Remove(path) })
 	}
 	for name, ids := range map[string][2]pgtype.UUID{"native": {nativeFreeEvent, nativeFreeTier}, "web": {webFreeEvent, webFreeTier}} {
 		extra, marshalErr := json.MarshalIndent(map[string]any{"testOnly": true, "sourceGroupId": g.ID, "eventId": sid(ids[0]), "ticketTypeId": sid(ids[1])}, "", "  ")
 		if marshalErr != nil {
 			t.Fatal(marshalErr)
 		}
-		if err = os.WriteFile(filepath.Join("..", "..", ".tmp", "friends-browser-"+name+"-extra.json"), extra, 0600); err != nil {
+		extraPath := filepath.Join("..", "..", ".tmp", prefix+name+"-extra.json")
+		if err = os.WriteFile(extraPath, extra, 0600); err != nil {
 			t.Fatal(err)
+		}
+		if prefix != "friends-browser-" {
+			t.Cleanup(func() { _ = os.Remove(extraPath) })
 		}
 	}
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = server.Serve(listener) }()
-	t.Log("Local Friends fixture ready on 127.0.0.1:8086; metadata in api/.tmp/friends-browser-fixture.json")
+	t.Logf("Local Friends fixture ready on %s using %s", base, path)
 	select {
 	case <-done:
 	case <-time.After(45 * time.Minute):

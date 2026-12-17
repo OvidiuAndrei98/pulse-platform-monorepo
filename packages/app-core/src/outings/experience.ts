@@ -1,4 +1,5 @@
 import {planningToday,type OutingPlan} from './model';
+import type {components} from '@packages/api-client/schema';
 
 export function planNextAction(plan:OutingPlan,actor?:string) {
  if(plan.status==='pending')return 'invited';
@@ -10,18 +11,105 @@ export function planNextAction(plan:OutingPlan,actor?:string) {
  return owner?'chooseNight':answered?'waiting':'yourNights';
 }
 export function eligiblePlanRecipients(plan:OutingPlan) {
- // Membership determines the roster. Attendance and ownership are independent:
- // a member who declines or already owns admission may receive an explicit extra.
+ // Keep ineligible members visible with their status. The selector below
+ // decides separately which of them can receive a new ticket.
  return plan.members.filter(member=>member.status==='accepted');
 }
 export function recipientHasPendingAccess(member:OutingPlan['members'][number]) {
- return member.ticketState==='offered'||member.ticketState==='processing';
+ return !!member.reserved||member.ticketState==='offered'||member.ticketState==='processing';
 }
 export function automaticPlanRecipients(plan:OutingPlan) {
- return eligiblePlanRecipients(plan).filter(member=>member.attendance==='yes'&&member.ticketState==='none'&&member.hasTicket===false);
+ return eligiblePlanRecipients(plan).filter(member=>member.attendance==='yes'&&member.ticketState==='none'&&member.hasTicket===false&&!recipientHasPendingAccess(member));
+}
+type Recipient = OutingPlan['members'][number];
+export type TicketCheckoutSelection=components['schemas']['OutingPurchase'];
+export type RecipientPromo={code:string;discountPercent:number};
+
+export function eligibleTicketTier(plan:OutingPlan|undefined, tier:{sessionIds?:readonly string[]}, now:number) {
+ if (!plan) return true;
+ const option=plan.options?.find(o=>o.eventId===plan.chosenEventId&&o.sessionId===plan.sessionId);
+ if (plan.destinationInvalid || plan.lifecycle==='cancelled' || plan.lifecycle==='completed' || Date.parse(plan.expiresAt)<=now ||
+     (option?.lastEntryAt && Date.parse(option.lastEntryAt)<=now) || (option?.endTime && Date.parse(option.endTime)<=now)) return false;
+ return plan.sessionId ? !!tier.sessionIds?.includes(plan.sessionId) : !tier.sessionIds?.length;
+}
+
+export function giftWindowOpen(event:{startTime:string;giftPurchasesAvailable?:boolean;program?:{sessions:readonly {id:string;startTime:string;cancelled?:boolean}[]}},tier:{sessionIds?:readonly string[]}|undefined,plan:OutingPlan|undefined,now:number) {
+ if (plan?.giftPurchasesAvailable===false || (!plan && event.giftPurchasesAvailable===false)) return false;
+ if (!tier?.sessionIds?.length) return Date.parse(event.startTime)>now;
+ return tier.sessionIds.every(id=>{
+   const session=event.program?.sessions.find(s=>s.id===id);
+   return !!session&&!session.cancelled&&Date.parse(session.startTime)>now;
+ });
+}
+
+export function selectTicketRecipients({plan,people,actor,transferable,ids,friendsOnly=false}:{
+ plan?:OutingPlan; people:Recipient[]; actor:string; transferable:boolean; ids?:readonly string[]; friendsOnly?:boolean;
+}) {
+ const roster=plan?eligiblePlanRecipients(plan):people.filter(person=>person.status==='accepted');
+ const me=roster.find(person=>person.userId===actor);
+ const selectable=(person:Recipient)=>{
+   if (person.status!=='accepted'||recipientHasPendingAccess(person)||person.userId!==actor&&!transferable) return false;
+   // The friends list outside a group deliberately has no admission data.
+   // Permit only a manual request. Checkout still verifies admission under lock.
+   return !plan ? person.userId!==actor : person.ticketState==='none'&&person.hasTicket===false;
+ };
+ const available=roster.filter(selectable);
+ const allowed=new Set(available.map(m=>m.userId));
+ const initial=!friendsOnly&&me&&selectable(me)&&(me.attendance==='yes'||!me.attendance)?[actor]:[];
+ const selected=[...new Set(ids??initial)].filter(id=>allowed.has(id)).slice(0,8);
+ const removed=(ids??[]).filter(id=>!allowed.has(id));
+ const automatic=plan?automaticPlanRecipients(plan).map(m=>m.userId).filter(id=>allowed.has(id)):[];
+ const allSelected=automatic.length>0&&automatic.every(id=>selected.includes(id));
+ const toggleAll=()=>allSelected?selected.filter(id=>!automatic.includes(id)):[...new Set([...selected,...automatic])].slice(0,8);
+ const toggle=(id:string)=>selected.includes(id)?selected.filter(value=>value!==id):
+   allowed.has(id)&&selected.length<8?[...selected,id]:selected;
+ const supplement=me?.ticketState==='valid'&&me.hasTicket&&!me.reserved?me.myAccessVersion:undefined;
+ return {roster,selectable,available,selected,removed,automatic,allSelected,toggle,toggleAll,supplement};
+}
+
+export function recipientStatusKey(person:Recipient,actor:string) {
+ if(person.ticketState==='valid') return person.userId===actor?'groups.youHaveTicket':'groups.ticket_valid';
+ if(person.ticketState==='offered')return 'groups.awaitingAcceptance';
+ if(person.ticketState==='processing')return 'groups.paymentInProgress';
+ if(person.reserved)return 'groups.ticketReserved';
+ if(person.ticketState==='expired'||person.ticketState==='used')return 'groups.ticket_'+person.ticketState;
+ if(person.userId===actor&&person.myAccessStatus)return 'groups.access_'+person.myAccessStatus;
+ return person.ticketState==='none'&&person.hasTicket===false?'groups.withoutTicket':'groups.verifyingAccess';
+}
+
+export function ticketCheckoutSelection(plan:OutingPlan|undefined,recipientIds:string[],selfExtra?:TicketCheckoutSelection['selfExtra']):TicketCheckoutSelection {
+ const scope=plan?.sessionId?{sessionId:plan.sessionId}:{};
+ if(selfExtra)return {...scope,decisionRound:0,recipientIds,selfExtra};
+ return plan?{...scope,planId:plan.id,decisionRound:plan.decisionRound??0,recipientIds,...(plan.membershipId?{membershipId:plan.membershipId}:{})}:{decisionRound:0,recipientIds};
+}
+type WalletEntry=components['schemas']['UserTicketResponse'];
+type Offer=components['schemas']['TicketTransfer'];
+export function outingTicketActions(plan:OutingPlan|undefined,actor:string|undefined,tickets:readonly WalletEntry[],transfers:readonly Offer[],now:number) {
+ const person=plan?.members.find(m=>m.userId===actor&&m.status==='accepted');
+ const option=plan?.options.find(o=>o.eventId===plan.chosenEventId&&o.sessionId===plan.sessionId);
+ const session=(item:{eventId:string;sessionIds?:readonly string[]})=>!!plan?.chosenEventId&&item.eventId===plan.chosenEventId&&
+   (plan.sessionId?!!item.sessionIds?.includes(plan.sessionId):!item.sessionIds?.length);
+ const personal=(ticket:WalletEntry)=>!ticket.admissionBlocked&&!ticket.isValidated&&(!ticket.assignedRecipientId||ticket.assignedRecipientId===actor)&&
+   !transfers.some(x=>x.ticketId===ticket.id&&x.senderId===actor&&x.status==='pending'&&Date.parse(x.expiresAt)>now);
+ const entryClosed=!!option?.lastEntryAt&&Date.parse(option.lastEntryAt)<=now;
+ const ended=!!plan&&(plan.lifecycle==='completed'||Date.parse(plan.expiresAt)<=now||!!option?.endTime&&Date.parse(option.endTime)<=now);
+ const cancelled=plan?.lifecycle==='cancelled'||option?.eventStatus==='cancelled';
+ const active=!!person&&!cancelled&&!ended&&!entryClosed&&!plan?.destinationInvalid;
+ const owned=active&&person.ticketState==='valid'?tickets.filter(ticket=>session(ticket)&&personal(ticket)&&!(Date.parse(ticket.endTime)<=now)):[];
+ const otherSession=person?.myAccessStatus==='other_session'?tickets.find(ticket=>ticket.eventId===plan?.chosenEventId&&!session(ticket)&&personal(ticket)):undefined;
+ const matching=transfers.filter(x=>session(x)&&x.recipientId===actor);
+ const incoming=active?matching.find(x=>x.status==='pending'&&!x.blockedReason&&Date.parse(x.expiresAt)>now):undefined;
+ const blocked=matching.find(x=>x.status==='expired'&&x.blockedReason);
+ const hasOrder=!!plan?.myOrderId&&!!person;
+ const recoverable=!!plan?.myPendingPayment||!!plan?.myCheckoutReservation;
+ const waiting=active&&!recoverable&&!incoming&&recipientHasPendingAccess(person);
+ const needsWallet=active&&!owned.length&&person.ticketState==='valid';
+ const checkStatus=waiting?recipientStatusKey(person,actor!):needsWallet?'groups.verifyingAccess':undefined;
+ const purchaseAllowed=active&&!recoverable&&!incoming&&!checkStatus;
+ return {person,owned,incoming,blocked,active,hasOrder,purchaseAllowed,entryClosed,otherSession,checkStatus};
 }
 export type OutingCheckoutRecovery = {
- kind:'review_selection'|'review_outing'|'review_extra'|'pending_access'|'existing_payment'|'gift_window_closed';
+ kind:'review_selection'|'review_outing'|'review_extra'|'pending_access'|'existing_payment'|'gift_window_closed'|'uncertain';
  messageKey:string;
  actionKey:string;
  orderId?:string;

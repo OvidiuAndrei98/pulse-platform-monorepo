@@ -8,6 +8,7 @@ import { categories } from "../data/events";
 import type { DashboardEvent, EventDraft } from "../dashboard/data";
 import { DateTimeField, EditorTimeField } from "../dashboard/DateTimeField";
 import { StudioPicker } from "./StudioPicker";
+import { StudioProgram } from "./StudioProgram";
 import { PlacesField } from "../dashboard/PlacesField";
 import { Text } from "../ui/Text";
 import { StudioFilterTabs } from "./StudioFilters";
@@ -127,6 +128,7 @@ export function VenueStep({ draft, update, error }: StepProps) {
       <Clock3 size={17} color={c.pink} />
       <Text style={[e.label, { color: c.ink, fontSize: 14 }]}>{summary(durationText, nextDay ? t("tomorrow") : "")}</Text>
     </View>}
+    <StudioProgram draft={draft} update={update} error={error}/>
     <Text style={[e.section, { marginTop: 8, marginBottom: 2 }]}>{t("where")}</Text>
     <EditorTarget field="city" style={{ gap: 7 }}>
       <Text style={e.label}>{copy("eventForm.city")}</Text>

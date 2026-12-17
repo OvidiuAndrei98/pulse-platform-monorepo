@@ -6,6 +6,20 @@ import {groupsCopy} from '../social/groupsCopy';
 import {groupCorrectionsCopy} from '../social/groupCorrectionsCopy';
 import {groupSettingsCopy} from '../social/groupSettingsCopy';
 import {groupDecisionCopy} from '../social/groupDecisionCopy';
+const programCopy = {
+  en: {
+    title: 'Schedule and entry', cutoff: 'Last entry {{time}}', live: 'Now · until {{time}}',
+    continuing: 'Continues until {{time}}', choose: 'Choose a session', next: 'Try the next night',
+    known: 'Events available', reset: 'Choose an event for the new night or city.',
+    passes: 'One entry to a session covered by your ticket.',
+  },
+  ro: {
+    title: 'Program și acces', cutoff: 'Ultima intrare la {{time}}', live: 'Acum · până la {{time}}',
+    continuing: 'Continuă până pe {{time}}', choose: 'Alege sesiunea', next: 'Încearcă seara următoare',
+    known: 'Evenimente disponibile', reset: 'Alege un eveniment pentru noua seară sau pentru noul oraș.',
+    passes: 'O singură intrare la una dintre sesiunile acoperite de bilet.',
+  },
+};
 const groupNotices={en:{inviteBody:'{{name}} invited you to a private friend group.',proposedBody:'A new night is being planned in your group.',messageBody:'There are new messages in your group.'},ro:{inviteBody:'{{name}} te-a invitat într-un grup privat de prieteni.',proposedBody:'Se pregătește o nouă ieșire în grupul tău.',messageBody:'Ai mesaje noi în grup.'}};
 const discoveryTranslations = {
   en: {
@@ -29,6 +43,7 @@ const discoveryTranslations = {
 };
 const friendsHubContent = {
   en: {
+    haveTicket:'You have a ticket', oneComing:'1 coming', compareIdeas_one:'1 idea · Compare', compareIdeas_other:'{{count}} ideas · Compare',
     conversations:'Conversations', nextOuting:'Next outing', outings:'Your outings', happening:'Happening now',
     chooseDestination:'Choose an event', replaceDestination:'Choose a new event',
     replaceHint:'The original event is no longer available.', groupMembers:'Group members',
@@ -41,6 +56,7 @@ const friendsHubContent = {
     proposedPreview:'{{name}} proposed an outing for {{date}}', unnamedDatePreview:'{{name}} proposed an outing', updatedPreview:'{{name}} updated the outing',
   },
   ro: {
+    haveTicket:'Ai bilet', oneComing:'1 vine', compareIdeas_one:'1 idee · Compară', compareIdeas_few:'{{count}} idei · Compară', compareIdeas_other:'{{count}} idei · Compară',
     conversations:'Conversații', nextOuting:'Următoarea ieșire', outings:'Ieșirile tale', happening:'În desfășurare',
     chooseDestination:'Alegeți un eveniment', replaceDestination:'Alegeți alt eveniment',
     replaceHint:'Evenimentul inițial nu mai este disponibil.', groupMembers:'Membrii grupului',
@@ -765,6 +781,7 @@ const wardrobeTranslations = {
 export const resources = {
   en: {
     translation: {
+      eventProgram:programCopy.en,
       groups:{...groupsCopy.en,...groupCorrectionsCopy.en,...groupSettingsCopy.en,...groupDecisionCopy.en,...groupNotices.en,retired:'Event conversations have been retired',retiredHint:'Continue with a private friend group in Social. No group is created automatically.',legacyPlans:'Previous plans',legacyHint:'This earlier plan is available to read. Your tickets and orders remain in your account.'},
       wardrobe: wardrobeTranslations.en,
       outings: outingsTranslations.en,
@@ -1788,6 +1805,8 @@ export const resources = {
         emptyHint: "Use search or the connection code from your profile.",
         glowProfile: "SPOTTR profile",
         remove: "Remove {{name}} from friends",
+        confirmRemoval: "Remove {{name}} from your friends?",
+        confirmAction: "Remove",
       },
       publicProfile: {
         unavailable: "Profile is unavailable.",
@@ -2711,6 +2730,7 @@ export const resources = {
   },
   ro: {
     translation: {
+      eventProgram:programCopy.ro,
       groups:{...groupsCopy.ro,...groupCorrectionsCopy.ro,...groupSettingsCopy.ro,...groupDecisionCopy.ro,...groupNotices.ro,retired:'Conversațiile automate ale evenimentelor au fost retrase',retiredHint:'Continuă într-un grup privat de prieteni din Social. Niciun grup nu este creat automat.',legacyPlans:'Planuri anterioare',legacyHint:'Acest plan anterior poate fi consultat. Biletele și comenzile tale rămân în cont.'},
       wardrobe: wardrobeTranslations.ro,
       outings: outingsTranslations.ro,
@@ -3745,7 +3765,9 @@ export const resources = {
         empty: "Inca nu ai prieteni adaugati.",
         emptyHint: "Foloseste cautarea sau codul de conectare din profil.",
         glowProfile: "Profil SPOTTR",
-        remove: "Elimina-l pe {{name}} din prieteni",
+        remove: "Scoate {{name}} din lista de prieteni",
+        confirmRemoval: "Scoți {{name}} din lista de prieteni?",
+        confirmAction: "Elimină",
       },
       publicProfile: {
         unavailable: "Profilul nu este disponibil.",

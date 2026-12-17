@@ -135,13 +135,8 @@ func TestOutingContextEditImpactAndTicketPreservation(t *testing.T) {
 	}
 	payload["confirmImpact"] = true
 	changed := contextCall(t, f, p, payload, 0, 200)
-	if changed.ChosenEventID != "" || changed.OutingDate != next || changed.ConfirmedCount != 0 || len(changed.Options) != 2 {
+	if changed.ChosenEventID != "" || changed.OutingDate != next || changed.ConfirmedCount != 0 || len(changed.Options) != 0 {
 		t.Fatal("context edit did not clear current destination and answers")
-	}
-	for _, option := range changed.Options {
-		if option.Available || len(option.Reactions) > 0 {
-			t.Fatal("incompatible proposal or old preference remained current")
-		}
 	}
 	for _, candidate := range changed.CandidateDates {
 		if len(candidate.Responses) > 0 {
@@ -217,6 +212,11 @@ func TestOutingContextPollRetainsEligibleProposalWithoutOldPreferences(t *testin
 	fixed := readAs(t, f, p.ID, f.users[0])
 	if !fixed.Options[0].Available {
 		t.Fatal("eligible old proposal could not be reconsidered in the chosen context")
+	}
+	poll = contextCall(t, f, fixed, map[string]any{"dates": []string{day, later}, "city": "Bucuresti", "confirmImpact": true}, 0, 200)
+	want(t, f.call("POST", "/plans/"+p.ID+"/date", map[string]any{"date": later, "revision": poll.Revision}, f.users[0]), 200)
+	if got := readAs(t, f, p.ID, f.users[0]); len(got.Options) != 0 {
+		t.Fatal("an idea for the losing date still occupied a proposal slot")
 	}
 }
 

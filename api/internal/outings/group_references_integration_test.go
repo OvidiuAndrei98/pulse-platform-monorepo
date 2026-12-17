@@ -64,16 +64,16 @@ func TestParallelProposeKeepsOneCanonicalSourceThroughDatabaseAndReconnect(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw != 2 || canonical != 1 || audit != 1 || unbound != 0 {
+	if raw != 1 || canonical != 1 || audit != 0 || unbound != 0 {
 		t.Fatalf("database reference counts raw/canonical/audit/unbound=%d/%d/%d/%d", raw, canonical, audit, unbound)
 	}
 	// A fresh handler has no client cache, and both accepted accounts see the same
-	// source identity through repeated reads. Audit history remains a separate row.
+	// source identity through repeated reads, without an extra invitation row.
 	f.handler = &Handler{Pool: f.pool}
 	for _, actor := range f.users[:2] {
 		for pass := 0; pass < 3; pass++ {
 			current, _ := messagesAs(t, f, g, actor, "?references="+source.ID)
-			if len(current) != 2 {
+			if len(current) != 1 {
 				t.Fatalf("reconnect returned %d raw rows", len(current))
 			}
 			count := 0
@@ -140,8 +140,8 @@ func TestExplicitGroupReferenceRetainsSourceAndResponsesDoNotRepeatPoster(t *tes
 	if canonical.ID != source.ID || canonical.SenderID != source.SenderID || !canonical.CreatedAt.Equal(source.CreatedAt) || canonical.Content != source.Content || canonical.OutingID != p.ID || canonical.ReferenceMessageID != source.ID {
 		t.Fatalf("source was replaced or misattributed: %+v", canonical)
 	}
-	if msgs[0].ReferenceMessageID != source.ID || msgs[0].ID == source.ID {
-		t.Fatal("creation audit did not point at canonical source")
+	if len(msgs) != 1 || msgs[0].ReferenceMessageID != source.ID {
+		t.Fatal("promotion must update the original share in place")
 	}
 	want(t, f.call("POST", "/groups/"+g.ID+"/outings", draft, f.users[0]), 200)
 	attendanceAs(t, f, p, f.users[1], "yes")
@@ -222,8 +222,9 @@ func TestExplicitReferencesSeparateOutingsAndRejectStalePreferences(t *testing.T
 	oldRound := p.DecisionRound
 	night, _ := time.Parse("2006-01-02", day)
 	updated := contextCall(t, f, p, map[string]any{"date": night.AddDate(0, 0, 1).Format("2006-01-02"), "city": "Bucuresti", "confirmImpact": true}, 0, 200)
-	if updated.Options[0].Available || updated.Options[0].ReferenceMessageID != source.ID {
-		t.Fatal("context edit lost history or advertised incompatible event")
+	history, _ := messagesAs(t, f, g, f.users[0], "?collection=events")
+	if len(updated.Options) != 0 || len(history) != 1 || history[0].ReferenceMessageID != source.ID {
+		t.Fatal("context edit lost history or retained an incompatible event")
 	}
 	stale := f.call("POST", "/plans/"+p.ID+"/vote", map[string]any{"eventId": sid(f.event), "answer": "yes", "revision": p.Revision}, f.users[1])
 	want(t, stale, 409)
@@ -262,4 +263,10 @@ func TestExplicitReferenceRejectsWrongOccurrenceAndForeignGroup(t *testing.T) {
 	if count != 0 {
 		t.Fatal("invalid source persisted partial plan")
 	}
+	var day string
+	if err := f.pool.QueryRow(context.Background(), `SELECT night_date::text FROM events e CROSS JOIN LATERAL event_night_sessions(e) WHERE e.id=$1`, f.event).Scan(&day); err != nil {
+		t.Fatal(err)
+	}
+	createOuting(t, f, other, f.users[0], map[string]any{"date": day, "city": "Bucuresti"})
+	want(t, f.call("POST", "/groups/"+other.ID+"/outings", map[string]any{"requestId": key(t, f), "eventId": sid(f.event), "sourceMessageId": source.ID}, f.users[0]), 404)
 }

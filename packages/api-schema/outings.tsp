@@ -5,10 +5,27 @@ alias OutingAnswer = "yes" | "maybe" | "no";
 alias OutingArrival = "not_set" | "leaving_soon" | "on_way" | "arrived" | "not_coming";
 model OutingReaction { userId: string; answer: OutingAnswer; }
 model OutingDateOption { date: string; responses: OutingReaction[]; }
-model OutingPreviousEvent { eventId: string; title: string; changedAt: utcDateTime; }
-model OutingMember { userId: string; username: string; avatarUrl?: string; status: "pending" | "accepted" | "declined"; voteEventId?: string; hasTicket?: boolean; needsTicket?: boolean; ticketStatusShared?:boolean; hasPreviousTicket?: boolean; arrivalStatus?: OutingArrival; arrivalUpdatedAt?: utcDateTime; attendance?:"yes"|"maybe"|"no"|"unanswered";ticketState?:"unknown"|"none"|"processing"|"offered"|"valid"|"used"|"expired"; }
-model OutingOption { eventId: string; eventStatus?:string; title: string; location: string; imageUrl?: string; startTime: utcDateTime; available: boolean; referenceMessageId?:string; proposedBy?: string; priceRon?: float64; totalPriceRon?: float64; budgetFits?: int32; reactions?: OutingReaction[]; ticketAvailability?: "on_sale" | "upcoming" | "sold_out" | "sales_ended" | "external" | "unavailable"; }
+model OutingPreviousEvent {
+  eventId: string;
+  title: string;
+  changedAt: utcDateTime;
+  sessionId?: string;
+  @doc("Only the viewer's own valid or used ticket for this exact prior event and session.")
+  hasTicket?: boolean;
+}
+model OutingMember {
+  userId: string; username: string; avatarUrl?: string; status: "pending" | "accepted" | "declined"; voteEventId?: string;
+  hasTicket?: boolean; needsTicket?: boolean; ticketStatusShared?:boolean; hasPreviousTicket?: boolean;
+  arrivalStatus?: OutingArrival; arrivalUpdatedAt?: utcDateTime; attendance?:"yes"|"maybe"|"no"|"unanswered";
+  ticketState?:"unknown"|"none"|"processing"|"offered"|"valid"|"used"|"expired";
+  hasEntered?: boolean;
+  reserved?: boolean;
+  myAccessStatus?: "refunded"|"transferred"|"other_session"|"revoked";
+  myAccessVersion?: string;
+}
+model OutingOption { eventId: string; eventStatus?:string; title: string; location: string; imageUrl?: string; startTime: utcDateTime; endTime?:utcDateTime; salesStartAt?:utcDateTime; lastEntryAt?:utcDateTime; sessionId?:string; available: boolean; referenceMessageId?:string; proposedBy?: string; priceRon?: float64; totalPriceRon?: float64; budgetFits?: int32; reactions?: OutingReaction[]; ticketAvailability?: "on_sale" | "upcoming" | "sold_out" | "sales_ended" | "external" | "unavailable"; }
 model OutingPlan {
+  membershipId?:string; sessionId?:string; destinationInvalid?:boolean; destinationChange?:GroupOutingMessageContext; myOrderId?:string;
   createdAt?:utcDateTime;
   groupId?:string; lifecycle?:"choosing_date"|"choosing_event"|"event_selected"|"completed"|"cancelled";
   confirmedCount?:int32;readyCount?:int32;allConfirmedReady?:boolean;
@@ -26,13 +43,19 @@ model OutingPlan {
 model OutingPendingPayment { orderId:string; sessionId?:string; }
 model CreateOutingPlan { requestId: string; title: string; outingDate?: string; candidateDates?: string[]; decisionAt?: utcDateTime; city: string; eventIds?: string[]; friendIds: string[]; confirmEvent?: boolean; }
 model OutingResponse { status: "accepted" | "declined"; }
-model OutingEventChoice { eventId: string; revision?:int64; sourceMessageId?:string; }
-model OutingEventVote { eventId: string; answer?: OutingAnswer; remove?: boolean; revision?:int64; }
+model OutingEventChoice { eventId: string; revision?:int64; sourceMessageId?:string; sessionId?:string; membershipId?:string; }
+model OutingEventVote { eventId: string; answer?: OutingAnswer; remove?: boolean; revision?:int64; membershipId?:string; }
 model OutingAvailability { date: string; answer: OutingAnswer; revision?:int64; }
 model OutingDateChoice { date: string; revision?:int64; }
 model OutingPreferences { budgetRon?: float64; }
 model OutingTicketStatus { shareStatus: boolean; needsTicket: boolean; }
-model OutingPurchase { planId?: string; decisionRound: int32; recipientIds: string[]; extraConfirmed?:boolean; }
+model OutingPurchase {
+  planId?: string; decisionRound: int32; recipientIds: string[]; sessionId?: string; membershipId?:string;
+  @doc("Legacy field. Never authorizes an additional ticket.")
+  extraConfirmed?: boolean;
+  @doc("A separate, single-recipient purchase by the holder. The server verifies holder, admission version, tier and current price.")
+  selfExtra?: { accessVersion: string; ticketTypeId: string; };
+}
 model OutingDeadline { decisionAt: utcDateTime; revision?:int64; }
 model OutingReopen { revision: int64; reason: "sold_out" | "cancelled" | "other"; }
 model OutingMeeting { place: string; at?: utcDateTime; }
@@ -40,6 +63,7 @@ model OutingArrivalUpdate { status: OutingArrival; }
 model OutingChanges { revision: int64; changed: boolean; }
 model OutingMutationResult { ok: boolean; }
 model TicketTransfer {
+  sessionIds?:string[];
   blockedReason?:"offline_snapshot"|"event_started";
   id: string; ticketId: string; eventId: string; eventTitle: string; senderId: string; senderName: string;
   recipientId: string; recipientName: string; status: "pending" | "accepted" | "declined" | "cancelled" | "expired"; expiresAt: utcDateTime;

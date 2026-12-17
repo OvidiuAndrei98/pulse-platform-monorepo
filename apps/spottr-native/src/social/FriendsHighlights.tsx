@@ -1,10 +1,10 @@
 import React from 'react';
 import {StyleSheet,View} from 'react-native';
 import {LinearGradient} from 'expo-linear-gradient';
-import {ArrowRight,CalendarDays,ChevronRight,X} from 'lucide-react-native';
+import {ArrowRight,CalendarDays,CalendarPlus,ChevronRight,Plus,Ticket,X} from 'lucide-react-native';
 import Svg,{Circle,Path} from 'react-native-svg';
 import type {FriendsOuting} from '@packages/app-core/social/friendsOutings';
-import {friendsOutingPresentation} from '@packages/app-core/social/groupPresentation';
+import {friendsHighlight} from '@packages/app-core/social/friendsOutings';
 import {usePreferences} from '../usePreferences';
 import {OutingPressable} from '../outings/OutingPrimitives';
 import {ActionButton} from '../ui/ActionButton';
@@ -14,31 +14,40 @@ import {colors,tokens} from '../ui/theme';
 import {SocialPhoto} from './components';
 
 export function OutingHighlight({item,actor,open,compact=false}:{item:FriendsOuting;actor:string;open:()=>void;compact?:boolean}){
-  const {copy,language}=usePreferences('copy'),content=friendsOutingPresentation(item,actor,language,copy);
-  const photo=!compact&&!!item.destination?.imageUrl;
-  const live=item.stage==='ongoing';
+  const {copy,language}=usePreferences('copy'),content=friendsHighlight(item,actor,language,copy);
+  const hero=!compact&&!!item.destination;
   return <OutingPressable static testID={compact?'friends-outing-'+item.outingId:'friends-next-outing-card'}
-    accessibilityRole="button" accessibilityLabel={[live?copy('friendsHub.happening'):'',content.title,content.date,content.group].filter(Boolean).join(', ')}
-    onPress={open} style={[s.card,!compact&&!!item.destination&&s.chosen,photo&&s.hero,compact&&s.listRow]}>
-    {photo&&<View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <EventImage uri={item.destination?.imageUrl} fallback="neutral" fadeIn={false} style={StyleSheet.absoluteFill}/>
-      <LinearGradient colors={['#08080a18','#08080a8c','#09090bee']} locations={[0,.42,1]} style={StyleSheet.absoluteFill}/>
-    </View>}
-    {!photo&&<View style={s.symbol}><CalendarDays size={20} color={colors.accent}/></View>}
-    <View style={s.textColumn}>
-      <Text style={[s.meta,photo&&s.photoMeta]}>{[live?copy('friendsHub.happening'):'',content.date].filter(Boolean).join(' · ')}</Text>
-      <Text style={compact?s.rowTitle:s.cardTitle}>{content.title}</Text>
-      <View style={s.groupLine}>
-        {!compact&&item.members.length>0&&<View style={s.avatars} accessibilityLabel={copy('friendsHub.groupMembers')+': '+content.members}>
-          {item.members.slice(0,3).map((member,i)=><View key={member.userId} style={[s.avatar,i>0&&{marginStart:-6}]}>
-            <SocialPhoto initial={member.username} initialSize={10} uri={member.avatarUrl} style={s.avatarImage}/>
-          </View>)}
-        </View>}
-        <Text style={[s.meta,photo&&s.photoMeta,{flexShrink:1}]}>{content.group}</Text>
+    accessibilityRole="button" accessibilityLabel={content.label} onPress={open} style={s.highlight}>
+    {hero?<><View style={s.poster}>
+      {!!item.destination?.imageUrl&&<EventImage uri={item.destination.imageUrl} fallback="neutral" fadeIn={false} style={StyleSheet.absoluteFill}/>}
+      <LinearGradient colors={['#08080a1f','#08080a30','#09090ba8','#09090bf5']} locations={[0,.3,.65,1]} style={StyleSheet.absoluteFill}/>
+      <View style={s.pills}>
+        <View style={s.pill}><CalendarDays size={14} color="#fff"/><Text style={s.pillText}>{content.date}</Text></View>
+        {!!content.ticket&&<View style={s.pill}><Ticket size={15} color="#fff"/><Text style={s.pillText}>{content.ticket}</Text></View>}
       </View>
-      {!compact&&item.stage==='replace_destination'&&<Text style={s.meta}>{copy('friendsHub.replaceHint')}</Text>}
+      <View style={s.posterTitle}>
+        <View style={s.textColumn}><Text style={s.title}>{content.title}</Text>{!!content.venue&&<Text style={s.venue}>{content.venue}</Text>}</View>
+        <ChevronRight size={19} color="#fff"/>
+      </View>
     </View>
-    <ChevronRight size={19} color={photo?'#fff':colors.muted}/>
+    <View style={s.groupLine}>
+      <View style={s.avatars}>
+        {content.avatars.map((person,i)=><View key={person.userId} style={[s.avatar,i>0&&{marginStart:-6}]}>
+          <SocialPhoto initial={person.username} initialSize={10} uri={person.avatarUrl} style={s.avatarImage}/>
+        </View>)}
+      </View>
+      <Text style={[s.meta,s.group]}>{content.groupLine}</Text><Text style={s.accent}>{content.action}</Text>
+    </View></>:<View style={[s.card,compact&&s.listRow]}>
+      <View style={s.symbol}><Text style={s.weekday}>{content.weekday}</Text><Text style={s.day}>{content.day}</Text></View>
+      <View style={s.textColumn}>
+        <Text style={s.meta}>{content.groupLine}</Text>
+        <Text style={compact?s.rowTitle:s.cardTitle}>{content.title}</Text>
+        {compact?<Text style={s.meta}>{content.date}</Text>:<View style={s.actionLine}>
+          {item.stage==='choosing'&&!item.proposalCount&&<Plus size={14} color={colors.accent}/>}<Text style={s.accent}>{content.action}</Text>
+        </View>}
+      </View>
+      <ChevronRight size={19} color={colors.text}/>
+    </View>}
   </OutingPressable>;
 }
 
@@ -63,8 +72,14 @@ export function FriendsStarter({withoutFriends,open}:{withoutFriends:boolean;ope
   </View>;
 }
 
-export function FriendsProposal({open,dismiss}:{open:()=>void;dismiss:()=>void}){
+export function FriendsProposal({open,dismiss,group}:{open:()=>void;dismiss?:()=>void;group?:string}){
   const {copy}=usePreferences('copy');
+  if(group!==undefined)return <LinearGradient style={s.solo} colors={['#301522',colors.raised]} testID="friends-proposal-prompt">
+    <CalendarPlus size={23} color={colors.accent}/>
+    <Text accessibilityRole="header" style={s.soloTitle}>{copy('groups.whereNext')}</Text>
+    <Text style={s.soloHint}>{copy('groups.nextIdea',{group})}</Text>
+    <ActionButton testID="friends-propose-event" title={copy('groups.newOutingAction')} onPress={open} style={s.soloAction}/>
+  </LinearGradient>;
   return <View style={s.prompt} testID="friends-proposal-prompt">
     <View style={s.promptHead}>
       <View style={s.textColumn}><Text style={s.rowTitle}>{copy('friendsHub.planTitle')}</Text><Text style={s.meta}>{copy('friendsHub.planHint')}</Text></View>
@@ -77,21 +92,34 @@ export function FriendsProposal({open,dismiss}:{open:()=>void;dismiss:()=>void})
 }
 
 const s=StyleSheet.create({
-  card:{minHeight:104,padding:16,borderRadius:tokens.radius.overlay,backgroundColor:colors.raised,
-    borderWidth:StyleSheet.hairlineWidth,borderColor:colors.line,overflow:'hidden',flexDirection:'row',alignItems:'center',gap:12},
-  chosen:{minHeight:168},
-  hero:{alignItems:'flex-end',backgroundColor:colors.surface},
-  listRow:{minHeight:68,paddingVertical:10,paddingHorizontal:0,borderWidth:0,backgroundColor:'transparent'},
-  symbol:{width:42,height:42,borderRadius:14,backgroundColor:colors.surface,alignItems:'center',justifyContent:'center',flexShrink:0},
-  textColumn:{flex:1,minWidth:0,gap:5},
+  highlight:{gap:12,width:'100%'},
+  card:{minHeight:100,padding:16,borderRadius:24,backgroundColor:colors.raised,flexDirection:'row',alignItems:'center',gap:12},
+  poster:{minHeight:204,paddingVertical:15,paddingHorizontal:16,borderRadius:24,backgroundColor:colors.raised,overflow:'hidden',justifyContent:'space-between',gap:32},
+  posterTitle:{flexDirection:'row',alignItems:'center',gap:6},
+  title:{fontSize:28,fontWeight:'700',letterSpacing:-.8,color:'#fff'},
+  venue:{fontSize:13,color:'#fff'},
+  pills:{flexDirection:'row',justifyContent:'space-between',gap:6,flexWrap:'wrap'},
+  pill:{flexDirection:'row',alignItems:'center',gap:6,backgroundColor:'#08080abb',paddingHorizontal:11,paddingVertical:7,borderRadius:18,maxWidth:'100%'},
+  pillText:{fontSize:12,fontWeight:'600',color:'#fff',flexShrink:1},
+  listRow:{minHeight:68,paddingVertical:8,paddingHorizontal:0,backgroundColor:'transparent'},
+  symbol:{minWidth:56,minHeight:66,padding:7,borderRadius:17,backgroundColor:'#302029',alignItems:'center',justifyContent:'center',flexShrink:0},
+  weekday:{fontSize:12,fontWeight:'700',color:colors.accent},
+  day:{fontSize:26,fontWeight:'700',color:colors.text},
+  textColumn:{flex:1,minWidth:0,gap:4},
   meta:{color:colors.muted,fontSize:13,lineHeight:19},
-  photoMeta:{color:'#ffffffd9'},
-  cardTitle:{color:colors.text,fontSize:22,fontWeight:'700',letterSpacing:-.55},
+  cardTitle:{color:colors.text,fontSize:19,fontWeight:'700',letterSpacing:-.5},
   rowTitle:{color:colors.text,fontSize:16,fontWeight:'600'},
-  groupLine:{alignItems:'center',gap:8,flexDirection:'row'},
+  actionLine:{flexDirection:'row',alignItems:'center',gap:6},
+  accent:{color:colors.accent,fontSize:13,fontWeight:'600',flexShrink:1},
+  groupLine:{alignItems:'center',gap:6,flexDirection:'row',flexWrap:'wrap'},
+  group:{flexGrow:1,flexShrink:1,flexBasis:90},
   avatars:{flexDirection:'row',flexShrink:0},
   avatar:{borderWidth:1,borderRadius:99,borderColor:colors.raised},
-  avatarImage:{width:22,height:22,borderRadius:11},
+  avatarImage:{width:26,height:26,borderRadius:13},
+  solo:{alignItems:'center',paddingVertical:24,paddingHorizontal:18,borderRadius:26,gap:8},
+  soloTitle:{fontSize:22,fontWeight:'700',letterSpacing:-.5,color:colors.text,textAlign:'center'},
+  soloHint:{fontSize:14,lineHeight:20,color:colors.muted,maxWidth:290,textAlign:'center'},
+  soloAction:{marginTop:10,minHeight:46,alignSelf:'center'},
   starterSlot:{flexGrow:1,alignItems:'center',paddingVertical:12},
   starterBefore:{flexGrow:2},
   starterAfter:{flexGrow:3},

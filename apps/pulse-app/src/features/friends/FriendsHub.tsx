@@ -12,7 +12,7 @@ import {GroupAvatars,GroupsSection} from '@/features/groups/GroupRows';
 import {GroupSheet} from '@/features/groups/GroupSheet';
 import {pickerPath} from '@/features/groups/GroupManagement';
 import {useGroups} from '@/features/groups/useGroups';
-import {friendsPromptKey,isFriendsInboxEmpty,shouldOfferFriendsProposal} from '@packages/app-core/social/friendsOutings';
+import {friendsPromptKey,isFriendsInboxEmpty,shouldOfferFriendsProposal,singleFriendsGroup} from '@packages/app-core/social/friendsOutings';
 import {conversationTitle} from '@packages/app-core/social/groupPresentation';
 import { ActionButton, ActionLink, IconButton } from '@/components/ui/ActionButton';
 import { StatusNotice } from '@/components/ui/StatusNotice';
@@ -21,15 +21,23 @@ import {FriendsProposal,FriendsStarter,OutingHighlight} from './FriendsHighlight
 import s from './friends.module.css';
 
 export default function FriendsHub() {
-  const auth = useDataProvider();
-  return <FriendsContent key={auth.user?.properties.id ?? 'guest'} />;
+  return <FriendsEntry manage={false}/>;
 }
-function FriendsContent() {
+
+export function FriendListLink() {
+  return <FriendsEntry manage/>;
+}
+
+function FriendsEntry({manage}: {manage:boolean}) {
+  const auth = useDataProvider();
+  return <FriendsContent key={auth.user?.properties.id ?? 'guest'} manage={manage} />;
+}
+function FriendsContent({manage}: {manage: boolean}) {
   const {user, loading, isOrganizer, getToken} = useDataProvider(), {t} = useTranslation();
   const model=useGroups(undefined,undefined,true),router=useRouter(),actor=user?.properties.id;
   const friends = User.useFriends(isOrganizer ? undefined : user);
   const requests = useCachedClientQuery<PublicProfile[]>(user && !isOrganizer ? 'friend-requests:' + user.properties.id : null, () => user!.getFriendRequests(), []);
-  const [open, setOpen] = useState(false), [responding, setResponding] = useState<string | null>(null);
+  const [open, setOpen] = useState(manage), [responding, setResponding] = useState<string | null>(null);
   const [panel,setPanel]=useState<'outings'|'chooseGroup'|null>(null),[dismissed,setDismissed]=useState<boolean>();
   useEffect(()=>{
     if(!actor)return;
@@ -45,6 +53,7 @@ function FriendsContent() {
   };
   const friendListLabel = requestCount ? `${t('friendsHub.manage')}, ${t('friendsHub.requests', {count: requestCount})}` : t('friendsHub.manage');
   const summary=model.friendsSummary,next=summary.items[0],accepted=model.groups.filter(group=>group.status==='accepted');
+  const single=singleFriendsGroup(model);
   const inboxEmpty=!!user&&!loading&&!isOrganizer&&isFriendsInboxEmpty(model.groups.length,model.hasLoadedList,model.groupsHasMore,model.listError,!!next);
   const proposed=shouldOfferFriendsProposal(model.groups.length,accepted.length,model.hasLoadedList&&!model.groupsHasMore&&!model.listError&&summary.loaded&&!summary.error&&dismissed!==undefined,!!next,dismissed===true);
   const dismiss=()=>{setDismissed(true);try{if(actor)localStorage.setItem(friendsPromptKey(actor),'1')}catch{/* Storage is optional in private mode. */}};
@@ -60,6 +69,17 @@ function FriendsContent() {
         requests.setData(rows => rows.filter(row => row.id !== id)); friends.refresh();
       } catch (error) { void requests.retry(); throw error; } finally { busy.current = false; setResponding(null); }
     });
+  };
+  const removeFriend = async (id: string) => {
+    if (!user || busy.current) return;
+    busy.current = true;
+    setResponding(id);
+    try {
+      await feedback.run(() => user.removeFriend(id), t('friends.removeFailed'));
+    } finally {
+      busy.current = false;
+      setResponding(null);
+    }
   };
   return <main className={inboxEmpty?`${s.page} ${s.emptyPage}`:s.page} data-testid="friends-hub">
     <header className={s.header}>
@@ -83,8 +103,10 @@ function FriendsContent() {
       </section>}
       {summary.error&&!inboxEmpty&&model.hasLoadedList&&<StatusNotice kind="error" title={t('friendsHub.couldntLoadOutings')} action={()=>void model.store.loadFriendsOutings()} actionLabel={t('common.retry')}/>}
       {inboxEmpty?<FriendsStarter withoutFriends={!friends.friendsLoading&&!friends.friendsError&&!friends.friends.length} onNavigate={guardNavigation}/>
-        :<GroupsSection model={model} onNavigate={guardNavigation}/>}
-      {proposed&&<FriendsProposal open={()=>accepted.length===1?openPicker(accepted[0]!.id):setPanel('chooseGroup')} dismiss={dismiss}/>}
+        :<GroupsSection model={model} onNavigate={guardNavigation} single={!!single}/>}
+      {single ? summary.loaded&&!summary.error&&!next&&<FriendsProposal group={conversationTitle(single,actor,true)}
+        open={()=>router.push('/groups/'+single.id+'/outings/new?from=friends')}/>
+        : proposed&&<FriendsProposal open={()=>accepted.length===1?openPicker(accepted[0]!.id):setPanel('chooseGroup')} dismiss={dismiss}/>}
       {panel&&actor&&<GroupSheet title={t(panel==='outings'?'friendsHub.outings':'friendsHub.chooseGroup')}
         testId={panel==='outings'?'friends-outings-sheet':'friends-proposal-groups'} onClose={()=>setPanel(null)}>
         {panel==='outings'?<>
@@ -97,7 +119,10 @@ function FriendsContent() {
             <GroupAvatars group={group}/><span>{conversationTitle(group,actor,true)}</span><ChevronRight size={18} aria-hidden/>
           </ActionLink>)}
       </GroupSheet>}
-      <FriendsSheet open={open} onOpenChange={setOpen} friends={friends.friends} loading={friends.friendsLoading} error={!!friends.friendsError} onRetry={friends.refresh} requests={requests.data} requestsLoading={requests.pending} requestsError={!!requests.error} onRetryRequests={requests.retry} respondingId={responding} onRespond={respond} />
+      <FriendsSheet open={open} onOpenChange={value => {
+        setOpen(value);
+        if (!value && manage) router.replace('/friends');
+      }} onRemove={removeFriend} friends={friends.friends} loading={friends.friendsLoading} error={!!friends.friendsError} onRetry={friends.refresh} requests={requests.data} requestsLoading={requests.pending} requestsError={!!requests.error} onRetryRequests={requests.retry} respondingId={responding} onRespond={respond} />
     </>}
   </main>;
 }

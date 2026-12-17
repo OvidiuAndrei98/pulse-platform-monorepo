@@ -64,6 +64,8 @@ model SavedBillingDetailsResponse {
 // --- MODELELE UNIFICATE (ALINIATE CU GO / POSTGRESQL) ---
 
 model TicketTypeResponse {
+  @doc("Access windows for this edition. One ticket grants a single admission in any assigned session.")
+  sessionIds?: string[];
   id: string;
   name: string;
   priceRon: int32;
@@ -313,7 +315,26 @@ model SuccessResponse {
   success: boolean;
 }
 
+model EventSession {
+  @doc("Stable UUID within the edition. Keep when adjusting hours.")
+  id: string;
+  @doc("Declared Europe/Bucharest program day (YYYY-MM-DD), including early morning exceptions.")
+  date: string;
+  startTime: utcDateTime;
+  endTime: utcDateTime;
+  lastEntryAt?: utcDateTime;
+  cancelled?: boolean;
+}
+
+model EventProgram {
+  mode: "single" | "continuous" | "daily";
+  @maxItems(128) sessions: EventSession[];
+}
+
 model EventResponse {
+  program?: EventProgram;
+  @doc("Legacy overlap shown for information only. No confirmed access session on the requested night.")
+  checkProgram?: boolean;
   giftPurchasesAvailable?:boolean;
   commissionRateBps?: int32;
   commissionPerTicketBani?: int32;
@@ -392,6 +413,9 @@ model StripeAccountLinkResponse {
 }
 
 model UserTicketResponse {
+  admissionBlocked?:boolean;
+  sessionIds?: string[];
+  transferDeadline?: utcDateTime;
   assignedRecipientId?: string;
   ticketPriceBani: int64;
   ticketingFeeBani: int64;
@@ -498,6 +522,7 @@ model UserLoginPayload {
 }
 
 model CreateEventPayload {
+  program?: EventProgram;
   title: string;
   description?: string;
   category: string;
@@ -520,6 +545,8 @@ model CreateEventPayload {
 }
 
 model UpdateEventPayload {
+  @doc("Omitting preserves the saved program. Send single with no sessions to explicitly choose one party.")
+  program?: EventProgram;
   id?: string;
   @doc("Echo updatedAt exactly from the organizer edition, or null when absent. A concurrent editor save returns HTTP 409 EVENT_CONFIGURATION_CHANGED. Omit only for older clients.")
   expectedUpdatedAt?: utcDateTime | null;
@@ -718,6 +745,7 @@ model AcceptOrganizerAgreementPayload {
 }
 
 model CreateTicketTypePayload {
+  sessionIds?: string[];
   name: string;
   priceRon: int32;
   capacity: int32;
@@ -728,6 +756,7 @@ model CreateTicketTypePayload {
 }
 
 model UpdateTicketTypePayload {
+  sessionIds?: string[];
   @doc("Existing ID for edits. Omit only when adding a new type.")
   id?: string;
   name: string;
@@ -1381,6 +1410,8 @@ interface EventOperations {
     @query startsAfter?: utcDateTime,
     @doc("Selected outing night in Europe/Bucharest, using [06:00, next local 06:00), applied before pagination.")
     @query nightDate?: string,
+    @doc("Also include checkProgram advisories for legacy multi-day overlaps.")
+    @query includeUnconfirmed?: boolean,
     @query startsBefore?: utcDateTime,
     @query isLive?: boolean,
     @query latMin?: decimal,

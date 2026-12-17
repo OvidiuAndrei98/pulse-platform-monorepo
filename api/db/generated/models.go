@@ -721,6 +721,7 @@ type Events struct {
 	VatPercentage              pgtype.Numeric     `json:"vat_percentage"`
 	ExternalTicketUrl          pgtype.Text        `json:"external_ticket_url"`
 	TicketTransfersLocked      bool               `json:"ticket_transfers_locked"`
+	Program                    []byte             `json:"program"`
 }
 
 type FriendGroupMembers struct {
@@ -732,6 +733,7 @@ type FriendGroupMembers struct {
 	JoinedAt        pgtype.Timestamptz `json:"joined_at"`
 	ReadSeq         int64              `json:"read_seq"`
 	Muted           bool               `json:"muted"`
+	MembershipID    pgtype.UUID        `json:"membership_id"`
 }
 
 type FriendGroupMessages struct {
@@ -1101,6 +1103,15 @@ type OutingAttendance struct {
 	RespondedAt   pgtype.Timestamptz `json:"responded_at"`
 }
 
+type OutingAttendanceRequests struct {
+	PlanID        pgtype.UUID `json:"plan_id"`
+	UserID        pgtype.UUID `json:"user_id"`
+	RequestID     pgtype.UUID `json:"request_id"`
+	MembershipID  pgtype.UUID `json:"membership_id"`
+	DecisionRound int32       `json:"decision_round"`
+	Answer        string      `json:"answer"`
+}
+
 type OutingPlanAvailability struct {
 	PlanID     pgtype.UUID `json:"plan_id"`
 	OutingDate pgtype.Date `json:"outing_date"`
@@ -1130,6 +1141,7 @@ type OutingPlanDecisions struct {
 	ChosenAt     pgtype.Timestamptz `json:"chosen_at"`
 	ReopenedAt   pgtype.Timestamptz `json:"reopened_at"`
 	ReopenReason pgtype.Text        `json:"reopen_reason"`
+	SessionID    pgtype.UUID        `json:"session_id"`
 }
 
 type OutingPlanMembers struct {
@@ -1148,6 +1160,7 @@ type OutingPlanOptions struct {
 	EventID    pgtype.UUID `json:"event_id"`
 	Position   int16       `json:"position"`
 	ProposedBy pgtype.UUID `json:"proposed_by"`
+	SessionID  pgtype.UUID `json:"session_id"`
 }
 
 type OutingPlanReactions struct {
@@ -1185,6 +1198,8 @@ type OutingPlans struct {
 	GroupID                  pgtype.UUID        `json:"group_id"`
 	DestinationStartTime     pgtype.Timestamptz `json:"destination_start_time"`
 	DestinationLocation      pgtype.Text        `json:"destination_location"`
+	DestinationSessionID     pgtype.UUID        `json:"destination_session_id"`
+	DestinationInvalid       bool               `json:"destination_invalid"`
 }
 
 type OutingTicketRecipients struct {
@@ -1464,6 +1479,7 @@ type TicketTypes struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	Description pgtype.Text        `json:"description"`
+	SessionIds  []pgtype.UUID      `json:"session_ids"`
 }
 
 type Tickets struct {

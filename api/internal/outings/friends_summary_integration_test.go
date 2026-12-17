@@ -88,6 +88,11 @@ func TestFriendsSummaryIncludesGroupsOutsideInboxPage(t *testing.T) {
 	if strings.Contains(w.Body.String(), g.ID) {
 		t.Fatal("fixture outing's group should not be in the first inbox page")
 	}
+	w = f.call("GET", "/groups?matchMembers="+sid(f.users[1]), nil, f.users[0])
+	want(t, w, 200)
+	if !strings.Contains(w.Body.String(), g.ID) || strings.Contains(w.Body.String(), "Newer conversation") {
+		t.Fatal("group matching did not filter before pagination")
+	}
 	w = f.call("GET", "/friends-summary", nil, f.users[0])
 	want(t, w, 200)
 	if !strings.Contains(w.Body.String(), fmt.Sprintf(`"outingId":"%s"`, p.ID)) {

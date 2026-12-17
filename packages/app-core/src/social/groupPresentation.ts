@@ -77,10 +77,14 @@ export function outingContextLabel(plan: OutingHeading, language: Language): str
 
 export function conversationPreview(group: FriendGroup, language: Language, copy: Copy): string {
   if (group.status === 'pending') return copy('groups.invitationPending');
+  if(group.previewKind==='outing'&&group.previewContext){
+    const text=changeNotice(group.previewContext,language,copy);
+    if(text)return text;
+  }
   const preview = (group.preview ?? '').replace(/\s+/gu, ' ').trim();
   if (group.previewKind === 'event' && preview && group.previewAuthor) return copy('friendsHub.sharedPreview',{name:group.previewAuthor,event:preview});
   if (group.previewKind === 'outing' && group.previewAuthor) {
-    if(group.previewUpdated)return copy('friendsHub.updatedPreview',{name:group.previewAuthor});
+    if(group.previewUpdated&&group.previewDate)return copy('groups.dateSet',{date:groupNightDate(group.previewDate,language)});
     const raw = group.previewDate ?? (validCalendarDay(preview)?preview:undefined);
     const date = raw ? groupEventStamp(raw+'T12:00:00Z',language) : undefined;
     return date
@@ -147,7 +151,9 @@ export function decisionState(plan: OutingPlan, actorId?: string, context: Decis
   const deadlinePassed = kind !== 'attendance' && !!plan.decisionAt && Date.parse(plan.decisionAt) <= now;
   const invalidTarget = kind === 'preference' ? !option || option.available === false || !!plan.chosenEventId || option.eventStatus === 'cancelled'
     : kind === 'availability' ? !date || !plan.candidateDates?.some(item => item.date === date) || !!plan.outingDate && plan.outingDate !== date : false;
-  const closed = expired || deadlinePassed || invalidTarget || plan.lifecycle === 'completed' || plan.lifecycle === 'cancelled';
+  const chosen=plan.options.find(o=>o.eventId===plan.chosenEventId);
+  const closed = (kind==='attendance'&&(plan.destinationInvalid===true||chosen?.eventStatus==='cancelled'||chosen?.eventStatus==='postponed'||chosen?.available===false||
+    !!plan.sessionId&&plan.sessionId!==chosen?.sessionId||!!chosen?.lastEntryAt&&Date.parse(chosen.lastEntryAt)<=now||!!chosen?.endTime&&Date.parse(chosen.endTime)<=now))||expired || deadlinePassed || invalidTarget || plan.lifecycle === 'completed' || plan.lifecycle === 'cancelled';
   const pending = (context.group?.members ?? plan.members).filter(member => member.status === 'pending').length;
   return {
     kind, date, eventId: context.eventId ?? plan.chosenEventId,
@@ -190,22 +196,22 @@ export function groupEventReferencePresentation(event: SharedEvent, message: Gro
   const option = bound?.options.find(item => item.eventId === event.id);
   const plan = message?.referenceMessageId && option ? bound : undefined;
   function stateOfReference() {
-    if (!message?.outingId) return 'shared';
+    if (!message?.outingId) return event.status==='cancelled'?'event-cancelled':'shared';
     if (!bound) return 'loading';
-    if (bound.chosenEventId !== event.id && (wasChosen || message.outingContext?.chosenEventId === event.id)) return 'previous';
     if (event.status === 'cancelled' || option?.eventStatus === 'cancelled') return 'event-cancelled';
+    if (bound.chosenEventId !== event.id && (wasChosen || message.outingContext?.chosenEventId === event.id || bound.previousEvents?.some(old => old.eventId === event.id))) return 'previous';
     if (bound.lifecycle === 'cancelled' || bound.lifecycle === 'completed') return 'closed';
-    if (!plan || !option || option.available === false || !matchesPlanningContext({...event, locationName:event.location}, plan)) return 'unavailable';
+    if (bound.destinationInvalid||!plan || !option || option.available === false || !matchesPlanningContext({...event, locationName:event.location}, plan)) return 'unavailable';
     if (!plan.chosenEventId) return 'comparing';
     return plan.chosenEventId === event.id ? 'chosen' : 'alternative';
   }
   const state = stateOfReference();
-  const reduced = compact || (!!message?.outingId && (!isCanonicalGroupReference(message) || state === 'closed' || state === 'alternative' || state === 'unavailable' || state === 'event-cancelled' || state === 'previous'));
+  const reduced = compact || (!!message?.outingId && (!isCanonicalGroupReference(message) || state === 'closed' || state === 'alternative' || state === 'unavailable' || state === 'previous'));
   const stageKey = state === 'chosen' ? 'groups.chosen' : state === 'comparing' ? 'groups.proposalInVote' : undefined;
   const captionKey = state === 'previous' ? 'groups.previousDestination' : state === 'event-cancelled' ? 'groups.cancelled'
     : state === 'closed' ? (bound?.lifecycle === 'cancelled' ? 'groups.cancelled' : 'groups.completed')
     : state === 'alternative' ? 'groups.notChosen' : state === 'unavailable' ? 'groups.eventUnavailable' : 'groups.viewOuting';
-  return {plan,option:plan ? option : undefined,hasLoadedPlan:!!bound,state,reduced,stageKey,captionKey};
+  return {plan:state==='previous'?bound:plan,option:plan ? option : undefined,hasLoadedPlan:!!bound,state,reduced,stageKey,captionKey};
 }
 
 export function isCurrentOutingMessage(message: GroupMessage, plan: OutingPlan | undefined): boolean {
@@ -255,6 +261,27 @@ function outingUpdate(message: GroupMessage, previous?: GroupMessage): OutingUpd
       && after.decisionRound === before.decisionRound + 1,
     eventTitle: after.chosenEventId && message.event?.id === after.chosenEventId ? message.event.title : undefined,
   };
+}
+
+export function changeNotice(context:OutingUpdateContext|undefined,language:string,copy:Copy,onCard=false){
+ if(!context)return '';
+ const {eventTitle:event,location:place,change}=context;
+ const time=groupEventStamp(context.startTime,language)?.time;
+ const old=groupEventStamp(context.previousStartTime,language)?.time;
+ const date=groupNightDate(context.eventDate??context.outingDate,language);
+ if(change==='cancelled')return onCard||!event?copy('groups.cancelledShort'):copy('groups.cancelledByHost',{event});
+ if(change==='moved'&&context.eventCity&&(!context.eventDate||context.eventDate===context.outingDate))return copy('groups.newPlace',{place:context.eventCity});
+ if(change==='moved'&&date)return event?copy('groups.eventMoved',{event,date}):copy('groups.dateSet',{date});
+ if(change==='time'&&time){
+  if(onCard&&old&&old!==time)return copy('groups.changedTime',{time,old});
+  return !onCard&&event?copy('groups.eventTime',{event,time}):copy('groups.updatedTime',{time});
+ }
+ if(change==='location'&&place)return copy('groups.newPlace',{place});
+ if(change==='schedule')return copy('groups.scheduleChange');
+ if(change==='reopened')return copy('groups.reopened');
+ if(change==='chosen'&&event)return copy('groups.chosenName',{event});
+ if(change==='context'&&date&&context.previousDate!==context.outingDate)return copy('groups.dateSet',{date});
+ return '';
 }
 
 function updateResult(updates: readonly OutingUpdate[], language: Language, copy: Copy): string {
@@ -310,13 +337,32 @@ export function groupOutingPredecessors(messages: readonly GroupMessage[]) {
 }
 
 export function groupChatUpdate(messages: readonly GroupMessage[], previousBySeq: ReadonlyMap<number, GroupMessage>, language: Language, copy: Copy) {
+  const ordered=[...messages].sort((a,b)=>a.seq-b.seq);
+  const last=ordered.at(-1),first=ordered[0];
+  const end=last?.outingContext,start=first&&previousBySeq.get(first.seq)?.outingContext;
+  const notice=changeNotice(end,language,copy);
+  if(first&&last&&first!==last&&first.outingContext&&end&&end.source==='organizer'&&end.change!=='cancelled'){
+    const initial=first.outingContext;
+    const timeRestored=!initial.previousStartTime||initial.previousStartTime===end.startTime;
+    const locationRestored=!initial.previousLocation||initial.previousLocation===end.location;
+    if((initial.previousStartTime||initial.previousLocation)&&timeRestored&&locationRestored&&!end.reconfirm&&initial.decisionRound===end.decisionRound)return undefined;
+  }
+  if(last&&notice&&end?.change!=='context')return {summary:notice,entries:[],emphasis:groupEventStamp(end?.startTime,language)?.time};
+  if(start&&end&&start.outingDate===end.outingDate&&planningCityKey(start.city)===planningCityKey(end.city)&&start.chosenEventId===end.chosenEventId&&[...start.candidateDates].sort().join() === [...end.candidateDates].sort().join()){
+    if(end.reconfirm)return {summary:[notice,copy('groups.stillComing')].filter(Boolean).join(' '),entries:[]};
+    return undefined;
+  }
   const changes = [...messages].sort((a, b) => a.seq - b.seq).flatMap(message => {
     const change = outingUpdate(message, previousBySeq.get(message.seq));
     return change ? [change] : [];
   });
-  if (!changes.some(change => change.date || change.city || change.destination)) return undefined;
+  if (!changes.some(change => change.date || change.city || change.destination)) return notice?{summary:notice,entries:[]}:undefined;
+  const from=start?.outingDate,final=end?.outingDate;
+  const moved=from&&final&&from!==final&&start.city===end.city&&start.chosenEventId===end.chosenEventId&&last?.username?.trim()&&end.source!=='organizer';
+  const day=(d:string)=>new Intl.DateTimeFormat(language.startsWith('ro')?'ro-RO':'en-GB',{timeZone:'Europe/Bucharest',weekday:'long'}).format(new Date(d+'T12:00Z'));
+  const emphasis=moved?day(final)+', '+groupNightDate(final,language).replace(/^[^0-9]+/,''):undefined;
   return {
-    summary: updateResult(changes, language, copy),
+    summary: moved?copy('groups.movedFrom',{name:last!.username,from:day(from),date:emphasis!}):updateResult(changes, language, copy),emphasis,
     entries: changes.map(change => {
       const {before, after, message} = change;
       const eventName = (eventId?: string) => {
@@ -357,7 +403,7 @@ export function groupChosenHistory(messages: readonly GroupMessage[]) {
  * Input ordering is preserved for both inverted native and chronological web lists.
  * Aggregate only compatible updates by the same actor within one minute.
  */
-export function groupConversationRows(messages: readonly GroupMessage[], plans: readonly OutingPlan[], previousBySeq = groupOutingPredecessors(messages)): GroupConversationRow[] {
+export function groupConversationRows(messages: readonly GroupMessage[], plans: readonly OutingPlan[], previousBySeq:ReadonlyMap<number,GroupMessage> = groupOutingPredecessors(messages)): GroupConversationRow[] {
   const planById = new Map(plans.map(plan => [plan.id, plan]));
   const referenceUpdate = (message: GroupMessage) => !!message.outingId && (
     !!message.referenceMessageId && message.referenceMessageId !== message.id ||
@@ -370,17 +416,20 @@ export function groupConversationRows(messages: readonly GroupMessage[], plans: 
     } else {
       const chronological = [...pending].sort((a, b) => a.seq - b.seq);
       const first = chronological[0]!, last = chronological[chronological.length - 1]!;
-      rows.push({ kind: 'updates', id: 'outing-updates:' + first.id, outingId: first.outingId!, messages: pending, count: pending.length, firstAt: first.createdAt, lastAt: last.createdAt });
+      rows.push({ kind: 'updates', id: 'outing-updates:' + first.id, outingId: first.outingId!, messages: inverted?[...pending].reverse():pending, count: pending.length, firstAt: first.createdAt, lastAt: last.createdAt });
     }
     pending = [];
   };
-  for (const message of messages) {
+  const inverted=(messages[0]?.seq??0)>(messages.at(-1)?.seq??0);
+  const unique=[...new Map(messages.map(m=>[m.id,m])).values()].sort((a,b)=>a.seq-b.seq);
+  for (const message of unique) {
     const plan = message.outingId ? planById.get(message.outingId) : undefined;
     const historical = referenceUpdate(message) || message.kind === 'outing' && !isCanonicalGroupReference(message) && !!plan && !isCurrentOutingMessage(message, plan);
     const previous = pending[pending.length - 1];
     const first = pending[0];
     const change = historical ? outingUpdate(message, previousBySeq.get(message.seq)) : undefined;
-    const canJoin = previous && first && change && !change.reopened && !!message.senderId && message.senderId !== '00000000-0000-0000-0000-000000000000'
+    const important=(m:GroupMessage)=>!!m.outingContext?.change&&m.outingContext.change!=='context';
+    const canJoin = previous && first && !important(message)&&!important(previous)&&change && !change.reopened && !!message.senderId && message.senderId !== '00000000-0000-0000-0000-000000000000'
       && previous.senderId === message.senderId && previous.outingId === message.outingId
       && Math.abs(previous.seq - message.seq) === 1
       && Math.abs(Date.parse(first.createdAt) - Date.parse(message.createdAt)) <= 60_000
@@ -391,7 +440,24 @@ export function groupConversationRows(messages: readonly GroupMessage[], plans: 
     else rows.push({ kind: 'message', id: message.id, message });
   }
   flush();
-  return rows;
+  return inverted?rows.reverse():rows;
+}
+
+export function visibleGroupRows(messages:readonly GroupMessage[],plans:readonly OutingPlan[],previous:ReadonlyMap<number,GroupMessage>,language:string,copy:Copy){
+ const near=new Map(messages.filter(isCanonicalGroupReference).map(m=>[m.outingId,m.seq]));
+ const seen=new Set<string>();
+ return groupConversationRows(messages,plans,previous).flatMap<GroupConversationRow>(row=>{
+  const updates=row.kind==='updates'?row.messages:row.message.kind==='outing'&&!isCanonicalGroupReference(row.message)?[row.message]:undefined;
+  if(!updates)return [row];
+  const ordered=[...updates].sort((a,b)=>a.seq-b.seq);
+  const first=ordered[0]!,last=ordered.at(-1)!,id=last.outingId!;
+  const change=last.outingContext?.changeId;
+  if(change&&seen.has(change))return [];
+  if(change)seen.add(change);
+  if(change&&plans.some(p=>p.id===id&&p.destinationChange?.changeId===change)&&Math.abs(last.seq-(near.get(id)??Infinity))<=3)return [];
+  if(!groupChatUpdate(updates,previous,language,copy))return [];
+  return [{kind:'updates',id:row.id,outingId:id,messages:ordered,count:ordered.length,firstAt:first.createdAt,lastAt:last.createdAt}];
+ });
 }
 
 /** A compact summary for the nearest eligible outing; navigation does not change it. */
@@ -403,7 +469,7 @@ export function pinnedOutingPresentation(plans: readonly OutingPlan[], language:
   if (plan.chosenEventId) return {
     plan, event, eligibleCount,
     title: event?.title ?? copy('groups.eventUnavailable'),
-    subtitle: [groupNightDate(plan.outingDate, language, now), plan.city].filter(Boolean).join(' · '),
+    subtitle: [event?groupEventDate(event.startTime,language,now):groupNightDate(plan.outingDate,language,now),plan.destinationInvalid?copy('groups.proposeEvent'):copy('groups.comingCount',{count:decisionState(plan,undefined,{now}).choices.find(item=>item.value==='yes')?.count??0})].filter(Boolean).join(' · '),
   };
   return {
     plan, event: undefined, eligibleCount,
@@ -453,4 +519,23 @@ export function groupSharedEventReferences(messages:readonly GroupMessage[]):Gro
   if(!existing||isCanonicalGroupReference(message)&&!isCanonicalGroupReference(existing))entries.set(key,message);
  }
  return [...entries.values()];
+}
+
+export function groupCalendar(day:string|undefined,language:string){
+ if(!day||!validCalendarDay(day))return;
+ const date=new Date(day+'T12:00Z');
+ const weekday=new Intl.DateTimeFormat(language.startsWith('ro')?'ro-RO':'en-GB',{weekday:'short',timeZone:'Europe/Bucharest'}).format(date);
+ return {day:String(date.getUTCDate()),weekday:weekday.replace('.','').toLocaleUpperCase(language)};
+}
+export function infoTiles(group:FriendGroup,language:string,copy:Copy,now=Date.now()){
+ const eligible=group.outings.filter(p=>p.status==='accepted'&&!['cancelled','completed'].includes(p.lifecycle??'')&&Date.parse(p.expiresAt)>now);
+ const next=preferredGroupOuting(eligible,now);
+ const count=group.activeOutingCount??eligible.length;
+ const suffix=group.activeOutingCount==null&&group.outingsHasMore?'+':'';
+ return {
+  calendar:groupCalendar(group.nextOutingDate??next?.outingDate,language),
+  plans:count?copy('groups.plansCount',{count:String(count)+suffix}):suffix?'':copy('groups.newOutingAction'),
+  posters:group.sharedEventPosters?.slice(0,2)??[],
+  events:group.sharedEventCount==null?'':group.sharedEventCount?copy('groups.ideasCount',{count:group.sharedEventCount}):copy('groups.newIdea')
+ };
 }

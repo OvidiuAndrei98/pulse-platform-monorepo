@@ -1,6 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
-import {friendsPromptKey,isFriendsInboxEmpty,parseFriendsOutingPage,shouldOfferFriendsProposal,type FriendsOuting} from '../src/social/friendsOutings';
+import {friendsHighlight,friendsPromptKey,isFriendsInboxEmpty,parseFriendsOutingPage,shouldOfferFriendsProposal,singleFriendsGroup,type FriendsOuting} from '../src/social/friendsOutings';
+import {translate} from '../src/i18n/translate';
 import {GroupsStore,type FriendGroup} from '../src/social/groups';
 import type {OutingPlan,OutingsRequest} from '../src/outings/model';
 
@@ -11,6 +12,34 @@ const g:FriendGroup={id:id(1),name:'Friends',ownerId:id(2),status:'accepted',rev
   unread:0,muted:false,preview:'',members:[],outings:[p],outingsHasMore:false};
 const item:FriendsOuting={groupId:g.id,outingId:p.id,groupName:g.name,members:[{userId:id(2),username:'Ana',status:'accepted'}],
   outingDate:p.outingDate!,endsAt:p.expiresAt,stage:'choosing'};
+
+test('one accepted group requires a successful and complete inbox independent of the number of outings',()=>{
+  const inbox={groups:[g],hasLoadedList:true,groupsHasMore:false,listError:null};
+  assert.equal(singleFriendsGroup(inbox)?.id,g.id);
+  for(const partial of [{groupsHasMore:true},{groupsHasMore:undefined},{groupsLoadingMore:true},{listError:'retry'},
+    {hasLoadedList:false},{groups:[g,g]},{groups:[{...g,status:'pending' as const}]}]){
+    assert.equal(singleFriendsGroup({...inbox,...partial}),undefined);
+  }
+});
+
+test('Friends shows only confirmed participation and personal access in the active destination',()=>{
+  const chosen:FriendsOuting={...item,stage:'upcoming',city:'Brașov',location:'Venue',confirmedCount:1,
+    destination:{title:'Night',startTime:'2030-07-05T22:00:00Z'},myTicketState:'valid'};
+  for(const lang of ['ro','en'] as const){
+    const render=(input:FriendsOuting)=>friendsHighlight(input,id(1),lang,(key,values)=>translate(lang,key,values));
+    const active=render(chosen);
+    assert.equal(active.venue,'Venue · Brașov');
+    assert.match(active.date,/01:00/);
+    assert.equal(active.ticket,lang==='ro'?'Ai bilet':'You have a ticket');
+    assert.ok(active.label.includes(active.ticket));
+    assert.equal(render({...chosen,myTicketState:'used'}).ticket,'');
+    assert.equal(render({...item,myTicketState:'valid'}).ticket,'');
+    assert.equal(render({...item,proposalCount:2}).action,lang==='ro'?'2 idei · Compară':'2 ideas · Compare');
+  }
+  for(const invalid of [{confirmedCount:2},{proposalCount:-1},{location:42},{myTicketState:'invalid'}]){
+    assert.throws(()=>parseFriendsOutingPage({items:[{...chosen,...invalid}],hasMore:false}));
+  }
+});
 
 test('a summary never accepts pending member photos, undated entries or a cancelled photo',()=>{
   assert.deepEqual(parseFriendsOutingPage({items:[item],hasMore:false}).items,[item]);

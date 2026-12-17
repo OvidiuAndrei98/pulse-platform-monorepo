@@ -7,6 +7,7 @@ export type WalletTicket = {
   isValidated: boolean;
   validationHash: string;
   manualCode?: string;
+  admissionBlocked?: boolean;
 };
 
 // Twelve Crockford symbols. Do not treat a short code as a QR payload or
@@ -35,7 +36,7 @@ export function walletStatus(ticket: WalletTicket, now: number): WalletStatus {
 // The wallet API returns admitted records owned by this account, never pending
 // checkout/gift rows. Used and expired owned tickets remain viewable as history.
 export function hasTicketCode(ticket: WalletTicket) {
-  return typeof ticket.validationHash === 'string' && ticket.validationHash.trim().length > 0;
+  return !ticket.admissionBlocked && typeof ticket.validationHash === 'string' && ticket.validationHash.trim().length > 0;
 }
 
 export function walletStatusLabel(status: WalletStatus) {

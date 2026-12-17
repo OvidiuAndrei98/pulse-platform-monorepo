@@ -1,10 +1,13 @@
 import type {components} from '@packages/api-client/schema';
 import {validCalendarDay} from '../events/discoveryFilters';
 import {isOutingId} from '../outings/model';
+import type {Copy} from '../i18n/translate';
+import {friendsOutingPresentation} from './groupPresentation';
 
 export type FriendsOuting = components['schemas']['FriendsOutingSummary'];
 type FriendsOutingPage = components['schemas']['FriendsOutingPage'];
 const stages = ['ongoing', 'upcoming', 'choosing', 'replace_destination'];
+const ticketStates = ['unknown','none','processing','offered','valid','used','expired'];
 const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
 export function parseFriendsOutingPage(value: unknown): FriendsOutingPage {
@@ -15,6 +18,11 @@ export function parseFriendsOutingPage(value: unknown): FriendsOutingPage {
         || !validCalendarDay(item.outingDate) || !time(item.endsAt) || !stages.includes(item.stage)
         || !Array.isArray(item.members) || !item.members.every(member => member?.status === 'accepted' && isOutingId(member.userId)
           && typeof member.username === 'string' && (member.avatarUrl === undefined || typeof member.avatarUrl === 'string'))) return false;
+      if (item.city !== undefined && typeof item.city !== 'string'
+        || item.location !== undefined && typeof item.location !== 'string'
+        || item.myTicketState !== undefined && !ticketStates.includes(item.myTicketState)
+        || item.confirmedCount !== undefined && (!Number.isInteger(item.confirmedCount) || item.confirmedCount < 0 || item.confirmedCount > item.members.length)
+        || item.proposalCount !== undefined && (!Number.isInteger(item.proposalCount) || item.proposalCount < 0)) return false;
       const event = item.destination;
       return item.stage === 'ongoing' || item.stage === 'upcoming'
         ? !!event && typeof event.title === 'string' && time(event.startTime) && Date.parse(event.startTime)<Date.parse(item.endsAt)
@@ -25,6 +33,43 @@ export function parseFriendsOutingPage(value: unknown): FriendsOutingPage {
 }
 
 export const friendsPromptKey = (userId: string) => 'spottr.friends.propose.v1.' + userId;
+
+type Inbox = {
+  groups: components['schemas']['FriendGroup'][];
+  hasLoadedList: boolean;
+  groupsHasMore?: boolean;
+  groupsLoadingMore?: boolean;
+  listError: string | null;
+};
+
+// A single row on a partial page or during a failed refresh says nothing about
+// the number of groups. A pending invite keeps the regular inbox presentation.
+export function singleFriendsGroup(inbox: Inbox) {
+  return inbox.hasLoadedList && inbox.groupsHasMore === false && !inbox.groupsLoadingMore
+    && !inbox.listError && inbox.groups.length === 1 && inbox.groups[0]?.status === 'accepted'
+    ? inbox.groups[0] : undefined;
+}
+
+export function friendsHighlight(item: FriendsOuting, actor: string, language: string, copy: Copy) {
+  const content = friendsOutingPresentation(item, actor, language, copy);
+  const live = item.stage === 'ongoing';
+  const locale = language.startsWith('ro') ? 'ro-RO' : 'en-GB';
+  const weekday = new Intl.DateTimeFormat(locale, {weekday:'short', timeZone:'Europe/Bucharest'})
+    .format(new Date(item.outingDate + 'T12:00:00Z')).replace(/\.$/u,'').toLocaleUpperCase(locale);
+  const day = String(Number(item.outingDate.slice(-2)));
+  const venue = [item.location, item.city].filter(Boolean).join(' · ');
+  const date = [live ? copy('friendsHub.happening') : '', content.date].filter(Boolean).join(' · ');
+  const ticket = item.destination && item.myTicketState === 'valid' ? copy('friendsHub.haveTicket') : '';
+  const participants = item.confirmedCount ? copy(item.confirmedCount === 1 ? 'friendsHub.oneComing' : 'groups.comingCount', {count:item.confirmedCount}) : '';
+  const groupLine = [item.destination ? participants : '',content.group,!item.destination ? item.city : ''].filter(Boolean).join(' · ');
+  const title = item.stage === 'choosing' ? copy('groups.whereNext') : content.title;
+  const action = item.destination ? copy('groups.detailsLink') : item.stage === 'replace_destination' ? copy('groups.otherEvent')
+    : item.proposalCount ? copy('friendsHub.compareIdeas', {count:item.proposalCount}) : copy('groups.proposeEvent');
+  const members = item.members.filter(person => person.userId !== actor);
+  const avatars = (members.length ? members : item.members).slice(0,3);
+  const label = [title,date,item.destination ? venue : '',groupLine,ticket,action].filter(Boolean).join(', ');
+  return {...content, title, action, day, weekday, live, date, ticket, avatars, venue, groupLine, label};
+}
 
 export function isFriendsInboxEmpty(groupCount: number, loaded: boolean, hasMore: boolean | undefined, error: string | null, hasOuting: boolean) {
   return loaded && !hasMore && !error && !hasOuting && groupCount === 0;

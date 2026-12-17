@@ -18,6 +18,8 @@ type Item = {icon: LucideIcon; title:string; target:Panel; subtitle?:string; val
 
 function changes(previous:Draft, current:Draft, t:(key:string)=>string) {
   const items:Item[] = [];
+  if (!sameEditorValues(previous.program,current.program) && current.program)
+    items.push({icon:CalendarDays,title:t("program"),target:"date",subtitle:t(current.program.mode)});
   if (["title","description","category","vibe","bannerUrl"].some(key => previous[key as keyof Draft] !== current[key as keyof Draft]))
     items.push({icon:Pencil,title:t("details"),target:"details",subtitle:previous.title !== current.title ? previous.title+" → "+current.title : t("basics")});
   if (["startTime","endTime","city","locationName","latitude","longitude","googlePlaceId"].some(key => previous[key as keyof Draft] !== current[key as keyof Draft]))

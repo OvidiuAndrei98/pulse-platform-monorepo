@@ -9,9 +9,9 @@ import { colors } from './theme';
 export type CapsuleSwitchOption<T extends string> = { value: T; label: string; content: React.ReactNode; testID?: string };
 
 /** Shared indicator and press physics for the discovery and Quick Connect switches. */
-export function CapsuleSwitchTrack<T extends string>({ value, onChange, options, height, width, indicatorInsetY = 0, disabled = false, role = 'button', indicatorTestID, pressableTaps = false }: {
+export function CapsuleSwitchTrack<T extends string>({ value, onChange, options, height, width, indicatorInsetY = 0, disabled = false, role = 'button', indicatorTestID, pressableTaps = false, neutral = false, muted = false }: {
   value: T; onChange: (value: T) => void; options: readonly CapsuleSwitchOption<T>[];
-  pressableTaps?: boolean;
+  pressableTaps?: boolean; neutral?: boolean; muted?: boolean;
   height: number; width?: number; indicatorInsetY?: number; disabled?: boolean; role?: 'button' | 'tab'; indicatorTestID?: string;
 }) {
   const index = Math.max(0, options.findIndex(option => option.value === value)), count = Math.max(1, options.length);
@@ -129,19 +129,19 @@ export function CapsuleSwitchTrack<T extends string>({ value, onChange, options,
     onLayout={event => { measuredWidth.value = event.nativeEvent.layout.width; }}>
     {/* Static layout dimensions stay out of the animation mapper. Sending width
         alongside transforms forces Fabric through layout commits on every frame. */}
-    <Animated.View pointerEvents="none" testID={indicatorTestID} style={[s.capsule, {
+    <Animated.View pointerEvents="none" testID={indicatorTestID} style={[s.capsule, neutral && {opacity:0}, muted && {backgroundColor:'#ffffff30'}, {
       width: `${100 / count}%`, top: indicatorInsetY, bottom: indicatorInsetY, borderRadius: height / 2 - indicatorInsetY,
     }, capsule]}/>
     {options.map((option, next) => gestureTaps ? <GestureDetector key={option.value} gesture={taps[next]!}><View collapsable={false} testID={option.testID} accessible
       accessibilityRole={role} accessibilityLabel={option.label}
-      accessibilityState={{ selected: option.value === value, disabled }}
+      accessibilityState={{ selected: !neutral && option.value === value, disabled }}
       onAccessibilityTap={() => choose(next)} accessibilityActions={[{ name: 'activate' }]}
       onAccessibilityAction={event => { if (event.nativeEvent.actionName === 'activate') choose(next); }}
       style={[s.option, { height, borderRadius: height / 2 }]}>{option.content}</View></GestureDetector> : <Pressable key={option.value} testID={option.testID}
       accessibilityRole={role} accessibilityLabel={option.label}
-      accessibilityState={{ selected: option.value === value, disabled }}
-      aria-pressed={role === 'button' ? option.value === value : undefined}
-      aria-selected={role === 'tab' ? option.value === value : undefined}
+      accessibilityState={{ selected: !neutral && option.value === value, disabled }}
+      aria-pressed={role === 'button' ? !neutral && option.value === value : undefined}
+      aria-selected={role === 'tab' ? !neutral && option.value === value : undefined}
       disabled={disabled} tabIndex={disabled ? -1 : 0}
       onPress={() => { if (!disabled) runOnUI(pressOnUI)(next); }} onPressIn={touch} onPressOut={release} onBlur={release}
       hitSlop={{ top: 4, bottom: 4 }} style={[s.option, { height, borderRadius: height / 2 }]}>

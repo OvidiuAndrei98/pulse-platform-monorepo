@@ -10,7 +10,7 @@ export interface AppliedEventPromoCode {
 
 export type EventPromoCodeError = "invalid" | "unavailable" | null;
 
-export function useEventPromoCode(eventId: string) {
+export function useEventPromoCode(eventId: string, initial?: AppliedEventPromoCode) {
   const [code, setCodeState] = useState("");
   const [applied, setApplied] = useState<AppliedEventPromoCode | null>(null);
   const [error, setValidationFailure] = useState<EventPromoCodeError>(null);
@@ -23,12 +23,12 @@ export function useEventPromoCode(eventId: string) {
   useEffect(() => {
     generation.current++;
     pending.current = null;
-    setCodeState("");
-    setApplied(null);
+    setCodeState(initial?.code ?? "");
+    setApplied(initial ?? null);
     setValidationFailure(null);
     setIsValidating(false);
     return () => { generation.current++; pending.current = null; };
-  }, [eventId]);
+  }, [eventId,initial]);
 
   const setCode = useCallback((value: string) => {
     generation.current++;

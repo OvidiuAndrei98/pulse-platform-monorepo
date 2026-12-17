@@ -1,37 +1,51 @@
 "use client";
 import {useState} from 'react';
 import Link,{type LinkProps} from 'next/link';
-import {ArrowRight,CalendarDays,ChevronRight,X} from 'lucide-react';
+import {ArrowRight,CalendarDays,CalendarPlus,ChevronRight,Plus,Ticket,X} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import type {FriendsOuting} from '@packages/app-core/social/friendsOutings';
-import {friendsOutingPresentation} from '@packages/app-core/social/groupPresentation';
+import {friendsHighlight} from '@packages/app-core/social/friendsOutings';
 import {ActionButton,ActionLink,IconButton} from '@/components/ui/ActionButton';
 import {SearchPopover} from '@/components/SearchPopover';
 import {MemberAvatar} from '@/features/outings/OutingPrimitives';
 import s from './friends.module.css';
 
 export function OutingHighlight({item,actor,compact=false,onNavigate}:{item:FriendsOuting;actor:string;compact?:boolean;onNavigate?:LinkProps['onNavigate']}){
-  const {t,i18n}=useTranslation(),content=friendsOutingPresentation(item,actor,i18n.language,(key,values)=>String(t(key,values)));
+  const {t,i18n}=useTranslation(),content=friendsHighlight(item,actor,i18n.language,(key,values)=>String(t(key,values)));
   const [failed,setFailed]=useState<string>(),src=item.destination?.imageUrl;
-  const photo=!compact&&src&&failed!==src,live=item.stage==='ongoing';
-  return <Link href={'/groups/'+item.groupId+'/outings/'+item.outingId+'?from=friends'}
-    data-testid={compact?'friends-outing-'+item.outingId:'friends-next-outing-card'} onNavigate={onNavigate}
-    className={s.outingCard} data-compact={compact||undefined} data-chosen={!compact&&!!item.destination} data-photo={!!photo}
-    aria-label={[live?t('friendsHub.happening'):'',content.title,content.date,content.group].filter(Boolean).join(', ')}>
-    {photo?<><img className={s.outingPhoto} src={src} alt="" onError={()=>setFailed(src)}/><span className={s.outingFade} aria-hidden/></>
-      :<span className={s.symbol}><CalendarDays size={20} aria-hidden/></span>}
-    <span className={s.outingCopy}>
-      <span className={s.meta}>{[live?t('friendsHub.happening'):'',content.date].filter(Boolean).join(' · ')}</span>
-      <strong>{content.title}</strong>
-      <span className={s.groupLine}>
-        {!compact&&item.members.length>0&&<span className={s.friendAvatars} aria-label={t('friendsHub.groupMembers')+': '+content.members}>
-          {item.members.slice(0,3).map(member=><MemberAvatar key={member.userId} name={member.username} uri={member.avatarUrl}/>)}
-        </span>}
-        <span className={s.meta}>{content.group}</span>
+  const hero=!compact&&!!item.destination;
+  const href='/groups/'+item.groupId+'/outings/'+item.outingId+'?from=friends';
+  return <Link href={href} data-testid={compact?'friends-outing-'+item.outingId:'friends-next-outing-card'}
+    onNavigate={onNavigate} className={s.highlight} aria-label={content.label}>
+    {hero?<><span className={s.poster}>
+      {src&&failed!==src&&<img className={s.outingPhoto} src={src} alt="" onError={()=>setFailed(src)}/>}
+      <span className={s.outingFade} aria-hidden/>
+      <span className={s.pills}>
+        <span><CalendarDays size={14} aria-hidden/>{content.date}</span>
+        {content.ticket&&<span><Ticket size={15} aria-hidden/>{content.ticket}</span>}
       </span>
-      {!compact&&item.stage==='replace_destination'&&<span className={s.meta}>{t('friendsHub.replaceHint')}</span>}
+      <span className={s.posterTitle}>
+        <span className={s.outingCopy}><strong>{content.title}</strong>{content.venue&&<span>{content.venue}</span>}</span>
+        <ChevronRight className={s.chevron} size={19} aria-hidden/>
+      </span>
     </span>
-    <ChevronRight className={s.chevron} size={19} aria-hidden/>
+    <span className={s.groupLine}>
+      <span className={s.friendAvatars} aria-hidden>
+        {content.avatars.map(person=><MemberAvatar key={person.userId} name={person.username} uri={person.avatarUrl} userId={person.userId}/>)}
+      </span>
+      <span className={s.meta}>{content.groupLine}</span><span className={s.accent}>{content.action}</span>
+    </span></>:<span className={s.outingCard} data-compact={compact||undefined}>
+      <span className={s.symbol} aria-hidden><span>{content.weekday}</span><strong>{content.day}</strong></span>
+      <span className={s.outingCopy}>
+        <span className={s.meta}>{content.groupLine}</span>
+        <strong>{content.title}</strong>
+        {compact&&<span className={s.meta}>{content.date}</span>}
+        {!compact&&<span className={s.accent}>
+          {item.stage==='choosing'&&!item.proposalCount&&<Plus size={14} aria-hidden/>}{content.action}
+        </span>}
+      </span>
+      <ChevronRight className={s.chevron} size={19} aria-hidden/>
+    </span>}
   </Link>;
 }
 
@@ -51,8 +65,14 @@ export function FriendsStarter({withoutFriends,onNavigate}:{withoutFriends:boole
   </div>;
 }
 
-export function FriendsProposal({open,dismiss}:{open:()=>void;dismiss:()=>void}){
+export function FriendsProposal({open,dismiss,group}:{open:()=>void;dismiss?:()=>void;group?:string}){
   const {t}=useTranslation();
+  if(group!==undefined)return <section className={s.solo} data-testid="friends-proposal-prompt">
+    <CalendarPlus size={23} aria-hidden/>
+    <h2>{t('groups.whereNext')}</h2>
+    <p>{t('groups.nextIdea',{group})}</p>
+    <ActionButton data-testid="friends-propose-event" onClick={open}>{t('groups.newOutingAction')}</ActionButton>
+  </section>;
   return <section className={s.prompt} data-testid="friends-proposal-prompt">
     <div className={s.promptHead}><div><h2>{t('friendsHub.planTitle')}</h2><p>{t('friendsHub.planHint')}</p></div>
     <IconButton data-testid="friends-dismiss-proposal" tone="ghost" label={t('friendsHub.dismiss')} className={s.dismiss} onClick={dismiss}><X size={18}/></IconButton></div>

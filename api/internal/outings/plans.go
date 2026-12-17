@@ -24,6 +24,10 @@ type queryer interface {
 type planMember struct {
 	Attendance         string     `json:"attendance,omitempty"`
 	TicketState        string     `json:"ticketState,omitempty"`
+	HasEntered         bool       `json:"hasEntered,omitempty"`
+	Reserved           bool       `json:"reserved,omitempty"`
+	MyAccessStatus     string     `json:"myAccessStatus,omitempty"`
+	MyAccessVersion    string     `json:"myAccessVersion,omitempty"`
 	UserID             string     `json:"userId"`
 	Username           string     `json:"username"`
 	Status             string     `json:"status"`
@@ -37,6 +41,10 @@ type planMember struct {
 	ArrivalUpdatedAt   *time.Time `json:"arrivalUpdatedAt,omitempty"`
 }
 type planOption struct {
+	SessionID          string         `json:"sessionId,omitempty"`
+	EndTime            *time.Time     `json:"endTime,omitempty"`
+	LastEntryAt        *time.Time     `json:"lastEntryAt,omitempty"`
+	SalesStartAt       *time.Time     `json:"salesStartAt,omitempty"`
 	ReferenceMessageID string         `json:"referenceMessageId,omitempty"`
 	EventStatus        string         `json:"eventStatus,omitempty"`
 	EventID            string         `json:"eventId"`
@@ -53,36 +61,41 @@ type planOption struct {
 	Reactions          []planReaction `json:"reactions"`
 }
 type plan struct {
-	GroupID                string              `json:"groupId,omitempty"`
-	Lifecycle              string              `json:"lifecycle,omitempty"`
-	ConfirmedCount         int                 `json:"confirmedCount"`
-	ReadyCount             int                 `json:"readyCount"`
-	AllConfirmedReady      bool                `json:"allConfirmedReady"`
-	GiftPurchasesAvailable *bool               `json:"giftPurchasesAvailable,omitempty"`
-	MyPendingPayment       *pendingPlanPayment `json:"myPendingPayment,omitempty"`
-	MyCheckoutReservation  *pendingPlanPayment `json:"myCheckoutReservation,omitempty"`
-	ID                     string              `json:"id"`
-	OwnerID                string              `json:"ownerId"`
-	Title                  string              `json:"title"`
-	Status                 string              `json:"status"`
-	OutingDate             string              `json:"outingDate,omitempty"`
-	City                   string              `json:"city,omitempty"`
-	ChosenEventID          string              `json:"chosenEventId,omitempty"`
-	ExpiresAt              time.Time           `json:"expiresAt"`
-	CreatedAt              time.Time           `json:"createdAt"`
-	Members                []planMember        `json:"members"`
-	Options                []planOption        `json:"options"`
-	Revision               int64               `json:"revision"`
-	CandidateDates         []planDateOption    `json:"candidateDates"`
-	DecisionAt             *time.Time          `json:"decisionAt,omitempty"`
-	MyBudgetRon            *float64            `json:"myBudgetRon,omitempty"`
-	BudgetCount            int                 `json:"budgetCount"`
-	PreviousEvents         []previousPlanEvent `json:"previousEvents"`
-	MeetingPoint           string              `json:"meetingPoint,omitempty"`
-	MeetingAt              *time.Time          `json:"meetingAt,omitempty"`
-	InviterName            string              `json:"inviterName,omitempty"`
-	InviterAvatar          string              `json:"inviterAvatar,omitempty"`
-	DecisionRound          int                 `json:"decisionRound"`
+	MembershipID           string                     `json:"membershipId,omitempty"`
+	SessionID              string                     `json:"sessionId,omitempty"`
+	DestinationInvalid     bool                       `json:"destinationInvalid,omitempty"`
+	DestinationChange      *groupOutingMessageContext `json:"destinationChange,omitempty"`
+	MyOrderID              string                     `json:"myOrderId,omitempty"`
+	GroupID                string                     `json:"groupId,omitempty"`
+	Lifecycle              string                     `json:"lifecycle,omitempty"`
+	ConfirmedCount         int                        `json:"confirmedCount"`
+	ReadyCount             int                        `json:"readyCount"`
+	AllConfirmedReady      bool                       `json:"allConfirmedReady"`
+	GiftPurchasesAvailable *bool                      `json:"giftPurchasesAvailable,omitempty"`
+	MyPendingPayment       *pendingPlanPayment        `json:"myPendingPayment,omitempty"`
+	MyCheckoutReservation  *pendingPlanPayment        `json:"myCheckoutReservation,omitempty"`
+	ID                     string                     `json:"id"`
+	OwnerID                string                     `json:"ownerId"`
+	Title                  string                     `json:"title"`
+	Status                 string                     `json:"status"`
+	OutingDate             string                     `json:"outingDate,omitempty"`
+	City                   string                     `json:"city,omitempty"`
+	ChosenEventID          string                     `json:"chosenEventId,omitempty"`
+	ExpiresAt              time.Time                  `json:"expiresAt"`
+	CreatedAt              time.Time                  `json:"createdAt"`
+	Members                []planMember               `json:"members"`
+	Options                []planOption               `json:"options"`
+	Revision               int64                      `json:"revision"`
+	CandidateDates         []planDateOption           `json:"candidateDates"`
+	DecisionAt             *time.Time                 `json:"decisionAt,omitempty"`
+	MyBudgetRon            *float64                   `json:"myBudgetRon,omitempty"`
+	BudgetCount            int                        `json:"budgetCount"`
+	PreviousEvents         []previousPlanEvent        `json:"previousEvents"`
+	MeetingPoint           string                     `json:"meetingPoint,omitempty"`
+	MeetingAt              *time.Time                 `json:"meetingAt,omitempty"`
+	InviterName            string                     `json:"inviterName,omitempty"`
+	InviterAvatar          string                     `json:"inviterAvatar,omitempty"`
+	DecisionRound          int                        `json:"decisionRound"`
 }
 type pendingPlanPayment struct {
 	OrderID   string `json:"orderId"`
@@ -121,11 +134,12 @@ func readPlan(ctx context.Context, q queryer, id, actor pgtype.UUID) (plan, erro
 	}
 	var chosen pgtype.UUID
 	err := q.QueryRow(ctx, `SELECT p.id::text,COALESCE(p.owner_id::text,''),p.title,m.status,p.chosen_event_id,p.expires_at,
-        COALESCE(p.outing_date::text,''),COALESCE(p.city,''),COALESCE(p.group_id::text,''),p.created_at
+        COALESCE(p.outing_date::text,''),COALESCE(p.city,''),COALESCE(p.group_id::text,''),p.created_at,COALESCE(gm.membership_id::text,''),COALESCE(p.destination_session_id::text,''),p.destination_invalid
         FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id
+        LEFT JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.user_id=m.user_id AND gm.status='accepted'
         JOIN users u ON u.id=m.user_id AND u.is_active
         WHERE p.id=$1 AND m.user_id=$2 AND m.status<>'declined'`, id, actor).
-		Scan(&p.ID, &p.OwnerID, &p.Title, &p.Status, &chosen, &p.ExpiresAt, &p.OutingDate, &p.City, &p.GroupID, &p.CreatedAt)
+		Scan(&p.ID, &p.OwnerID, &p.Title, &p.Status, &chosen, &p.ExpiresAt, &p.OutingDate, &p.City, &p.GroupID, &p.CreatedAt, &p.MembershipID, &p.SessionID, &p.DestinationInvalid)
 	if err != nil {
 		return p, err
 	}
@@ -197,20 +211,33 @@ func readPlan(ctx context.Context, q queryer, id, actor pgtype.UUID) (plan, erro
 			p.Members[i].HasTicket = &has
 		}
 	}
-	rows, err = q.Query(ctx, `SELECT e.id::text,e.title,e.location_name,e.start_time,
-        e.status='published' AND e.end_time>CURRENT_TIMESTAMP
-          AND (p.city IS NULL OR translate(lower(btrim(normalize(e.city,NFC))),'ăâîșşțţ','aaisstt')=translate(lower(btrim(normalize(p.city,NFC))),'ăâîșşțţ','aaisstt'))
-          AND ((p.group_id IS NULL AND p.outing_date IS NULL) OR (p.outing_date IS NOT NULL AND ((e.start_time AT TIME ZONE 'Europe/Bucharest')-interval '6 hours')::date=p.outing_date)),
-        COALESCE(o.proposed_by::text,''),e.status::text,
+	rows, err = q.Query(ctx, `SELECT e.id::text,
+        CASE WHEN e.status IN ('published','cancelled') THEN e.title ELSE '' END,
+        CASE WHEN e.status IN ('published','cancelled') THEN e.location_name ELSE '' END,
+        CASE WHEN e.status IN ('published','cancelled') THEN COALESCE(s.start_time,e.start_time)
+          ELSE COALESCE(p.destination_start_time,p.created_at) END,
+        e.status='published' AND (
+          (p.group_id IS NULL AND e.end_time>CURRENT_TIMESTAMP)
+          OR (p.group_id IS NOT NULL AND p.outing_date IS NOT NULL
+            AND (NOT p.destination_invalid OR p.chosen_event_id IS DISTINCT FROM o.event_id)
+            AND outing_location_key(p.city)=outing_location_key(e.city)
+            AND s.end_time>CURRENT_TIMESTAMP AND (s.last_entry_at IS NULL OR s.last_entry_at>CURRENT_TIMESTAMP OR p.chosen_event_id=o.event_id))) IS TRUE,
+        COALESCE(o.proposed_by::text,''),CASE WHEN EXISTS(
+          SELECT 1 FROM jsonb_array_elements(e.program->'sessions') x WHERE x->>'id'=o.session_id::text AND (x->>'cancelled')::boolean
+        ) THEN 'cancelled' ELSE e.status::text END,
         pricing.price,
-        CASE WHEN e.status<>'published' OR e.end_time<=CURRENT_TIMESTAMP THEN 'unavailable'
+        CASE WHEN e.status<>'published' OR e.end_time<=CURRENT_TIMESTAMP OR (p.group_id IS NOT NULL AND
+          (s.session_id IS DISTINCT FROM o.session_id OR s.end_time IS NULL OR LEAST(s.end_time,s.last_entry_at)<=CURRENT_TIMESTAMP
+           OR (p.destination_invalid AND p.chosen_event_id=o.event_id))) THEN 'unavailable'
           WHEN e.external_ticket_url IS NOT NULL THEN 'external'
           WHEN pricing.on_sale THEN 'on_sale'
           WHEN pricing.upcoming THEN 'upcoming'
           WHEN pricing.stock THEN 'sales_ended'
           WHEN pricing.total>0 THEN 'sold_out' ELSE 'unavailable' END,
-        COALESCE(reference.id::text,'')
+        COALESCE(reference.id::text,''),COALESCE(o.session_id::text,''),
+        CASE WHEN e.status IN ('published','cancelled') THEN COALESCE(s.end_time,e.end_time) ELSE p.expires_at END,s.last_entry_at,pricing.upcoming_at
         FROM outing_plan_options o JOIN outing_plans p ON p.id=o.plan_id JOIN events e ON e.id=o.event_id
+        LEFT JOIN LATERAL event_night_sessions(e,p.outing_date) s ON e.status IN ('published','cancelled') AND s.session_id IS NOT DISTINCT FROM o.session_id
         LEFT JOIN LATERAL(SELECT msg.id FROM friend_group_messages msg JOIN friend_group_members member ON member.group_id=msg.group_id AND member.user_id=$2 AND member.status='accepted'
           WHERE msg.group_id=p.group_id AND msg.outing_id=p.id AND msg.event_id=o.event_id AND msg.seq>member.visible_after_seq
           ORDER BY (msg.outing_context->>'referenceMessageId'=msg.id::text) DESC NULLS LAST,msg.seq LIMIT 1) reference ON TRUE
@@ -218,7 +245,8 @@ func readPlan(ctx context.Context, q queryer, id, actor pgtype.UUID) (plan, erro
           COALESCE(bool_or(tt.capacity>tt.tickets_sold),FALSE) stock,
           COALESCE(bool_or(tt.capacity>tt.tickets_sold AND tt.start_sales<=CURRENT_TIMESTAMP AND tt.end_sales>CURRENT_TIMESTAMP),FALSE) on_sale,
           COALESCE(bool_or(tt.capacity>tt.tickets_sold AND tt.start_sales>CURRENT_TIMESTAMP AND tt.end_sales>tt.start_sales),FALSE) upcoming
-          FROM ticket_types tt WHERE tt.event_id=e.id) pricing
+          ,min(tt.start_sales) FILTER (WHERE tt.capacity>tt.tickets_sold AND tt.start_sales>CURRENT_TIMESTAMP AND tt.end_sales>tt.start_sales) AS upcoming_at
+          FROM ticket_types tt WHERE tt.event_id=e.id AND e.status='published' AND ((o.session_id IS NULL AND tt.session_ids IS NULL) OR o.session_id=ANY(tt.session_ids))) pricing
         WHERE o.plan_id=$1 ORDER BY o.position`, id, actor)
 	if err != nil {
 		return p, err
@@ -226,8 +254,11 @@ func readPlan(ctx context.Context, q queryer, id, actor pgtype.UUID) (plan, erro
 	defer rows.Close()
 	for rows.Next() {
 		var option planOption
-		if err = rows.Scan(&option.EventID, &option.Title, &option.Location, &option.StartTime, &option.Available, &option.ProposedBy, &option.EventStatus, &option.PriceRon, &option.TicketAvailability, &option.ReferenceMessageID); err != nil {
+		if err = rows.Scan(&option.EventID, &option.Title, &option.Location, &option.StartTime, &option.Available, &option.ProposedBy, &option.EventStatus, &option.PriceRon, &option.TicketAvailability, &option.ReferenceMessageID, &option.SessionID, &option.EndTime, &option.LastEntryAt, &option.SalesStartAt); err != nil {
 			return p, err
+		}
+		if option.TicketAvailability != "upcoming" {
+			option.SalesStartAt = nil
 		}
 		p.Options = append(p.Options, option)
 	}
@@ -301,16 +332,6 @@ func (h *Handler) getPlan(w http.ResponseWriter, r *http.Request, actor pgtype.U
 	router.RespondWithJSON(w, 200, p)
 	return nil
 }
-func eventFitsPlan(ctx context.Context, q queryer, event pgtype.UUID, day, city string) (bool, error) {
-	var ok bool
-	err := q.QueryRow(ctx, `SELECT status='published' AND end_time>CURRENT_TIMESTAMP
-        AND translate(lower(btrim(normalize(city,NFC))),'ăâîșşțţ','aaisstt')=translate(lower(btrim(normalize($3::text,NFC))),'ăâîșşțţ','aaisstt') AND ((start_time AT TIME ZONE 'Europe/Bucharest')-interval '6 hours')::date=$2::date
-        FROM events WHERE id=$1`, event, day, city).Scan(&ok)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	return ok, err
-}
 func (h *Handler) respondPlan(w http.ResponseWriter, r *http.Request, actor pgtype.UUID) error {
 	return h.changePlan(w, r, actor, "respond")
 }
@@ -336,6 +357,8 @@ func (h *Handler) changePlan(w http.ResponseWriter, r *http.Request, actor pgtyp
 		Answer          string `json:"answer,omitempty"`
 		Remove          bool   `json:"remove,omitempty"`
 		SourceMessageID string `json:"sourceMessageId,omitempty"`
+		SessionID       string `json:"sessionId,omitempty"`
+		MembershipID    string `json:"membershipId,omitempty"`
 	}
 	if err = body(r, &req); err != nil {
 		return err
@@ -351,18 +374,20 @@ func (h *Handler) changePlan(w http.ResponseWriter, r *http.Request, actor pgtyp
 	if err = lockGroupForPlan(r.Context(), tx, id, actor); err != nil {
 		return err
 	}
-	var owner, chosen pgtype.UUID
+	var owner, chosen, membership pgtype.UUID
 	var status, day, city string
 	var deadline *time.Time
 	var revision int64
 	err = tx.QueryRow(r.Context(), `SELECT p.owner_id,p.chosen_event_id,m.status,COALESCE(p.outing_date::text,''),COALESCE(p.city,'')
-        ,p.decision_at,p.revision
-        FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id JOIN users u ON u.id=m.user_id AND u.is_active
-        WHERE p.id=$1 AND m.user_id=$2 AND p.expires_at>CURRENT_TIMESTAMP FOR UPDATE OF p,m`, id, actor).Scan(&owner, &chosen, &status, &day, &city, &deadline, &revision)
+        ,p.decision_at,p.revision,gm.membership_id
+        FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id
+        JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.user_id=m.user_id AND gm.status='accepted'
+        JOIN users u ON u.id=m.user_id AND u.is_active
+        WHERE p.id=$1 AND m.user_id=$2 AND p.expires_at>CURRENT_TIMESTAMP FOR UPDATE OF p,m`, id, actor).Scan(&owner, &chosen, &status, &day, &city, &deadline, &revision, &membership)
 	if err != nil {
 		return err
 	}
-	if req.Revision > 0 && req.Revision != revision {
+	if req.MembershipID != "" && req.MembershipID != sid(membership) || req.Revision > 0 && req.Revision != revision {
 		return conflict("PLAN_CHANGED")
 	}
 	if action == "respond" {
@@ -394,16 +419,28 @@ func (h *Handler) changePlan(w http.ResponseWriter, r *http.Request, actor pgtyp
 		if action != "choose" && action != "remove_proposal" && !chosen.Valid && deadline != nil && !deadline.After(time.Now()) {
 			return conflict("VOTING_CLOSED")
 		}
-		ok, e := eventFitsPlan(r.Context(), tx, event, day, city)
-		if e != nil {
-			return e
-		}
-		if !ok && action != "remove_proposal" {
-			return conflict("EVENT_UNAVAILABLE")
-		}
-		var exists bool
-		if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM outing_plan_options WHERE plan_id=$1 AND event_id=$2)`, id, event).Scan(&exists); err != nil {
+		var savedSession pgtype.UUID
+		err = tx.QueryRow(r.Context(), `SELECT session_id FROM outing_plan_options WHERE plan_id=$1 AND event_id=$2`, id, event).Scan(&savedSession)
+		exists := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		err = nil
+		var session groupSession
+		if action != "remove_proposal" {
+			if exists && savedSession.Valid && req.SessionID == "" {
+				req.SessionID = sid(savedSession)
+			}
+			session, e = resolveGroupSession(r.Context(), tx, event, day, city, req.SessionID)
+			if errors.Is(e, invalid("EVENT_UNAVAILABLE")) {
+				return conflict("EVENT_UNAVAILABLE")
+			}
+			if e != nil {
+				return e
+			}
+			if exists && session.ID != savedSession {
+				return conflict("PLAN_CHANGED")
+			}
 		}
 		switch action {
 		case "propose":
@@ -415,8 +452,8 @@ func (h *Handler) changePlan(w http.ResponseWriter, r *http.Request, actor pgtyp
 				if count >= maxPlanProposals {
 					return conflict("PROPOSAL_LIMIT")
 				}
-				_, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_options(plan_id,event_id,position,proposed_by)
- SELECT $1,$2,MIN(slot),$3 FROM generate_series(0,7) slot WHERE NOT EXISTS(SELECT 1 FROM outing_plan_options used WHERE used.plan_id=$1 AND used.position=slot)`, id, event, actor)
+				_, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_options(plan_id,event_id,position,proposed_by,session_id)
+ SELECT $1,$2,MIN(slot),$3,$4 FROM generate_series(0,7) slot WHERE NOT EXISTS(SELECT 1 FROM outing_plan_options used WHERE used.plan_id=$1 AND used.position=slot)`, id, event, actor, session.ID)
 			}
 			if err == nil {
 				var group pgtype.UUID
@@ -446,13 +483,13 @@ func (h *Handler) changePlan(w http.ResponseWriter, r *http.Request, actor pgtyp
 			if !exists {
 				return conflict("EVENT_UNAVAILABLE")
 			}
-			if _, err = tx.Exec(r.Context(), `UPDATE outing_plans SET chosen_event_id=$2,expires_at=(SELECT end_time FROM events WHERE id=$2),destination_start_time=(SELECT start_time FROM events WHERE id=$2),destination_location=(SELECT location_name FROM events WHERE id=$2) WHERE id=$1`, id, event); err != nil {
+			if _, err = tx.Exec(r.Context(), `UPDATE outing_plans SET chosen_event_id=$2,expires_at=$3,destination_start_time=$4,destination_location=$5,destination_session_id=$6,destination_invalid=false WHERE id=$1`, id, event, session.End, session.Start, session.Location, session.ID); err != nil {
 				return err
 			}
 			if _, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_decisions(plan_id,round,event_id) SELECT id,decision_round,$2 FROM outing_plans WHERE id=$1`, id, event); err != nil {
 				return err
 			}
-			err = notifyGroupDecision(r.Context(), tx, id, actor, event, "friend_group_chosen")
+			err = notifyGroupDecision(r.Context(), tx, id, actor, event, "friend_group_chosen", "chosen", "", "")
 		default:
 			if !exists {
 				return conflict("EVENT_UNAVAILABLE")

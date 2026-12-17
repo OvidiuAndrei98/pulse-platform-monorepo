@@ -19,6 +19,7 @@ import { EditorChanges } from "./StudioEditorMenu";
 import { EditorTickets } from "./StudioEditorTickets";
 import { StudioChoice } from "./StudioChoice";
 import { StudioWhen } from "./StudioWhen";
+import { StudioProgram } from "./StudioProgram";
 import { editorValidation, steps, type Draft, type Panel } from "./editorData";
 import type { EditorProps } from "./StudioEditor";
 import s from "./editor.module.css";
@@ -182,6 +183,7 @@ export function EditorFields({initial, form, original, editing, source, template
           {elapsed > 0 && <p className={s.duration}><Clock3 size={15}/>
             {[unit(Math.floor(elapsed/60),"hour"),unit(Math.floor(elapsed%60),"minute")].filter(Boolean).join(" ")}
             {tomorrow && "　·　"+t("tomorrow")}</p>}
+          <StudioProgram form={form} values={values}/>
           <h2>{t("where")}</h2>
           {field("city",eventCities,copy("eventForm.city"))}
           <div className={s.choice}>{copy("eventForm.venue")}

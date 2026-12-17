@@ -32,7 +32,7 @@ export function FallbackGroupMenu({label,items,testID,icon:Icon=MoreHorizontal,d
  // The estimate only places the first frame. Wrapped/localized labels own
  // their actual height; one menu item must never scroll inside a 48pt guess.
  const height=Math.min(measured?.key===layoutKey?measured.height:items.length*48+12,viewport.height-32);
- const top=anchor?Math.max(16,Math.min(anchor.y+anchor.height+8,viewport.height-height-16)):16;
+ const top=anchor?Math.max(16,Math.min(testID==='group-add'?anchor.y-height-8:anchor.y+anchor.height+8,viewport.height-height-16)):16;
  const left=anchor?Math.max(16,Math.min(anchor.x+anchor.width-width,viewport.width-width-16)):16;
  const MenuBody=items.length===1?View:ScrollView;
  const bodyProps=items.length===1?{style:{padding:6}}:{keyboardShouldPersistTaps:'handled' as const,bounces:false,alwaysBounceVertical:false,overScrollMode:'never' as const,contentContainerStyle:{padding:6}};

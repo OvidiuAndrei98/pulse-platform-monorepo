@@ -2,7 +2,7 @@
 import { calculateServiceFeeRon } from "@packages/app-core/events/serviceFee";
 import { checkoutTotals } from "@packages/app-core/checkout/totals";
 import { checkoutRequestKey, isDefinitiveCheckoutRejection } from "@packages/app-core/checkout/requestKey";
-import {outingCheckoutRecovery,type OutingCheckoutRecovery} from '@packages/app-core/outings/experience';
+import {outingCheckoutRecovery,type OutingCheckoutRecovery,type TicketCheckoutSelection,type RecipientPromo} from '@packages/app-core/outings/experience';
 
 import { revealDrawerField, useDrawerViewport } from "@/components/ui/useDrawerViewport";
 import { useBackLayer } from "@/lib/navigation/useBackLayer";
@@ -38,6 +38,7 @@ export function useTicketCheckout({
   outing,
   recipientNames,
   onOutingRecovery,
+  initialPromo,
 }: {
   event: Event;
   quantities: Record<string, number>;
@@ -48,9 +49,10 @@ export function useTicketCheckout({
   historyBack?: boolean;
   preservePageScroll?: boolean;
   onBusyChange?: (busy: boolean) => void;
-  outing?: {planId?:string;decisionRound:number;recipientIds:string[];extraConfirmed?:boolean};
+  outing?: TicketCheckoutSelection;
+  initialPromo?:RecipientPromo;
   recipientNames?: string[];
-  onOutingRecovery?: (recovery:OutingCheckoutRecovery)=>void;
+  onOutingRecovery?: (recovery:OutingCheckoutRecovery,promo?:RecipientPromo)=>void;
 }) {
 
   const { t, i18n } = useTranslation();
@@ -120,7 +122,7 @@ export function useTicketCheckout({
       onClose();
     });
   });
-  const promo = useEventPromoCode(event.id);
+  const promo = useEventPromoCode(event.id,initialPromo);
   const ticketTypes = event.ticketTypes ?? [];
   const {tickets:selectedTickets,count:ticketCount,subtotal:ticketSubtotal,discount:discountAmount,fee:serviceFee,total}=checkoutTotals(event,quantities,promo.applied?.discountPercent??0);
   const selectionAvailable = isTicketSelectionAvailable(ticketTypes, quantities)&&ticketSelectionMode(ticketTypes,quantities)==='paid';
@@ -482,7 +484,20 @@ export function useTicketCheckout({
       const recovery=outing?outingCheckoutRecovery(error):undefined;
       if(recovery&&onOutingRecovery){
         resetCheckoutPending();
-        onOutingRecovery(recovery);
+        onOutingRecovery(recovery,promo.applied??undefined);
+        return;
+      }
+      if (outing && onOutingRecovery && error instanceof ApiError && error.status===409) {
+        resetCheckoutPending();
+        onOutingRecovery({kind:'review_selection',messageKey:'groups.selectionChanged',actionKey:'groups.reviewRecipients'},promo.applied??undefined);
+        return;
+      }
+      if (outing && (!(error instanceof ApiError) || !isDefinitiveCheckoutRejection(error.status))) {
+        toast.error(t('groups.uncertainPayment'));
+        // Keep the original request key. Recovery consults the buyer's
+        // existing reservation and never retries a smaller basket.
+        resetCheckoutPending();
+        onOutingRecovery?.({kind:'uncertain',messageKey:'groups.uncertainPayment',actionKey:'outings.v2.checkingPayment'},promo.applied??undefined);
         return;
       }
       if (error instanceof ApiError && error.status === 409) {

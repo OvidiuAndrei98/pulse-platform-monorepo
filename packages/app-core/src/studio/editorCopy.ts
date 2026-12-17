@@ -1,5 +1,13 @@
 export const editorCopy = {
   en: {
+    program:"Access schedule", single:"One party", continuous:"Continuous program", daily:"Daily schedule",
+    checkProgram:"Check the schedule. Only the opening night is confirmed.", appears:"Appears on {{dates}}",
+    opening:"Doors open", closing:"Session ends", lastEntry:"Last entry", addCutoff:"Set last entry", clearCutoff:"Remove last entry",
+    calendarDay:"Assign to the opening date instead of the previous night", duplicateSession:"Duplicate session",
+    cancelSession:"Session cancelled", removeSession:"Remove session", chooseSessions:"Valid sessions",
+    oneEntry:"One admission in any selected session. Online scanning required.", selectSession:"Choose at least one session.",
+    invalidProgram:"Check the opening, last entry and closing times within the event dates.",
+    protectedAccess:"Access on reserved or sold tickets cannot be reassigned.", noSessions:"All sessions are cancelled.",
     details: "Event details", date: "Date & venue", tickets: "Tickets", review: "Review & publish",
     newEvent: "New event", saveDraft: "Save draft", info: "Event info", useTemplate: "Use template",
     scratch: "Start from scratch", scratchHint: "Enter the details for a new event.",
@@ -37,6 +45,14 @@ export const editorCopy = {
     amount: "Enter a whole number above zero.", reviewOnly: "Check the changes before saving.",
   },
   ro: {
+    program:"Program de acces", single:"O singură petrecere", continuous:"Program continuu", daily:"Program pe zile",
+    checkProgram:"Verifică programul. Doar prima seară este confirmată.", appears:"Apare în serile de {{dates}}",
+    opening:"Deschidere", closing:"Închidere", lastEntry:"Ultima intrare", addCutoff:"Setează ultima intrare", clearCutoff:"Elimină ora ultimei intrări",
+    calendarDay:"Atribuie sesiunii data deschiderii în locul serii precedente", duplicateSession:"Duplică sesiunea",
+    cancelSession:"Sesiune anulată", removeSession:"Elimină sesiunea", chooseSessions:"Sesiuni valabile",
+    oneEntry:"O singură intrare în oricare dintre sesiunile alese. Necesită scanare online.", selectSession:"Alege cel puțin o sesiune.",
+    invalidProgram:"Verifică deschiderea, ultima intrare și închiderea în intervalul evenimentului.",
+    protectedAccess:"Accesul biletelor rezervate sau vândute nu poate fi realocat.", noSessions:"Toate sesiunile sunt anulate.",
     details: "Detalii eveniment", date: "Data și locația", tickets: "Bilete", review: "Verifică și publică",
     newEvent: "Eveniment nou", saveDraft: "Salvează schița", info: "Informații", useTemplate: "Alege șablon",
     scratch: "Începe de la zero", scratchHint: "Completează detaliile unui eveniment nou.",

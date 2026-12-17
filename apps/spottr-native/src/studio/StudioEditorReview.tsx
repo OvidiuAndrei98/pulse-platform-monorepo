@@ -41,7 +41,7 @@ export function StudioEditorReview({ event, initial, draft, locked, review, go, 
   const diff = (from: string | number, to: string | number) => from + " → " + to;
   const sections = [
     { key: 0, label: t("details"), icon: Pencil, hint: t("basics"), fields: ["title", "category", "description", "vibe", "bannerUrl"] },
-    { key: 1, label: t("date"), icon: CalendarDays, hint: summary(range, draft.locationName), fields: ["startTime", "endTime", "locationName", "city", "googlePlaceId", "latitude", "longitude"] },
+    { key: 1, label: t("date"), icon: CalendarDays, hint: summary(range, draft.locationName, draft.program && t(draft.program.mode)), fields: ["startTime", "endTime", "program", "locationName", "city", "googlePlaceId", "latitude", "longitude"] },
     { key: 0, label: t("lineup"), icon: Mic2, hint: artistCount(language, draft.lineup?.length ?? 0), fields: ["lineup"] },
     { key: 2, label: t("ticketsAccess"), icon: Tickets, hint: wide ? ticketSummary : metrics.capacity ?
       (metrics.sold ?? "—") + " / " + metrics.capacity : t("tickets"), fields: ["externalTicketUrl", "vatPercentage", "organizerAbsorbsServiceFee"] },

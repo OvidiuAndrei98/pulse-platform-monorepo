@@ -115,6 +115,12 @@ func (h *Handler) endpoint(scope string, write bool, f operation) http.HandlerFu
 		if err == nil {
 			return
 		}
+		// Navigating away aborts concurrent private reads. Only suppress a
+		// cancellation propagated from the disconnected HTTP request, never
+		// a dependency timeout or a failure on a still-connected request.
+		if !write && errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) {
+			return
+		}
 		var known fault
 		var contextError contextConflict
 		if errors.As(err, &contextError) {

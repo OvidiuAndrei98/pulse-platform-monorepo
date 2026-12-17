@@ -2,9 +2,7 @@ import { AccentPressable } from '../ui/AccentPressable';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
-import { ArrowUpRight, Calendar, Check, ImageIcon, Ticket, X } from 'lucide-react-native';
-import { FormInput } from '../ui/FormInput';
-import { Search } from 'lucide-react-native';
+import { ArrowUpRight, Calendar, Check, ImageIcon, Ticket, UserMinus, X } from 'lucide-react-native';
 import { usePreferences } from '../usePreferences';
 import { useSocial } from './useSocial';
 import type { FeedGroup, Friend } from './data';
@@ -31,20 +29,21 @@ export function FriendIdentity({ friend, open, size = 44, fallback }: { friend: 
       {!!(friend.bio || fallback) && <Text numberOfLines={1} style={[s.muted, { marginTop: 4 }]}>{friend.bio || fallback}</Text>}</View>
   </Pressable>;
 }
-export function FriendsListSheet({ social, close, openProfile, manage }: { social: ReturnType<typeof useSocial>; close: () => void; openProfile: (id: string) => void; manage: () => void }) {
+export function FriendsListSheet({ social, close, openProfile }: { social: ReturnType<typeof useSocial>; close: () => void; openProfile: (id: string) => void }) {
   const { copy } = usePreferences('copy'), [query, setQuery] = useState('');
+  const [confirming, setConfirming] = useState<string>();
   const friends = social.friends.data ?? [], requests = social.requests.data ?? [];
   const matches = friends.filter(friend => friend.username.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <AppSheet open onClose={close} label={copy('friends.title')} testID="friends-sheet">
     <View style={{ paddingHorizontal: 20, paddingBottom: 20, paddingTop: 4 }}><Text style={{ color: 'white', fontSize: 24, fontWeight: '700', letterSpacing: -0.8 }}>{copy('friends.title')}</Text>
       <Text style={[s.muted, { marginTop: 8 }]}>{social.friends.isPending ? copy('common.loading') : social.friends.isError && !social.friends.data ? '—' : copy('friends.count', { count: friends.length })}</Text></View>
-    <View style={{marginHorizontal:20,marginBottom:16}}><GroupSearchField testID="friends-sheet-search" value={query} onChangeText={setQuery} label={copy('friends.searchPlaceholder')} inSheet/></View>
+    <View style={{marginHorizontal:20,marginBottom:16}}><GroupSearchField testID="friends-sheet-search" value={query} onChangeText={value => { setConfirming(undefined); setQuery(value); }} label={copy('friends.searchPlaceholder')} inSheet/></View>
     <AppSheetScrollView testID="friends-sheet-list" keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 28 }}>
       {social.requests.isError && !!social.requests.data && <Feedback compact title={copy('feedback.actionFailed')} retry={() => void social.requests.refetch()} />}
       {social.requests.isPending ? <View style={s.skeleton} /> : social.requests.isError && !social.requests.data ? <Feedback compact title={copy('feedback.actionFailed')} retry={() => void social.requests.refetch()} /> : requests.length > 0 && <View style={{ marginBottom: 24 }}>
         <Text style={[s.muted, { marginBottom: 8 }]}>{copy('feed.friendRequests')}</Text>
         {requests.map(request => <View key={request.id} style={s.request}>
-          <FriendIdentity friend={request} open={() => { close(); openProfile(request.id); }} />
+          <FriendIdentity friend={request} open={() => openProfile(request.id)} />
           <AccentPressable fallback={Pressable} testID={'friend-accept-' + request.id} accessibilityRole="button" accessibilityLabel={copy('feed.acceptRequest', { name: request.username })} disabled={!!social.pendingId} onPress={() => void social.respond(request.id, 'accepted', undefined, request.friendRequestId)} style={[s.action, { backgroundColor: colors.accent, opacity: social.pendingId ? 0.4 : 1 }]}>
             {social.pendingId === request.id ? <ActivityIndicator size="small" color="white" /> : <Check size={16} color="white" />}</AccentPressable>
           <Pressable testID={'friend-decline-' + request.id} accessibilityRole="button" accessibilityLabel={copy('feed.declineRequest', { name: request.username })} disabled={!!social.pendingId} onPress={() => void social.respond(request.id, 'declined', undefined, request.friendRequestId)} style={[s.action, { opacity: social.pendingId ? 0.4 : 1 }]}><X size={16} color="white" /></Pressable>
@@ -52,10 +51,29 @@ export function FriendsListSheet({ social, close, openProfile, manage }: { socia
       </View>}
       {social.error && <Feedback compact title={copy('feedback.actionFailed')} />}
       {social.friends.isError && !!social.friends.data && <Feedback compact title={copy('feedback.actionFailed')} retry={() => void social.friends.refetch()} />}
-      {social.friends.isPending ? <View style={[s.skeleton, { height: 112 }]} /> : social.friends.isError && !social.friends.data ? <Feedback compact title={copy('feedback.actionFailed')} retry={() => void social.friends.refetch()} /> : matches.length ? matches.map(friend => <View key={friend.id} style={s.friend}>
-        <FriendIdentity friend={friend} open={() => { close(); openProfile(friend.id); }} /><ArrowUpRight size={16} color="#ffffff40" />
+      {social.friends.isPending ? <View style={[s.skeleton, { height: 112 }]} /> : social.friends.isError && !social.friends.data ? <Feedback compact title={copy('feedback.actionFailed')} retry={() => void social.friends.refetch()} /> : matches.length ? matches.map(friend => <View key={friend.id}>
+        <View style={s.friend}>
+          <FriendIdentity friend={friend} open={() => openProfile(friend.id)} />
+          <Pressable testID={'friend-remove-' + friend.id} accessibilityRole="button"
+            accessibilityLabel={copy('friends.remove', {name: friend.username})}
+            accessibilityState={{expanded: confirming === friend.id, disabled: !!social.pendingId}}
+            disabled={!!social.pendingId} onPress={() => setConfirming(confirming === friend.id ? undefined : friend.id)} style={s.action}>
+            <UserMinus size={17} color={colors.muted}/>
+          </Pressable>
+        </View>
+        {confirming === friend.id && <View style={s.confirm}>
+          <Text accessibilityLiveRegion="polite" style={s.name}>{copy('friends.confirmRemoval', {name: friend.username})}</Text>
+          <View style={s.choices}>
+            <Pressable testID="friend-remove-cancel" accessibilityRole="button" disabled={!!social.pendingId}
+              onPress={() => setConfirming(undefined)} style={s.choice}><Text style={s.name}>{copy('common.cancel')}</Text></Pressable>
+            <Pressable testID="friend-remove-confirm" accessibilityRole="button" disabled={!!social.pendingId}
+              onPress={async () => {if (await social.remove(friend.id)) setConfirming(undefined);}} style={s.choice}>
+              {social.pendingId === friend.id ? <ActivityIndicator size="small" color="white"/> :
+                <Text style={[s.name, {color:'#ff718c'}]}>{copy('friends.confirmAction')}</Text>}
+            </Pressable>
+          </View>
+        </View>}
       </View>) : <Text style={[s.muted, { textAlign: 'center', paddingVertical: 32, fontSize: 14, lineHeight: 24 }]}>{copy(friends.length ? 'friends.noMatch' : 'friends.emptyHint')}</Text>}
-      <Pressable testID="friends-sheet-manage" accessibilityRole="button" onPress={manage} style={s.manage}><Text style={s.name}>{copy('feed.manageFriends')}</Text><ArrowUpRight size={16} color={colors.accent} /></Pressable>
     </AppSheetScrollView>
   </AppSheet>;
 }
@@ -88,6 +106,8 @@ const s = StyleSheet.create({
   request: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 20, backgroundColor: colors.raised, padding: 14, marginBottom: 8 },
   action: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#ffffff0d', alignItems: 'center', justifyContent: 'center' },
   friend: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight:68, paddingVertical:12 },
-  manage: { minHeight: 48, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 99, backgroundColor: '#161616', paddingHorizontal: 16, marginTop: 20 },
+  confirm: { padding: 14, gap: 8, backgroundColor: colors.raised, borderRadius: 18, marginBottom: 8 },
+  choices: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  choice: { minHeight: 44, minWidth: 88, flexGrow: 1, alignItems:'center', justifyContent:'center', paddingHorizontal: 10, borderRadius: 22, backgroundColor:'#ffffff0d' },
   skeleton: { height: 56, marginBottom: 20, borderRadius: 12, backgroundColor: '#ffffff0d' },
 });

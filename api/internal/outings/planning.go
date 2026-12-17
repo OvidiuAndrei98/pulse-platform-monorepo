@@ -25,6 +25,8 @@ type planDateOption struct {
 }
 type previousPlanEvent struct {
 	EventID   string    `json:"eventId"`
+	SessionID string    `json:"sessionId,omitempty"`
+	HasTicket bool      `json:"hasTicket,omitempty"`
 	Title     string    `json:"title"`
 	ChangedAt time.Time `json:"changedAt"`
 }
@@ -41,11 +43,11 @@ func validDecisionAt(at time.Time, lastDay string) bool {
 }
 
 type lockedPlanning struct {
-	id, owner, chosen pgtype.UUID
-	day               string
-	deadline          *time.Time
-	revision          int64
-	reopened          *int64
+	id, owner, chosen, membership pgtype.UUID
+	day, city                     string
+	deadline                      *time.Time
+	revision                      int64
+	reopened                      *int64
 }
 
 func lockPlanning(ctx context.Context, tx pgx.Tx, id, actor pgtype.UUID) (lockedPlanning, error) {
@@ -53,10 +55,10 @@ func lockPlanning(ctx context.Context, tx pgx.Tx, id, actor pgtype.UUID) (locked
 	if err := lockGroupForPlan(ctx, tx, id, actor); err != nil {
 		return p, err
 	}
-	err := tx.QueryRow(ctx, `SELECT p.owner_id,p.chosen_event_id,COALESCE(p.outing_date::text,''),p.decision_at,p.revision,p.reopened_from_revision
-  FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id JOIN users u ON u.id=m.user_id AND u.is_active
+	err := tx.QueryRow(ctx, `SELECT p.owner_id,p.chosen_event_id,COALESCE(p.outing_date::text,''),p.decision_at,p.revision,p.reopened_from_revision,gm.membership_id,p.city
+  FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.user_id=m.user_id AND gm.status='accepted' JOIN users u ON u.id=m.user_id AND u.is_active
   WHERE p.id=$1 AND m.user_id=$2 AND m.status='accepted' AND p.expires_at>CURRENT_TIMESTAMP FOR UPDATE OF p,m`, id, actor).
-		Scan(&p.owner, &p.chosen, &p.day, &p.deadline, &p.revision, &p.reopened)
+		Scan(&p.owner, &p.chosen, &p.day, &p.deadline, &p.revision, &p.reopened, &p.membership, &p.city)
 	return p, err
 }
 func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor pgtype.UUID, action string) error {
@@ -136,6 +138,15 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 		if duplicate {
 			return conflict("OUTING_EXISTS")
 		}
+		if p.day == "" {
+			options, compatible, e := compatibleProposals(r.Context(), tx, id, "", []string{req.Date}, p.city)
+			if e != nil {
+				return e
+			}
+			if e = applyCompatibleProposals(r.Context(), tx, id, options, compatible); e != nil {
+				return e
+			}
+		}
 		_, err = tx.Exec(r.Context(), `UPDATE outing_plans SET outing_date=$2::date,expires_at=(($2::date+1)::timestamp+interval '6 hours') AT TIME ZONE 'Europe/Bucharest' WHERE id=$1 AND outing_date IS DISTINCT FROM $2::date`, id, req.Date)
 	case "preferences":
 		var bani any
@@ -188,17 +199,18 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 			return err
 		}
 		if _, err = tx.Exec(r.Context(), `UPDATE outing_plans SET chosen_event_id=NULL,decision_round=decision_round+1,reopened_from_revision=$2,
-    decision_at=NULL,deadline_reminded_at=NULL,deadline_closed_notified_at=NULL,meeting_point=NULL,meeting_at=NULL WHERE id=$1`, id, req.Revision); err != nil {
+    decision_at=NULL,deadline_reminded_at=NULL,deadline_closed_notified_at=NULL,meeting_point=NULL,meeting_at=NULL,
+    expires_at=$3,destination_start_time=NULL,destination_location=NULL,destination_session_id=NULL,destination_invalid=false WHERE id=$1`, id, req.Revision, end); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(r.Context(), `DELETE FROM outing_plan_votes WHERE plan_id=$1`, id); err != nil {
 			return err
 		}
-		// Personal preferences remain historical; only attendance is versioned.
+		// Current members keep independent support for the same night.
 		if _, err = tx.Exec(r.Context(), `UPDATE outing_plan_members SET arrival_status='not_set',arrival_updated_at=NULL,needs_ticket=FALSE WHERE plan_id=$1`, id); err != nil {
 			return err
 		}
-		err = notifyGroupDecision(r.Context(), tx, id, actor, pgtype.UUID{}, "friend_group_changed")
+		err = notifyGroupDecision(r.Context(), tx, id, actor, pgtype.UUID{}, "friend_group_changed", "reopened", "", "")
 	case "meeting":
 		if !owner {
 			return missing()

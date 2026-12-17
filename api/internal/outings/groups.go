@@ -27,31 +27,38 @@ const maxGroupMembers = 8
 const groupActivityExpression = `CASE WHEN m.status='accepted' AND g.last_message_seq>m.visible_after_seq THEN g.activity_at ELSE COALESCE(m.joined_at,g.created_at) END`
 
 type groupMember struct {
-	UserID    string `json:"userId"`
-	Username  string `json:"username"`
-	AvatarURL string `json:"avatarUrl,omitempty"`
-	Status    string `json:"status"`
+	MembershipID string `json:"membershipId,omitempty"`
+	UserID       string `json:"userId"`
+	Username     string `json:"username"`
+	AvatarURL    string `json:"avatarUrl,omitempty"`
+	Status       string `json:"status"`
 }
 type friendGroup struct {
-	ID              string        `json:"id"`
-	Name            string        `json:"name"`
-	OwnerID         string        `json:"ownerId"`
-	Status          string        `json:"status"`
-	Revision        int64         `json:"revision"`
-	LastSeq         int64         `json:"lastSeq"`
-	Unread          int           `json:"unread"`
-	Muted           bool          `json:"muted"`
-	VisibleAfterSeq int64         `json:"visibleAfterSeq"`
-	JoinedAt        *time.Time    `json:"joinedAt,omitempty"`
-	ActivityAt      time.Time     `json:"activityAt"`
-	Members         []groupMember `json:"members"`
-	Preview         string        `json:"preview"`
-	PreviewKind     string        `json:"previewKind,omitempty"`
-	PreviewAuthor   string        `json:"previewAuthor,omitempty"`
-	PreviewDate     string        `json:"previewDate,omitempty"`
-	PreviewUpdated  bool          `json:"previewUpdated,omitempty"`
-	Outings         []plan        `json:"outings"`
-	OutingsHasMore  bool          `json:"outingsHasMore"`
+	ActiveOutingCount  *int                       `json:"activeOutingCount,omitempty"`
+	NextOutingDate     string                     `json:"nextOutingDate,omitempty"`
+	SharedEventCount   *int                       `json:"sharedEventCount,omitempty"`
+	SharedEventPosters []string                   `json:"sharedEventPosters,omitempty"`
+	MembershipID       string                     `json:"membershipId,omitempty"`
+	PreviewContext     *groupOutingMessageContext `json:"previewContext,omitempty"`
+	ID                 string                     `json:"id"`
+	Name               string                     `json:"name"`
+	OwnerID            string                     `json:"ownerId"`
+	Status             string                     `json:"status"`
+	Revision           int64                      `json:"revision"`
+	LastSeq            int64                      `json:"lastSeq"`
+	Unread             int                        `json:"unread"`
+	Muted              bool                       `json:"muted"`
+	VisibleAfterSeq    int64                      `json:"visibleAfterSeq"`
+	JoinedAt           *time.Time                 `json:"joinedAt,omitempty"`
+	ActivityAt         time.Time                  `json:"activityAt"`
+	Members            []groupMember              `json:"members"`
+	Preview            string                     `json:"preview"`
+	PreviewKind        string                     `json:"previewKind,omitempty"`
+	PreviewAuthor      string                     `json:"previewAuthor,omitempty"`
+	PreviewDate        string                     `json:"previewDate,omitempty"`
+	PreviewUpdated     bool                       `json:"previewUpdated,omitempty"`
+	Outings            []plan                     `json:"outings"`
+	OutingsHasMore     bool                       `json:"outingsHasMore"`
 }
 type groupMessage struct {
 	ID                 string                     `json:"id"`
@@ -70,22 +77,39 @@ type groupMessage struct {
 	OutingContext      *groupOutingMessageContext `json:"outingContext,omitempty"`
 }
 type groupOutingMessageContext struct {
-	DecisionRound  int32    `json:"decisionRound"`
-	Title          string   `json:"title"`
-	City           string   `json:"city"`
-	OutingDate     string   `json:"outingDate,omitempty"`
-	CandidateDates []string `json:"candidateDates"`
-	ChosenEventID  string   `json:"chosenEventId,omitempty"`
+	ChangeID          string     `json:"changeId,omitempty"`
+	Source            string     `json:"source,omitempty"`
+	Change            string     `json:"change,omitempty"`
+	Revision          int64      `json:"revision,omitempty"`
+	StartTime         *time.Time `json:"startTime,omitempty"`
+	EndTime           *time.Time `json:"endTime,omitempty"`
+	Location          string     `json:"location,omitempty"`
+	PreviousStartTime *time.Time `json:"previousStartTime,omitempty"`
+	PreviousLocation  string     `json:"previousLocation,omitempty"`
+	PreviousDate      string     `json:"previousDate,omitempty"`
+	PreviousCity      string     `json:"previousCity,omitempty"`
+	EventTitle        string     `json:"eventTitle,omitempty"`
+	EventDate         string     `json:"eventDate,omitempty"`
+	EventCity         string     `json:"eventCity,omitempty"`
+	SessionID         string     `json:"sessionId,omitempty"`
+	Reconfirm         bool       `json:"reconfirm,omitempty"`
+	DecisionRound     int32      `json:"decisionRound"`
+	Title             string     `json:"title"`
+	City              string     `json:"city"`
+	OutingDate        string     `json:"outingDate,omitempty"`
+	CandidateDates    []string   `json:"candidateDates"`
+	ChosenEventID     string     `json:"chosenEventId,omitempty"`
 }
 type sharedEvent struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	ImageURL  string    `json:"imageUrl"`
-	Location  string    `json:"location"`
-	City      string    `json:"city"`
-	StartTime time.Time `json:"startTime"`
-	EndTime   time.Time `json:"endTime"`
-	Status    string    `json:"status"`
+	Program   json.RawMessage `json:"program,omitempty"`
+	ID        string          `json:"id"`
+	Title     string          `json:"title"`
+	ImageURL  string          `json:"imageUrl"`
+	Location  string          `json:"location"`
+	City      string          `json:"city"`
+	StartTime time.Time       `json:"startTime"`
+	EndTime   time.Time       `json:"endTime"`
+	Status    string          `json:"status"`
 }
 
 func groupAccess(ctx context.Context, q queryer, id, actor pgtype.UUID, lock bool) (friendGroup, error) {
@@ -94,11 +118,11 @@ func groupAccess(ctx context.Context, q queryer, id, actor pgtype.UUID, lock boo
 	if lock {
 		suffix = " FOR UPDATE OF g,m"
 	}
-	err := q.QueryRow(ctx, `SELECT g.id::text,g.name,COALESCE(g.owner_id::text,''),m.status,g.revision,g.last_message_seq,m.muted,m.visible_after_seq,m.joined_at,`+groupActivityExpression+`
+	err := q.QueryRow(ctx, `SELECT g.id::text,g.name,COALESCE(g.owner_id::text,''),m.status,g.revision,g.last_message_seq,m.muted,m.visible_after_seq,m.joined_at,m.membership_id::text,`+groupActivityExpression+`
  FROM friend_groups g JOIN friend_group_members m ON m.group_id=g.id
  JOIN users active_user ON active_user.id=m.user_id AND active_user.is_active
  WHERE g.id=$1 AND g.owner_id IS NOT NULL AND m.user_id=$2 AND m.status IN ('pending','accepted')`+suffix, id, actor).
-		Scan(&g.ID, &g.Name, &g.OwnerID, &g.Status, &g.Revision, &g.LastSeq, &g.Muted, &g.VisibleAfterSeq, &g.JoinedAt, &g.ActivityAt)
+		Scan(&g.ID, &g.Name, &g.OwnerID, &g.Status, &g.Revision, &g.LastSeq, &g.Muted, &g.VisibleAfterSeq, &g.JoinedAt, &g.MembershipID, &g.ActivityAt)
 	return g, err
 }
 func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOutings ...bool) (friendGroup, error) {
@@ -106,13 +130,13 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 	if err != nil {
 		return g, err
 	}
-	rows, err := q.Query(ctx, `SELECT u.id::text,u.username,COALESCE(u.avatar_url,''),m.status FROM friend_group_members m JOIN users u ON u.id=m.user_id AND u.is_active WHERE m.group_id=$1 AND m.status IN ('pending','accepted') ORDER BY m.joined_at NULLS LAST,u.id`, id)
+	rows, err := q.Query(ctx, `SELECT u.id::text,u.username,COALESCE(u.avatar_url,''),m.status,m.membership_id::text FROM friend_group_members m JOIN users u ON u.id=m.user_id AND u.is_active WHERE m.group_id=$1 AND m.status IN ('pending','accepted') ORDER BY m.joined_at NULLS LAST,u.id`, id)
 	if err != nil {
 		return g, err
 	}
 	for rows.Next() {
 		var m groupMember
-		if err = rows.Scan(&m.UserID, &m.Username, &m.AvatarURL, &m.Status); err != nil {
+		if err = rows.Scan(&m.UserID, &m.Username, &m.AvatarURL, &m.Status, &m.MembershipID); err != nil {
 			break
 		}
 		g.Members = append(g.Members, m)
@@ -130,24 +154,46 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 		g.Revision = 1
 		return g, nil
 	}
-	err = q.QueryRow(ctx, `SELECT count(*) FROM friend_group_messages msg JOIN friend_group_members m ON m.group_id=msg.group_id AND m.user_id=$2 WHERE msg.group_id=$1 AND msg.seq>GREATEST(m.read_seq,m.visible_after_seq) AND msg.sender_id<>$2`, id, actor).Scan(&g.Unread)
+	err = q.QueryRow(ctx, `SELECT count(*) FROM friend_group_messages msg JOIN friend_group_members m ON m.group_id=msg.group_id AND m.user_id=$2 WHERE msg.group_id=$1 AND msg.seq>GREATEST(m.read_seq,m.visible_after_seq) AND msg.sender_id IS DISTINCT FROM $2`, id, actor).Scan(&g.Unread)
 	if err != nil {
 		return g, err
 	}
 	// A new/rejoined member's preview obeys the same history boundary as messages.
-	err = q.QueryRow(ctx, `SELECT COALESCE(latest.preview,''),COALESCE(latest.kind,''),COALESCE(latest.author,''),COALESCE(latest.outing_date,''),COALESCE(latest.updated,FALSE) FROM (SELECT 1) root LEFT JOIN LATERAL (
+	err = q.QueryRow(ctx, `SELECT COALESCE(latest.preview,''),COALESCE(latest.kind,''),COALESCE(latest.author,''),COALESCE(latest.outing_date,''),COALESCE(latest.updated,FALSE),latest.snapshot FROM (SELECT 1) root LEFT JOIN LATERAL (
  SELECT CASE msg.kind WHEN 'text' THEN msg.content WHEN 'event' THEN COALESCE(e.title,'') ELSE COALESCE(msg.outing_context->>'title',p.title,'') END AS preview,
- msg.kind,COALESCE(u.username,'') AS author,COALESCE(msg.outing_context->>'outingDate',p.outing_date::text,'') AS outing_date,
+ msg.kind,`+visibleOutingContext+` AS snapshot,COALESCE(u.username,'') AS author,COALESCE(msg.outing_context->>'outingDate',p.outing_date::text,'') AS outing_date,
  msg.kind='outing' AND EXISTS(SELECT 1 FROM friend_group_messages older WHERE older.group_id=msg.group_id
  AND older.outing_id=msg.outing_id AND older.kind='outing' AND older.seq>m.visible_after_seq AND older.seq<msg.seq) AS updated
- FROM friend_group_messages msg LEFT JOIN events e ON e.id=msg.event_id LEFT JOIN outing_plans p ON p.id=msg.outing_id LEFT JOIN users u ON u.id=msg.sender_id
+ FROM friend_group_messages msg LEFT JOIN events e ON e.id=msg.event_id AND e.status IN ('published','cancelled') LEFT JOIN outing_plans p ON p.id=msg.outing_id LEFT JOIN users u ON u.id=msg.sender_id
  JOIN friend_group_members m ON m.group_id=msg.group_id AND m.user_id=$2 WHERE msg.group_id=$1 AND msg.seq>m.visible_after_seq ORDER BY msg.seq DESC LIMIT 1
- ) latest ON TRUE`, id, actor).Scan(&g.Preview, &g.PreviewKind, &g.PreviewAuthor, &g.PreviewDate, &g.PreviewUpdated)
+ ) latest ON TRUE`, id, actor).Scan(&g.Preview, &g.PreviewKind, &g.PreviewAuthor, &g.PreviewDate, &g.PreviewUpdated, &g.PreviewContext)
 	if err != nil {
 		return g, err
 	}
 	if len(includeOutings) > 0 && !includeOutings[0] {
 		return g, nil
+	}
+	// The detail tiles use complete authorized collections even when the first
+	// page is full. A shared idea is counted once per canonical reference.
+	err = q.QueryRow(ctx, `WITH active AS (
+	 SELECT p.id,p.outing_date,COALESCE(p.destination_start_time<=CURRENT_TIMESTAMP AND NOT p.destination_invalid,false) AS live
+	  FROM outing_plans p JOIN outing_plan_members pm ON pm.plan_id=p.id AND pm.user_id=$2 AND pm.status='accepted'
+	  WHERE p.group_id=$1 AND p.expires_at>CURRENT_TIMESTAMP AND p.owner_id IS NOT NULL
+	), shared AS (
+	  SELECT msg.event_id,msg.seq,e.banner_url FROM friend_group_messages msg
+	  JOIN events e ON e.id=msg.event_id AND e.status IN ('published','cancelled')
+	  WHERE msg.group_id=$1 AND msg.kind='event' AND msg.seq>$3
+	  AND (msg.outing_id IS NULL OR msg.id=(
+	   SELECT original.id FROM friend_group_messages original
+	   WHERE original.group_id=msg.group_id AND original.outing_id=msg.outing_id AND original.event_id=msg.event_id AND original.seq>$3
+	   ORDER BY (original.outing_context->>'referenceMessageId'=original.id::text) DESC NULLS LAST,original.seq LIMIT 1))
+	)
+	SELECT (SELECT count(*) FROM active),
+	 COALESCE((SELECT outing_date::text FROM active WHERE outing_date IS NOT NULL ORDER BY live DESC NULLS LAST,outing_date,id LIMIT 1),''),
+	 (SELECT count(*) FROM shared),ARRAY(SELECT banner_url FROM shared WHERE COALESCE(banner_url,'')<>'' GROUP BY banner_url ORDER BY max(seq) DESC LIMIT 2)`,
+		id, actor, g.VisibleAfterSeq).Scan(&g.ActiveOutingCount, &g.NextOutingDate, &g.SharedEventCount, &g.SharedEventPosters)
+	if err != nil {
+		return g, err
 	}
 	rows, err = q.Query(ctx, `SELECT p.id FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id AND m.user_id=$2 AND m.status='accepted' WHERE p.group_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 21`, id, actor)
 	if err != nil {
@@ -184,6 +230,14 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 func (h *Handler) listGroups(w http.ResponseWriter, r *http.Request, actor pgtype.UUID) error {
 	var before *time.Time
 	var beforeID pgtype.UUID
+	var match []pgtype.UUID
+	if raw := r.URL.Query().Get("matchMembers"); raw != "" {
+		var err error
+		match, err = uniqueIDs(strings.Split(raw, ","), 1, maxGroupMembers-1)
+		if err != nil {
+			return err
+		}
+	}
 	if at, id := r.URL.Query().Get("beforeActivity"), r.URL.Query().Get("beforeGroup"); at != "" || id != "" {
 		parsed, err := time.Parse(time.RFC3339Nano, at)
 		if err != nil || beforeID.Scan(id) != nil || !beforeID.Valid {
@@ -197,9 +251,12 @@ func (h *Handler) listGroups(w http.ResponseWriter, r *http.Request, actor pgtyp
 	}
 	defer tx.Rollback(r.Context())
 	rows, err := tx.Query(r.Context(), `SELECT g.id FROM friend_groups g JOIN friend_group_members m ON m.group_id=g.id
-		WHERE m.user_id=$1 AND m.status IN ('pending','accepted') AND ($2::timestamptz IS NULL OR (
+		WHERE m.user_id=$1 AND g.owner_id IS NOT NULL AND m.status IN ('pending','accepted')
+		AND ($4::uuid[] IS NULL OR (m.status='accepted' AND (SELECT count(*)=cardinality($4) AND bool_and(other.user_id=ANY($4))
+		  FROM friend_group_members other WHERE other.group_id=g.id AND other.user_id<>$1 AND other.status IN ('pending','accepted'))))
+		AND ($2::timestamptz IS NULL OR (
 		`+groupActivityExpression+` < $2 OR (`+groupActivityExpression+` = $2 AND g.id > $3::uuid)))
-		ORDER BY `+groupActivityExpression+` DESC,g.id LIMIT 100`, actor, before, beforeID)
+		ORDER BY `+groupActivityExpression+` DESC,g.id LIMIT 100`, actor, before, beforeID, match)
 	if err != nil {
 		return err
 	}
@@ -384,11 +441,12 @@ func (h *Handler) groupAction(w http.ResponseWriter, r *http.Request, actor pgty
 		return err
 	}
 	var req struct {
-		Action string `json:"action"`
-		UserID string `json:"userId,omitempty"`
-		Name   string `json:"name,omitempty"`
-		Muted  bool   `json:"muted,omitempty"`
-		Seq    int64  `json:"seq,omitempty"`
+		Action       string `json:"action"`
+		MembershipID string `json:"membershipId,omitempty"`
+		UserID       string `json:"userId,omitempty"`
+		Name         string `json:"name,omitempty"`
+		Muted        bool   `json:"muted,omitempty"`
+		Seq          int64  `json:"seq,omitempty"`
 	}
 	if err = body(r, &req); err != nil {
 		return err
@@ -403,6 +461,9 @@ func (h *Handler) groupAction(w http.ResponseWriter, r *http.Request, actor pgty
 		return err
 	}
 	owner := g.OwnerID == sid(actor)
+	if req.MembershipID != "" && req.Action != "remove" && req.MembershipID != g.MembershipID {
+		return conflict("INVITATION_CLOSED")
+	}
 	if g.Status != "accepted" && req.Action != "accept" && req.Action != "decline" {
 		return missing()
 	}
@@ -498,17 +559,32 @@ func (h *Handler) groupAction(w http.ResponseWriter, r *http.Request, actor pgty
 			if err != nil {
 				return err
 			}
+			if req.MembershipID != "" {
+				var current string
+				if err = tx.QueryRow(r.Context(), `SELECT membership_id::text FROM friend_group_members WHERE group_id=$1 AND user_id=$2`, id, target).Scan(&current); err != nil {
+					return err
+				}
+				if req.MembershipID != current {
+					return conflict("INVITATION_CLOSED")
+				}
+			}
 			if target == actor {
 				return invalid("TRANSFER_ADMIN_FIRST")
 			}
 		}
 		if target == actor && owner {
 			var other bool
-			if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM friend_group_members WHERE group_id=$1 AND user_id<>$2 AND status IN ('pending','accepted'))`, id, actor).Scan(&other); err != nil {
+			if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM friend_group_members WHERE group_id=$1 AND user_id<>$2 AND status='accepted')`, id, actor).Scan(&other); err != nil {
 				return err
 			}
 			if other {
 				return conflict("TRANSFER_ADMIN_FIRST")
+			}
+			if _, err = tx.Exec(r.Context(), `UPDATE friend_group_members SET status='removed' WHERE group_id=$1 AND status='pending'`, id); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(r.Context(), `UPDATE friend_groups SET owner_id=NULL WHERE id=$1`, id); err != nil {
+				return err
 			}
 		}
 		status := "left"
@@ -646,14 +722,13 @@ func appendGroupMessage(ctx context.Context, q queryer, group, actor, key pgtype
 		return err
 	}
 	_, err := q.Exec(ctx, `INSERT INTO friend_group_messages(group_id,sender_id,request_id,seq,kind,content,event_id,outing_id,outing_context) VALUES($1,$2,$3,$4,$5,$6,$7,$8,
- (SELECT jsonb_strip_nulls(jsonb_build_object('decisionRound',p.decision_round,'title',p.title,'city',p.city,'outingDate',p.outing_date::text,'chosenEventId',p.chosen_event_id::text,
- 'candidateDates',COALESCE((SELECT jsonb_agg(d.outing_date::text ORDER BY d.outing_date) FROM outing_plan_dates d WHERE d.plan_id=p.id),'[]'::jsonb))) FROM outing_plans p WHERE p.id=$8))`, group, actor, key, seq, kind, content, event, outing)
+ (SELECT outing_message_context(p) FROM outing_plans p WHERE p.id=$8))`, group, actor, key, seq, kind, content, event, outing)
 	if err == nil && event.Valid && outing.Valid {
 		canonical, e := canonicalGroupReference(ctx, q, group, outing, event)
 		if e != nil {
 			return e
 		}
-		_, err = q.Exec(ctx, `UPDATE friend_group_messages SET outing_context=outing_context||jsonb_build_object('referenceMessageId',$3::text) WHERE group_id=$1 AND request_id=$2`, group, key, sid(canonical))
+		_, err = q.Exec(ctx, `UPDATE friend_group_messages SET outing_context=outing_context||jsonb_build_object('referenceMessageId',$3::text) WHERE group_id=$1 AND request_id=$2 AND sender_id=$4`, group, key, sid(canonical), actor)
 	}
 	return err
 }

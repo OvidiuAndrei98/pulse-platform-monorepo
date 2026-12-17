@@ -7,22 +7,29 @@ type Answer='yes'|'no'|'unanswered';
 
 function fixture(answer:Answer='yes'){
  const h=hooks(),requests:{value:Answer;reply:ReturnType<typeof deferred>}[]=[],opened:string[]=[],state:{current:Answer;canVote:boolean}={current:answer,canVote:true};
- h.react.default=h.react;
+ h.react.default=h.react;h.react.useLayoutEffect=h.react.useEffect;
  const plan={id:'outing',decisionRound:4,chosenEventId:'event',members:[{userId:'me',attendance:answer,ticketState:'none'}]};
  class GroupActionError extends Error{key:string;constructor(key:string){super(key);this.key=key}}
- const {AttendanceResponse}=modules({react:h.react,'react-native':{...symbols('View','ActivityIndicator'),StyleSheet:{create:(value:any)=>value}},'lucide-react-native':symbols('Check','ChevronRight','Plus','RotateCcw'),'@packages/app-core/social/groupPresentation':{decisionState:()=>state},'@packages/app-core/social/groups':{GroupActionError},'@packages/app-core/events/serviceFee':{formatRon:()=>''},'../ui/Text':symbols('Text'),'../ui/ActionButton':symbols('ActionButton'),'../ui/theme':{colors:{}},'../outings/OutingPrimitives':symbols('OutingPressable','MemberAvatar'),'../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},'./GroupContent':symbols('EventPreview'),'./groupStyles':{groupStyles:{}}}).load(path.resolve(__dirname,'../src/groups/GroupOutingCard.tsx'));
+ const {AttendanceResponse}=modules({'../ui/CapsuleSwitchTrack':symbols('CapsuleSwitchTrack'),'./GroupGlassControls':symbols('GroupControlSurface'),react:h.react,'react-native':{...symbols('View','ActivityIndicator'),StyleSheet:{create:(value:any)=>value}},'lucide-react-native':symbols('Check','ChevronRight','Plus','RotateCcw'),'@packages/app-core/social/groupPresentation':{decisionState:()=>state},'@packages/app-core/social/groups':{GroupActionError},'@packages/app-core/events/serviceFee':{formatRon:()=>''},'../ui/Text':symbols('Text'),'../ui/ActionButton':symbols('ActionButton'),'../ui/theme':{colors:{}},'../outings/OutingPrimitives':symbols('OutingPressable','MemberAvatar'),'../usePreferences':{usePreferences:()=>({copy:(key:string)=>key})},'./GroupContent':symbols('EventPreview'),'./groupStyles':{groupStyles:{}}}).load(path.resolve(__dirname,'../src/groups/GroupOutingCard.tsx'));
  const render=()=>h.render(()=>AttendanceResponse({plan,actor:'me',compact:true,testID:'answer',onOpen:()=>opened.push('tickets'),onRespond:async(value:Answer)=>{const reply=deferred();requests.push({value,reply});const result=await reply.promise;if(result){state.current=value;plan.members[0]!.attendance=value}return result}}));
  const byID=(tree:any,id:string)=>find(tree,(node:any)=>node.props?.testID===id);
- const press=(value:'yes'|'no')=>byID(render(),'answer-'+value).props.onPress();
- return {h,requests,opened,state,plan,render,byID,press};
+ const track=(tree:any)=>find(tree,(node:any)=>node.type==='CapsuleSwitchTrack').props;
+ const press=(value:'yes'|'no')=>track(render()).onChange(value);
+ return {h,requests,opened,state,plan,render,byID,press,track};
 }
 
 test('answered invitations keep both direct choices and tickets separate without a response sheet',()=>{
  for(const answer of ['yes','no','unanswered'] as const){
   const f=fixture(answer),tree=f.render();
-  assert.ok(f.byID(tree,'answer-yes'));assert.ok(f.byID(tree,'answer-no'));
+  const control=f.track(tree);
+  assert.deepEqual(Array.from(control.options,(option:any)=>option.testID),['answer-yes','answer-no']);
+  assert.equal(control.neutral,answer==='unanswered');
+  assert.equal(control.muted,answer==='no');
   assert.equal(f.byID(tree,'answer-change'),undefined);assert.equal(f.byID(tree,'answer-sheet'),undefined);
-  for(const value of ['yes','no'] as const){const button=f.byID(tree,'answer-'+value);assert.equal(button.props['aria-checked'],answer===value);assert.equal(button.props.accessibilityRole,'checkbox');if(answer===value)assert.match(button.props.accessibilityLabel,/withdrawResponse/)}
+  for(const option of control.options){
+   assert.equal(!control.neutral&&control.value===option.value,answer===option.value);
+   assert.equal(option.label.includes('withdrawResponse'),answer===option.value);
+  }
   f.byID(tree,'answer-tickets').props.onPress();assert.deepEqual(f.opened,['tickets']);assert.deepEqual(f.requests,[],'Ticket access never changes attendance, including a negative answer');f.h.unmount();
  }
 });
@@ -30,15 +37,15 @@ test('answered invitations keep both direct choices and tickets separate without
 test('yes to no to unanswered is direct and waits for real server acknowledgement',async()=>{
  const f=fixture('yes');f.press('no');let tree=f.render();
  assert.deepEqual(f.requests.map(row=>row.value),['no']);assert.equal(f.state.current,'yes','Pending feedback does not mutate the confirmed plan');
- assert.equal(f.byID(tree,'answer-no').props.accessibilityState.busy,true);assert.equal(f.byID(tree,'answer-sheet'),undefined);
- f.requests[0]!.reply.resolve({id:'outing'});await settle();tree=f.render();assert.equal(f.byID(tree,'answer-no').props['aria-checked'],true);
+ assert.equal(f.track(tree).value,'no');assert.equal(f.track(tree).muted,true);assert.equal(f.byID(tree,'answer-sheet'),undefined);
+ f.requests[0]!.reply.resolve({id:'outing'});await settle();tree=f.render();assert.equal(f.track(tree).value,'no');assert.equal(f.state.current,'no');
  f.press('no');assert.deepEqual(f.requests.map(row=>row.value),['no','unanswered']);f.requests[1]!.reply.resolve({id:'outing'});await settle();tree=f.render();
- assert.equal(f.state.current,'unanswered');assert.equal(f.byID(tree,'answer-yes').props['aria-checked'],false);assert.equal(f.byID(tree,'answer-no').props['aria-checked'],false);assert.deepEqual(f.opened,[]);f.h.unmount();
+ assert.equal(f.state.current,'unanswered');assert.equal(f.track(tree).neutral,true);assert.deepEqual(f.opened,[]);f.h.unmount();
 });
 
 test('failed direct response preserves confirmed answer, shows one retry, and never navigates',async()=>{
  const f=fixture('yes');f.press('no');f.requests[0]!.reply.reject(Error('offline'));await settle();let tree=f.render();
- assert.equal(f.state.current,'yes');assert.equal(f.byID(tree,'answer-yes').props['aria-checked'],true);
+ assert.equal(f.state.current,'yes');assert.equal(f.track(tree).value,'yes');assert.equal(f.track(tree).neutral,false);
  const failure=find(tree,(node:any)=>node.type?.name==='ResponseFailure');assert.equal(failure.props.message,'groups.responseSaveError');assert.equal(f.byID(tree,'answer-sheet'),undefined);assert.deepEqual(f.opened,[]);
  failure.props.retry();assert.deepEqual(f.requests.map(row=>row.value),['no','no']);f.requests[1]!.reply.resolve({id:'outing'});await settle();tree=f.render();assert.equal(f.state.current,'no');assert.equal(find(tree,(node:any)=>node.type?.name==='ResponseFailure').props.message,undefined);f.h.unmount();
 });
@@ -52,16 +59,20 @@ test('rapid taps queue only the latest intent while keeping one response request
 
 test('both answers keep identical content and static press geometry while saving',async()=>{
  const f=fixture('unanswered');
- const read=(tree:any)=>['yes','no'].map(value=>{
-  const button=f.byID(tree,'answer-'+value);
-  assert.equal(button.props.static,true);
-  assert.equal(button.props.children.type,'Text','No icon or spinner can displace the label');
-  return button.props.children.props.children;
- });
+ const read=(tree:any)=>{
+  const control=f.track(tree);
+  assert.equal(control.height,44);
+  return Array.from(control.options,(option:any)=>{
+   const label=find(option.content,(node:any)=>node.type==='Text');
+   assert.ok(label);
+   assert.equal(!!find(option.content,(node:any)=>node.type==='Check'),!control.neutral&&control.value===option.value);
+   return label.props.children;
+  });
+ };
  const labels=read(f.render());
  f.press('yes');
  assert.deepEqual(read(f.render()),labels);
- assert.equal(f.byID(f.render(),'answer-yes').props['aria-checked'],true);
+ assert.equal(f.track(f.render()).neutral,false);assert.equal(f.track(f.render()).value,'yes');
  f.requests[0]!.reply.resolve({id:'outing'});
  await settle();
  assert.deepEqual(read(f.render()),labels);
@@ -70,6 +81,6 @@ test('both answers keep identical content and static press geometry while saving
 
 test('closed decisions keep both answers read-only while ticket navigation remains available',()=>{
  const f=fixture('no');f.state.canVote=false;const tree=f.render();
- assert.equal(f.byID(tree,'answer-yes').props.disabled,true);assert.equal(f.byID(tree,'answer-no').props.disabled,true);f.press('yes');assert.deepEqual(f.requests,[]);
+ assert.equal(f.track(tree).disabled,true);f.press('yes');assert.deepEqual(f.requests,[]);
  f.byID(tree,'answer-tickets').props.onPress();assert.deepEqual(f.opened,['tickets']);f.h.unmount();
 });

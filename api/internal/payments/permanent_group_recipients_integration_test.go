@@ -69,6 +69,14 @@ func TestExtraTicketRequiresExplicitConfirmationWithoutBlockingLegitimateExtra(t
 		t.Fatalf("extra not confirmed: %v", err)
 	}
 	selection.ExtraConfirmed = true
+	if err := reserve(); err == nil || err.Error() != "OUTING_RECIPIENTS_CHANGED" {
+		t.Fatalf("legacy flag bypassed holder confirmation: %v", err)
+	}
+	var version string
+	if err := pool.QueryRow(ctx, `SELECT access_version FROM outing_admission($1,$2,NULL)`, f.eventID, f.buyerID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	selection.SelfExtra = &selfTicketConfirmation{AccessVersion: version, TicketTypeID: common.UUIDToString(f.paidTicketID)}
 	if err := reserve(); err != nil {
 		t.Fatalf("legitimate extra blocked: %v", err)
 	}

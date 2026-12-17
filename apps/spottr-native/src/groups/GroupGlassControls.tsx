@@ -14,9 +14,9 @@ export function GroupControlSurface({children,style,tintColor,glassEffectStyle,.
  const reduced=useReducedTransparencyPreference();
  return supportsLiquidGlass&&!reduced?<GlassSurface {...props} interactive={false} style={style} tintColor={tintColor} glassEffectStyle={glassEffectStyle}>{children}</GlassSurface>:<View {...props} style={style}>{children}</View>;
 }
-export function GroupGlassButton({style,...props}:React.ComponentProps<typeof GlassPressable>){
+export function GroupGlassButton({style,glassShape,...props}:React.ComponentProps<typeof GlassPressable>){
  const reduced=useReducedTransparencyPreference();
- return supportsLiquidGlass&&!reduced?<GlassPressable {...props} style={style}/>:<MotionPressable {...props} style={style}/>;
+ return supportsLiquidGlass&&!reduced?<GlassPressable {...props} glassShape={glassShape} style={style}/>:<MotionPressable {...props} style={style}/>;
 }
 export function GroupSearchField({value,onChangeText,label,inSheet=false,testID='group-event-search'}:{testID?:string;value:string;onChangeText:(text:string)=>void;label:string;inSheet?:boolean}){
  const input=useRef<TextInputInstance>(null);

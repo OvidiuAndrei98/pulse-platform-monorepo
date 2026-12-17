@@ -32,6 +32,7 @@ import { EventOrganizerProfile } from "@/components/EventOrganizerProfile";
 import { EventOrganizerUpdates } from "@/components/EventOrganizerUpdates";
 import { calculateServiceFeeRon, formatRon } from "@packages/app-core/events/serviceFee";
 import { formatEventDate, formatEventTime } from "@/features/events/dateFormat";
+import { EventProgramDetails } from "@/components/EventProgramDetails";
 import { useTranslation } from "react-i18next";
 import { shareEvent as shareNativeEvent } from "@/lib/native/share";
 import { EventDetailsSkeleton } from "@/components/ui/loading";
@@ -351,6 +352,7 @@ export default function EventStandalonePage() {
 
             <div className="mt-10 sm:mt-12">
               <EventLineup artists={event.lineup} />
+              <EventProgramDetails event={event}/>
             </div>
 
             <section className="mt-10 sm:mt-12">

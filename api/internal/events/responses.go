@@ -9,6 +9,7 @@ import (
 )
 
 type TicketTypeResponse struct {
+	SessionIDs  []string  `json:"sessionIds,omitempty"`
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	PriceRon    int32     `json:"priceRon"`
@@ -43,6 +44,8 @@ type EventStatsResponse struct {
 }
 
 type EventResponse struct {
+	Program                    json.RawMessage      `json:"program,omitempty"`
+	CheckProgram               bool                 `json:"checkProgram,omitempty"`
 	GiftPurchasesAvailable     *bool                `json:"giftPurchasesAvailable,omitempty"`
 	CommissionRateBps          int32                `json:"commissionRateBps"`
 	CommissionPerTicketBani    int32                `json:"commissionPerTicketBani"`
@@ -90,6 +93,7 @@ func parseTicketTypesWithLogs(functionName string, rawField interface{}) []Ticke
 
 	// Structură temporară locală pentru a prinde cheile din DB/JSON
 	type dbTicketTypeAlias struct {
+		SessionIDs  []string  `json:"session_ids"`
 		ID          string    `json:"id"`
 		Name        string    `json:"name"`
 		PriceRon    int32     `json:"price_ron"`
@@ -108,6 +112,7 @@ func parseTicketTypesWithLogs(functionName string, rawField interface{}) []Ticke
 	// Mapezi în structura ta existentă `TicketTypeResponse`
 	for _, t := range dbTickets {
 		tickets = append(tickets, TicketTypeResponse{
+			SessionIDs:  t.SessionIDs,
 			ID:          t.ID,
 			Name:        t.Name,
 			PriceRon:    t.PriceRon,
@@ -180,6 +185,7 @@ func MapFromDBListEvents(row db.ListEventsRow) EventResponse {
 	isFavorited := row.IsFavorited
 
 	return EventResponse{
+		Program:                    row.Program,
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,
@@ -235,6 +241,7 @@ func MapFromDBListEventsWithStats(row db.ListEventsWithStatsRow) EventResponse {
 	}
 
 	return EventResponse{
+		Program:                    row.Program,
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,
@@ -285,6 +292,7 @@ func MapFromDBGetEvent(row db.GetEventByIDRow) EventResponse {
 	isFavorited := row.IsFavorited
 
 	return EventResponse{
+		Program:                    row.Program,
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,
@@ -340,6 +348,7 @@ func MapFromDBGetEventWithStats(row db.GetEventWithStatsRow) EventResponse {
 	}
 
 	return EventResponse{
+		Program:                    row.Program,
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,

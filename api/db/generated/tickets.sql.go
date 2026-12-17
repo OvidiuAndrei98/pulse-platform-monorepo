@@ -716,8 +716,8 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (Tic
 }
 
 const createTicketType = `-- name: CreateTicketType :exec
-INSERT INTO ticket_types (event_id, name, description, price_ron, capacity, start_sales, end_sales)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO ticket_types (event_id, name, description, price_ron, capacity, start_sales, end_sales, session_ids)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid[])
 `
 
 type CreateTicketTypeParams struct {
@@ -728,6 +728,7 @@ type CreateTicketTypeParams struct {
 	Capacity    int32              `json:"capacity"`
 	StartSales  pgtype.Timestamptz `json:"start_sales"`
 	EndSales    pgtype.Timestamptz `json:"end_sales"`
+	SessionIds  []pgtype.UUID      `json:"session_ids"`
 }
 
 func (q *Queries) CreateTicketType(ctx context.Context, arg CreateTicketTypeParams) error {
@@ -739,6 +740,7 @@ func (q *Queries) CreateTicketType(ctx context.Context, arg CreateTicketTypePara
 		arg.Capacity,
 		arg.StartSales,
 		arg.EndSales,
+		arg.SessionIds,
 	)
 	return err
 }
@@ -1543,7 +1545,7 @@ func (q *Queries) GetTicketByHash(ctx context.Context, validationHash string) (G
 }
 
 const getTicketTypeForUpdate = `-- name: GetTicketTypeForUpdate :one
-SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description FROM ticket_types
+SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description, session_ids FROM ticket_types
 WHERE id = $1 
 FOR UPDATE
 `
@@ -1563,12 +1565,13 @@ func (q *Queries) GetTicketTypeForUpdate(ctx context.Context, id pgtype.UUID) (T
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Description,
+		&i.SessionIds,
 	)
 	return i, err
 }
 
 const getTicketTypesForEvent = `-- name: GetTicketTypesForEvent :many
-SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description FROM ticket_types
+SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description, session_ids FROM ticket_types
 WHERE event_id = $1 
 ORDER BY created_at ASC
 `
@@ -1594,6 +1597,7 @@ func (q *Queries) GetTicketTypesForEvent(ctx context.Context, eventID pgtype.UUI
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Description,
+			&i.SessionIds,
 		); err != nil {
 			return nil, err
 		}
@@ -1616,11 +1620,20 @@ WITH amounts AS (
     LEFT JOIN order_items oi ON oi.order_id = t.order_id AND oi.ticket_type_id = t.ticket_type_id
     WHERE t.order_id IN (SELECT own.order_id FROM tickets own WHERE own.user_id = $1)
 )
-SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_validated, t.validated_at, t.created_at, t.validated_by_user_id, t.validated_by_scanner_access_id, t.validation_generation, t.offline_credential_exposed, tt.name AS ticket_type_name, e.id AS event_id, e.title AS event_title,
+SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_validated, t.validated_at, t.created_at, t.validated_by_user_id, t.validated_by_scanner_access_id, t.validation_generation, t.offline_credential_exposed, tt.name AS ticket_type_name, tt.session_ids,
+       (e.status NOT IN ('published','scheduled') OR o.stripe_refund_status<>'none'
+        OR (tt.session_ids IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)
+          AND LEAST(s.end_time,s.last_entry_at)>CURRENT_TIMESTAMP))
+        OR o.stripe_amount_refunded_bani>0 OR o.stripe_refund_needs_attention OR EXISTS(
+          SELECT 1 FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed'
+        ))::boolean AS admission_blocked,
+       ticket_transfer_deadline(e.id, tt.id)::timestamptz AS transfer_deadline, e.id AS event_id, e.title AS event_title,
        CASE WHEN NOT t.is_validated AND e.status IN ('published','scheduled') AND e.end_time > now()
          AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
          THEN COALESCE(c.code, '') ELSE '' END::text AS manual_code,
-       e.location_name, e.start_time, e.end_time,
+       e.location_name, COALESCE((SELECT min(s.start_time) FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)),e.start_time)::timestamptz AS start_time,
+       COALESCE((SELECT max(s.end_time) FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)),e.end_time)::timestamptz AS end_time,
        COALESCE(oi.unit_price_ron, tt.price_ron) AS unit_price_ron,
        COALESCE(op.company_name, '') AS organizer_company_name,
        COALESCE(op.cui, '') AS organizer_cui,
@@ -1656,6 +1669,9 @@ type GetUserTicketsRow struct {
 	ValidationGeneration       int32              `json:"validation_generation"`
 	OfflineCredentialExposed   bool               `json:"offline_credential_exposed"`
 	TicketTypeName             string             `json:"ticket_type_name"`
+	SessionIds                 []pgtype.UUID      `json:"session_ids"`
+	AdmissionBlocked           bool               `json:"admission_blocked"`
+	TransferDeadline           pgtype.Timestamptz `json:"transfer_deadline"`
 	EventID                    pgtype.UUID        `json:"event_id"`
 	EventTitle                 string             `json:"event_title"`
 	ManualCode                 string             `json:"manual_code"`
@@ -1694,6 +1710,9 @@ func (q *Queries) GetUserTickets(ctx context.Context, userID pgtype.UUID) ([]Get
 			&i.ValidationGeneration,
 			&i.OfflineCredentialExposed,
 			&i.TicketTypeName,
+			&i.SessionIds,
+			&i.AdmissionBlocked,
+			&i.TransferDeadline,
 			&i.EventID,
 			&i.EventTitle,
 			&i.ManualCode,
@@ -2270,6 +2289,7 @@ FROM outing_ticket_recipients a
 JOIN tickets t ON t.id=a.ticket_id
 JOIN ticket_transfers x ON x.ticket_id=a.ticket_id AND x.recipient_id=a.recipient_id
 WHERE t.user_id=$1 AND a.recipient_id<>$1 AND NOT t.offline_credential_exposed
+  AND NOT t.is_validated AND ticket_transfer_deadline(a.event_id,t.ticket_type_id)>CURRENT_TIMESTAMP
   AND x.status='pending' AND x.expires_at>CURRENT_TIMESTAMP
 `
 
@@ -2301,7 +2321,8 @@ func (q *Queries) ListUserAssignedTicketRecipients(ctx context.Context, userID p
 const listUserOrderTicketRecipients = `-- name: ListUserOrderTicketRecipients :many
 SELECT a.order_id::text AS order_id, COALESCE(a.ticket_id::text,'')::text AS ticket_id, a.recipient_name,
   CASE WHEN a.recipient_id=$1 THEN 'self'
-    WHEN x.status='pending' AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed) THEN 'expired'
+    WHEN x.status='pending' AND (x.expires_at<=CURRENT_TIMESTAMP OR t.offline_credential_exposed OR t.is_validated
+      OR ticket_transfer_deadline(a.event_id,t.ticket_type_id)<=CURRENT_TIMESTAMP) THEN 'expired'
     ELSE COALESCE(x.status,'processing') END::text AS status
 FROM outing_ticket_recipients a JOIN orders o ON o.id=a.order_id
 LEFT JOIN tickets t ON t.id=a.ticket_id
@@ -2579,7 +2600,8 @@ const markInvitationValidated = `-- name: MarkInvitationValidated :one
 UPDATE invitation_tickets
 SET validated_at = CURRENT_TIMESTAMP, validated_by_user_id = $2
 WHERE invitation_tickets.id = $1 AND validated_at IS NULL AND revoked_at IS NULL
-  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>$3)
+  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>$3
+    AND ticket_session_open(e.id, invitation_tickets.ticket_type_id, $3))
 RETURNING invitation_tickets.validated_at
 `
 
@@ -2861,7 +2883,8 @@ SET
     capacity = $4,
     start_sales = $5,
     end_sales = $6,
-    description = $7
+    description = $7,
+    session_ids = $9::uuid[]
 WHERE id = $1
   AND event_id = $8
 `
@@ -2875,6 +2898,7 @@ type UpdateTicketTypeForEventParams struct {
 	EndSales    pgtype.Timestamptz `json:"end_sales"`
 	Description pgtype.Text        `json:"description"`
 	EventID     pgtype.UUID        `json:"event_id"`
+	SessionIds  []pgtype.UUID      `json:"session_ids"`
 }
 
 func (q *Queries) UpdateTicketTypeForEvent(ctx context.Context, arg UpdateTicketTypeForEventParams) (int64, error) {
@@ -2887,6 +2911,7 @@ func (q *Queries) UpdateTicketTypeForEvent(ctx context.Context, arg UpdateTicket
 		arg.EndSales,
 		arg.Description,
 		arg.EventID,
+		arg.SessionIds,
 	)
 	if err != nil {
 		return 0, err
@@ -2911,6 +2936,7 @@ WHERE tickets.id = $1 AND tickets.is_validated = FALSE
       SELECT 1 FROM orders o JOIN events e ON e.id=o.event_id
       WHERE o.id = tickets.order_id AND o.status = 'completed'
         AND e.status IN ('published','scheduled','completed') AND e.end_time>$5
+        AND ticket_session_open(e.id, tickets.ticket_type_id, $5)
         AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0
         AND NOT o.stripe_refund_needs_attention
   )

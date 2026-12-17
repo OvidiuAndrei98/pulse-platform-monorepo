@@ -1,4 +1,5 @@
 import type { components } from "@packages/api-client/schema";
+import { validEventProgram } from "@packages/app-core/outings/model";
 
 type EventDTO = components["schemas"]["EventResponse"];
 export type Ticket = Pick<
@@ -10,6 +11,7 @@ export type Ticket = Pick<
   | "startSales"
   | "endSales"
   | "ticketsSold"
+  | "sessionIds"
   | "description"
 >;
 export type Artist = Pick<
@@ -28,6 +30,8 @@ export type Event = Pick<
   | "bannerUrl"
   | "startTime"
   | "endTime"
+  | "program"
+  | "checkProgram"
   | "organizerId"
   | "organizerAbsorbsServiceFee"
   | "commissionRateBps"
@@ -109,6 +113,8 @@ export function normalizeEvent(value: unknown): Event | null {
 export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean): Event | null {
   const data = record(value);
   if (!isEventId(data.id)) return null;
+  if (data.program !== undefined && !validEventProgram(data.program)) return null;
+  const program = data.program;
   const tickets = Array.isArray(data.ticketTypes) ? data.ticketTypes : [];
   const artists = Array.isArray(data.lineup) ? data.lineup : [];
   const stats = record(data.stats);
@@ -119,14 +125,19 @@ export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean)
     if (!string(t.id) || price === null || price < 0 || capacity === null || capacity < 0) return [];
     const sold = finite(t.ticketsSold);
     if (t.ticketsSold != null && (sold === null || sold < 0)) return [];
+    if (t.sessionIds !== undefined && (!Array.isArray(t.sessionIds) || !t.sessionIds.every(isEventId))) return [];
+    if (program && program.mode !== "single" && (!t.sessionIds?.length ||
+      t.sessionIds.some(id => !program.sessions.some(s => s.id === id)))) return [];
     return [{
       id: string(t.id), name: string(t.name), description: string(t.description),
+      ...(t.sessionIds && {sessionIds:t.sessionIds}),
       priceRon: price, capacity, ticketsSold: sold ?? undefined,
       startSales: string(t.startSales), endSales: string(t.endSales),
     }];
   });
   return {
     id: data.id.toLowerCase(),
+    ...(program && {program}), ...(data.checkProgram === true && {checkProgram:true}),
     status: string(data.status),
     ...(includeHomeStats && data.stats ? { stats: {
       isFavorited: typeof stats.isFavorited === 'boolean' ? stats.isFavorited : undefined,

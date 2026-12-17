@@ -18,7 +18,9 @@ import {getPosterInk,PosterInk} from './PosterInk';
 import {cachedPosterTone} from '@packages/app-core/presentation/posterTone';
 
 export function GroupAvatar({group,size=48}:{group:FriendGroup;size?:number}){
- const members=[...group.members.filter(m=>m.status==='accepted'),...group.members.filter(m=>m.status==='pending')].slice(0,2);
+ const {user}=useAuth('account');
+ const members=[...group.members.filter(m=>m.status==='accepted'&&m.userId!==user?.id),...group.members.filter(m=>m.status==='pending')].slice(0,2);
+ if(!members.length)members.push(...group.members);
  const photo=members.length>1?Math.round(size*.69):size;
  return <View pointerEvents="none" style={{width:size,height:size,flexShrink:0}}>{members.map((member,index)=><View key={member.userId} style={{position:'absolute',left:index?size-photo:0,top:index?size-photo:0,opacity:member.status==='pending'?.55:1}}><MemberAvatar name={member.username} uri={member.avatarUrl} userId={member.userId} size={photo}/></View>)}</View>;
 }
@@ -28,7 +30,7 @@ export function ConversationRow({group,onPress,preview,testID,disabled=false,ove
  const title=conversationTitle(group,user?.id,overview);
  const timestamp=group.activityAt&&Date.parse(group.activityAt);
  const unread=group.status==='accepted'&&group.unread>0;
- const time=timestamp?new Intl.DateTimeFormat(language,{...(new Date(timestamp).toDateString()===new Date().toDateString()?{hour:'2-digit' as const,minute:'2-digit' as const}:{day:'numeric' as const,month:'short' as const})}).format(new Date(timestamp)):undefined;
+ const time=timestamp?new Intl.DateTimeFormat(language,{...(new Date(timestamp).toDateString()===new Date().toDateString()?{hour:'2-digit' as const,minute:'2-digit' as const,hourCycle:'h23' as const}:{day:'numeric' as const,month:'short' as const})}).format(new Date(timestamp)):undefined;
  const detail=preview??conversationPreview(group,language,copy),lines=overview&&multiline?2:1;
  const stamp=!!time&&group.status==='accepted'?<Text testID={overview?'friends-group-time':undefined} style={g.caption}>{time}</Text>:null;
  const badge=unread?<View style={s.unread}><Text style={[g.caption,{color:colors.onAction,fontWeight:'600'}]}>{group.unread>99?'99+':group.unread}</Text></View>:null;

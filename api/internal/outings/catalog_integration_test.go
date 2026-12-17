@@ -139,3 +139,90 @@ func TestCatalogNightFilterPrecedesPagination(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogFestivalKeepsSecondNightThroughMessagePromotion(t *testing.T) {
+	f := seed(t)
+	cleanupCatalogEvents(t, f)
+	prefix := "festival-" + sid(f.users[2])
+	day := time.Now().In(planningZone).AddDate(0, 0, 4)
+	first, second, last := day.Format(time.DateOnly), day.AddDate(0, 0, 1).Format(time.DateOnly), day.AddDate(0, 0, 2).Format(time.DateOnly)
+	start, boundary, _ := nightBounds(first)
+	_, end, _ := nightBounds(second)
+	// Five residual minutes do not create a third admission.
+	start = start.Add(14 * time.Hour)
+	end = end.Add(5 * time.Minute)
+	event := catalogEvent(t, f, prefix, "Bucuresti", start, end)
+	s1, s2 := key(t, f), key(t, f)
+	save := func(mode string, sessions ...events.EventSession) {
+		t.Helper()
+		program, err := json.Marshal(events.EventProgram{Mode: mode, Sessions: sessions})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, f.pool, `UPDATE events SET program=$2 WHERE id=$1`, event, program)
+	}
+	search := func(date string, advisory bool) []events.EventResponse {
+		t.Helper()
+		return catalogAs(t, f, url.Values{"nightDate": {date}, "city": {"Bucuresti"}, "q": {prefix}, "includeUnconfirmed": {fmt.Sprint(advisory)}})
+	}
+	if got := search(second, true); len(got) != 1 || !got[0].CheckProgram {
+		t.Fatal("missing legacy check-program advisory", got)
+	}
+	if got := search(second, false); len(got) != 0 {
+		t.Fatal("legacy overlap treated as eligibility")
+	}
+	one := events.EventSession{ID: s1, Date: first, StartTime: start, EndTime: boundary}
+	two := events.EventSession{ID: s2, Date: second, StartTime: boundary, EndTime: end}
+	save("daily", one)
+	if len(search(second, true)) != 0 {
+		t.Fatal("program gap filled by edition interval")
+	}
+	early := events.EventSession{ID: key(t, f), Date: second, StartTime: boundary.Add(-30 * time.Minute), EndTime: boundary.Add(-time.Minute)}
+	save("daily", one, early)
+	if len(search(second, false)) != 1 {
+		t.Fatal("explicit exception outside the default window lost")
+	}
+	save("daily", one, early, two)
+	if len(search(second, false)) != 1 {
+		t.Fatal("one edition appeared twice")
+	}
+	early.Cancelled = true
+	save("daily", one, early)
+	if len(search(second, false)) != 0 {
+		t.Fatal("cancelled session proposed")
+	}
+	save("continuous", one, two)
+	for _, night := range []string{first, second} {
+		got := search(night, false)
+		if len(got) != 1 || got[0].ID != sid(event) || len(got[0].Program) == 0 || got[0].CheckProgram {
+			t.Fatal("confirmed night missing", night)
+		}
+		fits, err := eventFitsPlan(context.Background(), f.pool, event, night, "Bucuresti")
+		if err != nil || !fits {
+			t.Fatal("selection and writing disagree", night, err)
+		}
+	}
+	if len(search(last, true)) != 0 {
+		t.Fatal("closing promoted as a third night")
+	}
+	g := makeGroup(t, f, true)
+	want(t, f.call("POST", "/groups/"+g.ID+"/messages", map[string]string{"requestId": key(t, f), "eventId": sid(event)}, f.users[1]), 201)
+	before, _ := messagesAs(t, f, g, f.users[0], "")
+	if len(before) != 1 {
+		t.Fatal("expected a single source")
+	}
+	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(event), "sourceMessageId": before[0].ID, "date": second, "sessionId": s2})
+	loaded := readAs(t, f, p.ID, f.users[1])
+	if loaded.OutingDate != second || loaded.ChosenEventID != sid(event) || !loaded.ExpiresAt.Equal(end) || len(loaded.Options) != 1 ||
+		!loaded.Options[0].StartTime.Equal(boundary) || loaded.Options[0].ReferenceMessageID != before[0].ID {
+		t.Fatal("second night was lost after reload", loaded)
+	}
+	after, _ := messagesAs(t, f, g, f.users[1], "")
+	if len(after) != 1 || after[0].ID != before[0].ID || after[0].OutingID != p.ID || after[0].SenderID != before[0].SenderID || after[0].Seq != before[0].Seq {
+		t.Fatal("message was duplicated or moved")
+	}
+	other := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(event), "date": first, "sessionId": s1})
+	if other.ID == p.ID || other.OutingDate != first || !other.ExpiresAt.Equal(boundary) {
+		t.Fatal("independent outings collapsed")
+	}
+}

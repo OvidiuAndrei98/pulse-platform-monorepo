@@ -1,8 +1,10 @@
 import React from 'react';
 import {StyleSheet,View} from 'react-native';
-import {ChevronRight,RotateCcw,Ticket} from 'lucide-react-native';
+import {CapsuleSwitchTrack} from '../ui/CapsuleSwitchTrack';
+import {GroupControlSurface} from './GroupGlassControls';
+import {Check,ChevronRight,RotateCcw,Ticket} from 'lucide-react-native';
 import type {OutingPlan} from '@packages/app-core/outings/model';
-import type {GroupMessage,FriendGroup} from '@packages/app-core/social/groups';
+import type {GroupsStore,GroupMessage,FriendGroup} from '@packages/app-core/social/groups';
 import {decisionState,isCurrentOutingMessage,groupNightDate,outingTitle} from '@packages/app-core/social/groupPresentation';
 import {formatRon} from '@packages/app-core/events/serviceFee';
 import {Text} from '../ui/Text';
@@ -47,18 +49,28 @@ export function EventPreference({plan,group,actor,eventId,busy=false,onToggle,ge
 }
 
 /** Two permanent choices, including withdrawal by tapping the selected one. */
-export function AttendanceResponse({plan,group,actor,busy=false,onRespond,getError,testID='group-response',compact=false,onOpen}:{plan:OutingPlan;group?:FriendGroup;actor?:string;busy?:boolean;onRespond:(answer:AttendanceAnswer)=>Promise<unknown>;compact?:boolean;onOpen?:()=>void} & Partial<Omit<SaveFeedback,'disabled'>>){
+export function AttendanceResponse({plan,store,group,actor,busy=false,onRespond,getError,testID='group-response',compact=false,onOpen}:{plan:OutingPlan;store?:GroupsStore;group?:FriendGroup;actor?:string;busy?:boolean;onRespond:(answer:AttendanceAnswer)=>Promise<unknown>;compact?:boolean;onOpen?:()=>void} & Partial<Omit<SaveFeedback,'disabled'>>){
  const {copy}=usePreferences('copy'),state=decisionState(plan,actor,{group});
  const current=state.current==='yes'||state.current==='no'?state.current:'unanswered';
- const action=useDirectAttendance({current,allowed:state.canVote,busy,scope:plan.id+':'+plan.decisionRound+':'+actor,save:onRespond,getError});
- const ink=React.useContext(PosterInk);
+ const action=useDirectAttendance({current,allowed:state.canVote,busy,scope:[group?.id,group?.membershipId,group?.joinedAt,plan.id,plan.decisionRound,actor].join(':'),save:onRespond,getError});
  const shown=action.pending??current,own=plan.members.find(member=>member.userId===actor),ticketLabel=own?.hasTicket||own?.ticketState==='valid'||own?.ticketState==='used'?'groups.myTicket':plan.myPendingPayment?'outings.v2.checkingPayment':'groups.ticketEntry';
+ const owner=React.useRef({});
+ React.useLayoutEffect(()=>{
+  if(!actor||!store||!group)return;
+  store.previewAttendance(group,plan,actor,action.pending??undefined,owner.current);
+  return ()=>store.previewAttendance(group,plan,actor,undefined,owner.current);
+ },[store,actor,group?.id,group?.membershipId,plan.id,plan.decisionRound,action.pending]);
  return <View testID={testID+'-poll'} style={{gap:6}}>
   <View testID={testID} style={s.responseRow}>
-   <View accessibilityLabel={copy('groups.yourResponse')} style={[s.directChoices,compact&&s.compactChoices]}>
-    {(['yes','no'] as const).map(value=>{const selected=shown===value,pending=action.pending===value,label=copy(value==='yes'?'groups.comingYes':'groups.comingNo');return <OutingPressable static key={value} testID={testID+'-'+value} accessibilityRole="checkbox" aria-checked={selected} accessibilityLabel={selected?copy('groups.withdrawResponse')+': '+label:label} accessibilityState={{checked:selected,disabled:action.disabled,busy:pending}} disabled={action.disabled} onPress={()=>void action.choose(value)} style={[s.directAnswer,{backgroundColor:ink.control},selected&&s.selected]}>
-     <Text style={[s.answerLabel,compact&&s.compactLabel,{color:selected?colors.text:ink.text}]}>{label}</Text>
-    </OutingPressable>})}
+   <View accessibilityLabel={copy('groups.yourResponse')} style={{flex:1,padding:4,minWidth:130}}>
+    <GroupControlSurface pointerEvents="none" style={[StyleSheet.absoluteFill,{borderRadius:26,backgroundColor:compact?'#ffffff19':colors.surface,borderWidth:1,borderColor:'#ffffff35'}]}/>
+    <CapsuleSwitchTrack<'yes'|'no'> value={shown==='no'?'no':'yes'} neutral={shown==='unanswered'} muted={shown==='no'} height={44}
+     disabled={action.disabled} onChange={value=>void action.choose(value)} options={(['yes','no'] as const).map(value=>{
+      const selected=shown===value,label=copy(value==='yes'?'groups.comingYes':'groups.comingNo');
+      return {value,label:selected?label+' · '+copy('groups.withdrawResponse'):label,testID:testID+'-'+value,content:<>
+       {selected&&<Check size={15} color="#fff"/>}<Text style={{fontWeight:'600',color:'#fff',fontSize:15}}>{label}</Text>
+      </>};
+     })}/>
    </View>
    {!!onOpen&&<OutingPressable testID={testID+'-tickets'} accessibilityLabel={copy(ticketLabel)} onPress={onOpen} style={s.ticketEntry}><Ticket size={15} color={colors.accent}/><PosterText style={[g.caption,{fontWeight:'600'}]}>{copy(ticketLabel)}</PosterText></OutingPressable>}
   </View>

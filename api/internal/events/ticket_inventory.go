@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -59,7 +60,10 @@ func prepareTicketEdit(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, ev
 		return false
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT id::text, name, price_ron, capacity, start_sales, end_sales, COALESCE(description,''), tickets_sold
+		SELECT id::text, name, price_ron, capacity, start_sales, end_sales, COALESCE(description,''), tickets_sold,
+            session_ids::text[], tickets_sold>0 OR EXISTS (SELECT FROM tickets WHERE ticket_type_id=ticket_types.id)
+            OR EXISTS (SELECT FROM order_items WHERE ticket_type_id=ticket_types.id)
+            OR EXISTS (SELECT FROM invitation_tickets WHERE ticket_type_id=ticket_types.id)
 		FROM ticket_types WHERE event_id=$1 ORDER BY id FOR UPDATE`, event.ID)
 	if err != nil {
 		return failed()
@@ -67,13 +71,17 @@ func prepareTicketEdit(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, ev
 	defer rows.Close()
 	var current []TicketTypeResponse
 	stock := make(map[string]int32)
+	rights := make(map[string][]string)
+	locked := make(map[string]bool)
 	for rows.Next() {
 		var ticket TicketTypeResponse
 		var occupied int32
+		var used bool
 		if err := rows.Scan(&ticket.ID, &ticket.Name, &ticket.PriceRon, &ticket.Capacity,
-			&ticket.StartSales, &ticket.EndSales, &ticket.Description, &occupied); err != nil {
+			&ticket.StartSales, &ticket.EndSales, &ticket.Description, &occupied, &ticket.SessionIDs, &used); err != nil {
 			return failed()
 		}
+		rights[ticket.ID], locked[ticket.ID] = ticket.SessionIDs, used
 		stock[ticket.ID] = occupied
 		current = append(current, ticket)
 	}
@@ -87,7 +95,7 @@ func prepareTicketEdit(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, ev
 	} else if len(req.RemovedTicketTypeIDs) > 0 {
 		return conflict()
 	}
-	for _, ticket := range req.TicketTypes {
+	for i, ticket := range req.TicketTypes {
 		if ticket.ID == nil || *ticket.ID == "" {
 			continue
 		}
@@ -104,6 +112,18 @@ func prepareTicketEdit(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, ev
 		if ticket.Capacity < occupied {
 			respondTicketConflict(w, "TICKET_STOCK_CHANGED", "Capacitatea nu poate fi mai mică decât numărul biletelor vândute și rezervate.")
 			return false
+		}
+		prior := rights[id.String()]
+		if ticket.SessionIDs == nil && (req.Program == nil || req.Program.Mode != "single") {
+			// Legacy editors may update sales details without knowing about sessions.
+			req.TicketTypes[i].SessionIDs = prior
+		} else {
+			sort.Strings(ticket.SessionIDs)
+			sort.Strings(prior)
+			if !slices.Equal(ticket.SessionIDs, prior) && (locked[id.String()] || event.TicketTransfersLocked || req.TicketTypesRevision == "") {
+				respondTicketConflict(w, "TICKET_ACCESS_LOCKED", "Accesul rezervat, vândut sau exportat nu poate fi modificat.")
+				return false
+			}
 		}
 		delete(stock, id.String())
 	}

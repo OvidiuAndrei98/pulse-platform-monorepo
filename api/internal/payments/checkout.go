@@ -534,7 +534,7 @@ func (h *CheckoutHandler) bookFreeTicket(ctx context.Context, eventID, userID pg
 	// lookup then makes retries and double taps idempotent without mistaking a
 	// paid ticket (or another free tier) for the requested booking.
 	lockKey := "free-booking:" + common.UUIDToString(eventID) + ":" + common.UUIDToString(userID)
-	if _, err := lockCheckoutRecipients(ctx, tx, eventID, userID, 1); err != nil {
+	if _, err := lockCheckoutRecipients(ctx, tx, eventID, userID, 1, requested); err != nil {
 		return pgtype.UUID{}, false, err
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
@@ -555,6 +555,10 @@ WHERE orders.event_id = $1
   AND orders.stripe_checkout_session_id IS NULL
   AND ticket_types.event_id = $1
   AND tickets.ticket_type_id = $3
+  AND tickets.user_id=$2
+  AND NOT EXISTS(SELECT 1 FROM ticket_transfers x WHERE x.ticket_id=tickets.id AND x.sender_id=$2
+    AND x.status='pending' AND x.expires_at>CURRENT_TIMESTAMP AND NOT tickets.offline_credential_exposed
+    AND ticket_transfer_deadline(orders.event_id,tickets.ticket_type_id)>CURRENT_TIMESTAMP)
 ORDER BY orders.created_at
 LIMIT 1`, eventID, userID, ticketTypeID).Scan(&existingOrderID)
 	if err == nil {
@@ -795,7 +799,7 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	}
 
 	keys := make([]string, 0, len(requested))
-	recipients, recipientErr := lockCheckoutRecipients(ctx, tx, eventID, userID, totalTicketCount)
+	recipients, recipientErr := lockCheckoutRecipients(ctx, tx, eventID, userID, totalTicketCount, requested)
 	if recipientErr != nil {
 		return db.Orders{}, nil, "", "", "", false, recipientErr
 	}

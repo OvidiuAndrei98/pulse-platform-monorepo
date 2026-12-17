@@ -3,8 +3,8 @@ import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react
 import {useIsFocused,useNavigation} from '@react-navigation/native';
 import {usePageInsets} from '../ui/usePageInsets';
 import {SquarePen, UsersRound} from 'lucide-react-native';
-import {friendsInboxGroups} from '@packages/app-core/social/groupPresentation';
-import {isFriendsInboxEmpty,shouldOfferFriendsProposal,type FriendsOuting} from '@packages/app-core/social/friendsOutings';
+import {conversationTitle,friendsInboxGroups} from '@packages/app-core/social/groupPresentation';
+import {isFriendsInboxEmpty,shouldOfferFriendsProposal,singleFriendsGroup,type FriendsOuting} from '@packages/app-core/social/friendsOutings';
 import {useAuth} from '../auth/AuthProvider';
 import {usePreferences} from '../usePreferences';
 import {useGroups} from '../groups/useGroups';
@@ -23,19 +23,19 @@ import {FriendsProposal,FriendsStarter,OutingHighlight} from './FriendsHighlight
 import {hideFriendsPrompt,isFriendsPromptHidden} from './friendsPrompt';
 
 
-export function FriendsHome() {
+export function FriendsHome({manage = false}: {manage?: boolean} = {}) {
   const {user} = useAuth('account');
-  return <FriendsContent key={user?.id ?? 'guest'} />;
+  return <FriendsContent key={user?.id ?? 'guest'} manage={manage} />;
 }
 
-function FriendsContent() {
+function FriendsContent({manage}: {manage:boolean}) {
   const {user, ready} = useAuth('account');
   const {copy} = usePreferences('copy');
   const page = usePageInsets();
   const {fontScale} = useWindowDimensions();
   const navigation = useNavigation<any>();
   const social = useSocial({includeFeed:false}), plans = useGroups(undefined,undefined,true), scroll = useNavbarScroll();
-  const [sheet, setSheet] = useState<'friends' | 'outings' | 'chooseGroup' | null>(null);
+  const [sheet, setSheet] = useState<'friends' | 'outings' | 'chooseGroup' | null>(manage ? 'friends' : null);
   const [closing,setClosing]=useState(false),[dismissed,setDismissed]=useState<boolean>();
   const pendingNavigation=useRef<(() => void) | undefined>(undefined);
   const focused=useIsFocused();
@@ -60,6 +60,7 @@ function FriendsContent() {
   const summary=plans.friendsSummary,next=summary.items[0];
   const inboxEmpty=!!user&&ready&&!organizer&&isFriendsInboxEmpty(preview.length,plans.hasLoadedList,plans.groupsHasMore,plans.listError,!!next);
   const accepted=preview.filter(group=>group.status==='accepted');
+  const single=singleFriendsGroup(plans);
   const withoutFriends=social.friends.isSuccess&&social.friends.data.length===0;
   const propose=shouldOfferFriendsProposal(preview.length,accepted.length,plans.hasLoadedList&&!plans.groupsHasMore&&!plans.listError&&summary.loaded&&!summary.error&&dismissed!==undefined,!!next,dismissed===true);
   const dismiss=()=>{if(user){setDismissed(true);void hideFriendsPrompt(user.id)}};
@@ -95,7 +96,7 @@ function FriendsContent() {
           {summary.error&&!inboxEmpty&&(!waitingForGroups||next)&&<Feedback compact title={copy('friendsHub.couldntLoadOutings')} retry={()=>void plans.store.loadFriendsOutings()}/>}
           {inboxEmpty?<FriendsStarter withoutFriends={withoutFriends} open={withoutFriends?()=>jump('Search'):createGroup}/>:<View style={s.section}>
             {waitingForGroups ? (plans.listError ? <Feedback title={copy(plans.listError)} retry={() => void plans.store.load()} /> : <SectionPlaceholder />)
-              : preview.length > 0 ? <><Text accessibilityRole="header" style={s.sectionTitle}>{copy('friendsHub.conversations')}</Text><View testID="friends-conversations">
+              : preview.length > 0 ? <>{!single&&<Text testID="friends-conversations-title" accessibilityRole="header" style={s.sectionTitle}>{copy('friendsHub.conversations')}</Text>}<View testID="friends-conversations">
                 {preview.map((group, index) => <React.Fragment key={group.id}>
                   {index > 0 && <View style={s.divider} />}
                   <ConversationRow group={group} overview multiline={fontScale > 1.3} onPress={() => jump('FriendGroup', {id: group.id})} />
@@ -105,11 +106,15 @@ function FriendsContent() {
               </View></> : null}
             {!waitingForGroups&&plans.listError&&<Feedback compact title={copy(plans.listError)} retry={()=>void plans.store.load()}/>}
           </View>}
-          {propose&&<FriendsProposal open={()=>accepted.length===1?openPicker(accepted[0]!.id):setSheet('chooseGroup')} dismiss={dismiss}/>}
+          {single ? summary.loaded&&!summary.error&&!next&&<FriendsProposal group={conversationTitle(single,user.id,true)}
+            open={()=>jump('GroupNewOuting',{groupId:single.id})}/>
+            : propose&&<FriendsProposal open={()=>accepted.length===1?openPicker(accepted[0]!.id):setSheet('chooseGroup')} dismiss={dismiss}/>}
         </>}
     </ScrollView>
-    {sheet === 'friends' && user && !organizer && <FriendsListSheet social={social} close={() => setSheet(null)}
-      openProfile={id => jump('PublicProfile', {id})} manage={() => {setSheet(null); jump('FriendsManage');}} />}
+    {sheet === 'friends' && user && !organizer && <FriendsListSheet social={social} close={() => {
+        setSheet(null);
+        if (manage) navigation.replace('FriendsHome');
+      }} openProfile={id => {setSheet(null); jump('PublicProfile', {id});}} />}
     {(sheet==='outings'||sheet==='chooseGroup')&&user&&<GroupActionSheet
       title={copy(sheet==='outings'?'friendsHub.outings':'friendsHub.chooseGroup')}
       testID={sheet==='outings'?'friends-outings-sheet':'friends-proposal-groups'} closing={closing}

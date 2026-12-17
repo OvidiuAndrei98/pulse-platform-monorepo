@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, Switch, View, type TextInputInstance } from "react-native";
 import { BadgePercent, CalendarDays, ChevronRight, ExternalLink, Minus, Plus, Ticket, Trash2 } from "lucide-react-native";
 import { canRemoveTicket, stockFloor } from "@packages/app-core/events/ticketInventory";
+import { sessionLabels, toggleSession } from "@packages/app-core/events/program";
 import type { EventDraft } from "../dashboard/data";
 import { validHttps } from "../dashboard/data";
 import { DateTimeField } from "../dashboard/DateTimeField";
@@ -105,6 +106,22 @@ export function TierStep({ draft, error, update, index, remove }: StepProps & { 
         {!!issue("capacity") && <Text style={e.error}>{issue("capacity")}</Text>}
       </EditorTarget>
     </View>
+    {!!draft.program?.sessions.length && <EditorTarget field="sessionIds" style={{gap:12}}>
+      <Text style={e.section}>{t("chooseSessions")}</Text>
+      <Text style={e.label}>{t("oneEntry")}</Text>
+      {draft.program.sessions.map((session,i)=>{
+        const {title,hours,cutoff} = sessionLabels(session,language);
+        return <View key={session.id} style={[e.line,e.control,{gap:10}]}>
+        <View style={{flex:1,gap:4}}>
+          <Text style={e.strong}>{title}</Text>
+          <Text style={e.label}>{hours}{session.cancelled ? " · "+t("cancelSession") : cutoff && " · "+t("lastEntry")+" "+cutoff}</Text>
+        </View>
+        <Switch testID={"studio-tier-session-"+i} accessibilityLabel={title+" "+hours}
+          value={!!item.sessionIds?.includes(session.id)} disabled={!!item.ticketsSold}
+          onValueChange={()=>change({sessionIds:toggleSession(item,session.id)})}/>
+      </View>;})}
+      {!!issue("sessionIds") && <Text style={e.error}>{issue("sessionIds")}</Text>}
+    </EditorTarget>}
     <Text style={[e.section, { marginTop: 6 }]}>{t("sales")}</Text>
     <EditorTarget field={issue("startSales") ? "startSales" : "endSales"} style={{ marginTop: 1, gap: 13 }}>
       {(["startSales", "endSales"] as const).map(key => {

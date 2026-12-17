@@ -12,6 +12,12 @@ export function canRemoveTicket(ticket: Ticket, revision?: string) {
 
 export function inventoryErrorKey(code: unknown) {
   switch (code) {
+    case "TICKET_ACCESS_LOCKED":
+      return "studioFlow.editor.protectedAccess";
+    case "INVALID_TICKET_SESSIONS":
+      return "studioFlow.editor.selectSession";
+    case "INVALID_EVENT_PROGRAM":
+      return "studioFlow.editor.invalidProgram";
     case "TICKET_STOCK_CHANGED":
       return "ticketForm.stockChanged";
     case "TICKET_CONFIGURATION_CHANGED":

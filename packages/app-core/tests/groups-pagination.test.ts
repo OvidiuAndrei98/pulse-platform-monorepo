@@ -83,3 +83,28 @@ test('a terminal history page clears Earlier messages after filling a targeted-r
  await store.loadMessages(gid);
  assert.equal(store.getSnapshot().more[gid],false,'Refreshing the head must preserve the known beginning');
 });
+
+test('a chat moving from 100 to 101 keeps its drafts only across verified membership',async()=>{
+ const full=Array.from({length:100},(_,i)=>({...group,id:id(100+i),activityAt:'2026-12-17T01:00:00Z'}));
+ let mode='same',checked=0;
+ const store=setup(async path=>{
+   if(path==='/outings/groups')return full;
+   if(path.endsWith('/messages'))return{items:[],hasMore:false};
+   assert.equal(path,'/outings/groups/'+gid);
+   checked++;
+   if(mode==='offline')throw new Error('offline');
+   if(mode==='revoked')throw {status:403,code:'GROUP_ACCESS_LOST'};
+   return {...group,membershipId:mode==='changed'?id(7):id(6)};
+ });
+ await store.load(gid);store.draft(gid,'hello');await store.load();
+ assert.equal(checked,2);
+ assert.equal(store.getSnapshot().drafts[gid],'hello');
+ assert.equal(store.getSnapshot().revoked.includes(gid),false);
+ mode='offline';await store.load();
+ assert.equal(store.getSnapshot().groups.some(g=>g.id===gid),false);
+ assert.equal(store.getSnapshot().revoked.includes(gid),false);
+ mode='same';await store.load(gid);assert.equal(store.getSnapshot().drafts[gid],'hello');
+ mode='changed';await store.load(gid);assert.equal(store.getSnapshot().drafts[gid],undefined);
+ store.draft(gid,'later');mode='revoked';await store.load();
+ assert.ok(store.getSnapshot().revoked.includes(gid));assert.equal(store.getSnapshot().drafts[gid],undefined);
+});

@@ -1,4 +1,8 @@
 const en={
+ infoEdit:'Edit',infoInvite:'Invite',infoMemberCount:'Members · {{count}}',infoMe:'You',infoInviteSent:'Invitation sent',
+ infoHistory:'New members only see messages sent after they join.',
+ infoMemberActions:'Actions for {{name}}',infoJoinChanged:'Membership changed. Check the list again.',
+ infoNoFriends:'Add a friend first to invite them to this group.',
  groupLoadFailed:'Couldn’t refresh this group.',
  listLoadFailed:'Couldn’t load your groups.',
  planLoadFailed:'Couldn’t load this outing.',
@@ -13,6 +17,10 @@ const en={
  historyLoadFailed:'We couldn’t load this group’s nights. Please try again.',collectionLoadFailed:'We couldn’t load the shared events. Please try again.',
 };
 const ro={
+ infoEdit:'Editează',infoInvite:'Invită',infoMemberCount:'Membri · {{count}}',infoMe:'Tu',infoInviteSent:'Invitație trimisă',
+ infoHistory:'Membrii noi văd doar mesajele trimise după ce intră în grup.',
+ infoMemberActions:'Acțiuni pentru {{name}}',infoJoinChanged:'Membrii grupului s-au schimbat. Verifică lista din nou.',
+ infoNoFriends:'Adaugă un prieten pentru a-l putea invita în grup.',
  groupLoadFailed:'Nu am putut actualiza grupul.',
  listLoadFailed:'Nu am putut încărca grupurile tale.',
  planLoadFailed:'Nu am putut încărca ieșirea.',

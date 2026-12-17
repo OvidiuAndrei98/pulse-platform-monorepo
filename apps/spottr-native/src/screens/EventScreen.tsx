@@ -42,6 +42,7 @@ import { accountApi, useAuth } from "../auth/AuthProvider";
 import { EventSocial } from "../ui/EventSocial";
 import { checkoutTotals, validSelection, parseBooking, type Quantities } from "../checkout/data";
 import { changeTicketQuantity, retainAvailableTickets,ticketSelectionMode } from '@packages/app-core/checkout/ticketAvailability';
+import { publicProgram } from '@packages/app-core/events/program';
 import { EventTicketPicker } from '../checkout/EventTicketPicker';
 import { OrganizerUpdates } from '../profiles/OrganizerUpdates';
 import { EventAttendees } from '../social/EventAttendees';
@@ -397,6 +398,17 @@ export function EventScreen({
                       {!!artist.spotifyUrl && <Pressable accessibilityRole="link" accessibilityLabel={artist.name + ' · Spotify'} onPress={() => void link.open(artist.spotifyUrl!)} style={{ padding: 8 }}><Music2 size={18} color={colors.accent}/></Pressable>}
                     </View>
                   ))}
+                </View>
+              )}
+              {!!event.program?.sessions.length && (
+                <View testID="event-program" style={{gap:12}}>
+                  <Text style={s.heading}>{copy("eventProgram.title")}</Text>
+                  {publicProgram(event,language,copy,new Date(now)).map(session=><View key={session.id} style={{gap:4}}>
+                    <Text style={{color:colors.text,fontWeight:"600",fontSize:15}}>{session.label}</Text>
+                    {!!session.note&&<Text style={{color:colors.muted,fontSize:14}}>{session.note}</Text>}
+                    {!!session.tickets&&<Text style={{color:colors.muted,fontSize:14}}>{session.tickets}</Text>}
+                  </View>)}
+                  {event.ticketTypes.some(tier=>tier.sessionIds?.length)&&<Text style={{color:colors.muted,fontSize:14}}>{copy("eventProgram.passes")}</Text>}
                 </View>
               )}
               {!external && !!event.ticketTypes.length && (

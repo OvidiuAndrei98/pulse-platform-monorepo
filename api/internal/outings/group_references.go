@@ -21,27 +21,31 @@ func canonicalGroupReference(ctx context.Context, q queryer, group, outing, even
 	return id, err
 }
 
-func bindGroupEventReference(ctx context.Context, q queryer, group, outing, event, actor pgtype.UUID, source string) error {
+func groupEventSource(ctx context.Context, q queryer, group, outing, event, actor pgtype.UUID, source string) (pgtype.UUID, pgtype.UUID, error) {
 	var sourceID, bound pgtype.UUID
-	if source != "" {
-		var err error
-		sourceID, err = uuid(source)
-		if err != nil {
-			return err
-		}
-		// Pending members, another group, another occurrence, and history from
-		// before this membership cannot be used as a source or disclosed.
-		err = q.QueryRow(ctx, `SELECT msg.outing_id FROM friend_group_messages msg JOIN friend_group_members m ON m.group_id=msg.group_id AND m.user_id=$4 AND m.status='accepted'
+	if source == "" {
+		return sourceID, bound, nil
+	}
+	sourceID, err := uuid(source)
+	if err != nil {
+		return sourceID, bound, err
+	}
+	// The same rule applies when an existing night is returned without writing.
+	err = q.QueryRow(ctx, `SELECT msg.outing_id FROM friend_group_messages msg JOIN friend_group_members m ON m.group_id=msg.group_id AND m.user_id=$4 AND m.status='accepted'
  WHERE msg.id=$1 AND msg.group_id=$2 AND msg.event_id=$3 AND msg.kind='event' AND msg.seq>m.visible_after_seq`, sourceID, group, event, actor).Scan(&bound)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return missing()
-		}
-		if err != nil {
-			return err
-		}
-		if bound.Valid && bound != outing {
-			return conflict("SOURCE_MESSAGE_BOUND")
-		}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sourceID, bound, missing()
+	}
+	if err == nil && bound.Valid && bound != outing {
+		return sourceID, bound, conflict("SOURCE_MESSAGE_BOUND")
+	}
+	return sourceID, bound, err
+}
+
+func bindGroupEventReference(ctx context.Context, q queryer, group, outing, event, actor pgtype.UUID, source string) error {
+	sourceID, bound, err := groupEventSource(ctx, q, group, outing, event, actor, source)
+	if err != nil {
+		return err
 	}
 	canonical, err := canonicalGroupReference(ctx, q, group, outing, event)
 	if err != nil {
@@ -63,8 +67,7 @@ func bindGroupEventReference(ctx context.Context, q queryer, group, outing, even
 		return err
 	}
 	if sourceID.Valid && !bound.Valid {
-		_, err = q.Exec(ctx, `UPDATE friend_group_messages msg SET outing_id=$2,outing_context=(SELECT jsonb_strip_nulls(jsonb_build_object('decisionRound',p.decision_round,'title',p.title,'city',p.city,'outingDate',p.outing_date::text,'chosenEventId',p.chosen_event_id::text,
- 'candidateDates',COALESCE((SELECT jsonb_agg(d.outing_date::text ORDER BY d.outing_date) FROM outing_plan_dates d WHERE d.plan_id=p.id),'[]'::jsonb),'referenceMessageId',$3::text)) FROM outing_plans p WHERE p.id=$2) WHERE msg.id=$1`, sourceID, outing, sid(canonical))
+		_, err = q.Exec(ctx, `UPDATE friend_group_messages msg SET outing_id=$2,outing_context=(SELECT outing_message_context(p)||jsonb_build_object('referenceMessageId',$3::text) FROM outing_plans p WHERE p.id=$2) WHERE msg.id=$1`, sourceID, outing, sid(canonical))
 		if err != nil {
 			return err
 		}

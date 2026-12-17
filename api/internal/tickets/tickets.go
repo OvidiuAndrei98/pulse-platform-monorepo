@@ -868,6 +868,15 @@ func (h *Handler) HandleCreateOfflineSnapshot(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	var sessionRestricted bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM ticket_types WHERE event_id=$1 AND session_ids IS NOT NULL)`, eventID).Scan(&sessionRestricted); err != nil {
+		router.RespondWithError(w, 503, "ACCESS_CHECK_FAILED")
+		return
+	}
+	if sessionRestricted {
+		router.RespondWithError(w, 409, "SESSION_REQUIRES_ONLINE_VALIDATION")
+		return
+	}
 	responseTickets := make([]OfflineTicketSnapshot, 0)
 	snapshot, err := qtx.CreateOfflineValidationSnapshot(ctx, db.CreateOfflineValidationSnapshotParams{
 		EventID:         eventID,
@@ -1410,12 +1419,17 @@ func (h *Handler) HandleCreateTicketType(w http.ResponseWriter, r *http.Request)
 	}
 	defer tx.Rollback(ctx)
 	var lockedExternalURL pgtype.Text
+	var multiSession bool
 	if err := tx.QueryRow(ctx, `
-		SELECT external_ticket_url
+		SELECT external_ticket_url,COALESCE(program->>'mode' IN ('daily','continuous'),false)
 		FROM events
 		WHERE id = $1 AND organizer_id = $2
-		FOR SHARE`, eventID, userID).Scan(&lockedExternalURL); err != nil {
+		FOR SHARE`, eventID, userID).Scan(&lockedExternalURL, &multiSession); err != nil {
 		router.RespondWithError(w, http.StatusConflict, "Evenimentul nu mai poate fi modificat")
+		return
+	}
+	if multiSession {
+		router.RespondWithError(w, http.StatusConflict, "TICKET_SESSION_REQUIRED")
 		return
 	}
 	if lockedExternalURL.Valid {

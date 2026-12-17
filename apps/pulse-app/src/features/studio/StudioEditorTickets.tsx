@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { BadgePercent, ChevronRight, ExternalLink, Plus, Ticket, Trash2 } from "lucide-react";
 import type { UseFormReturn } from "react-hook-form";
 import { canRemoveTicket, stockFloor } from "@packages/app-core/events/ticketInventory";
+import { sessionLabels, toggleSession } from "@packages/app-core/events/program";
 import { StepperInput } from "@/features/events/form/FormField";
 import { useStudio } from "./StudioWorkspace";
 import { StudioWhen } from "./StudioWhen";
@@ -15,7 +16,7 @@ export function EditorTickets({form, values, active, open}: {
   form:UseFormReturn<Draft>; values:Draft; active?:number|"fees"; open(index?:number|"fees"):void;
 }) {
   const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
-  const { t: copy } = useTranslation();
+  const { t: copy, i18n } = useTranslation();
   const { user } = useStudio();
   const [canSell, permit] = useState(false);
   const {errors} = form.formState;
@@ -73,6 +74,20 @@ export function EditorTickets({form, values, active, open}: {
           onChange={capacity=>form.setValue(`ticketTypes.${active}.capacity`,capacity,change)}/><small role="alert">{fields?.capacity?.message}</small></div>
       </div>
       {!!ticket.ticketsSold && <p>{copy("ticketForm.occupied",{count:ticket.ticketsSold})}</p>}
+      {!!values.program?.sessions.length && <>
+        <h2>{t("chooseSessions")}</h2><p>{t("oneEntry")}</p>
+        {values.program.sessions.map((session,i)=>{
+          const {title,hours,cutoff} = sessionLabels(session,i18n.language);
+          return <label className={s.card} key={session.id}>
+          <input type="checkbox" checked={!!ticket.sessionIds?.includes(session.id)} disabled={!!ticket.ticketsSold}
+            data-testid={"studio-tier-session-"+i} onChange={()=>{
+              form.setValue(`ticketTypes.${active}.sessionIds`,toggleSession(ticket,session.id),change);
+              form.clearErrors(`ticketTypes.${active}.sessionIds`);
+            }}/>
+          <span>{title}<small>{hours}{session.cancelled ? " · "+t("cancelSession") : cutoff && " · "+t("lastEntry")+" "+cutoff}</small></span>
+        </label>;})}
+        {fields?.sessionIds?.message && <p role="alert">{fields.sessionIds.message}</p>}
+      </>}
       <h2>{t("sales")}</h2>
       {(["startSales","endSales"] as const).map(key => <StudioWhen id={key} key={key} value={ticket[key]}
         label={t(key === "startSales" ? "starts" : "ends")} error={fields?.[key]?.message}

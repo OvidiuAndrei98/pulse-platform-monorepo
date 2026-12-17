@@ -54,6 +54,7 @@ export function draftFromEvent(
       : undefined,
     status: template ? "draft" : event.status,
     ticketTypesRevision: template ? undefined : event.ticketTypesRevision,
+    program: template ? undefined : event.program,
     removedTicketTypeIds: [],
     startTime: template ? "" : formatToDatetimeLocal(event.startTime),
     endTime: template ? "" : formatToDatetimeLocal(event.endTime),
@@ -61,6 +62,7 @@ export function draftFromEvent(
     ticketTypes: (event.ticketTypes ?? []).map((ticket) => ({
       ...ticket,
       id: template ? undefined : ticket.id,
+      sessionIds: template ? undefined : ticket.sessionIds,
       ticketsSold: template ? undefined : ticket.ticketsSold,
       startSales: template ? "" : formatToDatetimeLocal(ticket.startSales),
       endSales: template ? "" : formatToDatetimeLocal(ticket.endSales),
@@ -164,6 +166,7 @@ export function eventPayload(
     longitude: d.longitude,
     bannerUrl: d.bannerUrl || undefined,
     startTime: iso(d.startTime),
+    ...(d.program && {program:d.program}),
     endTime: iso(d.endTime),
     status: d.status as Schema["CreateEventPayload"]["status"],
     publishAt: d.status === "scheduled" ? iso(d.publishAt!) : undefined,
@@ -179,6 +182,7 @@ export function eventPayload(
       ? []
       : (d.ticketTypes ?? []).map((t) => ({
           id: t.id || undefined,
+          ...(t.sessionIds && {sessionIds:t.sessionIds}),
           name: t.name.trim(),
           priceRon: t.priceRon,
           capacity: t.capacity,

@@ -30,7 +30,7 @@ export type RootParamList = {
   Notifications: undefined;
   Groups: {eventId?:string;new?:boolean}|undefined;
   FriendGroup: {id:string};
-  GroupOuting: {groupId:string;planId:string;historyMessageId?:string};
+  GroupOuting: {groupId:string;planId:string;historyMessageId?:string;action?:'move'|'reopen'};
   GroupInfo: {groupId:string};
   GroupOutings: {groupId:string};
   GroupSharedEvents: {groupId:string};
@@ -60,7 +60,7 @@ export type RootParamList = {
   Wardrobe: { staff?: boolean } | undefined;
   Admin: { section?: string; organizerId?: string; id?: string } | undefined;
   QuickScanner: { token?: string } | undefined;
-  Checkout: { eventId: string; ticketTypeId?: string; quantities?: Record<string,number>; outing?: {planId?:string;decisionRound:number;recipientIds:string[];extraConfirmed?:boolean}; recipientNames?:string[] };
+  Checkout: { eventId: string; ticketTypeId?: string; quantities?: Record<string,number>; outing?: import('@packages/app-core/outings/experience').TicketCheckoutSelection; recipientNames?:string[]; recipientPromo?:import('@packages/app-core/outings/experience').RecipientPromo; recipientActor?:string };
   CheckoutReturn: { eventId: string; sessionId?: string; nativeOrderId?: string; cancelled?: string };
   Auth:
     | {

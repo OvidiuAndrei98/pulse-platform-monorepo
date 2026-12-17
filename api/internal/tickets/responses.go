@@ -40,17 +40,18 @@ func MapOrder(order db.Orders) OrderResponse {
 }
 
 type TicketTypesResponse struct {
-	ID          string `json:"id"`
-	EventID     string `json:"eventId"`
-	Name        string `json:"name"`
-	PriceRon    int32  `json:"priceRon"`
-	Capacity    int32  `json:"capacity"`
-	TicketsSold int32  `json:"ticketsSold"`
-	StartSales  string `json:"startSales"`
-	EndSales    string `json:"endSales"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
-	Description string `json:"description,omitempty"`
+	SessionIDs  []string `json:"sessionIds,omitempty"`
+	ID          string   `json:"id"`
+	EventID     string   `json:"eventId"`
+	Name        string   `json:"name"`
+	PriceRon    int32    `json:"priceRon"`
+	Capacity    int32    `json:"capacity"`
+	TicketsSold int32    `json:"ticketsSold"`
+	StartSales  string   `json:"startSales"`
+	EndSales    string   `json:"endSales"`
+	CreatedAt   string   `json:"createdAt"`
+	UpdatedAt   string   `json:"updatedAt"`
+	Description string   `json:"description,omitempty"`
 }
 
 type TicketValidationResponse struct {
@@ -93,6 +94,9 @@ type ValidationScanHistoryResponse struct {
 }
 
 type UserTicketResponse struct {
+	AdmissionBlocked       bool     `json:"admissionBlocked,omitempty"`
+	SessionIDs             []string `json:"sessionIds,omitempty"`
+	TransferDeadline       string   `json:"transferDeadline,omitempty"`
 	AssignedRecipientID    string   `json:"assignedRecipientId,omitempty"`
 	TicketPriceBani        int64    `json:"ticketPriceBani"`
 	TicketingFeeBani       int64    `json:"ticketingFeeBani"`
@@ -229,7 +233,7 @@ func MapValidationStaff(member db.ListValidationStaffRow) ValidationStaffRespons
 }
 
 func MapTicketTypesList(t db.TicketTypes) TicketTypesResponse {
-	return TicketTypesResponse{
+	result := TicketTypesResponse{
 		ID:          common.UUIDToString(t.ID),
 		EventID:     common.UUIDToString(t.EventID),
 		Name:        t.Name,
@@ -242,6 +246,10 @@ func MapTicketTypesList(t db.TicketTypes) TicketTypesResponse {
 		UpdatedAt:   common.TimestampToString(t.UpdatedAt),
 		Description: t.Description.String,
 	}
+	for _, id := range t.SessionIds {
+		result.SessionIDs = append(result.SessionIDs, common.UUIDToString(id))
+	}
+	return result
 }
 
 func MapTicketValidationResponse(t db.GetTicketByHashRow) TicketValidationResponse {
@@ -256,6 +264,7 @@ func MapTicketValidationResponse(t db.GetTicketByHashRow) TicketValidationRespon
 
 func MapUserTicket(ticket db.GetUserTicketsRow) UserTicketResponse {
 	result := UserTicketResponse{
+		AdmissionBlocked:       ticket.AdmissionBlocked,
 		TicketPriceBani:        ticket.TicketPriceBani,
 		TicketingFeeBani:       ticket.TicketFeeBani,
 		PaidTotalBani:          ticket.TicketPriceBani + ticket.TicketFeeBani,
@@ -275,6 +284,15 @@ func MapUserTicket(ticket db.GetUserTicketsRow) UserTicketResponse {
 		OrganizerCompanyName:   ticket.OrganizerCompanyName,
 		OrganizerCui:           ticket.OrganizerCui,
 		OrganizerFiscalAddress: ticket.OrganizerFiscalAddress,
+	}
+	if ticket.TransferDeadline.Valid && ticket.TransferDeadline.InfinityModifier == 0 && !ticket.AdmissionBlocked && !ticket.IsValidated && !ticket.OfflineCredentialExposed {
+		result.TransferDeadline = common.TimestampToString(ticket.TransferDeadline)
+	}
+	if ticket.AdmissionBlocked {
+		result.ManualCode = ""
+	}
+	for _, id := range ticket.SessionIds {
+		result.SessionIDs = append(result.SessionIDs, common.UUIDToString(id))
 	}
 	if rate, err := ticket.TicketVatPercentage.Float64Value(); err == nil && rate.Valid {
 		result.VatPercentage = &rate.Float64

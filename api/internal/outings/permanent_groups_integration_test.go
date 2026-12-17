@@ -201,6 +201,17 @@ func TestPermanentGroupRemovalReinvitationRevokesDataAndPreservesTickets(t *test
 	if member(got, f.users[1]).Attendance != "unanswered" {
 		t.Fatal("rejoin automatically confirmed attendance")
 	}
+	for _, answer := range []string{"yes", "no", "unanswered", "yes"} {
+		attendanceAs(t, f, got, f.users[1], answer)
+		got = readAs(t, f, got.ID, f.users[1])
+		if member(got, f.users[1]).Attendance != answer {
+			t.Fatalf("rejoin lost %s after refresh", answer)
+		}
+		attendanceAs(t, f, got, f.users[1], answer)
+		if readAs(t, f, got.ID, f.users[0]).Revision != got.Revision {
+			t.Fatal("retry changed revision")
+		}
+	}
 }
 func TestPermanentGroupDateDedupPreferencesAndDestinationVersion(t *testing.T) {
 	f := seed(t)

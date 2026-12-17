@@ -1,5 +1,6 @@
 import { orderedPerformers, venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
+import { editableProgram, validateProgram } from "@packages/app-core/events/program";
 import { translate } from "@packages/app-core/i18n/translate";
 import { editorErrors } from "../dashboard/editorModel";
 import { emptyEvent, eventPayload, type DashboardEvent, type EventDraft } from "../dashboard/data";
@@ -51,9 +52,9 @@ export function editorDraft(event?: DashboardEvent, template = false): EventDraf
     vatPercentage: event.vatPercentage === 0 || event.vatPercentage === 11 || event.vatPercentage === 21
       ? event.vatPercentage : undefined,
     externalTicketUrl: template ? "" : event.externalTicketUrl,
-    ...(!template && { ticketTypesRevision: event.ticketTypesRevision, removedTicketTypeIds: [] }),
+    ...(!template && { ticketTypesRevision: event.ticketTypesRevision, removedTicketTypeIds: [], program:editableProgram(event.program) }),
     ticketTypes: (event.ticketTypes ?? []).map(ticket => ({
-      ...(!template && { id: ticket.id, ticketsSold: ticket.ticketsSold }),
+      ...(!template && { id: ticket.id, ticketsSold: ticket.ticketsSold, sessionIds:ticket.sessionIds }),
       name: ticket.name, description: ticket.description, capacity: ticket.capacity, priceRon: ticket.priceRon,
       startSales: template ? "" : wallTime(ticket.startSales), endSales: template ? "" : wallTime(ticket.endSales),
     })),
@@ -86,6 +87,9 @@ export function validateEdition(draft: EventDraft, external: boolean, original?:
     }),
   };
   const errors = editorErrors(event, external, now);
+  const checked = validateProgram({ ...event, ticketTypes:external ? [] : event.ticketTypes }, original?.program);
+  event.program = checked.program;
+  Object.assign(errors, checked.errors);
   if (event.status !== "draft" && Date.parse(event.endTime) <= now) errors.endTime = "studioFlow.editor.finished";
   if (event.status === "scheduled" && event.publishAt && Date.parse(event.publishAt) >= Date.parse(event.endTime))
     errors.publishAt = "studioFlow.editor.publishBefore";
@@ -102,14 +106,14 @@ export function editionPayload(draft: EventDraft, external: boolean, original?: 
 
 export function stepForError(key: string) {
   if (key === "status" || key === "publishAt") return 3;
-  if (["city", "locationName", "latitude", "longitude", "startTime", "endTime"].includes(key)) return 1;
+  if (["city", "locationName", "latitude", "longitude", "startTime", "endTime", "program"].includes(key)) return 1;
   if (key.startsWith("ticketTypes") || key === "vatPercentage" || key === "externalTicketUrl") return 2;
   return 0;
 }
 
 const fieldOrder = ["bannerUrl", "title", "category", "vibe", "description", "lineup", "startTime", "endTime",
-  "city", "locationName", "latitude", "longitude", "externalTicketUrl", "ticketTypes", "vatPercentage", "status", "publishAt"];
-const tierOrder = ["name", "priceRon", "capacity", "startSales", "endSales", "description"];
+  "program","city", "locationName", "latitude", "longitude", "externalTicketUrl", "ticketTypes", "vatPercentage", "status", "publishAt"];
+const tierOrder = ["name", "priceRon", "capacity", "sessionIds", "startSales", "endSales", "description"];
 
 /** Match the rendered order even when validation returns errors from several sections. */
 export function orderedIssues(errors: Record<string, string>) {

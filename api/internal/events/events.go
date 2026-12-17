@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	db "pulse-api/db/generated"
@@ -25,10 +26,11 @@ import (
 )
 
 type Handler struct {
-	Queries *db.Queries
-	DB      *pgxpool.Pool
-	lists   *cache.TTL[[]db.ListEventsRow]
-	details *cache.TTL[db.GetEventByIDRow]
+	Queries       *db.Queries
+	DB            *pgxpool.Pool
+	lists         *cache.TTL[[]db.ListEventsRow]
+	details       *cache.TTL[db.GetEventByIDRow]
+	editorVersion atomic.Uint64
 }
 
 func NewHandler(queries *db.Queries, pool *pgxpool.Pool) *Handler {
@@ -208,6 +210,11 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	program, err := req.Program.encode(startTime, endTime)
+	if err != nil {
+		router.RespondWithError(w, http.StatusBadRequest, errInvalidProgram.Error())
+		return
+	}
 	if apiKey := os.Getenv("GOOGLE_MAPS_API_KEY"); apiKey != "" {
 		if err := validateGooglePlaceID(ctx, req.GooglePlaceId, apiKey); err != nil {
 			router.RespondWithError(w, http.StatusBadRequest, "Locația nu a putut fi verificată")
@@ -234,6 +241,7 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	newEvent, err := qtx.CreateEvent(ctx, db.CreateEventParams{
+		Program:                    program,
 		VatPercentage:              vat,
 		ExternalTicketUrl:          externalURL,
 		OrganizerID:                organizerUUID,
@@ -270,7 +278,13 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		sessions, err := req.Program.access(t.SessionIDs)
+		if err != nil {
+			router.RespondWithError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		err = qtx.CreateTicketType(ctx, db.CreateTicketTypeParams{
+			SessionIds:  sessions,
 			EventID:     newEvent.ID,
 			Name:        t.Name,
 			PriceRon:    t.PriceRon,
@@ -294,6 +308,7 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusInternalServerError, "Eroare la salvarea tranzacției")
 		return
 	}
+	h.editorVersion.Add(1)
 	if newEvent.Status == "published" {
 		if err := h.Queries.CreateOrganizerEventNotifications(ctx, newEvent.ID); err != nil {
 			log.Printf("organizer event notification failed for event %s: %v", common.UUIDToString(newEvent.ID), err)
@@ -484,6 +499,20 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.Program == nil && len(currentEvent.Program) > 0 {
+		if err := json.Unmarshal(currentEvent.Program, &req.Program); err != nil {
+			router.RespondWithError(w, http.StatusInternalServerError, errInvalidProgram.Error())
+			return
+		}
+	} else if req.Program != nil && req.ExpectedUpdatedAt == nil {
+		respondTicketConflict(w, "EVENT_CONFIGURATION_CHANGED", "Redeschide ediția înainte de a salva programul.")
+		return
+	}
+	program, err := req.Program.encode(startTime, endTime)
+	if err != nil {
+		router.RespondWithError(w, http.StatusBadRequest, errInvalidProgram.Error())
+		return
+	}
 	if !prepareTicketEdit(w, r.Context(), tx, currentEvent, req) {
 		return
 	}
@@ -512,6 +541,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 
 	// 4. Update Eveniment
 	event, err := qtx.EditEvent(r.Context(), db.EditEventParams{
+		Program:                    program,
 		VatPercentage:              vat,
 		ExternalTicketUrl:          externalURL,
 		ID:                         eventUUID,
@@ -558,9 +588,15 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		sessions, err := req.Program.access(t.SessionIDs)
+		if err != nil {
+			router.RespondWithError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if ticketUUID.Valid {
 			var rowsAffected int64
 			rowsAffected, err = qtx.UpdateTicketTypeForEvent(r.Context(), db.UpdateTicketTypeForEventParams{
+				SessionIds:  sessions,
 				ID:          ticketUUID,
 				Name:        t.Name,
 				PriceRon:    t.PriceRon,
@@ -576,6 +612,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			err = qtx.CreateTicketType(r.Context(), db.CreateTicketTypeParams{
+				SessionIds:  sessions,
 				EventID:     eventUUID,
 				Name:        t.Name,
 				PriceRon:    t.PriceRon,
@@ -605,6 +642,17 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusInternalServerError, "Evenimentul editat nu a putut fi reîncărcat")
 		return
 	}
+	// Omitted types survive a partial edit. Do not leave them pointing to a
+	// removed session, or convert an existing unrestricted right by omission.
+	response := MapFromDBGetEventWithStats(updated)
+	if req.Program != nil {
+		for _, ticket := range response.TicketTypes {
+			if _, err := req.Program.access(ticket.SessionIDs); err != nil {
+				respondTicketConflict(w, "TICKET_ACCESS_LOCKED", "Verifică sesiunile tipurilor de bilete existente.")
+				return
+			}
+		}
+	}
 	// Older editors may omit existing tiers. Check the final inventory in
 	// the transaction before publishing or scheduling paid tickets.
 	if status != "draft" && !externalURL.Valid && !organizer.CanSellTickets(profile) {
@@ -623,13 +671,14 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusInternalServerError, "Eroare la finalizarea tranzactiei")
 		return
 	}
+	h.editorVersion.Add(1)
 	if currentEvent.Status != "published" && event.Status == "published" {
 		if err := h.Queries.CreateOrganizerEventNotifications(r.Context(), event.ID); err != nil {
 			log.Printf("organizer event notification failed for event %s: %v", idStr, err)
 		}
 	}
 
-	router.RespondWithJSON(w, http.StatusOK, MapFromDBGetEventWithStats(updated))
+	router.RespondWithJSON(w, http.StatusOK, response)
 }
 
 // HandleDeleteEvent - Ștergere eveniment
@@ -834,9 +883,9 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, "Intervalul de timp este invalid")
 		return
 	}
-	var occurrenceStartsAfter pgtype.Timestamptz
+	var nightDate pgtype.Date
 	if night := r.URL.Query().Get("nightDate"); night != "" {
-		start, end, err := common.NightBounds(night)
+		start, _, err := common.NightBounds(night)
 		if err != nil {
 			router.RespondWithError(w, http.StatusBadRequest, "INVALID_NIGHT_DATE")
 			return
@@ -845,9 +894,7 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 			router.RespondWithError(w, http.StatusBadRequest, "AMBIGUOUS_NIGHT_INTERVAL")
 			return
 		}
-		startsAfter = pgtype.Timestamptz{Time: start, Valid: true}
-		startsBefore = pgtype.Timestamptz{Time: end, Valid: true}
-		occurrenceStartsAfter = startsAfter
+		nightDate = pgtype.Date{Time: start, Valid: true}
 	}
 	pageStr := r.URL.Query().Get("page")
 	organizerID := pgtype.UUID{}
@@ -876,17 +923,18 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := db.ListEventsParams{
-		Category:              category,
-		City:                  city,
-		HomeCity:              homeCity,
-		Vibe:                  vibe,
-		SearchPattern:         searchPattern,
-		StartsAfter:           startsAfter,
-		StartsBefore:          startsBefore,
-		OccurrenceStartsAfter: occurrenceStartsAfter,
-		ReqLimit:              pageSize,
-		ReqOffset:             offset,
-		OrganizerID:           organizerID,
+		Category:           category,
+		City:               city,
+		HomeCity:           homeCity,
+		Vibe:               vibe,
+		SearchPattern:      searchPattern,
+		StartsAfter:        startsAfter,
+		StartsBefore:       startsBefore,
+		NightDate:          nightDate,
+		IncludeUnconfirmed: nightDate.Valid && r.URL.Query().Get("includeUnconfirmed") == "true",
+		ReqLimit:           pageSize,
+		ReqOffset:          offset,
+		OrganizerID:        organizerID,
 	}
 
 	// Setăm valoarea pentru starea Check-In a utilizatorului curent
@@ -910,9 +958,9 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 
 	// Include ALL query arguments, especially viewer identity and map bounds.
 	// Personalized fields must never be shared between accounts.
-	cacheKey, _ := json.Marshal(params)
+	cacheKey, _ := json.Marshal([]any{h.editorVersion.Load(), params})
 	listCache := h.lists
-	if strings.Contains(r.Header.Get("Cache-Control"), "no-cache") {
+	if nightDate.Valid || strings.Contains(r.Header.Get("Cache-Control"), "no-cache") {
 		listCache = nil
 	}
 	dbEvents, err := listCache.Get(r.Context(), string(cacheKey), func(ctx context.Context) ([]db.ListEventsRow, error) {
@@ -926,9 +974,13 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 
 	result := make([]EventResponse, 0, len(dbEvents))
 	for _, row := range dbEvents {
-		row.IsLive = pgtype.Bool{Bool: time.Now().After(row.StartTime.Time) && time.Now().Before(row.EndTime.Time), Valid: true}
-		result = append(result, MapFromDBListEvents(row))
-
+		row.IsLive = pgtype.Bool{Bool: eventLive(row.Program, row.StartTime.Time, row.EndTime.Time, time.Now()), Valid: true}
+		event := MapFromDBListEvents(row)
+		event.CheckProgram = params.IncludeUnconfirmed && len(row.Program) == 0 && row.StartTime.Time.Before(nightDate.Time)
+		result = append(result, event)
+	}
+	if nightDate.Valid {
+		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	if homeCity != "" {
 		w.Header().Set(router.HomeCityHeader, homeCity)
@@ -968,7 +1020,7 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 		UserID: pgUserID,
 		ID:     eventUUID,
 	}
-	cacheKey, _ := json.Marshal(params)
+	cacheKey, _ := json.Marshal([]any{h.editorVersion.Load(), params})
 	detailCache := h.details
 	if strings.Contains(r.Header.Get("Cache-Control"), "no-cache") {
 		detailCache = nil
@@ -981,7 +1033,7 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbRow.IsLive = pgtype.Bool{Bool: time.Now().After(dbRow.StartTime.Time) && time.Now().Before(dbRow.EndTime.Time), Valid: true}
+	dbRow.IsLive = pgtype.Bool{Bool: eventLive(dbRow.Program, dbRow.StartTime.Time, dbRow.EndTime.Time, time.Now()), Valid: true}
 
 	// Event content is cached briefly, but checkout pricing must reflect the latest
 	// admin settings, including immediately after a stale quote was rejected.
@@ -998,7 +1050,10 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 	response := MapFromDBGetEvent(dbRow)
 	if h.DB != nil {
 		var gifts bool
-		if err := h.DB.QueryRow(r.Context(), `SELECT status='published' AND start_time>CURRENT_TIMESTAMP AND NOT ticket_transfers_locked AND external_ticket_url IS NULL FROM events WHERE id=$1`, eventUUID).Scan(&gifts); err != nil {
+		if err := h.DB.QueryRow(r.Context(), `SELECT e.status='published' AND NOT e.ticket_transfers_locked AND e.external_ticket_url IS NULL
+			AND EXISTS (SELECT FROM ticket_types tt WHERE tt.event_id=e.id AND tt.tickets_sold<tt.capacity
+				AND ticket_transfer_deadline(e.id,tt.id)>CURRENT_TIMESTAMP)
+			FROM events e WHERE e.id=$1`, eventUUID).Scan(&gifts); err != nil {
 			router.RespondWithError(w, 503, "EVENT_ACCESS_UNAVAILABLE")
 			return
 		}
@@ -1025,7 +1080,7 @@ func (h *Handler) HandleListEventsWithStats(w http.ResponseWriter, r *http.Reque
 
 	result := make([]EventResponse, 0, len(dbRows))
 	for _, row := range dbRows {
-		row.IsLive = pgtype.Bool{Bool: time.Now().After(row.StartTime.Time) && time.Now().Before(row.EndTime.Time), Valid: true}
+		row.IsLive = pgtype.Bool{Bool: eventLive(row.Program, row.StartTime.Time, row.EndTime.Time, time.Now()), Valid: true}
 		result = append(result, MapFromDBListEventsWithStats(row))
 	}
 	router.RespondWithJSON(w, http.StatusOK, result)
@@ -1060,7 +1115,7 @@ func (h *Handler) HandleGetEventWithStats(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	dbRow.IsLive = pgtype.Bool{Bool: time.Now().After(dbRow.StartTime.Time) && time.Now().Before(dbRow.EndTime.Time), Valid: true}
+	dbRow.IsLive = pgtype.Bool{Bool: eventLive(dbRow.Program, dbRow.StartTime.Time, dbRow.EndTime.Time, time.Now()), Valid: true}
 
 	// 5. Trimitem răspunsul complet (cu vânzări și încasări incluse)
 	router.RespondWithJSON(w, http.StatusOK, MapFromDBGetEventWithStats(dbRow))

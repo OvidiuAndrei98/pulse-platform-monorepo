@@ -1,7 +1,7 @@
 import type {components} from '@packages/api-client/schema';
 import {parseFriendsOutingPage,type FriendsOuting} from './friendsOutings';
 import {validCalendarDay} from '../events/discoveryFilters';
-import {canonicalPlanningCity,planningCityKey,planningBoundary,isOutingId,parsePlans,type OutingsRequest,type OutingPlan,type PlanFriend,type PlanEvent} from '../outings/model';
+import {validEventProgram,canonicalPlanningCity,planningCityKey,planningBoundary,isOutingId,parsePlans,type OutingsRequest,type OutingPlan,type PlanFriend,type PlanEvent} from '../outings/model';
 export type FriendGroup=components['schemas']['FriendGroup'];
 export type GroupMessage=components['schemas']['FriendGroupMessage'];
 export type SharedEvent=components['schemas']['SharedGroupEvent'];
@@ -16,11 +16,27 @@ export class GroupActionError extends Error{
 export const GROUP_MEMBER_LIMIT=8;
 export function groupMembershipCounts(group:FriendGroup){return {accepted:group.members.filter(m=>m.status==='accepted').length,pending:group.members.filter(m=>m.status==='pending').length}}
 export function findMatchingFriendGroup(groups:readonly FriendGroup[],actor:string|undefined,friendIds:readonly string[]){
- if(!isOutingId(actor)||!friendIds.length||!friendIds.every(isOutingId))return undefined;
- const actorKey=actor.toLowerCase(),friends=friendIds.map(id=>id.toLowerCase());if(friends.includes(actorKey)||new Set(friends).size!==friends.length)return undefined;
- const intended=new Set([actorKey,...friends]);
- return groups.find(group=>{const roster=group.members.filter(m=>m.status==='accepted'||m.status==='pending'),identities=roster.map(m=>m.userId.toLowerCase());return group.status==='accepted'&&roster.some(m=>m.userId.toLowerCase()===actorKey&&m.status==='accepted')&&roster.length===intended.size&&new Set(identities).size===roster.length&&identities.every(id=>intended.has(id))});
+ return matchingFriendGroups(groups,actor,friendIds)[0];
 }
+export function matchingFriendGroups(groups:readonly FriendGroup[],actor:string|undefined,friendIds:readonly string[]){
+ if(!isOutingId(actor)||!friendIds.length||!friendIds.every(isOutingId))return [];
+ const actorKey=actor.toLowerCase(),friends=friendIds.map(id=>id.toLowerCase());if(friends.includes(actorKey)||new Set(friends).size!==friends.length)return [];
+ const intended=new Set([actorKey,...friends]);
+ return orderGroups([...groups]).filter(group=>{const roster=group.members.filter(m=>m.status==='accepted'||m.status==='pending'),identities=roster.map(m=>m.userId.toLowerCase());return group.status==='accepted'&&roster.some(m=>m.userId.toLowerCase()===actorKey&&m.status==='accepted')&&roster.length===intended.size&&new Set(identities).size===roster.length&&identities.every(id=>intended.has(id))})
+  .sort((a,b)=>Number(groupMembershipCounts(a).pending>0)-Number(groupMembershipCounts(b).pending>0));
+}
+export function groupChatMenu(group:FriendGroup,menu:'add'|'more',busy=false){
+ if(group.status!=='accepted')return [];
+ return menu==='add'?[
+  {id:'event',key:'groups.share',testID:'group-open-events',disabled:false},
+  {id:'night',key:'groups.newOutingAction',testID:'group-open-night',disabled:false}
+ ] as const:[
+  {id:'members',key:'groups.groupDetails',testID:'group-menu-members',disabled:false},
+  {id:'outings',key:'groups.outings',testID:'group-menu-outings',disabled:false},
+  {id:'mute',key:group.muted?'groups.enableAlerts':'groups.mute',testID:'group-menu-mute',disabled:busy}
+ ] as const;
+}
+
 export function groupCatalogKey(query='',context?:{date?:string;city?:string}){return JSON.stringify([query.trim(),context?.date??'',planningCityKey(context?.city)])}
 export function groupTicketAvailability(option?: Pick<OutingPlan['options'][number], 'available'|'ticketAvailability'>) {
  const status = option?.ticketAvailability;
@@ -28,7 +44,27 @@ export function groupTicketAvailability(option?: Pick<OutingPlan['options'][numb
  return status;
 }
 export function groupTicketLabel(state?:string){return ({unknown:'groups.ticket_unknown',none:'groups.ticket_none',processing:'groups.ticket_processing',offered:'groups.ticket_offered',valid:'groups.ticket_valid',used:'groups.ticket_used',expired:'groups.ticket_expired'} as Record<string,string>)[state??'unknown']??'groups.ticket_unknown'}
-export function groupTicketReadiness(plan:OutingPlan,actor?:string,load:'ready'|'loading'|'error'='ready'){
+/** Private hint only. An overlapping outing never changes attendance or checkout. */
+function hasScheduleConflict(plan:OutingPlan,actor:string|undefined,groups:readonly FriendGroup[],now:number){
+ if(!actor)return false;
+ const interval=(p:OutingPlan)=>{
+  if(p.status!=='accepted'||!p.chosenEventId||p.destinationInvalid||p.lifecycle==='completed'||p.lifecycle==='cancelled')return;
+  const event=p.options.find(o=>o.eventId===p.chosenEventId&&o.sessionId===p.sessionId);
+  if(!event?.startTime||!event.endTime||event.eventStatus==='cancelled'||event.eventStatus==='postponed')return;
+  const start=Date.parse(event.startTime),end=Date.parse(event.endTime);
+  return start<end&&end>now?{start,end}:undefined;
+ };
+ const current=interval(plan);
+ if(!current||!plan.members.some(m=>m.userId===actor&&m.status==='accepted'&&m.attendance!=='no'))return false;
+ return groups.some(group=>group.status==='accepted'&&group.outings.some(other=>{
+  if(other.id===plan.id||other.chosenEventId===plan.chosenEventId&&other.sessionId===plan.sessionId)return false;
+  if(!other.members.some(m=>m.userId===actor&&m.status==='accepted'&&m.attendance==='yes'))return false;
+  const confirmed=interval(other);
+  return !!confirmed&&confirmed.start<current.end&&current.start<confirmed.end;
+ }));
+}
+
+export function groupTicketReadiness(plan:OutingPlan,actor?:string,load:'ready'|'loading'|'error'='ready',groups:readonly FriendGroup[]=[],now=Date.now()){
  const accepted=plan.members.filter(m=>m.status==='accepted'),coming=accepted.filter(m=>m.attendance==='yes');
  const usable=(m:OutingPlan['members'][number])=>m.ticketState==='valid'||m.ticketState==='used'||m.ticketState===undefined&&m.hasTicket===true;
  const unknown=coming.filter(m=>m.ticketState==='unknown'||m.ticketState===undefined&&m.hasTicket!==true).length;
@@ -37,7 +73,7 @@ export function groupTicketReadiness(plan:OutingPlan,actor?:string,load:'ready'|
  // personal ticket. The count is complete only when every attendee is checked.
  const complete=load==='ready'&&!!plan.chosenEventId&&unknown===0;
  const summaryKey=load==='loading'?'groups.readinessChecking':load==='error'?'groups.readinessUnavailable':!plan.chosenEventId?'groups.comingCount':!complete?'groups.readinessPartial':'groups.summary';
- return {confirmed,ready,unknown,complete,summaryKey,values:{confirmed,ready,count:confirmed},allConfirmedReady:complete&&confirmed>0&&ready===confirmed&&plan.lifecycle==='event_selected',ownTicketUsable:accepted.some(m=>m.userId===actor&&usable(m))};
+ return {scheduleConflict:groups.length>0&&hasScheduleConflict(plan,actor,groups,now),confirmed,ready,unknown,complete,summaryKey,values:{confirmed,ready,count:confirmed},allConfirmedReady:complete&&confirmed>0&&ready===confirmed&&plan.lifecycle==='event_selected',ownTicketUsable:accepted.some(m=>m.userId===actor&&usable(m))};
 }
 export function groupReadinessLabel(plan:OutingPlan,actor?:string){
  if(!plan.allConfirmedReady)return 'groups.summary';
@@ -50,7 +86,7 @@ function orderGroups(groups:FriendGroup[]){return groups.every(g=>Number.isFinit
 export type GroupLoadStatus='idle'|'loading'|'success'|'error';
 type FriendsSummary = {items:FriendsOuting[]; loaded:boolean; error:boolean; hasMore:boolean; loadingMore:boolean};
 const emptyFriendsSummary:FriendsSummary={items:[],loaded:false,error:false,hasMore:false,loadingMore:false};
-export type GroupsState={readErrors:Record<string,string|undefined>;errorGroupId?:string;sendErrorGroupId?:string;hasLoadedList:boolean;groupsHasMore?:boolean;groupsLoadingMore?:boolean;listError:string|null;groups:FriendGroup[];messages:Record<string,GroupMessage[]>;messageErrors:Record<string,{key:string;older:boolean}|undefined>;more:Record<string,boolean>;drafts:Record<string,string>;collection:Record<string,GroupMessage[]>;collectionMore:Record<string,boolean>;historyMore:Record<string,boolean>;collectionStatus:Record<string,GroupLoadStatus>;collectionError:Record<string,string|null>;historyStatus:Record<string,GroupLoadStatus>;historyError:Record<string,string|null>;friends:PlanFriend[];friendsLoading:boolean;friendsError:string|null;events:PlanEvent[];catalogKey:string;catalogStatus:'idle'|'loading'|'success'|'error';catalogError:string|null;catalogLoading:boolean;catalogMore:boolean;contextImpact:OutingContextImpact|null;contextConflict:string|null;contextError:string|null;loading:boolean;busy:boolean;error:string|null;sendError:string|null;revoked:string[]};
+export type GroupsState={readErrors:Record<string,string|undefined>;errorGroupId?:string;sendErrorGroupId?:string;hasLoadedList:boolean;groupsHasMore?:boolean;groupsLoadingMore?:boolean;listError:string|null;groups:FriendGroup[];messages:Record<string,GroupMessage[]>;messageErrors:Record<string,{key:string;older:boolean}|undefined>;more:Record<string,boolean>;eventDrafts:Record<string,string>;drafts:Record<string,string>;collection:Record<string,GroupMessage[]>;collectionMore:Record<string,boolean>;historyMore:Record<string,boolean>;collectionStatus:Record<string,GroupLoadStatus>;collectionError:Record<string,string|null>;historyStatus:Record<string,GroupLoadStatus>;historyError:Record<string,string|null>;friends:PlanFriend[];friendsLoading:boolean;friendsError:string|null;events:PlanEvent[];catalogKey:string;catalogStatus:'idle'|'loading'|'success'|'error';catalogError:string|null;catalogLoading:boolean;catalogMore:boolean;contextImpact:OutingContextImpact|null;contextConflict:string|null;contextError:string|null;loading:boolean;busy:boolean;error:string|null;sendError:string|null;revoked:string[]};
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 function bad():never{throw Error('INVALID_RESPONSE');}
 export function parseGroups(value:unknown):FriendGroup[]{
@@ -69,6 +105,7 @@ export function parseMessages(value:unknown){
  if(value.references!==undefined&&(!Array.isArray(value.references)||value.references.length>250))bad();
  function parseMessage(m:unknown):GroupMessage{
   if(!object(m)||!isOutingId(m.id)||!isOutingId(m.requestId)||!isOutingId(m.senderId)||!Number.isSafeInteger(m.seq)||typeof m.content!=='string'||!['text','event','outing'].includes(String(m.kind))||!Number.isFinite(Date.parse(String(m.createdAt))))bad();
+  if(object(m.event)&&m.event.program!==undefined&&!validEventProgram(m.event.program))bad();
   if(m.referenceMessageId!==undefined&&(!isOutingId(m.referenceMessageId)||!isOutingId(m.outingId)))bad();
   if(m.outingContext!==undefined){const c=m.outingContext;
    if(!['outing','event'].includes(String(m.kind))||!isOutingId(m.outingId)||!object(c))bad();
@@ -121,11 +158,56 @@ export function groupFailure(cause:unknown){
  if(e.status===403)return 'groups.actionForbidden';
  return 'groups.failed';
 }
+export function membershipScope(group:FriendGroup){
+ return JSON.stringify([group.id,group.status,group.membershipId,group.joinedAt,group.visibleAfterSeq]);
+}
+
 export class GroupsStore{
+ private proposing=new Map<string,Promise<OutingPlan|undefined>>();
+ private isolated=new Map<string,{scope:string;draft?:string;event?:string}>();
+ private optimistic=new Map<string,{scope:string;round?:number;actor:string;answer:'yes'|'no'|'unanswered';owner:object}>();
+ private published?:typeof this.state;
+ previewAttendance(group:FriendGroup,plan:OutingPlan,actor:string,answer:'yes'|'no'|'unanswered'|undefined,owner:object){
+  if(!this.active())return;
+  if(answer)this.optimistic.set(plan.id,{scope:membershipScope(group),round:plan.decisionRound,actor,answer,owner});
+  else if(this.optimistic.get(plan.id)?.owner===owner)this.optimistic.delete(plan.id);
+  else return;
+  this.published=undefined;this.listeners.forEach(fn=>fn());
+ }
+ private project(){
+  if(!this.optimistic.size)return this.state;
+  const groups=this.state.groups.map(group=>({...group,outings:group.outings.map(plan=>{
+   const pending=this.optimistic.get(plan.id);
+   if(!pending||pending.scope!==membershipScope(group)||plan.decisionRound!==pending.round||plan.destinationInvalid)return plan;
+   const members=plan.members.map(m=>m.userId===pending.actor&&m.status==='accepted'?{...m,attendance:pending.answer}:m);
+   const coming=members.filter(m=>m.status==='accepted'&&m.attendance==='yes');
+   const readyCount=plan.lifecycle==='event_selected'?coming.filter(m=>m.hasTicket||m.ticketState==='valid'||m.ticketState==='used'||m.hasEntered).length:0;
+   return {...plan,members,confirmedCount:coming.length,readyCount,allConfirmedReady:readyCount>0&&readyCount===coming.length};
+  })}));
+  return {...this.state,groups};
+ }
+ async matches(actor:string,ids:string[]){
+  if(!ids.length)return [];
+  const found:FriendGroup[]=[];
+  const base='/outings/groups?matchMembers='+encodeURIComponent([...ids].sort().join(','));
+  let path=base;
+  while(this.active()){
+   const page=parseGroups(await this.call(path));
+   if(!this.active())return [];
+   found.push(...page);
+   const last=page.at(-1);
+   if(page.length<100||!last?.activityAt)break;
+   const next=base+'&beforeActivity='+encodeURIComponent(last.activityAt)+'&beforeGroup='+encodeURIComponent(last.id);
+   if(next===path)break;
+   path=next;
+  }
+  return matchingFriendGroups([...new Map(found.map(g=>[g.id,g])).values()],actor,ids);
+ }
+
  private friendsOutingPages=1;
  private friendsOutingRead?:Promise<void>;
  private visibleGroupPages=1;
- private state:GroupsState & {friendsSummary:FriendsSummary}={friendsSummary:emptyFriendsSummary,readErrors:{},hasLoadedList:false,listError:null,groups:[],messages:{},messageErrors:{},more:{},drafts:{},collection:{},collectionMore:{},historyMore:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],friendsLoading:false,friendsError:null,events:[],catalogKey:'',catalogStatus:'idle',catalogError:null,catalogLoading:false,catalogMore:false,contextImpact:null,contextConflict:null,contextError:null,loading:true,busy:false,error:null,sendError:null,revoked:[]};
+ private state:GroupsState & {friendsSummary:FriendsSummary}={friendsSummary:emptyFriendsSummary,readErrors:{},hasLoadedList:false,listError:null,groups:[],messages:{},messageErrors:{},more:{},drafts:{},eventDrafts:{},collection:{},collectionMore:{},historyMore:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],friendsLoading:false,friendsError:null,events:[],catalogKey:'',catalogStatus:'idle',catalogError:null,catalogLoading:false,catalogMore:false,contextImpact:null,contextConflict:null,contextError:null,loading:true,busy:false,error:null,sendError:null,revoked:[]};
  private listeners=new Set<()=>void>();private closed=false;private reads=new Set<string>();private refreshAgain=new Set<string>();private pending=new Set<AbortController>();private ids=new Map<string,string>();private version=0;private catalogSerial=0;private gaps=new Map<string,number>();private oldestMore=new Map<string,boolean>();private historyCursor=new Map<string,string>();
  private readTargets=new Map<string,number>();private readAcknowledged=new Map<string,number>();private contextSerial=0;
  private groupReads=new Map<string,{current:Promise<void>;next?:Promise<void>}>();
@@ -135,14 +217,17 @@ export class GroupsStore{
  private historyGaps=new Map<string,{before:string;stop:string}[]>();private historyOldestMore=new Map<string,boolean>();
  constructor(private request:OutingsRequest,private current:()=>boolean,private newId:()=>string){}
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn)}};
- getSnapshot=()=>this.state;
+ getSnapshot=()=>this.published??=this.project();
  private active(){return !this.closed&&this.current()}
- private set(patch:Partial<typeof this.state>){if(!this.active()||Object.entries(patch).every(([key,value])=>this.state[key as keyof typeof this.state]===value))return;this.state={...this.state,...patch};this.listeners.forEach(fn=>fn())}
- dispose(){this.closed=true;for(const r of this.pending)r.abort();this.pending.clear();this.ids.clear();this.gaps.clear();this.oldestMore.clear();this.historyCursor.clear();this.collectionGaps.clear();this.collectionOldestMore.clear();this.historyGaps.clear();this.historyOldestMore.clear();this.readTargets.clear();this.readAcknowledged.clear();this.state={...this.state,friendsSummary:emptyFriendsSummary,readErrors:{},error:null,sendError:null,groups:[],messages:{},messageErrors:{},drafts:{},collection:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],events:[]};this.listeners.forEach(fn=>fn());this.listeners.clear()}
+ private set(patch:Partial<typeof this.state>){if(!this.active()||Object.entries(patch).every(([key,value])=>this.state[key as keyof typeof this.state]===value))return;this.state={...this.state,...patch};this.published=undefined;this.listeners.forEach(fn=>fn())}
+ dispose(){this.closed=true;this.isolated.clear();this.optimistic.clear();this.published=undefined;for(const r of this.pending)r.abort();this.pending.clear();this.ids.clear();this.gaps.clear();this.oldestMore.clear();this.historyCursor.clear();this.collectionGaps.clear();this.collectionOldestMore.clear();this.historyGaps.clear();this.historyOldestMore.clear();this.readTargets.clear();this.readAcknowledged.clear();this.state={...this.state,friendsSummary:emptyFriendsSummary,readErrors:{},error:null,sendError:null,groups:[],messages:{},messageErrors:{},drafts:{},eventDrafts:{},collection:{},collectionStatus:{},collectionError:{},historyStatus:{},historyError:{},friends:[],events:[]};this.listeners.forEach(fn=>fn());this.listeners.clear()}
  private async call<T>(path:string,method:'GET'|'POST'='GET',body?:unknown){const controller=new AbortController();this.pending.add(controller);try{return await this.request<T>(path,method,body,controller.signal)}finally{this.pending.delete(controller)}}
  private key(kind:string,payload:unknown){const s=kind+JSON.stringify(payload);let id=this.ids.get(s);if(!id){id=this.newId();this.ids.set(s,id)}return id}
  draft(id:string,text:string){this.set({drafts:{...this.state.drafts,[id]:text}})}
  private revoke(id:string){
+  this.isolated.delete(id);
+  const eventDrafts={...this.state.eventDrafts};delete eventDrafts[id];
+  for(const plan of this.state.groups.find(g=>g.id===id)?.outings??[])this.optimistic.delete(plan.id);
   this.version++;this.gaps.delete(id);this.oldestMore.delete(id);this.historyCursor.delete(id);this.readTargets.delete(id);this.readAcknowledged.delete(id);
   this.collectionGaps.delete(id);this.collectionOldestMore.delete(id);this.historyGaps.delete(id);this.historyOldestMore.delete(id);
   for(const key of this.ids.keys())if(key.startsWith('message:'+id)||key.startsWith('outing:'+id))this.ids.delete(key);
@@ -152,7 +237,7 @@ export class GroupsStore{
   const readErrors={...this.state.readErrors};
   for(const key of Object.keys(readErrors))if(key===id||key.startsWith(id+'/'))delete readErrors[key];
   if(this.state.friendsSummary.items.some(item=>item.groupId===id))this.set({friendsSummary:{...this.state.friendsSummary,loaded:false,items:this.state.friendsSummary.items.filter(item=>item.groupId!==id)}});
-  this.set({readErrors,groups:this.state.groups.filter(g=>g.id!==id),messages,messageErrors,drafts,collection,more,collectionMore,historyMore,collectionStatus,collectionError,historyStatus,historyError,revoked:[...new Set([...this.state.revoked,id])]})
+  this.set({readErrors,eventDrafts,groups:this.state.groups.filter(g=>g.id!==id),messages,messageErrors,drafts,collection,more,collectionMore,historyMore,collectionStatus,collectionError,historyStatus,historyError,revoked:[...new Set([...this.state.revoked,id])]})
  }
  // A missing operation or a coordinator/admin refusal is not evidence that the
  // actor lost their group membership. Older APIs used the same NOT_FOUND for
@@ -241,14 +326,33 @@ export class GroupsStore{
   try{await this.friendsOutingRead;await this.loadFriendsOutings()}
   finally{this.set({friendsSummary:{...this.state.friendsSummary,loadingMore:false}})}
  }
- // The event picker calls this only after an explicit confirmation. The server
- // reuses a compatible same-night plan; add only an occurrence not already in it.
- async proposeFriendsEvent(groupId:string,eventId:string){
-  const plan=await this.createOuting(groupId,{eventId},{feedback:'inline'});
-  if(!plan)return;
-  if(plan.options.some(option=>option.eventId===eventId))return plan;
-  const added=await this.planAction(groupId,plan.id,'proposals',{eventId,revision:plan.revision},{feedback:'inline'});
-  return added?plan:undefined;
+ // Only bind the source after the server authorizes this exact night.
+ proposeFriendsEvent(groupId:string,eventId:string,date?:string,sessionId?:string,sourceMessageId?:string){
+  const member=this.state.groups.find(g=>g.id===groupId);
+  const scope=JSON.stringify([groupId,member&&membershipScope(member),sourceMessageId??eventId]);
+  const pending=this.proposing.get(scope);
+  if(pending)return pending;
+  const work=this.saveProposal(groupId,eventId,date,sessionId,sourceMessageId).finally(()=>this.proposing.delete(scope));
+  this.proposing.set(scope,work);
+  return work;
+ }
+ private async saveProposal(groupId:string,eventId:string,date?:string,sessionId?:string,sourceMessageId?:string){
+  const draft={eventId,...(date?{date}:{}),...(sessionId?{sessionId}:{}),...(sourceMessageId?{sourceMessageId}:{})};
+  try{
+   const plan=await this.createOuting(groupId,draft,{feedback:'inline'});
+   if(!plan)return;
+   if(plan.chosenEventId||plan.options.some(option=>option.eventId===eventId))return plan;
+   const added=await this.planAction(groupId,plan.id,'proposals',{eventId,...(sourceMessageId?{sourceMessageId}:{}),...(sessionId?{sessionId}:{}),revision:plan.revision},{feedback:'inline'});
+   return added?plan:undefined;
+  }catch(error){
+   if(sourceMessageId){
+    await this.load(groupId);
+    const source=this.state.messages[groupId]?.find(m=>m.id===sourceMessageId&&m.event?.id===eventId);
+    const saved=this.state.groups.find(g=>g.id===groupId)?.outings.find(p=>p.id===source?.outingId);
+    if(saved)return saved;
+   }
+   throw error;
+  }
  }
  private async readGroupPages(){
   const groups=new Map<string,FriendGroup>();
@@ -270,8 +374,40 @@ export class GroupsStore{
   try{const data=id?{groups:parseGroups([await this.call('/outings/groups/'+id)]),hasMore:false}:await this.readGroupPages();
    if(!this.active()||version!==this.version)return;
    const groups=data.groups;
-   for(const fresh of groups){const previous=this.state.groups.find(g=>g.id===fresh.id);if(previous&&(previous.status!==fresh.status||previous.joinedAt!==fresh.joinedAt||previous.visibleAfterSeq!==fresh.visibleAfterSeq))this.revoke(fresh.id)}
-   if(!id){for(const old of this.state.groups)if(!groups.some(g=>g.id===old.id))this.revoke(old.id)}
+   // A changing cursor can displace an authorized group. Never infer revocation
+   // from a partial list. Quarantine drafts if the canonical read is offline.
+   const uncertain=new Set<string>();
+   if(!id&&data.hasMore){
+    for(const old of this.state.groups){
+     if(groups.some(g=>g.id===old.id))continue;
+     try{
+      const fresh=parseGroups([await this.call('/outings/groups/'+old.id)])[0]!;
+      if(fresh.id!==old.id)bad();
+      groups.push(fresh);
+     }catch(error){if(groupErrorCode(error)!=='GROUP_ACCESS_LOST')uncertain.add(old.id)}
+     if(!this.active()||version!==this.version)return;
+    }
+   }
+   for(const fresh of groups){
+    const previous=this.state.groups.find(g=>g.id===fresh.id);
+    if(previous&&membershipScope(previous)!==membershipScope(fresh))this.revoke(fresh.id);
+    const held=this.isolated.get(fresh.id);
+    if(held){
+     this.isolated.delete(fresh.id);
+     if(held.scope===membershipScope(fresh))this.set({
+      ...(held.draft?{drafts:{...this.state.drafts,[fresh.id]:held.draft}}:{}),
+      ...(held.event?{eventDrafts:{...this.state.eventDrafts,[fresh.id]:held.event}}:{})
+     });
+    }
+   }
+   if(!id)for(const old of this.state.groups)if(!groups.some(g=>g.id===old.id)){
+    const held={scope:membershipScope(old),draft:this.state.drafts[old.id],event:this.state.eventDrafts[old.id]};
+    this.revoke(old.id);
+    if(uncertain.has(old.id)){
+     this.isolated.set(old.id,held);
+     this.set({revoked:this.state.revoked.filter(key=>key!==old.id),readErrors:this.withReadError(old.id,'groups.groupLoadFailed')});
+    }
+   }
    const refreshLegacyOrder=!!id&&this.state.groups.length>1&&(groups[0]?.activityAt===undefined||this.state.groups.some(g=>g.activityAt===undefined))&&groups[0]?.lastSeq!==this.state.groups.find(g=>g.id===id)?.lastSeq;
    const hydrated=groups.map(g=>{const old=this.state.groups.find(p=>p.id===g.id);return g.status==='accepted'&&old?{...(g.revision<old.revision?old:g),outings:mergeOutings(g.outings,old.outings)}:g});
    const next=orderGroups(id?(this.state.groups.some(g=>g.id===id)?this.state.groups.map(g=>g.id===id?hydrated[0]!:g):[...this.state.groups,...hydrated]):hydrated);
@@ -392,7 +528,7 @@ export class GroupsStore{
   this.set({catalogKey:key,catalogStatus:'loading',catalogLoading:true,catalogError:null,...(replace?{events:[],catalogMore:false}:{})});
   const serial=++this.catalogSerial;try{
    const params=new URLSearchParams({q:query.trim(),page:String(replace?1:page)});if(context?.city)params.set('city',canonicalPlanningCity(context.city)??context.city.trim());
-   if(context?.date)params.set('nightDate',context.date);
+   if(context?.date){params.set('nightDate',context.date);params.set('includeUnconfirmed','true')}
    const events=await this.call<PlanEvent[]>('/events?'+params);if(!Array.isArray(events))bad();
    if(!this.active()||serial!==this.catalogSerial)return;
    this.set({events:replace?events:[...new Map([...this.state.events,...events].map(e=>[e.id,e])).values()],catalogMore:events.length>=20,catalogStatus:'success',catalogError:null});
@@ -409,7 +545,7 @@ export class GroupsStore{
    if(!this.active()||(group&&this.state.revoked.includes(group)))return Promise.resolve(undefined);
    if(previous&&member){
     const latest=this.state.groups.find(item=>item.id===group);
-    if(!latest||member.status!==latest.status||member.joinedAt!==latest.joinedAt||member.visibleAfterSeq!==latest.visibleAfterSeq)return Promise.resolve(undefined);
+    if(!latest||membershipScope(member)!==membershipScope(latest))return Promise.resolve(undefined);
    }
    return work();
   };
@@ -469,26 +605,30 @@ export class GroupsStore{
    }
    if(error){if(options?.feedback==='inline')throw new GroupActionError(error);this.set({error,errorGroupId:group??path.match(/^\/outings\/groups\/([^/]+)\//)?.[1]})}return undefined}
  }
- async create(name:string,friendIds:string[],eventId?:string){const body={name:name.trim(),friendIds,...(eventId?{eventId}:{})};const result=await this.mutate<FriendGroup>('/outings/groups',{...body,requestId:this.key('group',body)});if(result){parseGroups([result]);this.ids.delete('group'+JSON.stringify(body));this.set({groups:orderGroups(this.state.groups.some(g=>g.id===result.id)?this.state.groups.map(g=>g.id===result.id?result:g):[result,...this.state.groups])})}return result}
- async action(id:string,payload:GroupAction){const result=await this.mutate('/outings/groups/'+id+'/actions',payload,['leave','decline'].includes(payload.action)?undefined:id);if(result&&['leave','decline'].includes(payload.action))this.revoke(id);return result}
+ async create(name:string,friendIds:string[],eventId?:string){const body={name:name.trim(),friendIds};const result=await this.mutate<FriendGroup>('/outings/groups',{...body,requestId:this.key('group',body)});if(result){parseGroups([result]);this.ids.delete('group'+JSON.stringify(body));if(eventId)this.set({eventDrafts:{...this.state.eventDrafts,[result.id]:eventId}});this.set({groups:orderGroups(this.state.groups.some(g=>g.id===result.id)?this.state.groups.map(g=>g.id===result.id?result:g):[result,...this.state.groups])})}return result}
+ async action(id:string,payload:GroupAction){const group=this.state.groups.find(g=>g.id===id);
+  const memberId=payload.action==='remove'?group?.members.find(m=>m.userId===payload.userId)?.membershipId:group?.membershipId;
+  const result=await this.mutate('/outings/groups/'+id+'/actions',{...payload,...(memberId?{membershipId:memberId}:{})},['leave','decline'].includes(payload.action)?undefined:id);if(result&&['leave','decline'].includes(payload.action))this.revoke(id);return result}
  async send(id:string,eventId?:string){
   const content=eventId?'':this.state.drafts[id]??'',body={content,eventId};if(!content.trim()&&!eventId)return;if(!this.active())return;
   const requestId=this.key('message:'+id,body);if(this.sending.has(requestId))return;this.sending.add(requestId);
   try{
    this.set({sendError:null,sendErrorGroupId:id});const result=await this.mutate('/outings/groups/'+id+'/messages',{...body,requestId},id,undefined,true);
-   if(result){this.ids.delete('message:'+id+JSON.stringify(body));if(!eventId&&this.state.drafts[id]===content)this.draft(id,'')}
+   if(result){if(eventId&&this.state.eventDrafts[id]===eventId){const eventDrafts={...this.state.eventDrafts};delete eventDrafts[id];this.set({eventDrafts})}this.ids.delete('message:'+id+JSON.stringify(body));if(!eventId&&this.state.drafts[id]===content)this.draft(id,'')}
    else this.set({sendError:'groups.messageFailed',sendErrorGroupId:id});return result;
   }finally{this.sending.delete(requestId)}
  }
  async createOuting(id:string,draft:GroupOutingDraft,options?:GroupActionOptions){
-  const created=await this.mutate<OutingPlan>('/outings/groups/'+id+'/outings',{...draft,requestId:this.key('outing:'+id,draft)},id,options);
+  const created=await this.mutate<OutingPlan>('/outings/groups/'+id+'/outings',{...draft,membershipId:this.state.groups.find(g=>g.id===id)?.membershipId,requestId:this.key('outing:'+id,draft)},id,options);
   if(created){parsePlans([created]);if(created.groupId!==id)bad();this.ids.delete('outing:'+id+JSON.stringify(draft));this.set({groups:this.state.groups.map(g=>g.id===id?{...g,outings:mergeOutings([created],g.outings)}:g)})}
   return created;
  }
  planAction(group:string,plan:string,action:string,payload:unknown,options?:GroupActionOptions){
   const current=this.state.groups.find(g=>g.id===group)?.outings.find(p=>p.id===plan);
   const guarded=['availability','date','vote','proposals','choose','remove-proposal'].includes(action)&&object(payload)?{revision:current?.revision,...payload}:payload;
-  return this.mutate('/outings/plans/'+plan+'/'+action,guarded,group,options)
+  const membershipId=this.state.groups.find(g=>g.id===group)?.membershipId;
+  const body=membershipId&&object(guarded)&&['vote','attendance','proposals'].includes(action)?{...guarded,membershipId,...(action==='attendance'?{requestId:this.newId()}:{})}:guarded;
+  return this.mutate('/outings/plans/'+plan+'/'+action,body,group,options)
  }
  async read(id:string,seq:number):Promise<boolean>{
   if(!this.active()||this.state.groups.find(g=>g.id===id)?.status!=='accepted'||!Number.isSafeInteger(seq)||seq<=0)return false;

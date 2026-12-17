@@ -5,7 +5,10 @@ import type { components } from '@packages/api-client/schema';
 export type OutingPlan = components['schemas']['OutingPlan'];
 export type TicketTransfer = components['schemas']['TicketTransfer'];
 export type PlanDraft = components['schemas']['CreateOutingPlan'];
-export type PlanEvent = { id: string; title: string; startTime: string; endTime: string; locationName: string; city: string; bannerUrl?:string };
+export type EventProgram = components['schemas']['EventProgram'];
+export type PlanningSession = Omit<components['schemas']['EventSession'], 'id'> & { id?: string };
+export type PlanEvent = { id: string; title: string; startTime: string; endTime: string; locationName: string; city: string; bannerUrl?:string; program?:EventProgram; checkProgram?:boolean; ticketTypes?:components['schemas']['TicketTypeResponse'][] };
+export type PickedEvent = PlanEvent & { outingDate?:string; sessionId?:string; sessionStartTime?:string };
 export type PlanFriend = { id: string; username: string; avatarUrl?:string };
 export type OutingsRequest = <T>(path: string, method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal) => Promise<T>;
 export type OutingsState = {
@@ -28,7 +31,8 @@ function validPlanningData(p:Record<string,unknown>) {
   if(p.revision!==undefined&&(!Number.isSafeInteger(p.revision)||Number(p.revision)<1)||p.decisionAt!==undefined&&!date(p.decisionAt)||p.meetingAt!==undefined&&!date(p.meetingAt)||p.meetingPoint!==undefined&&(typeof p.meetingPoint!=='string'||p.meetingPoint.length>160))return false;
   if(p.myBudgetRon!==undefined&&(typeof p.myBudgetRon!=='number'||!Number.isFinite(p.myBudgetRon)||p.myBudgetRon<0)||p.budgetCount!==undefined&&(!Number.isInteger(p.budgetCount)||Number(p.budgetCount)<0||Number(p.budgetCount)>8))return false;
   if(p.candidateDates!==undefined&&(!Array.isArray(p.candidateDates)||p.candidateDates.length>3||!p.candidateDates.every(d=>record(d)&&validCalendarDay(d.date)&&validReactions(d.responses))))return false;
-  if(p.previousEvents!==undefined&&(!Array.isArray(p.previousEvents)||!p.previousEvents.every(e=>record(e)&&isOutingId(e.eventId)&&typeof e.title==='string'&&date(e.changedAt))))return false;
+  if(p.previousEvents!==undefined&&(!Array.isArray(p.previousEvents)||!p.previousEvents.every(e=>record(e)&&isOutingId(e.eventId)&&typeof e.title==='string'&&date(e.changedAt)
+       &&(e.sessionId===undefined||isOutingId(e.sessionId))&&(e.hasTicket===undefined||typeof e.hasTicket==='boolean'))))return false;
   return true;
 }
 export function parsePlans(value: unknown): OutingPlan[] {
@@ -37,9 +41,15 @@ export function parsePlans(value: unknown): OutingPlan[] {
     if (!record(p) || !isOutingId(p.id) || !isOutingId(p.ownerId) || typeof p.title !== 'string' || !date(p.expiresAt) || !['pending', 'accepted'].includes(String(p.status)) ||
       p.chosenEventId !== undefined && !isOutingId(p.chosenEventId) || !Array.isArray(p.members) || !Array.isArray(p.options)) return invalid();
     if(!validPlanningData(p)||p.outingDate!==undefined&&!validCalendarDay(p.outingDate)||p.city!==undefined&&(typeof p.city!=='string'||p.city.length>80))return invalid();
+    if (p.sessionId !== undefined && !isOutingId(p.sessionId) || p.membershipId !== undefined && !isOutingId(p.membershipId) ||
+      p.destinationInvalid !== undefined && typeof p.destinationInvalid !== 'boolean') return invalid();
     for (const m of p.members) if (!record(m) || !isOutingId(m.userId) || typeof m.username !== 'string' || !['pending', 'accepted'].includes(String(m.status)) || m.voteEventId !== undefined && !isOutingId(m.voteEventId) || m.hasTicket!==undefined&&typeof m.hasTicket!=='boolean' ||
+      m.hasEntered !== undefined && typeof m.hasEntered !== 'boolean' || m.reserved !== undefined && typeof m.reserved !== 'boolean' ||
+      m.myAccessVersion !== undefined && (typeof m.myAccessVersion !== 'string' || !/^[0-9a-f]{64}$/.test(m.myAccessVersion)) ||
+      m.myAccessStatus !== undefined && !['refunded','transferred','other_session','revoked'].includes(String(m.myAccessStatus)) ||
       m.hasPreviousTicket!==undefined&&typeof m.hasPreviousTicket!=='boolean'||m.avatarUrl!==undefined&&typeof m.avatarUrl!=='string'||m.arrivalStatus!==undefined&&!['not_set','leaving_soon','on_way','arrived','not_coming'].includes(String(m.arrivalStatus))) return invalid();
     for (const o of p.options) if (!record(o) || !isOutingId(o.eventId) || o.referenceMessageId!==undefined&&!isOutingId(o.referenceMessageId) || typeof o.title !== 'string' || typeof o.location !== 'string' || !date(o.startTime) || typeof o.available !== 'boolean' ||
+      o.sessionId !== undefined && !isOutingId(o.sessionId) || o.endTime !== undefined && !date(o.endTime) || o.lastEntryAt !== undefined && !date(o.lastEntryAt) ||
       o.proposedBy!==undefined&&!isOutingId(o.proposedBy)||o.priceRon!==undefined&&(typeof o.priceRon!=='number'||!Number.isFinite(o.priceRon)||o.priceRon<0)||
       o.ticketAvailability!==undefined&&!['on_sale','upcoming','sold_out','sales_ended','external','unavailable'].includes(String(o.ticketAvailability))||o.reactions!==undefined&&!validReactions(o.reactions)||o.totalPriceRon!==undefined&&(typeof o.totalPriceRon!=='number'||!Number.isFinite(o.totalPriceRon)||o.totalPriceRon<0)) return invalid();
   }
@@ -56,14 +66,15 @@ export function planVoteCount(plan: OutingPlan, eventId: string): number {
   const reactions=plan.options.find(option=>option.eventId===eventId)?.reactions;
   return plan.members.filter(m => m.status === 'accepted' && (reactions?reactions.some(r=>r.userId===m.userId&&r.answer==='yes'):m.voteEventId===eventId)).length;
 }
+const planningClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bucharest',hour:'2-digit',hourCycle:'h23'});
 export function planningToday(now=new Date()) {
-  const day=productToday(now),hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bucharest',hour:'2-digit',hourCycle:'h23'}).format(now));
+  const day=productToday(now),hour=Number(planningClock.format(now));
   return hour<6?shiftCalendarDay(day,-1):day;
 }
 export function planningBoundary(day:string) {
   // Six o'clock is outside the Romanian DST transition. Determine the offset at noon.
   const probe=new Date(day+'T12:00:00Z');
-  const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bucharest',hour:'2-digit',hourCycle:'h23'}).format(probe));
+  const hour=Number(planningClock.format(probe));
   const offset=hour-12;
   return new Date(Date.parse(day+'T06:00:00Z')-offset*3600000).toISOString();
 }
@@ -75,22 +86,69 @@ export function canCreatePlan(title:string,day:string,city:string,friends:readon
   return !!title.trim()&&Array.from(title.trim()).length<=80&&validPlanningDate(day,now)&&eventCities.includes(city)&&
     friends.length>=1&&friends.length<=7&&new Set(friends).size===friends.length&&friends.every(isOutingId);
 }
-export function matchesPlanningContext(event:PlanEvent,context:{outingDate?:string;city?:string}) {
-  return !!context.outingDate&&!!planningCityKey(context.city)&&planningCityKey(event.city)===planningCityKey(context.city)&&planningToday(new Date(event.startTime))===context.outingDate;
+export function validEventProgram(value: unknown): value is EventProgram {
+  if (!record(value) || !Array.isArray(value.sessions) || value.sessions.length > 128) return false;
+  if (value.mode === 'single') return value.sessions.length === 0;
+  if (value.mode !== 'continuous' && value.mode !== 'daily' || !value.sessions.length) return false;
+  const seen = new Set<string>();
+  return value.sessions.every(session => {
+    if (!record(session) || !isOutingId(session.id) || seen.has(session.id) || !validCalendarDay(session.date) ||
+      !date(session.startTime) || !date(session.endTime) || session.cancelled !== undefined && typeof session.cancelled !== 'boolean') return false;
+    seen.add(session.id);
+    const start = new Date(String(session.startTime)), end = Date.parse(String(session.endTime));
+    if (session.lastEntryAt !== undefined && !date(session.lastEntryAt)) return false;
+    const cutoff = session.lastEntryAt === undefined ? end : Date.parse(String(session.lastEntryAt));
+    return start.getTime() < cutoff && cutoff <= end &&
+      (session.date === planningToday(start) || session.date === productToday(start));
+  });
+}
+
+type Schedule = Pick<PlanEvent,'startTime'|'endTime'|'program'|'checkProgram'>;
+function scheduledSessions(event: Schedule): PlanningSession[] {
+  const { startTime, endTime, program } = event;
+  if (event.checkProgram || !date(startTime) || !date(endTime) || Date.parse(endTime) <= Date.parse(startTime)) return [];
+  if (program !== undefined && !validEventProgram(program)) return [];
+  if (!program || program.mode === 'single') return [{date:planningToday(new Date(startTime)), startTime, endTime}];
+  return program.sessions.filter(session => !session.cancelled && Date.parse(session.startTime) >= Date.parse(startTime)
+    && Date.parse(session.endTime) <= Date.parse(endTime)).sort((a,b) => Date.parse(a.startTime) - Date.parse(b.startTime));
+}
+
+/** Entry closing, ticket sales and an edition still being live are independent. */
+export function planningSessions(event: Schedule, day?: string, now = new Date()): PlanningSession[] {
+  const first=planningToday(now),last=shiftCalendarDay(first,365);
+  return scheduledSessions(event).filter(session => (!day || session.date === day) &&
+    Date.parse(session.endTime) > now.getTime() && (session.date>=first && session.date<=last || Date.parse(session.startTime) <= now.getTime()));
+}
+/** A selected row must still refer to the same entry window at submit time. */
+export function validPickedEvent(event:PickedEvent, day?:string, city?:string, now=new Date()) {
+  if (!day || event.outingDate !== day || !isOutingId(event.id) || !canonicalPlanningCity(city) ||
+      planningCityKey(event.city)!==planningCityKey(city)) return false;
+  return planningSessions(event,day,now).some(s=>s.id===event.sessionId && s.startTime===event.sessionStartTime && !sessionEntryClosed(s,now));
+}
+export function sessionEntryClosed(session: PlanningSession, now = new Date()) {
+  return Date.parse(session.lastEntryAt ?? session.endTime) <= now.getTime();
+}
+export function matchesPlanningContext(event:PlanEvent,context:{outingDate?:string;city?:string;sessionId?:string}) {
+  return !!context.outingDate && !!planningCityKey(context.city) && planningCityKey(event.city) === planningCityKey(context.city)
+    && scheduledSessions(event).some(s => s.date === context.outingDate && (!context.sessionId || s.id === context.sessionId));
 }
 export function planningCityKey(value?:string){return (value??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').trim().toLowerCase().replace(/\s+/g,' ')}
 export function canonicalPlanningCity(value?:string){const key=planningCityKey(value);return eventCities.find(city=>planningCityKey(city)===key)}
-export function eventPlanningContext(event: PlanEvent, now = new Date()) {
-  if (!isOutingId(event.id) || !date(event.startTime) || !date(event.endTime) || Date.parse(event.endTime) <= now.getTime()) return undefined;
-  const outingDate = planningToday(new Date(event.startTime));
+export function eventPlanningContext(event: PlanEvent, now = new Date(), day?: string, sessionId?: string) {
+  if (!isOutingId(event.id)) return undefined;
+  const sessions = planningSessions(event, day, now).filter(s => !sessionEntryClosed(s, now) && (!sessionId || s.id === sessionId));
+  const selected = sessions.length === 1 ? sessions[0] : undefined;
   const city = canonicalPlanningCity(event.city);
-  return city && validPlanningDate(outingDate, now) ? {outingDate, city} : undefined;
+  return city && selected ? {outingDate: selected.date, city, ...(selected.id && {sessionId: selected.id})} : undefined;
 }
 export function parsePlanSourceEvent(value: unknown): PlanEvent {
   if (!record(value) || !isOutingId(value.id) || !['title','city','locationName'].every(key => typeof value[key] === 'string') ||
     !date(value.startTime) || !date(value.endTime) || value.status !== 'published') return invalid();
+  if (value.program !== undefined && !validEventProgram(value.program) ||
+    value.checkProgram !== undefined && typeof value.checkProgram !== 'boolean') return invalid();
   // Keep public planning fields only; do not retain a full event/account response.
-  return {id: value.id, title: value.title as string, city: value.city as string, locationName: value.locationName as string, startTime: value.startTime as string, endTime: value.endTime as string,...(typeof value.bannerUrl==='string'?{bannerUrl:value.bannerUrl}:{})};
+  return {id: value.id, title: value.title as string, city: value.city as string, locationName: value.locationName as string, startTime: value.startTime as string, endTime: value.endTime as string,...(typeof value.bannerUrl==='string'?{bannerUrl:value.bannerUrl}:{}),
+    ...(value.program && {program:value.program}), ...(value.checkProgram && {checkProgram:true})};
 }
 export function eventPlanDraft(event: PlanEvent, title: string, friendIds: string[], now = new Date()): Omit<PlanDraft, 'requestId'> | undefined {
   const context = eventPlanningContext(event, now);
@@ -100,8 +158,9 @@ export function matchingOutingPlans(plans: readonly OutingPlan[], event: PlanEve
   return plans.filter(plan => plan.status === 'accepted' && !plan.chosenEventId &&
     (plan.options.length < 8 || plan.options.some(option => option.eventId === event.id)) && matchesPlanningContext(event, plan));
 }
-export function canOfferTransfer(ticket: {isValidated: boolean; startTime: string; endTime: string}, now = Date.now()): boolean {
-  return !ticket.isValidated && Date.parse(ticket.startTime) > now && Date.parse(ticket.endTime) > now;
+export function canOfferTransfer(ticket: {isValidated: boolean; startTime: string; endTime: string; sessionIds?:string[]; transferDeadline?:string; admissionBlocked?:boolean}, now = Date.now()): boolean {
+  const deadline = ticket.transferDeadline ?? (ticket.sessionIds ? undefined : ticket.startTime);
+  return !ticket.admissionBlocked && !ticket.isValidated && !!deadline && Date.parse(deadline) > now && Date.parse(ticket.endTime) > now;
 }
 export function outingFailure(cause: unknown): string {
   const value = cause as {code?: string; message?: string; status?: number};
@@ -138,7 +197,7 @@ export class OutingsStore {
     try {
       const event = parsePlanSourceEvent(await this.request<unknown>('/events/' + id, 'GET', undefined, request.signal));
       if (!this.active() || request.signal.aborted || this.source !== request) return;
-      if (event.id !== id || !eventPlanningContext(event)) { this.publish({sourceError:'outings.eventStart.unavailable'}); return; }
+      if (event.id !== id || !canonicalPlanningCity(event.city) || !planningSessions(event).length) { this.publish({sourceError:'outings.eventStart.unavailable'}); return; }
       this.publish({sourceEvent:event});
     } catch { if (this.active() && !request.signal.aborted && this.source === request) this.publish({sourceError:'outings.eventStart.loadFailed'}); }
     finally { if (this.source === request) { this.source = undefined; this.publish({sourcePending:false}); } }
@@ -160,8 +219,7 @@ export class OutingsStore {
     const params=new URLSearchParams({q:query.trim().slice(0,120),page:String(page)});
     if(context?.city)params.set('city',context.city);
     if(context?.outingDate&&validCalendarDay(context.outingDate)){
-      params.set('startsAfter',planningBoundary(context.outingDate));
-      params.set('startsBefore',planningBoundary(shiftCalendarDay(context.outingDate,1)));
+      params.set('nightDate', context.outingDate);
     }
     try {
       const [events,friends]=await Promise.all([

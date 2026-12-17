@@ -61,7 +61,7 @@ func (h *Handler) HandleListSavedEvents(w http.ResponseWriter, r *http.Request) 
 
 	result := make([]EventResponse, 0, len(events))
 	for _, event := range events {
-		event.IsLive = pgtype.Bool{Bool: time.Now().After(event.StartTime.Time) && time.Now().Before(event.EndTime.Time), Valid: true}
+		event.IsLive = pgtype.Bool{Bool: eventLive(event.Program, event.StartTime.Time, event.EndTime.Time, time.Now()), Valid: true}
 		result = append(result, MapFromDBSavedEvent(event))
 	}
 	router.RespondWithJSON(w, http.StatusOK, result)
@@ -105,6 +105,7 @@ func MapFromDBSavedEvent(event db.Events) EventResponse {
 		Longitude:         event.Longitude,
 		StartTime:         event.StartTime.Time,
 		EndTime:           event.EndTime.Time,
+		Program:           event.Program,
 		IsLive:            common.PgBoolToBool(event.IsLive),
 		CreatedAt:         event.CreatedAt.Time,
 		TicketTypes:       []TicketTypeResponse{},

@@ -13,12 +13,12 @@ import { useDataProvider } from '@/core/DataProviderContext';
 import { useBackLayer } from '@/lib/navigation/useBackLayer';
 import s from './dateRibbon.module.css';
 
-export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress, sourceRef, sourceBounds, expanded, hidden = false, center = null, minimumDay, maximumDay, commitOnPreview=false, commitSelectionRef }: {
+export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress, sourceRef, sourceBounds, expanded, hidden = false, center = null, minimumDay, maximumDay, commitOnPreview=false, commitSelectionRef, planningDayWithEvents }: {
   filters: EventFilters; onChange: (filters: EventFilters) => void; hidden?: boolean;
   onOpenChange: (open: boolean) => void; progress: MotionValue<number>; sourceRef: RefObject<HTMLElement | null>; expanded: boolean;
   sourceBounds?: MotionValue<DateRibbonSource>;
   center?: readonly [number, number] | null;
-  minimumDay?: string; maximumDay?: string;
+  minimumDay?: string; maximumDay?: string; planningDayWithEvents?:string|null;
   /** Editors share their visible draft immediately; Discover keeps settled filtering. */
   commitOnPreview?: boolean; commitSelectionRef?: RefObject<(()=>string)|null>;
 }) {
@@ -31,11 +31,12 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
   const [days, setDays] = useState(() => windowFor(selection || today));
   const { user, loading: authLoading } = useDataProvider();
   const [availabilityRequested, setAvailabilityRequested] = useState(false);
-  useEffect(() => { if (expanded) setAvailabilityRequested(true); }, [expanded]);
-  const catalogue = User.useEvents(user, authLoading || !availabilityRequested);
-  const eventRanges = useMemo(() => availabilityRequested && !catalogue.eventsLoading && !catalogue.eventsError
+  const planning = planningDayWithEvents !== undefined;
+  useEffect(() => { if (expanded && !planning) setAvailabilityRequested(true); }, [expanded,planning]);
+  const catalogue = User.useEvents(user, authLoading || planning || !availabilityRequested);
+  const eventRanges = useMemo(() => !planning && availabilityRequested && !catalogue.eventsLoading && !catalogue.eventsError
     ? dateRibbonEventRanges(catalogue.events, filters, center) : undefined,
-    [availabilityRequested, catalogue.events, catalogue.eventsLoading, catalogue.eventsError,
+    [planning, availabilityRequested, catalogue.events, catalogue.eventsLoading, catalogue.eventsError,
       filters.categories, filters.vibes, filters.city, filters.q, filters.distance, center?.[0], center?.[1], today]);
   const eventDays = useMemo(() => eventRanges && dateRibbonDaysInRanges(eventRanges, days), [eventRanges, days]);
   const [preview, setPreview] = useState(selection || today);
@@ -225,13 +226,14 @@ export function DiscoveryDateRibbon({ filters, onChange, onOpenChange, progress,
               }
               if (!initializing.current) { clearTimer(); timer.current = setTimeout(settle, 160); }
             }}>
-            {days.map(day => <button key={day} type="button" tabIndex={-1} data-testid={'ribbon-day-' + day} className={s.day} data-centered={preview === day} data-event-availability={eventDays ? eventDays.has(day) ? 'available' : 'empty' : 'unknown'} aria-label={labels.get(day)!.full} aria-pressed={Boolean(selectedRange && day >= selectedRange.first && day <= selectedRange.last)} disabled={day < today} onClick={() => pick(day)}>
+            {days.map(day => <button key={day} type="button" tabIndex={-1} data-testid={'ribbon-day-' + day} className={s.day} data-centered={preview === day} data-event-availability={planningDayWithEvents===day?'available':eventDays ? eventDays.has(day) ? 'available' : 'empty' : 'unknown'} aria-label={labels.get(day)!.full+(planningDayWithEvents===day?', '+t('eventProgram.known'):'')} aria-pressed={Boolean(selectedRange && day >= selectedRange.first && day <= selectedRange.last)} disabled={day < today} onClick={() => pick(day)}>
               {day === today && <span className={s.pastContext} aria-hidden style={{ width: paddingLeft }}>
                 <span className={s.contextRow} style={{ width: contextDays.length * STEP }}>{contextDays.map(contextDay => <span key={contextDay} data-testid={'ribbon-context-day-' + contextDay} className={`${s.day} ${s.pastDay}`}>
                   <span className={s.weekday}>{labels.get(contextDay)!.weekday}</span><span className={s.number}>{labels.get(contextDay)!.number}</span><span className={s.month}>{labels.get(contextDay)!.month}</span>
                 </span>)}</span>
               </span>}
               <span className={s.weekday}>{labels.get(day)!.weekday}</span><span className={s.number}>{labels.get(day)!.number}</span><span className={s.month}>{labels.get(day)!.month}</span>
+              {planningDayWithEvents===day&&<span aria-hidden style={{position:'absolute',right:4,bottom:9,width:5,height:5,borderRadius:3,background:'currentColor'}}/>}
             </button>)}
           </div>
         </motion.div>

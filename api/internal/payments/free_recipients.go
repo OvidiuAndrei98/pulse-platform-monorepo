@@ -85,7 +85,10 @@ func (h *CheckoutHandler) bookFreeRecipients(ctx context.Context, event, buyer p
 	if e.OrganizerID == buyer || e.ExternalTicketUrl.Valid {
 		return pgtype.UUID{}, recipientConflict()
 	}
-	recipients, err := lockCheckoutRecipients(ctx, tx, event, buyer, count)
+	if selection, _ := ctx.Value(outingPurchaseKey{}).(*OutingRecipientsRequest); selection != nil && selection.SelfExtra != nil {
+		return pgtype.UUID{}, recipientConflict("review_recipients")
+	}
+	recipients, err := lockCheckoutRecipients(ctx, tx, event, buyer, count, requested)
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
