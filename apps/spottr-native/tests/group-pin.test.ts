@@ -9,12 +9,12 @@ const {hooks,modules}=require('../../pulse-app/scripts/helpers/qaHarness.cjs');
 function fixture(reduced=false) {
   const h=hooks();
   let focused=true,opens=0;
-  class Value { stopAnimation(){} setValue(){} }
+  class Value { getTranslateTransform(){return []} stopAnimation(){} setValue(){} }
   const {GroupPin}=modules({
     react:h.react,
     'react-native':{
       View:'View',Pressable:'Pressable',Platform:{OS:'ios',select:()=>({})},
-      StyleSheet:{create:(s:unknown)=>s},Animated:{Value,ValueXY:Value},
+      StyleSheet:{create:(s:unknown)=>s},Animated:{Value,ValueXY:Value,timing:()=>({start(){}})},
     },
     'react-native-svg':{},
     '@react-navigation/native':{useIsFocused:()=>focused},
@@ -34,13 +34,13 @@ const touch=(x:number)=>({nativeEvent:{pageX:x,pageY:50,locationX:x,locationY:30
 test('the glass contains the one hit target and all pin content without a second motion layer',()=>{
   const {surface,target,children,opens}=fixture();
   assert.equal(surface.type,'Material');
-  assert.equal(surface.props.interactive,true);
+  assert.equal(surface.props.interactive,false);
   assert.equal(target.type,'Pressable');
   assert.equal(target.props.accessibilityRole,'button');
   const content=target.props.children.filter(Boolean);
-  assert.equal(content.length,1);
+  assert.equal(content.length,2);
   assert.equal(content[0].props.pointerEvents,'none');
-  assert.equal(content[0].props.children,children);
+  assert.equal(content[1].props.children,children);
   target.props.onPressIn(touch(10));
   target.props.onPressMove(touch(13));
   assert.equal(opens(),0);

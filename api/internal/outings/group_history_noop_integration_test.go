@@ -36,13 +36,13 @@ func TestGroupHistoryNoOpAndRetriedDecisionsDoNotDuplicateMessages(t *testing.T)
 	if counts() != initial {
 		t.Fatal("reusing the same night duplicated its invitation")
 	}
-	want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": sid(f.event)}, f.users[0]), 200)
+	want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": sid(f.otherEvent)}, f.users[0]), 200)
 	afterProposal := counts()
 	if afterProposal[0] != initial[0]+1 {
 		t.Fatal("explicit proposal did not create one canonical event reference")
 	}
 	p = readAs(t, f, p.ID, f.users[0])
-	choose := map[string]any{"eventId": sid(f.event), "revision": p.Revision}
+	choose := map[string]any{"eventId": sid(f.otherEvent), "revision": p.Revision}
 	want(t, f.call("POST", path+"/choose", choose, f.users[0]), 200)
 	chosen := readAs(t, f, p.ID, f.users[0])
 	afterChoose := counts()
@@ -50,7 +50,7 @@ func TestGroupHistoryNoOpAndRetriedDecisionsDoNotDuplicateMessages(t *testing.T)
 		t.Fatal("a real destination selection did not emit one notification and snapshot")
 	}
 	want(t, f.call("POST", path+"/choose", choose, f.users[0]), 409)
-	want(t, f.call("POST", path+"/choose", map[string]any{"eventId": sid(f.event), "revision": chosen.Revision}, f.users[0]), 200)
+	want(t, f.call("POST", path+"/choose", map[string]any{"eventId": sid(f.otherEvent), "revision": chosen.Revision}, f.users[0]), 200)
 	if counts() != afterChoose || readAs(t, f, p.ID, f.users[0]).Revision != chosen.Revision {
 		t.Fatal("repeated destination selection duplicated its audit or changed its revision")
 	}
@@ -85,7 +85,7 @@ func TestGroupHistoryNoOpAndRetriedDecisionsDoNotDuplicateMessages(t *testing.T)
 func TestRepeatedAttendanceKeepsSavedResponseAndRevision(t *testing.T) {
 	f := seed(t)
 	g := makeGroup(t, f, true)
-	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.event)})
+	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.otherEvent)})
 	attendanceAs(t, f, p, f.users[1], "yes")
 	saved := readAs(t, f, p.ID, f.users[0])
 	var savedAt time.Time

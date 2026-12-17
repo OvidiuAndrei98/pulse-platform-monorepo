@@ -29,7 +29,7 @@ function Poster({uri}: {uri?: string}) {
 export function OutingRow({row,open,suggest}: {row: OutingCollectionRow; open: ()=>void; suggest: ()=>void}) {
   const {copy}=usePreferences('copy');
   const {plan,calendar,chosen,label,caption,compare,photos}=row;
-  return <View style={s.card}>
+  return <View style={[s.card,row.primary&&{borderWidth:1,borderColor:"#ff3a7370"}]}>
     <OutingPressable testID={'group-outing-row-'+plan.id} onPress={open}
       accessibilityLabel={[row.date,label,caption,...photos.map(p=>p.option.title+' '+p.votes)].filter(Boolean).join(', ')}
       style={s.outing}>

@@ -24,11 +24,13 @@ type planDateOption struct {
 	Responses []planReaction `json:"responses"`
 }
 type previousPlanEvent struct {
-	EventID   string    `json:"eventId"`
-	SessionID string    `json:"sessionId,omitempty"`
-	HasTicket bool      `json:"hasTicket,omitempty"`
-	Title     string    `json:"title"`
-	ChangedAt time.Time `json:"changedAt"`
+	DecisionRound int       `json:"decisionRound,omitempty"`
+	OutingDate    string    `json:"outingDate,omitempty"`
+	EventID       string    `json:"eventId"`
+	SessionID     string    `json:"sessionId,omitempty"`
+	HasTicket     bool      `json:"hasTicket,omitempty"`
+	Title         string    `json:"title"`
+	ChangedAt     time.Time `json:"changedAt"`
 }
 
 func validPlanAnswer(answer string) bool {
@@ -57,7 +59,7 @@ func lockPlanning(ctx context.Context, tx pgx.Tx, id, actor pgtype.UUID) (locked
 	}
 	err := tx.QueryRow(ctx, `SELECT p.owner_id,p.chosen_event_id,COALESCE(p.outing_date::text,''),p.decision_at,p.revision,p.reopened_from_revision,gm.membership_id,p.city
   FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.user_id=m.user_id AND gm.status='accepted' JOIN users u ON u.id=m.user_id AND u.is_active
-  WHERE p.id=$1 AND m.user_id=$2 AND m.status='accepted' AND p.expires_at>CURRENT_TIMESTAMP FOR UPDATE OF p,m`, id, actor).
+  WHERE p.id=$1 AND m.user_id=$2 AND m.status='accepted' AND p.closed_at IS NULL AND p.expires_at>clock_timestamp() FOR UPDATE OF p,m`, id, actor).
 		Scan(&p.owner, &p.chosen, &p.day, &p.deadline, &p.revision, &p.reopened, &p.membership, &p.city)
 	return p, err
 }
@@ -67,15 +69,17 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 		return err
 	}
 	var req struct {
-		Date       string     `json:"date,omitempty"`
-		Answer     string     `json:"answer,omitempty"`
-		BudgetRon  *float64   `json:"budgetRon,omitempty"`
-		DecisionAt *time.Time `json:"decisionAt,omitempty"`
-		Revision   int64      `json:"revision,omitempty"`
-		Reason     string     `json:"reason,omitempty"`
-		Place      string     `json:"place,omitempty"`
-		At         *time.Time `json:"at,omitempty"`
-		Status     string     `json:"status,omitempty"`
+		MembershipID  string     `json:"membershipId,omitempty"`
+		DecisionRound int        `json:"decisionRound,omitempty"`
+		Date          string     `json:"date,omitempty"`
+		Answer        string     `json:"answer,omitempty"`
+		BudgetRon     *float64   `json:"budgetRon,omitempty"`
+		DecisionAt    *time.Time `json:"decisionAt,omitempty"`
+		Revision      int64      `json:"revision,omitempty"`
+		Reason        string     `json:"reason,omitempty"`
+		Place         string     `json:"place,omitempty"`
+		At            *time.Time `json:"at,omitempty"`
+		Status        string     `json:"status,omitempty"`
 	}
 	if err = body(r, &req); err != nil {
 		return err
@@ -93,7 +97,26 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 	if action != "reopen" && req.Revision > 0 && req.Revision != p.revision {
 		return conflict("PLAN_CHANGED")
 	}
-	votingClosed := p.deadline != nil && !p.deadline.After(time.Now())
+	if action == "meeting" || action == "arrival" {
+		if req.MembershipID == "" || req.DecisionRound < 1 {
+			return conflict("PLAN_CHANGED")
+		}
+		if err = requireOpenDestination(r.Context(), tx, id, p.chosen); err != nil {
+			return err
+		}
+	}
+	scopeRevision := req.Revision
+	if action == "reopen" && !p.chosen.Valid && p.reopened != nil && *p.reopened == req.Revision {
+		scopeRevision = p.revision
+	}
+	if err = checkPlanScope(r.Context(), tx, id, actor, req.MembershipID, req.DecisionRound, scopeRevision); err != nil {
+		return err
+	}
+	var now time.Time
+	if err = tx.QueryRow(r.Context(), "SELECT clock_timestamp()").Scan(&now); err != nil {
+		return err
+	}
+	votingClosed := p.deadline != nil && !p.deadline.After(now)
 	switch action {
 	case "availability":
 		if p.chosen.Valid || p.day != "" && p.day != req.Date {
@@ -109,7 +132,7 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 		if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM outing_plan_dates WHERE plan_id=$1 AND outing_date=$2::date)`, id, req.Date).Scan(&exists); err != nil {
 			return invalid("INVALID_PLAN_CONTEXT")
 		}
-		if !exists || !validPlanningDate(req.Date, time.Now()) {
+		if !exists || !validPlanningDate(req.Date, now) {
 			return invalid("INVALID_PLAN_CONTEXT")
 		}
 		_, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_availability(plan_id,outing_date,user_id,answer) VALUES($1,$2::date,$3,$4)
@@ -128,11 +151,14 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 		if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM outing_plan_dates WHERE plan_id=$1 AND outing_date=$2::date)`, id, req.Date).Scan(&exists); err != nil {
 			return invalid("INVALID_PLAN_CONTEXT")
 		}
-		if !exists || !validPlanningDate(req.Date, time.Now()) {
+		if !exists || !validPlanningDate(req.Date, now) {
 			return invalid("INVALID_PLAN_CONTEXT")
 		}
+		if _, err = tx.Exec(r.Context(), `UPDATE outing_plans other SET closed_at=other.expires_at FROM outing_plans p WHERE p.id=$1 AND p.group_id=other.group_id AND other.outing_date=$2::date AND other.closed_at IS NULL AND other.expires_at<=clock_timestamp()`, id, req.Date); err != nil {
+			return err
+		}
 		var duplicate bool
-		if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM outing_plans other JOIN outing_plans current ON current.group_id=other.group_id WHERE current.id=$1 AND other.id<>$1 AND other.outing_date=$2::date)`, id, req.Date).Scan(&duplicate); err != nil {
+		if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM outing_plans other JOIN outing_plans current ON current.group_id=other.group_id WHERE current.id=$1 AND other.id<>$1 AND other.outing_date=$2::date AND other.closed_at IS NULL)`, id, req.Date).Scan(&duplicate); err != nil {
 			return err
 		}
 		if duplicate {
@@ -190,8 +216,11 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 		if req.Reason != "sold_out" && req.Reason != "cancelled" && req.Reason != "other" {
 			return invalid("INVALID_REQUEST")
 		}
+		if err = requireMutableIdentity(r.Context(), tx, id, p.chosen); err != nil {
+			return err
+		}
 		_, end, e := nightBounds(p.day)
-		if e != nil || !end.After(time.Now()) {
+		if e != nil || !end.After(now) {
 			return conflict("EVENT_UNAVAILABLE")
 		}
 		if _, err = tx.Exec(r.Context(), `UPDATE outing_plan_decisions SET reopened_at=CURRENT_TIMESTAMP,reopen_reason=$2
@@ -224,7 +253,11 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 		}
 		if req.At != nil {
 			start, end, e := nightBounds(p.day)
-			if e != nil || req.At.Before(start) || !req.At.Before(end) {
+			var deadline time.Time
+			if err = tx.QueryRow(r.Context(), `SELECT LEAST(p.expires_at,s.end_time,s.last_entry_at) FROM outing_plans p JOIN events e ON e.id=p.chosen_event_id CROSS JOIN LATERAL event_night_sessions(e,p.outing_date) s WHERE p.id=$1 AND s.session_id IS NOT DISTINCT FROM p.destination_session_id`, id).Scan(&deadline); err != nil {
+				return err
+			}
+			if e != nil || req.At.Before(start) || !req.At.Before(end) || !req.At.Before(deadline) {
 				return invalid("INVALID_MEETING")
 			}
 		}
@@ -232,6 +265,15 @@ func (h *Handler) planningMutation(w http.ResponseWriter, r *http.Request, actor
 	case "arrival":
 		if !p.chosen.Valid {
 			return conflict("PLAN_NOT_DECIDED")
+		}
+		if req.Status == "on_way" || req.Status == "leaving_soon" {
+			var declined bool
+			if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT FROM outing_attendance a JOIN outing_plans p ON p.id=a.plan_id JOIN friend_group_members m ON m.group_id=p.group_id AND m.user_id=a.user_id WHERE a.plan_id=$1 AND a.user_id=$2 AND a.decision_round=p.decision_round AND a.responded_at>=m.joined_at AND a.answer='no')`, id, actor).Scan(&declined); err != nil {
+				return err
+			}
+			if declined {
+				return conflict("PLAN_CHANGED")
+			}
 		}
 		switch req.Status {
 		case "not_set", "leaving_soon", "on_way", "arrived", "not_coming":

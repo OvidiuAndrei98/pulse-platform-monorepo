@@ -68,9 +68,6 @@ func (h *CheckoutHandler) bookFreeRecipients(ctx context.Context, event, buyer p
 		return pgtype.UUID{}, err
 	}
 	defer tx.Rollback(ctx)
-	if err = lockPurchaseGroup(ctx, tx, buyer); err != nil {
-		return pgtype.UUID{}, err
-	}
 	q := h.queries.WithTx(tx)
 	if _, err = q.LockPublishedEventForCheckout(ctx, event); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -87,6 +84,9 @@ func (h *CheckoutHandler) bookFreeRecipients(ctx context.Context, event, buyer p
 	}
 	if selection, _ := ctx.Value(outingPurchaseKey{}).(*OutingRecipientsRequest); selection != nil && selection.SelfExtra != nil {
 		return pgtype.UUID{}, recipientConflict("review_recipients")
+	}
+	if err = lockPurchaseGroup(ctx, tx, buyer); err != nil {
+		return pgtype.UUID{}, err
 	}
 	recipients, err := lockCheckoutRecipients(ctx, tx, event, buyer, count, requested)
 	if err != nil {
@@ -105,15 +105,14 @@ func (h *CheckoutHandler) bookFreeRecipients(ctx context.Context, event, buyer p
 	if err != nil {
 		return pgtype.UUID{}, err
 	}
-	var onSale bool
-	if err = tx.QueryRow(ctx, `SELECT start_sales<=CURRENT_TIMESTAMP AND end_sales>CURRENT_TIMESTAMP FROM ticket_types WHERE id=$1`, tier).Scan(&onSale); err != nil {
-		return pgtype.UUID{}, err
-	}
-	if ticket.EventID != event || ticket.PriceRon != 0 || !onSale || ticket.Capacity-ticket.TicketsSold < count {
+	if ticket.EventID != event || ticket.PriceRon != 0 || ticket.Capacity-ticket.TicketsSold < count {
 		return pgtype.UUID{}, recipientConflict()
 	}
 	if message := availability.Pause(ctx, tx, event, "groupBooking"); message != "" {
 		return pgtype.UUID{}, &checkoutRequestError{status: http.StatusConflict, message: message}
+	}
+	if err := validateSaleClock(ctx, tx, event, buyer, []string{common.UUIDToString(tier)}, pgtype.UUID{}); err != nil {
+		return pgtype.UUID{}, err
 	}
 	order, err := q.CreateFreeBookingOrder(ctx, db.CreateFreeBookingOrderParams{UserID: buyer, EventID: event, Email: email})
 	if err != nil {

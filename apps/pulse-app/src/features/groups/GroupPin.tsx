@@ -23,8 +23,6 @@ export function GroupPin({children,onChoose}:{children:ReactNode;onChoose:()=>vo
   if(!origin||origin.id!==e.pointerId)return;
   if(Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>14){release(true);return}
   const el=e.currentTarget,rect=el.getBoundingClientRect();
-  el.style.setProperty('--pin-dx',((e.clientX-origin.x)*.28)+'px');
-  el.style.setProperty('--pin-dy',((e.clientY-origin.y)*.28)+'px');
   el.style.setProperty('--pin-x',(e.clientX-rect.x)+'px');
   el.style.setProperty('--pin-y',(e.clientY-rect.y)+'px');
  };

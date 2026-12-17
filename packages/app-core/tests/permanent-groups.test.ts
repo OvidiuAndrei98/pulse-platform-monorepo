@@ -261,7 +261,8 @@ test('one confirmed guest gets a personal ready label rather than a whole-group 
 
 test('ticket readiness never describes unknown or unavailable admission as zero tickets',()=>{
  const yes={userId:actor,username:'QA',status:'accepted' as const,attendance:'yes' as const};
- const p=outing(30,{chosenEventId:id(40),lifecycle:'event_selected',members:[{...yes,ticketState:'valid',hasTicket:true},{...yes,userId:id(3),ticketState:'unknown'}]});
+ const p=outing(30,{chosenEventId:id(40),lifecycle:'event_selected',expiresAt:'2099-12-21T02:00:00Z',options:[{eventId:id(40),title:'Live',location:'QA',startTime:'2099-12-20T20:00:00Z',available:true}],members:[{...yes,ticketState:'valid',hasTicket:true},{...yes,userId:id(3),ticketState:'unknown'}]});
+ assert.equal(groupTicketReadiness({...p,options:[]},actor).ownTicketUsable,false);
  const partial=groupTicketReadiness(p,actor);
  assert.equal(partial.ready,1);assert.equal(partial.unknown,1);assert.equal(partial.complete,false);assert.equal(partial.summaryKey,'groups.readinessPartial');assert.equal(partial.allConfirmedReady,false);assert.equal(partial.ownTicketUsable,true);
  const loading=groupTicketReadiness(p,actor,'loading'),failed=groupTicketReadiness(p,actor,'error');
@@ -272,7 +273,7 @@ test('ticket readiness never describes unknown or unavailable admission as zero 
 });
 
 test('readiness counts confirmed accepted people once without treating offers as ready',()=>{
- const p=outing(30,{chosenEventId:id(40),lifecycle:'event_selected',members:[
+ const p=outing(30,{chosenEventId:id(40),lifecycle:'event_selected',expiresAt:'2099-12-21T02:00:00Z',options:[{eventId:id(40),title:'Live',location:'QA',startTime:'2099-12-20T20:00:00Z',available:true}],members:[
   {userId:actor,username:'QA',status:'accepted',attendance:'yes',ticketState:'used',hasTicket:true},
   {userId:id(3),username:'QA2',status:'accepted',attendance:'yes',ticketState:'offered',hasTicket:false},
   {userId:id(4),username:'QA3',status:'pending',attendance:'yes',ticketState:'valid',hasTicket:true},

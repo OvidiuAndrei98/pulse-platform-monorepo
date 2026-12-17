@@ -56,7 +56,7 @@ func TestGroupInvitationCycleClosesDeepLinks(t *testing.T) {
 	if second := active(); len(second) != 1 || second[0] == first[0] {
 		t.Fatalf("invalid current invitations: %v", second)
 	}
-	want(t, f.call("POST", path, map[string]string{"action": "accept"}, f.users[1]), 200)
+	want(t, f.call("POST", path, map[string]string{"action": "accept", "membershipId": groupAs(t, f, g, f.users[1]).MembershipID}, f.users[1]), 200)
 	if len(active()) != 0 {
 		t.Fatal("accepted invite remains actionable")
 	}
@@ -64,6 +64,7 @@ func TestGroupInvitationCycleClosesDeepLinks(t *testing.T) {
 
 func TestGroupReopenRetainsOnlyCurrentMembershipSupport(t *testing.T) {
 	f := seed(t)
+	f.event = f.otherEvent // destination with no issued rights
 	g := makeGroup(t, f, true)
 	var day string
 	if err := f.pool.QueryRow(context.Background(), `SELECT ((start_time AT TIME ZONE 'Europe/Bucharest')-interval '6 hours')::date::text FROM events WHERE id=$1`, f.event).Scan(&day); err != nil {
@@ -81,7 +82,7 @@ func TestGroupReopenRetainsOnlyCurrentMembershipSupport(t *testing.T) {
 	for _, op := range []string{"remove", "invite"} {
 		want(t, f.call("POST", action, map[string]string{"action": op, "userId": sid(f.users[1])}, f.users[0]), 200)
 	}
-	want(t, f.call("POST", action, map[string]string{"action": "accept"}, f.users[1]), 200)
+	want(t, f.call("POST", action, map[string]string{"action": "accept", "membershipId": groupAs(t, f, g, f.users[1]).MembershipID}, f.users[1]), 200)
 	p = readAs(t, f, p.ID, f.users[0])
 	if len(p.Options[0].Reactions) != 1 || member(p, f.users[1]).VoteEventID != "" {
 		t.Error("old vote returned on rejoin")
@@ -272,11 +273,12 @@ func TestGroupContextFreesAllEightSlotsAndCoordination(t *testing.T) {
 		t.Fatal("lost history or stale coordination", err)
 	}
 	ev := catalogEvent(t, f, "Next night", "Iasi", end, end.Add(time.Hour))
-	want(t, f.call("POST", path+"/proposals", map[string]string{"eventId": sid(ev)}, f.users[1]), 200)
+	want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": sid(ev), "revision": after.Revision}, f.users[1]), 200)
 }
 
 func TestGroupPreviousTicketMatchesOnlyTheOwnedEvent(t *testing.T) {
 	f := seed(t)
+	mustExec(t, f.pool, `UPDATE tickets SET user_id=$1 WHERE id=$2`, f.users[2], f.ticket)
 	g := makeGroup(t, f, true)
 	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.event)})
 	path := "/plans/" + p.ID
@@ -290,6 +292,8 @@ func TestGroupPreviousTicketMatchesOnlyTheOwnedEvent(t *testing.T) {
 		want(t, f.call("POST", path+"/"+action, map[string]any{"eventId": sid(f.otherEvent), "revision": p.Revision}, f.users[0]), 200)
 	}
 	reopen()
+	// A ticket obtained after reopening must still match only its prior event.
+	mustExec(t, f.pool, `UPDATE tickets SET user_id=$1 WHERE id=$2`, f.users[0], f.ticket)
 	for i, user := range f.users[:2] {
 		current := readAs(t, f, p.ID, user)
 		previous := current.PreviousEvents

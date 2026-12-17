@@ -124,7 +124,7 @@ const webGlass=Platform.OS==='web'?{backgroundColor:'#232329ab',backdropFilter:'
 const Message=memo(function Message({message,mine,anchor,onBallot,onPropose,cardWidth,showAuthor,onEvent,onOuting,onTickets,onPastTickets,wasChosen,group,actor,store,busy}:{message:GroupMessage;anchor?:ChatAnchor;onBallot:(node:ViewInstance|null)=>void;onPropose:()=>void;mine:boolean;cardWidth:number;showAuthor:boolean;onEvent:(id:string)=>void;onOuting:(id:string,action?:'move'|'reopen')=>void;onTickets:(plan:OutingPlan)=>void;onPastTickets:(orderId?:string)=>void;wasChosen:boolean;group:FriendGroup;actor?:string;store:GroupsStore;busy:boolean}){
  const {language,copy}=usePreferences('copy'),time=new Date(message.createdAt).toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'});
  const meta=<MessageMeta testID={!mine?'group-received-time-'+message.id:undefined} time={time} mine={mine}/>;
- const decision=chatDecision(anchor,message,group,actor,language,copy,!!store.getSnapshot().readErrors[group.id]||!!store.getSnapshot().readErrors[group.id+'/'+message.outingId]);
+ const decision=chatDecision(anchor,message,group,actor,language,copy,!!store.getSnapshot().readErrors[group.id]||!!store.getSnapshot().readErrors[group.id+'/'+message.outingId],store.now());
  const card=!!decision||message.kind==='event'||isCanonicalGroupReference(message);
  const source=decision?.kind==='chosen'?decision.poster:message;
  const author=!mine&&(card||showAuthor)&&<View testID={'group-sender-'+message.id} style={s.sender}>
@@ -154,7 +154,7 @@ export function FriendGroupScreen({id}:{id:string}){
  const previousBySeq=useMemo(()=>groupOutingPredecessors(messages),[messages]);
  const rows=useMemo(()=>visibleGroupRows(messages,group?.outings??[],previousBySeq,language,copy),[messages,group?.outings,previousBySeq,language,copy]);
  const anchorMemory=useRef<AnchorMemory|undefined>(undefined);
- const projection=useMemo(()=>group?chatAnchors(group,model.user?.id,rows,anchorMemory.current):undefined,[group,model.user?.id,rows]);
+ const projection=useMemo(()=>group?chatAnchors(group,model.user?.id,rows,anchorMemory.current,model.store.now()):undefined,[model.groups,group,model.user?.id,rows]);
  useLayoutEffect(()=>{anchorMemory.current=projection?.memory},[projection]);
  const messagePositions=useMemo(()=>new Map(messages.map((message,index)=>[message.id,index])),[messages]);
  const chosenHistory=useMemo(()=>groupChosenHistory(messages),[messages]);
@@ -201,7 +201,7 @@ export function FriendGroupScreen({id}:{id:string}){
  const updateViewportInset=useCallback((top:number)=>{if(!focusedRef.current)return;viewportInset.current=top;metrics.current.inset=top;updateOverflow();if(!initializedInset.current&&top>0){initializedInset.current=true;if(nearBottom.current)scrollLatest()}else if(followLatest.current)scrollLatest()},[scrollLatest,updateOverflow]);
  const finishLatestLayout=useCallback(()=>{if(focusedRef.current&&followLatest.current){followLatest.current=false;scrollLatest()}},[scrollLatest]);
  const chatScroll=useCallback((props:ScrollViewProps)=><GroupChatScrollView {...props} active={focused} bottomInset={composerInset} onViewportInset={updateViewportInset}/>,[focused,composerInset,updateViewportInset]);
- useLayoutEffect(()=>{read.current=0;nearBottom.current=true;previousLatest.current=0;followLatest.current=false;initializedInset.current=false;setNewMessages(false);setComposerHeight(44)},[scope]);
+ useLayoutEffect(()=>{read.current=0;nearBottom.current=true;previousLatest.current=0;followLatest.current=false;initializedInset.current=false;setNewMessages(false);setComposerHeight(44);setJump(undefined)},[scope]);
  useLayoutEffect(()=>{
   const latest=messages[0];if(!latest||latest.seq<=previousLatest.current)return;
   previousLatest.current=latest.seq;
@@ -222,7 +222,7 @@ export function FriendGroupScreen({id}:{id:string}){
    if(result&&currentScope.current===sentScope){followLatest.current=true;scrollLatest();setNewMessages(false)}
   }finally{if(sendingRef.current===sentScope){sendingRef.current=null;setSendingScope(null)}}
  };
- const pinned=pinnedOutingPresentation(group?.outings??[],language,copy),relevant=pinned?.plan;
+ const pinned=pinnedOutingPresentation(group?.outings??[],language,copy,model.store.now(),group,model.user?.id),relevant=pinned?.plan;
  useEffect(()=>{if(!group||!focused||group.status!=='accepted')return;const received=messages[0]?.seq??0;if(messages[0]?.senderId===model.user?.id){setNewMessages(false);return}if(nearBottom.current&&received>read.current){read.current=received;void model.store.read(id,received)}else if(received>read.current)setNewMessages(true)},[group?.lastSeq,messages[0]?.seq,focused,id,model.store]);
  const activeNavigation=useRef(focused);activeNavigation.current=focused;
  useEffect(()=>{activeNavigation.current=focused;return()=>{activeNavigation.current=false}},[focused]);
@@ -236,13 +236,14 @@ export function FriendGroupScreen({id}:{id:string}){
  };
  useLayoutEffect(()=>{
   if(!jump||!focused)return;
+  const fallback=()=>{setJump(undefined);if(group?.status==='accepted'&&currentScope.current===scope)openOuting(jump)};
   const anchor=projection?.anchors.get(jump);
   const index=rows.findIndex(row=>row.id===anchor?.id);
-  if(index<0||anchor?.kind!=='ballot'){setJump(undefined);return}
+  if(index<0||anchor?.kind!=='ballot'){fallback();return}
   let cancelled=false,attempt=0,frameId=0;
   const align=()=>{
    if(cancelled)return;
-   if(++attempt>12){setJump(undefined);return}
+   if(++attempt>12){fallback();return}
    const node=ballots.current.get(jump);
    if(!node||!pane.current){
     list.current?.scrollToIndex({index,animated:false,viewPosition:.5});
@@ -324,8 +325,13 @@ export function FriendGroupScreen({id}:{id:string}){
    <View pointerEvents="box-none" testID="group-chat-header" style={s.chatHeader} onLayout={e=>setHeaderHeight(e.nativeEvent.layout.height)}>
     <ChatEdge target={pane} height={fadeEnd} opacity={topFade}/>
     <View pointerEvents="box-none" testID="group-chat-bar" style={{width:'100%',paddingTop:page.top}} onLayout={e=>setBarHeight(e.nativeEvent.layout.height)}>{header}</View>
-    {relevant&&<View style={{width:'100%',maxWidth:760,paddingHorizontal:16}} pointerEvents="box-none" onLayout={e=>setPinTop(e.nativeEvent.layout.y)}>
-     <OutingSummary key={scope+relevant.id} plan={relevant} compact otherCount={Math.max(0,(pinned?.eligibleCount??1)-1)} testID="group-summary" onPress={openPin}/>
+    {relevant&&<View style={{width:'100%',maxWidth:760,paddingHorizontal:16,flexDirection:'row',alignItems:'center',gap:8}} pointerEvents="box-none" onLayout={e=>setPinTop(e.nativeEvent.layout.y)}>
+     <View style={{flex:1}}><OutingSummary key={scope+relevant.id+':'+relevant.decisionRound} plan={relevant} compact presentation={pinned} testID="group-summary" onPress={openPin}/></View>
+     {pinned&&pinned.eligibleCount>1&&<Pressable accessibilityRole="button" accessibilityLabel={copy('groups.pinMore',{count:pinned.eligibleCount-1})}
+      testID="group-pin-more" onPress={()=>navigation.navigate('GroupOutings',{groupId:id})}
+      style={{minWidth:44,minHeight:44,backgroundColor:'#232329ed',alignItems:'center',justifyContent:'center',borderRadius:22}}>
+      <Text style={{color:'#ff6a92',fontWeight:'600'}}>+{pinned.eligibleCount-1}</Text>
+     </Pressable>}
     </View>}
    {model.readError&&!messageError&&(!model.messages[id]||model.readError!=='groups.groupLoadFailed')&&<View style={{paddingHorizontal:20}}><Feedback compact title={copy(model.readError)} retry={()=>void model.store.load(id)}/></View>}
    {messageError&&<View testID="group-messages-error" style={{paddingHorizontal:20}}><Feedback compact title={copy(messageError.key)} retry={()=>void model.store.loadMessages(id,messageError.older)}/></View>}

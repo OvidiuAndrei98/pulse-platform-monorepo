@@ -85,6 +85,15 @@ func TestOutingContextEditSameIdentityAndPermissions(t *testing.T) {
 }
 
 func TestOutingContextEditImpactAndTicketPreservation(t *testing.T) {
+	checkOutingContextEdit(t, false)
+}
+
+func TestProtectedContextRequiresExplicitSuccessor(t *testing.T) {
+	checkOutingContextEdit(t, true)
+}
+
+func checkOutingContextEdit(t *testing.T, protected bool) {
+	t.Helper()
 	f := seed(t)
 	g := makeGroup(t, f, true)
 	var day string
@@ -97,8 +106,14 @@ func TestOutingContextEditImpactAndTicketPreservation(t *testing.T) {
 	for _, event := range []string{sid(f.event), sid(f.otherEvent)} {
 		want(t, f.call("POST", path+"/proposals", map[string]string{"eventId": event}, f.users[0]), 200)
 	}
-	want(t, f.call("POST", path+"/vote", map[string]string{"eventId": sid(f.event), "answer": "yes"}, f.users[1]), 200)
-	want(t, f.call("POST", path+"/choose", map[string]string{"eventId": sid(f.event)}, f.users[0]), 200)
+	// f.event has a real ticket. The other proposal doesn't, so changes
+	// are permitted only when that second proposal is the chosen one.
+	destination := sid(f.otherEvent)
+	if protected {
+		destination = sid(f.event)
+	}
+	want(t, f.call("POST", path+"/vote", map[string]string{"eventId": destination, "answer": "yes"}, f.users[1]), 200)
+	want(t, f.call("POST", path+"/choose", map[string]string{"eventId": destination}, f.users[0]), 200)
 	p = readAs(t, f, p.ID, f.users[0])
 	attendanceAs(t, f, p, f.users[1], "yes")
 	p = readAs(t, f, p.ID, f.users[0])
@@ -112,6 +127,29 @@ func TestOutingContextEditImpactAndTicketPreservation(t *testing.T) {
 		return value
 	}
 	beforeFinances := financialSnapshot()
+	notifications := func() int {
+		t.Helper()
+		var count int
+		if err := f.pool.QueryRow(context.Background(), `SELECT count(*) FROM notifications WHERE friend_group_id=$1`, g.ID).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	beforeNotices := notifications()
+	assertIntact := func() {
+		t.Helper()
+		owner, hash, generation, _ := storedTicket(t, f)
+		if owner != f.users[0] || hash != f.initialHash || generation != 0 {
+			t.Fatal("editing the outing changed a purchased ticket")
+		}
+		if financialSnapshot() != beforeFinances {
+			t.Fatal("editing the outing changed order status, payment or invoicing records")
+		}
+		var altered int
+		if err := f.pool.QueryRow(context.Background(), `SELECT count(*) FROM outing_plans WHERE group_id=$1 AND owner_id IS DISTINCT FROM $2`, g.ID, f.users[0]).Scan(&altered); err != nil || altered != 0 {
+			t.Fatal("owner changed", err)
+		}
+	}
 	target, _, err := nightBounds(day)
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +164,37 @@ func TestOutingContextEditImpactAndTicketPreservation(t *testing.T) {
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &notice); err != nil {
 		t.Fatal(err)
+	}
+	if protected {
+		if notice.Error != "OUTING_LOCKED" || !p.Locked {
+			t.Fatal("missing identity protection", notice.Error)
+		}
+		payload["confirmImpact"] = true
+		contextCall(t, f, p, payload, 0, 409)
+		after, _ := messagesAs(t, f, g, f.users[0], "")
+		current := readAs(t, f, p.ID, f.users[0])
+		if len(after) != len(before) || notifications() != beforeNotices || current.Revision != p.Revision || current.ChosenEventID != destination {
+			t.Fatal("protected edit was not atomic")
+		}
+		renamed := contextCall(t, f, p, map[string]any{"date": day, "title": "Still ours"}, 0, 200)
+		want(t, f.call("POST", path+"/meeting", map[string]any{"place": "Door", "membershipId": p.MembershipID, "revision": renamed.Revision, "decisionRound": p.DecisionRound}, f.users[0]), 200)
+		current = readAs(t, f, p.ID, f.users[0])
+		if current.DecisionRound != p.DecisionRound || current.Title != "Still ours" || !current.Locked {
+			t.Fatal("coordination changed a protected identity")
+		}
+		request := map[string]any{"predecessorId": p.ID, "predecessorRevision": current.Revision, "date": day, "city": p.City, "membershipId": current.MembershipID}
+		count := notifications()
+		successor := createOuting(t, f, g, f.users[0], request)
+		want(t, f.call("POST", "/groups/"+g.ID+"/outings", request, f.users[0]), 200)
+		old := readAs(t, f, p.ID, f.users[0])
+		if notifications() != count+1 || successor.PredecessorID != p.ID || old.SuccessorID != successor.ID || old.ClosedAt == nil || old.History == nil || old.History.Reason != "replaced" || old.History.ConfirmedCount == nil || *old.History.ConfirmedCount != 1 {
+			t.Fatal("lost successor link or historical totals")
+		}
+		if successor.ChosenEventID != "" || len(successor.Options) != 0 || successor.ConfirmedCount != 0 || successor.Locked || len(old.Options) != 2 || old.Options[0].ProposedBy != sid(f.users[0]) {
+			t.Fatal("decision, author or rights copied or rewritten")
+		}
+		assertIntact()
+		return
 	}
 	if notice.Error != "CONTEXT_CONFIRMATION_REQUIRED" || notice.Impact.AvailabilityResponses != 1 || notice.Impact.EventPreferences != 1 || notice.Impact.AttendanceResponses != 1 || notice.Impact.ProposalsIncompatible != 2 || !notice.Impact.DestinationCleared || !notice.Impact.TicketsUnaffected {
 		t.Fatalf("incorrect edit impact: %+v", notice)
@@ -143,12 +212,9 @@ func TestOutingContextEditImpactAndTicketPreservation(t *testing.T) {
 			t.Fatal("old night availability copied to new night")
 		}
 	}
-	owner, hash, generation, _ := storedTicket(t, f)
-	if owner != f.users[0] || hash != f.initialHash || generation != 0 {
-		t.Fatal("editing the outing changed a purchased ticket")
-	}
-	if financialSnapshot() != beforeFinances {
-		t.Fatal("editing the outing changed order status, payment or invoicing records")
+	assertIntact()
+	if notifications() != beforeNotices+1 {
+		t.Fatal("context change did not notify exactly once")
 	}
 	var snapshots, answers int
 	if err := f.pool.QueryRow(context.Background(), `SELECT count(*),COALESCE(sum(jsonb_array_length(snapshot->'availability')),0) FROM outing_plan_context_history WHERE plan_id=$1`, p.ID).Scan(&snapshots, &answers); err != nil || snapshots != 1 || answers != 1 {

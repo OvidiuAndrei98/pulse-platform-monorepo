@@ -1,7 +1,8 @@
 import type {components} from '@packages/api-client/schema';
 import {parseFriendsOutingPage,type FriendsOuting} from './friendsOutings';
 import {validCalendarDay} from '../events/discoveryFilters';
-import {validEventProgram,canonicalPlanningCity,planningCityKey,planningBoundary,isOutingId,parsePlans,type OutingsRequest,type OutingPlan,type PlanFriend,type PlanEvent} from '../outings/model';
+import {validEventProgram,canonicalPlanningCity,planningCityKey,isOutingId,parsePlans,type OutingsRequest,type OutingPlan,type PlanFriend,type PlanEvent} from '../outings/model';
+import {OutingClock,admissionOpen,endsAt,nextPlan} from '../outings/timeline';
 export type FriendGroup=components['schemas']['FriendGroup'];
 export type GroupMessage=components['schemas']['FriendGroupMessage'];
 export type SharedEvent=components['schemas']['SharedGroupEvent'];
@@ -66,14 +67,14 @@ function hasScheduleConflict(plan:OutingPlan,actor:string|undefined,groups:reado
 
 export function groupTicketReadiness(plan:OutingPlan,actor?:string,load:'ready'|'loading'|'error'='ready',groups:readonly FriendGroup[]=[],now=Date.now()){
  const accepted=plan.members.filter(m=>m.status==='accepted'),coming=accepted.filter(m=>m.attendance==='yes');
- const usable=(m:OutingPlan['members'][number])=>m.ticketState==='valid'||m.ticketState==='used'||m.ticketState===undefined&&m.hasTicket===true;
+ const usable=(m:OutingPlan['members'][number])=>m.ticketState==='valid'||m.ticketState==='used'&&(!plan.sessionId||!!m.hasEntered)||m.ticketState===undefined&&m.hasTicket===true;
  const unknown=coming.filter(m=>m.ticketState==='unknown'||m.ticketState===undefined&&m.hasTicket!==true).length;
  const ready=coming.filter(usable).length,confirmed=coming.length;
  // Aggregate failure must not manufacture a zero or hide an independently known
  // personal ticket. The count is complete only when every attendee is checked.
  const complete=load==='ready'&&!!plan.chosenEventId&&unknown===0;
  const summaryKey=load==='loading'?'groups.readinessChecking':load==='error'?'groups.readinessUnavailable':!plan.chosenEventId?'groups.comingCount':!complete?'groups.readinessPartial':'groups.summary';
- return {scheduleConflict:groups.length>0&&hasScheduleConflict(plan,actor,groups,now),confirmed,ready,unknown,complete,summaryKey,values:{confirmed,ready,count:confirmed},allConfirmedReady:complete&&confirmed>0&&ready===confirmed&&plan.lifecycle==='event_selected',ownTicketUsable:accepted.some(m=>m.userId===actor&&usable(m))};
+ return {scheduleConflict:plan.hasConflict??(groups.length>0&&hasScheduleConflict(plan,actor,groups,now)),confirmed,ready,unknown,complete,summaryKey,values:{confirmed,ready,count:confirmed},allConfirmedReady:complete&&confirmed>0&&ready===confirmed&&plan.lifecycle==='event_selected'&&admissionOpen(plan,now),ownTicketUsable:admissionOpen(plan,now)&&accepted.some(m=>m.userId===actor&&usable(m))};
 }
 export function groupReadinessLabel(plan:OutingPlan,actor?:string){
  if(!plan.allConfirmedReady)return 'groups.summary';
@@ -84,7 +85,7 @@ function mergeOutings(fresh:readonly OutingPlan[],previous:readonly OutingPlan[]
 function activityFraction(value:string){return Number((value.match(/\.(\d+)/)?.[1]??'').slice(3).padEnd(6,'0'))}
 function orderGroups(groups:FriendGroup[]){return groups.every(g=>Number.isFinite(Date.parse(g.activityAt??'')))?groups.slice().sort((a,b)=>Date.parse(b.activityAt!)-Date.parse(a.activityAt!)||activityFraction(b.activityAt!)-activityFraction(a.activityAt!)||a.id.localeCompare(b.id)):groups}
 export type GroupLoadStatus='idle'|'loading'|'success'|'error';
-type FriendsSummary = {items:FriendsOuting[]; loaded:boolean; error:boolean; hasMore:boolean; loadingMore:boolean};
+type FriendsSummary = {alerts?:components["schemas"]["FriendsOutingAlert"][];nextTransitionAt?:string;snapshotVersion?:string;items:FriendsOuting[]; loaded:boolean; error:boolean; hasMore:boolean; loadingMore:boolean};
 const emptyFriendsSummary:FriendsSummary={items:[],loaded:false,error:false,hasMore:false,loadingMore:false};
 export type GroupsState={readErrors:Record<string,string|undefined>;errorGroupId?:string;sendErrorGroupId?:string;hasLoadedList:boolean;groupsHasMore?:boolean;groupsLoadingMore?:boolean;listError:string|null;groups:FriendGroup[];messages:Record<string,GroupMessage[]>;messageErrors:Record<string,{key:string;older:boolean}|undefined>;more:Record<string,boolean>;eventDrafts:Record<string,string>;drafts:Record<string,string>;collection:Record<string,GroupMessage[]>;collectionMore:Record<string,boolean>;historyMore:Record<string,boolean>;collectionStatus:Record<string,GroupLoadStatus>;collectionError:Record<string,string|null>;historyStatus:Record<string,GroupLoadStatus>;historyError:Record<string,string|null>;friends:PlanFriend[];friendsLoading:boolean;friendsError:string|null;events:PlanEvent[];catalogKey:string;catalogStatus:'idle'|'loading'|'success'|'error';catalogError:string|null;catalogLoading:boolean;catalogMore:boolean;contextImpact:OutingContextImpact|null;contextConflict:string|null;contextError:string|null;loading:boolean;busy:boolean;error:string|null;sendError:string|null;revoked:string[]};
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -93,7 +94,13 @@ export function parseGroups(value:unknown):FriendGroup[]{
  if(!Array.isArray(value)||value.length>100)bad();
  for(const g of value){if(!object(g)||!isOutingId(g.id)||!isOutingId(g.ownerId)||typeof g.name!=='string'||!['accepted','pending'].includes(String(g.status))||!Number.isSafeInteger(g.revision)||!Number.isSafeInteger(g.lastSeq)||!Number.isSafeInteger(g.unread)||!Array.isArray(g.members)||g.members.length>GROUP_MEMBER_LIMIT)bad();
   for(const m of g.members)if(!object(m)||!isOutingId(m.userId)||typeof m.username!=='string'||!['pending','accepted'].includes(String(m.status)))bad();
-  parsePlans(g.outings);if(g.activityAt!==undefined&&(typeof g.activityAt!=='string'||!Number.isFinite(Date.parse(g.activityAt))))bad();
+  parsePlans(g.outings);
+  if(g.primaryOuting!==undefined){
+   const [primary]=parsePlans([g.primaryOuting]);
+   if(!primary||g.status!=='accepted'||primary.status!=='accepted'||primary.groupId!==g.id||
+      primary.membershipId&&primary.membershipId!==g.membershipId)bad();
+  }
+  if(g.activityAt!==undefined&&(typeof g.activityAt!=='string'||!Number.isFinite(Date.parse(g.activityAt))))bad();
   if(g.preview!==undefined&&typeof g.preview!=='string'||g.previewKind!==undefined&&!['text','event','outing'].includes(String(g.previewKind))||g.previewAuthor!==undefined&&typeof g.previewAuthor!=='string'||g.previewDate!==undefined&&!validCalendarDay(g.previewDate))bad();
   if(g.previewUpdated!==undefined&&(typeof g.previewUpdated!=='boolean'||g.previewUpdated&&g.previewKind!=='outing'))bad();
   if(g.status==='pending'&&((g.outings as unknown[]).length||g.preview||g.previewKind||g.previewAuthor||g.previewDate||g.previewUpdated||g.unread))bad();
@@ -122,18 +129,7 @@ export function parseMessages(value:unknown){
  return {...page,items:page.items.map(parseMessage),...(page.references&&{references:page.references.map(parseMessage)})};
 }
 export function preferredGroupOuting(plans:readonly OutingPlan[],now=Date.now()){
- // Visiting an outing is not a pin operation. Keep the current/upcoming choice
- // deterministic, based on the actual Bucharest night rather than a fixed UTC hour.
- return plans.filter(p=>p.status==='accepted'&&p.lifecycle!=='completed'&&p.lifecycle!=='cancelled'&&Date.parse(p.expiresAt)>now).slice().sort((a,b)=>{
-  const time=(p:OutingPlan)=>{
-   const start=p.options.find(o=>o.eventId===p.chosenEventId)?.startTime;
-   const day=p.outingDate??p.candidateDates?.map(option=>option.date).sort()[0];
-   const value=start??(day&&validCalendarDay(day)?planningBoundary(day):undefined);
-   return value&&Number.isFinite(Date.parse(value))?Date.parse(value):Infinity;
-  };
-  const live=(p:OutingPlan)=>time(p)<=now;
-  return Number(live(b))-Number(live(a))||time(a)-time(b)||a.id.localeCompare(b.id);
- })[0];
+ return nextPlan(plans,now);
 }
 // Detail reads can finish after Back. Only their originating route owns the feedback.
 export function groupViewFeedback(state:GroupsState,groupId?:string,planId?:string){
@@ -149,6 +145,8 @@ export function groupFailure(cause:unknown){
  const e=(cause??{}) as {status?:number};const code=groupErrorCode(cause);
  if(e.status===401)return 'groups.sessionEnded';if(code==='OUTING_EDIT_FORBIDDEN'||code==='OUTING_COMPLETED')return 'groups.'+code;
  if(code==='GROUP_ACCESS_LOST')return 'groups.accessLost';if(code==='GROUP_ADMIN_REQUIRED')return 'groups.groupOwnerOnly';
+ if(code==='OUTING_LOCKED')return 'groups.planLocked';
+ if(code==='SESSION_EXISTS')return 'groups.sessionExists';
  if(code==='PLAN_DECIDED'||code==='VOTING_CLOSED')return 'groups.decisionClosed';
  if(code==='PLAN_NOT_DECIDED'||code==='DATE_DECIDED')return 'groups.responseContextChanged';
  if(code==='This endpoint is not available in the preview proxy.'||code==='Method not allowed for this preview endpoint.')return 'groups.operationUnavailable';
@@ -181,7 +179,7 @@ export class GroupsStore{
    if(!pending||pending.scope!==membershipScope(group)||plan.decisionRound!==pending.round||plan.destinationInvalid)return plan;
    const members=plan.members.map(m=>m.userId===pending.actor&&m.status==='accepted'?{...m,attendance:pending.answer}:m);
    const coming=members.filter(m=>m.status==='accepted'&&m.attendance==='yes');
-   const readyCount=plan.lifecycle==='event_selected'?coming.filter(m=>m.hasTicket||m.ticketState==='valid'||m.ticketState==='used'||m.hasEntered).length:0;
+   const readyCount=plan.lifecycle==='event_selected'?coming.filter(m=>m.hasEntered||m.ticketState==='valid'||m.ticketState==='used'&&!plan.sessionId||!m.ticketState&&m.hasTicket).length:0;
    return {...plan,members,confirmedCount:coming.length,readyCount,allConfirmedReady:readyCount>0&&readyCount===coming.length};
   })}));
   return {...this.state,groups};
@@ -215,7 +213,34 @@ export class GroupsStore{
  private sending=new Set<string>();
  private collectionGaps=new Map<string,{before:number;after:number}[]>();private collectionOldestMore=new Map<string,boolean>();
  private historyGaps=new Map<string,{before:string;stop:string}[]>();private historyOldestMore=new Map<string,boolean>();
- constructor(private request:OutingsRequest,private current:()=>boolean,private newId:()=>string){}
+ private readonly clock:OutingClock;
+ private planReads=new Map<string,number>();
+ private readSerial=0;
+ constructor(private request:OutingsRequest,private current:()=>boolean,private newId:()=>string,ticks?:()=>number){
+  this.clock=new OutingClock(ticks);
+ }
+ now=()=>this.clock.now();
+ nextTransition(groupId?:string,friends=false){
+  const group=this.state.groups.find(g=>g.id===groupId),summary=this.state.friendsSummary;
+  const times=[Date.parse(group?.nextTransitionAt??'')];
+  for(const plan of group?.outings??[]){
+   times.push(endsAt(plan),Date.parse(plan.decisionAt??''),Date.parse(plan.nextTransitionAt??''));
+   for(const option of plan.options)times.push(Date.parse(option.startTime),Date.parse(option.endTime??''),Date.parse(option.lastEntryAt??''));
+  }
+  if(friends){
+   times.push(Date.parse(summary.nextTransitionAt??''));
+   for(const item of summary.items)times.push(Date.parse(item.endsAt),Date.parse(item.destination?.startTime??''),Date.parse(item.decisionAt??''),Date.parse(item.lastEntryAt??''));
+  }
+  const now=this.now();
+  return Math.min(...times.filter(value=>value>now));
+ }
+ expireView(friends:boolean){
+  if(!this.active())return;
+  const {friendsSummary:summary,groups}=this.state;
+  const now=this.now();
+  const items=friends?summary.items.filter(item=>Date.parse(item.endsAt)>now):summary.items;
+  this.set({groups:[...groups],...(friends?{friendsSummary:{...summary,items}}:{})});
+ }
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn)}};
  getSnapshot=()=>this.published??=this.project();
  private active(){return !this.closed&&this.current()}
@@ -236,7 +261,7 @@ export class GroupsStore{
   delete collectionStatus[id];delete collectionError[id];delete historyStatus[id];delete historyError[id];
   const readErrors={...this.state.readErrors};
   for(const key of Object.keys(readErrors))if(key===id||key.startsWith(id+'/'))delete readErrors[key];
-  if(this.state.friendsSummary.items.some(item=>item.groupId===id))this.set({friendsSummary:{...this.state.friendsSummary,loaded:false,items:this.state.friendsSummary.items.filter(item=>item.groupId!==id)}});
+  if(this.state.friendsSummary.items.some(item=>item.groupId===id)||this.state.friendsSummary.alerts?.some(item=>item.groupId===id))this.set({friendsSummary:{...this.state.friendsSummary,alerts:this.state.friendsSummary.alerts?.filter(a=>a.groupId!==id),loaded:false,items:this.state.friendsSummary.items.filter(item=>item.groupId!==id)}});
   this.set({readErrors,eventDrafts,groups:this.state.groups.filter(g=>g.id!==id),messages,messageErrors,drafts,collection,more,collectionMore,historyMore,collectionStatus,collectionError,historyStatus,historyError,revoked:[...new Set([...this.state.revoked,id])]})
  }
  // A missing operation or a coordinator/admin refusal is not evidence that the
@@ -245,6 +270,12 @@ export class GroupsStore{
  private async resolveFailure(cause:unknown,id?:string,version=this.version):Promise<string|undefined>{
   if(!this.active()||version!==this.version)return;
   const error=groupFailure(cause),code=groupErrorCode(cause),status=(cause as {status?:number}).status;
+  if(status===401){
+   this.version++;
+   for(const g of this.state.groups)this.revoke(g.id);
+   this.set({friendsSummary:emptyFriendsSummary,hasLoadedList:false});
+   return 'groups.sessionEnded';
+  }
   if(!id)return error;
   if(code==='GROUP_ACCESS_LOST'){this.revoke(id);return 'groups.accessLost'}
   if(![403,404].includes(status??0)||!['groups.actionForbidden','groups.operationUnavailable'].includes(error))return error;
@@ -260,7 +291,7 @@ export class GroupsStore{
   }catch(check){
    if(!this.active()||version!==this.version)return;
    if(groupErrorCode(check)==='GROUP_ACCESS_LOST'){this.revoke(id);return 'groups.accessLost'}
-   if((check as {status?:number}).status===401)return 'groups.sessionEnded';
+   if((check as {status?:number}).status===401)return this.resolveFailure(check,id,version);
    if(![403,404].includes((check as {status?:number}).status??0))return error;
    try{
     const groups=parseGroups(await this.call('/outings/groups'));
@@ -296,24 +327,40 @@ export class GroupsStore{
   const version=this.version;
   const request=async()=>{
    try{
-    const items=new Map<string,FriendsOuting>();let hasMore=false,offset=0;
+    const items=new Map<string,FriendsOuting>();let hasMore=false,offset=0;let snapshotVersion:string|undefined,nextTransitionAt:string|undefined,alerts:FriendsSummary["alerts"];
     for(let i=0;i<this.friendsOutingPages;i++){
      const page=parseFriendsOutingPage(await this.call('/outings/friends-summary'+(offset?'?offset='+offset:'')));
      if(!this.active()||version!==this.version)return;
-     for(const item of page.items)items.set(item.outingId,item);
+     this.clock.sync(page.serverNow);
+     if(i===0){alerts=page.alerts;snapshotVersion=page.snapshotVersion;nextTransitionAt=page.nextTransitionAt}
+     else if(snapshotVersion!==page.snapshotVersion){
+      // Never append an offset from another ordering. Keep the first page and
+      // let the next refresh obtain a new coherent window.
+      this.friendsOutingPages=1;
+      hasMore=true;
+      break;
+     }
+     for(const item of page.items)if(Date.parse(item.endsAt)>this.now())items.set(item.groupId+'/'+item.outingId,item);
      hasMore=page.hasMore;if(!hasMore)break;
      offset+=page.items.length;
     }
     const next=[...items.values()],current=this.state.friendsSummary;
-    if(!current.loaded||current.error||current.hasMore!==hasMore||JSON.stringify(next)!==JSON.stringify(current.items)){
-     this.set({friendsSummary:{...current,items:next,hasMore,loaded:true,error:false}});
+    if(!current.loaded||current.error||JSON.stringify(alerts)!==JSON.stringify(current.alerts)||nextTransitionAt!==current.nextTransitionAt||snapshotVersion!==current.snapshotVersion||current.hasMore!==hasMore||JSON.stringify(next)!==JSON.stringify(current.items)){
+     this.set({friendsSummary:{...current,items:next,hasMore,alerts,snapshotVersion,nextTransitionAt,loaded:true,error:false}});
     }
    }catch(error){
     if(!this.active()||version!==this.version)return;
     const status=(error as {status?:number}|null)?.status;
     const current=this.state.friendsSummary;
-    if(status===401||status===403)this.set({friendsSummary:{...emptyFriendsSummary,error:true}});
-    else if(!current.error)this.set({friendsSummary:{...current,error:true}});
+    if(status===401||status===403){
+     if(status===401)await this.resolveFailure(error,undefined,version);
+     this.set({friendsSummary:{...emptyFriendsSummary,error:true}});
+    }
+    else {
+     const items=current.items.filter(item=>Date.parse(item.endsAt)>this.now()).map(item=>
+      item.stage==='ongoing'?{...item,stage:'upcoming' as const,phase:undefined,stale:true}:item);
+     this.set({friendsSummary:{...current,items,error:true}});
+    }
    }
   };
   this.friendsOutingRead=request().finally(()=>{this.friendsOutingRead=undefined});
@@ -329,7 +376,7 @@ export class GroupsStore{
  // Only bind the source after the server authorizes this exact night.
  proposeFriendsEvent(groupId:string,eventId:string,date?:string,sessionId?:string,sourceMessageId?:string){
   const member=this.state.groups.find(g=>g.id===groupId);
-  const scope=JSON.stringify([groupId,member&&membershipScope(member),sourceMessageId??eventId]);
+  const scope=JSON.stringify([groupId,member&&membershipScope(member),sourceMessageId,eventId,date,sessionId]);
   const pending=this.proposing.get(scope);
   if(pending)return pending;
   const work=this.saveProposal(groupId,eventId,date,sessionId,sourceMessageId).finally(()=>this.proposing.delete(scope));
@@ -337,11 +384,16 @@ export class GroupsStore{
   return work;
  }
  private async saveProposal(groupId:string,eventId:string,date?:string,sessionId?:string,sourceMessageId?:string){
-  const draft={eventId,...(date?{date}:{}),...(sessionId?{sessionId}:{}),...(sourceMessageId?{sourceMessageId}:{})};
+  const draft={eventId,...(sourceMessageId?{proposalOnly:true}:{}),...(date?{date}:{}),...(sessionId?{sessionId}:{}),...(sourceMessageId?{sourceMessageId}:{})};
   try{
    const plan=await this.createOuting(groupId,draft,{feedback:'inline'});
    if(!plan)return;
-   if(plan.chosenEventId||plan.options.some(option=>option.eventId===eventId))return plan;
+   if(date&&plan.outingDate!==date)throw new GroupActionError('groups.responseContextChanged');
+   const existing=plan.options.find(option=>option.eventId===eventId);
+   if(existing&&existing.sessionId!==sessionId)throw new GroupActionError('groups.sessionExists');
+   if(plan.chosenEventId&&plan.chosenEventId!==eventId)throw new GroupActionError('groups.decisionClosed');
+   if(existing&&existing.available&&(!existing.eventStatus||existing.eventStatus==='published'))return plan;
+   if(plan.chosenEventId||existing)throw new GroupActionError('groups.eventUnavailable');
    const added=await this.planAction(groupId,plan.id,'proposals',{eventId,...(sourceMessageId?{sourceMessageId}:{}),...(sessionId?{sessionId}:{}),revision:plan.revision},{feedback:'inline'});
    return added?plan:undefined;
   }catch(error){
@@ -349,7 +401,7 @@ export class GroupsStore{
     await this.load(groupId);
     const source=this.state.messages[groupId]?.find(m=>m.id===sourceMessageId&&m.event?.id===eventId);
     const saved=this.state.groups.find(g=>g.id===groupId)?.outings.find(p=>p.id===source?.outingId);
-    if(saved)return saved;
+    if(saved&&(!date||saved.outingDate===date)&&saved.options.some(o=>o.eventId===eventId&&o.sessionId===sessionId&&o.available))return saved;
    }
    throw error;
   }
@@ -374,6 +426,7 @@ export class GroupsStore{
   try{const data=id?{groups:parseGroups([await this.call('/outings/groups/'+id)]),hasMore:false}:await this.readGroupPages();
    if(!this.active()||version!==this.version)return;
    const groups=data.groups;
+   this.clock.sync(groups[0]?.serverNow);
    // A changing cursor can displace an authorized group. Never infer revocation
    // from a partial list. Quarantine drafts if the canonical read is offline.
    const uncertain=new Set<string>();
@@ -409,7 +462,13 @@ export class GroupsStore{
     }
    }
    const refreshLegacyOrder=!!id&&this.state.groups.length>1&&(groups[0]?.activityAt===undefined||this.state.groups.some(g=>g.activityAt===undefined))&&groups[0]?.lastSeq!==this.state.groups.find(g=>g.id===id)?.lastSeq;
-   const hydrated=groups.map(g=>{const old=this.state.groups.find(p=>p.id===g.id);return g.status==='accepted'&&old?{...(g.revision<old.revision?old:g),outings:mergeOutings(g.outings,old.outings)}:g});
+   const hydrated=groups.map(g=>{
+    const old=this.state.groups.find(p=>p.id===g.id);
+    if(g.status!=='accepted')return g;
+    const latest=old&&old.revision>g.revision?old:g;
+    const page=g.primaryOuting?mergeOutings([g.primaryOuting],g.outings):g.outings;
+    return {...latest,outings:mergeOutings(page,old?.outings??[])};
+   });
    const next=orderGroups(id?(this.state.groups.some(g=>g.id===id)?this.state.groups.map(g=>g.id===id?hydrated[0]!:g):[...this.state.groups,...hydrated]):hydrated);
    const revoked=this.state.revoked.some(id=>groups.some(g=>g.id===id))?this.state.revoked.filter(id=>!groups.some(g=>g.id===id)):this.state.revoked;
    this.set({groups:JSON.stringify(next)===JSON.stringify(this.state.groups)?this.state.groups:next,loading:false,revoked,...(id?{readErrors:this.withReadError(id)}:{hasLoadedList:true,listError:null,groupsHasMore:data.hasMore})});
@@ -494,10 +553,27 @@ export class GroupsStore{
   if(error)next[key]=error;else delete next[key];
   return next;
  }
- async loadPlan(groupId:string,planId:string){
-  if(!this.active()||this.reads.has('plan:'+planId))return;this.reads.add('plan:'+planId);const version=this.version;
-  try{const plan=parsePlans([await this.call('/outings/plans/'+planId)])[0]!;if(!this.active()||version!==this.version)return;if(plan.groupId!==groupId||plan.id!==planId)bad();this.set({readErrors:this.withReadError(groupId+'/'+planId),groups:this.state.groups.map(g=>g.id===groupId?{...g,outings:mergeOutings([plan],g.outings)}:g)})}
-  catch(e){const error=await this.resolveFailure(e,groupId,version);if(error)this.set({readErrors:this.withReadError(groupId+'/'+planId,error==='groups.failed'?'groups.planLoadFailed':error)})}finally{this.reads.delete('plan:'+planId)}
+ async loadPlan(groupId:string,planId:string,afterWrite=false){
+  const key=groupId+'/'+planId;
+  if(!this.active()||(!afterWrite&&this.planReads.has(key)))return;
+  const serial=++this.readSerial,version=this.version;
+  const group=this.state.groups.find(g=>g.id===groupId);
+  this.planReads.set(key,serial);
+  const current=()=>this.active()&&version===this.version&&serial===this.planReads.get(key)&&!this.state.revoked.includes(groupId);
+  try{
+   const plan=parsePlans([await this.call('/outings/plans/'+planId)])[0]!;
+   if(!current())return;
+   const owner=this.state.groups.find(g=>g.id===groupId);
+   if(!owner||owner.status!=='accepted'||group&&membershipScope(group)!==membershipScope(owner))return;
+   if(plan.groupId!==groupId||plan.id!==planId||plan.membershipId&&plan.membershipId!==owner.membershipId)bad();
+   this.clock.sync(plan.serverNow);
+   this.set({readErrors:this.withReadError(key),groups:this.state.groups.map(g=>g.id===groupId?{...g,outings:mergeOutings([plan],g.outings)}:g)});
+   return plan;
+  }catch(e){
+   if(!current())return;
+   const error=await this.resolveFailure(e,groupId,version);
+   if(error&&current())this.set({readErrors:this.withReadError(key,afterWrite?'groups.sentRefreshing':error==='groups.failed'?'groups.planLoadFailed':error)});
+  }finally{if(serial===this.planReads.get(key))this.planReads.delete(key)}
  }
  async loadHistory(id:string,older=false){
   if(!this.active()||this.reads.has('history:'+id)||this.state.groups.find(g=>g.id===id)?.status!=='accepted')return;this.reads.add('history:'+id);const version=this.version;
@@ -556,7 +632,9 @@ export class GroupsStore{
   return tail;
  }
  editContext(group:string,plan:string,payload:OutingContextDraft):Promise<OutingPlan|undefined>{
-  return this.runWrite(group,false,()=>this.saveContext(group,plan,payload));
+  const g=this.state.groups.find(item=>item.id===group),p=g?.outings.find(item=>item.id===plan);
+  const body=g?.serverNow||p?.serverNow?{membershipId:g?.membershipId,decisionRound:p?.decisionRound,...payload}:payload;
+  return this.runWrite(group,false,()=>this.saveContext(group,plan,body));
  }
  private async saveContext(group:string,plan:string,payload:OutingContextDraft):Promise<OutingPlan|undefined>{
   const feedback=++this.contextSerial;this.version++;this.set({contextImpact:null,contextConflict:null,contextError:null});
@@ -581,12 +659,43 @@ export class GroupsStore{
   const version=++this.version;if(options?.feedback!=='inline')this.set({error:null});try{
    const value=await this.call<T>(path,'POST',payload);
    if(!this.active())return;
+   const planId=path.split('/')[2]==='plans'?path.split('/')[3]:undefined;
+   const original=this.state.groups.find(g=>g.id===group);
    await this.load(group);
+   if(group&&planId&&original){
+    const fresh=this.state.groups.find(g=>g.id===group);
+    if(!this.active()||!fresh||membershipScope(fresh)!==membershipScope(original))return;
+    const old=original.outings.find(p=>p.id===planId),updated=fresh.outings.find(p=>p.id===planId);
+    if(old&&(old.serverNow||!updated||updated===old||this.state.readErrors[group]||fresh.outingsHasMore&&(updated.revision??0)<=(old.revision??0))){
+     const confirmed=await this.loadPlan(group,planId,true);
+     const action=path.split('/')[4];
+     const result=object(payload)?payload:{};
+     const mismatch=confirmed?.serverNow&&(
+      action==='choose'&&(confirmed.chosenEventId!==result.eventId||confirmed.sessionId!==result.sessionId)||
+      action==='proposals'&&!confirmed.options.some(o=>o.eventId===result.eventId&&o.sessionId===result.sessionId)||
+      action==='date'&&confirmed.outingDate!==result.date||
+      action==='attendance'&&confirmed.viewerResponse!==result.answer||
+      action==='ticket-status'&&!!confirmed.declaredTicket!==!!result.declaredTicket
+     );
+     if(mismatch)this.set({readErrors:this.withReadError(group+'/'+planId,'groups.sentRefreshing')});
+     if(!confirmed||mismatch){
+      if(options?.feedback==='inline'&&this.active()&&!this.state.revoked.includes(group))throw new GroupActionError('groups.sentRefreshing');
+      return;
+     }
+    }
+    if(this.state.friendsSummary.loaded){
+     if(this.friendsOutingRead)await this.friendsOutingRead;
+     if(this.active()&&!this.state.revoked.includes(group))void this.loadFriendsOutings();
+    }
+   }
    // A refresh can outlive this session or establish that group access ended.
    // Callers use the return value to navigate and must not receive stale success.
    return this.active()&&(!group||!this.state.revoked.includes(group))?value:undefined;
-  }catch(e){let error=await this.resolveFailure(e,group,version);
-   const conflict=['PLAN_CHANGED','PLAN_DECIDED','PLAN_NOT_DECIDED','DATE_DECIDED','VOTING_CLOSED'].includes(groupErrorCode(e)??'');
+  }catch(e){if(e instanceof GroupActionError)throw e;
+   let error=await this.resolveFailure(e,group,version);
+   const existing=(e as {data?:{existingPlanId?:string}}).data?.existingPlanId;
+   if(groupErrorCode(e)==='OUTING_EXISTS'&&isOutingId(existing))this.set({contextConflict:existing,contextError:'groups.contextConflict'});
+   const conflict=['OUTING_LOCKED','SESSION_EXISTS','PLAN_CHANGED','PLAN_DECIDED','PLAN_NOT_DECIDED','DATE_DECIDED','VOTING_CLOSED'].includes(groupErrorCode(e)??'');
    const planId=path.match(/^\/outings\/plans\/([^/]+)\//)?.[1];
    // A rejected old round is not retried. Read the authoritative destination
    // before allowing a deliberate new answer, even when an older poll is in flight.
@@ -594,7 +703,7 @@ export class GroupsStore{
     try{
      const fresh=parsePlans([await this.call('/outings/plans/'+planId)])[0]!;
      if(!this.active()||version!==this.version)return;
-     if(fresh.id!==planId||fresh.groupId!==group)bad();
+     if(fresh.id!==planId||fresh.groupId!==group||fresh.membershipId&&fresh.membershipId!==this.state.groups.find(g=>g.id===group)?.membershipId)bad();
      this.set({groups:this.state.groups.map(g=>g.id===group?{...g,outings:mergeOutings([fresh],g.outings)}:g)});
      if(groupErrorCode(e)==='PLAN_CHANGED')error='groups.responseContextChanged';
     }catch(refresh){
@@ -605,12 +714,14 @@ export class GroupsStore{
    }
    if(error){if(options?.feedback==='inline')throw new GroupActionError(error);this.set({error,errorGroupId:group??path.match(/^\/outings\/groups\/([^/]+)\//)?.[1]})}return undefined}
  }
- async create(name:string,friendIds:string[],eventId?:string){const body={name:name.trim(),friendIds};const result=await this.mutate<FriendGroup>('/outings/groups',{...body,requestId:this.key('group',body)});if(result){parseGroups([result]);this.ids.delete('group'+JSON.stringify(body));if(eventId)this.set({eventDrafts:{...this.state.eventDrafts,[result.id]:eventId}});this.set({groups:orderGroups(this.state.groups.some(g=>g.id===result.id)?this.state.groups.map(g=>g.id===result.id?result:g):[result,...this.state.groups])})}return result}
+ async create(name:string,friendIds:string[],eventId?:string){const body={name:name.trim(),friendIds,...(eventId?{eventId}:{})};const result=await this.mutate<FriendGroup>('/outings/groups',{...body,requestId:this.key('group',body)});if(result){parseGroups([result]);this.ids.delete('group'+JSON.stringify(body));this.set({groups:orderGroups(this.state.groups.some(g=>g.id===result.id)?this.state.groups.map(g=>g.id===result.id?result:g):[result,...this.state.groups])})}return result}
  async action(id:string,payload:GroupAction){const group=this.state.groups.find(g=>g.id===id);
   const memberId=payload.action==='remove'?group?.members.find(m=>m.userId===payload.userId)?.membershipId:group?.membershipId;
-  const result=await this.mutate('/outings/groups/'+id+'/actions',{...payload,...(memberId?{membershipId:memberId}:{})},['leave','decline'].includes(payload.action)?undefined:id);if(result&&['leave','decline'].includes(payload.action))this.revoke(id);return result}
+  const result=await this.mutate('/outings/groups/'+id+'/actions',{...payload,...(group?.serverNow?{actorMembershipId:group.membershipId}:{}),...(memberId?{membershipId:memberId}:{})},['leave','decline'].includes(payload.action)?undefined:id);if(result&&['leave','decline'].includes(payload.action))this.revoke(id);return result}
  async send(id:string,eventId?:string){
   const content=eventId?'':this.state.drafts[id]??'',body={content,eventId};if(!content.trim()&&!eventId)return;if(!this.active())return;
+  const current=this.state.groups.find(g=>g.id===id);
+  if(current?.serverNow)Object.assign(body,{membershipId:current.membershipId});
   const requestId=this.key('message:'+id,body);if(this.sending.has(requestId))return;this.sending.add(requestId);
   try{
    this.set({sendError:null,sendErrorGroupId:id});const result=await this.mutate('/outings/groups/'+id+'/messages',{...body,requestId},id,undefined,true);
@@ -620,14 +731,17 @@ export class GroupsStore{
  }
  async createOuting(id:string,draft:GroupOutingDraft,options?:GroupActionOptions){
   const created=await this.mutate<OutingPlan>('/outings/groups/'+id+'/outings',{...draft,membershipId:this.state.groups.find(g=>g.id===id)?.membershipId,requestId:this.key('outing:'+id,draft)},id,options);
-  if(created){parsePlans([created]);if(created.groupId!==id)bad();this.ids.delete('outing:'+id+JSON.stringify(draft));this.set({groups:this.state.groups.map(g=>g.id===id?{...g,outings:mergeOutings([created],g.outings)}:g)})}
+  if(created){parsePlans([created]);if(created.groupId!==id||created.membershipId&&created.membershipId!==this.state.groups.find(g=>g.id===id)?.membershipId)bad();this.ids.delete('outing:'+id+JSON.stringify(draft));this.set({groups:this.state.groups.map(g=>g.id===id?{...g,outings:mergeOutings([created],g.outings)}:g)})}
   return created;
  }
  planAction(group:string,plan:string,action:string,payload:unknown,options?:GroupActionOptions){
   const current=this.state.groups.find(g=>g.id===group)?.outings.find(p=>p.id===plan);
   const guarded=['availability','date','vote','proposals','choose','remove-proposal'].includes(action)&&object(payload)?{revision:current?.revision,...payload}:payload;
   const membershipId=this.state.groups.find(g=>g.id===group)?.membershipId;
-  const body=membershipId&&object(guarded)&&['vote','attendance','proposals'].includes(action)?{...guarded,membershipId,...(action==='attendance'?{requestId:this.newId()}:{})}:guarded;
+  const legacy=membershipId&&object(guarded)&&['vote','attendance','proposals'].includes(action)?{...guarded,membershipId,...(action==='attendance'?{requestId:this.newId()}:{})}:guarded;
+  const scoped=!!current?.serverNow||!!this.state.groups.find(g=>g.id===group)?.serverNow;
+  const body=scoped&&object(legacy)?{membershipId,decisionRound:current?.decisionRound,
+   ...(['choose','vote','remove-proposal'].includes(action)?{sessionId:current?.options.find(o=>o.eventId===legacy.eventId)?.sessionId}:{}),...legacy}:legacy;
   return this.mutate('/outings/plans/'+plan+'/'+action,body,group,options)
  }
  async read(id:string,seq:number):Promise<boolean>{

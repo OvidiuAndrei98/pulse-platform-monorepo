@@ -45,7 +45,7 @@ func TestGroupListUsesVisibleMessageActivityAcrossDifferentSequences(t *testing.
 	if invited.Status != "pending" || invited.ActivityAt.Equal(ownerView.ActivityAt) || invited.Preview != "" {
 		t.Fatal("pending membership exposed conversation activity")
 	}
-	want(t, f.call("POST", "/groups/"+first.ID+"/actions", map[string]string{"action": "accept"}, f.users[1]), 200)
+	want(t, f.call("POST", "/groups/"+first.ID+"/actions", map[string]string{"action": "accept", "membershipId": invited.MembershipID}, f.users[1]), 200)
 	joined := groupAs(t, f, first, f.users[1])
 	if joined.JoinedAt == nil || !joined.ActivityAt.Equal(*joined.JoinedAt) || joined.Preview != "" {
 		t.Fatal("new membership activity used hidden message history")

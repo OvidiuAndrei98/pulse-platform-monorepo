@@ -115,7 +115,7 @@ test('attendance is separate from availability, preferences and ticket ownership
 });
 test('ended, cancelled and deadline-expired decisions close; attendance keeps its separate deadline',()=>{
  for(const patch of [{lifecycle:'completed' as const},{lifecycle:'cancelled' as const},{expiresAt:'2026-11-14T10:00:00Z'},{decisionAt:'2026-11-15T10:00:00Z'}])assert.equal(decisionState(p(patch),id(2),{now}).canVote,false);
- assert.equal(decisionState(p({chosenEventId:id(30),decisionAt:'2026-11-15T10:00:00Z'}),id(2),{now}).canVote,true);
+ assert.equal(decisionState(p({chosenEventId:id(30),options:[option(30)],decisionAt:'2026-11-15T10:00:00Z'}),id(2),{now}).canVote,true);
  assert.equal(decisionState(p(),id(2),{date:'2026-12-01',now}).canVote,false);
 });
 

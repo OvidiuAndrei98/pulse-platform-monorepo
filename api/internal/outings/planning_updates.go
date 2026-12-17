@@ -55,7 +55,7 @@ func (h *Handler) notifyPlanDeadlines(ctx context.Context) error {
 	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `WITH due AS (
   UPDATE outing_plans SET deadline_reminded_at=CURRENT_TIMESTAMP
-  WHERE group_id IS NOT NULL AND chosen_event_id IS NULL AND expires_at>CURRENT_TIMESTAMP AND deadline_reminded_at IS NULL
+  WHERE group_id IS NOT NULL AND chosen_event_id IS NULL AND closed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND deadline_reminded_at IS NULL
     AND decision_at>CURRENT_TIMESTAMP AND decision_at<=CURRENT_TIMESTAMP+interval '30 minutes'
   RETURNING id,group_id,owner_id,expires_at)
  INSERT INTO notifications(user_id,type,title,body,actor_id,expires_at,friend_group_id,outing_plan_id)
@@ -66,7 +66,7 @@ func (h *Handler) notifyPlanDeadlines(ctx context.Context) error {
 	}
 	_, err = tx.Exec(ctx, `WITH due AS (
   UPDATE outing_plans SET deadline_closed_notified_at=CURRENT_TIMESTAMP
-  WHERE group_id IS NOT NULL AND chosen_event_id IS NULL AND expires_at>CURRENT_TIMESTAMP AND deadline_closed_notified_at IS NULL AND decision_at<=CURRENT_TIMESTAMP
+  WHERE group_id IS NOT NULL AND chosen_event_id IS NULL AND closed_at IS NULL AND expires_at>CURRENT_TIMESTAMP AND deadline_closed_notified_at IS NULL AND decision_at<=CURRENT_TIMESTAMP
   RETURNING id,group_id,owner_id,expires_at)
  INSERT INTO notifications(user_id,type,title,body,actor_id,expires_at,friend_group_id,outing_plan_id)
  SELECT d.owner_id,'friend_group_outing','Time to decide','Review your group responses and confirm the outing, or extend the deadline.',d.owner_id,d.expires_at,d.group_id,d.id FROM due d JOIN friend_group_members m ON m.group_id=d.group_id AND m.user_id=d.owner_id AND m.status='accepted' AND NOT m.muted`)

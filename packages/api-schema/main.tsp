@@ -892,7 +892,7 @@ model CheckoutConflictResponse {
   @statusCode statusCode: 409;
   error: string;
   @doc("Bounded recovery guidance for OUTING_RECIPIENTS_CHANGED; absence supports older servers. Never means a payment can be retried automatically.")
-  reason?: "review_recipients" | "outing_changed" | "additional_ticket_confirmation" | "pending_access" | "existing_payment";
+  reason?: "review_recipients" | "outing_changed" | "additional_ticket_confirmation" | "pending_access" | "existing_payment" | "access_unknown" | "already_has_access";
   @doc("Only the authenticated purchaser's existing unclosed order, when reason is existing_payment. Never a friend's order or payment capability.")
   orderId?: string;
 }

@@ -21,7 +21,7 @@ type RowProps={row:OutingCollectionRow; href:string; picker:string};
 export function OutingRow({row,href,picker}:RowProps) {
   const {t}=useTranslation();
   const {plan,calendar,chosen,label,caption,compare,photos}=row;
-  return <article className={s.card}>
+  return <article className={s.card} style={row.primary?{boxShadow:"inset 0 0 0 1px #ff3a7370"}:undefined}>
     <Link href={href} data-testid={'group-outing-row-'+plan.id} className={s.outing}
       aria-label={[row.date,label,caption,...photos.map(p=>p.option.title+' '+p.votes)].filter(Boolean).join(', ')}>
       <span className={s.row}>

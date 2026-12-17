@@ -109,7 +109,8 @@ export function PushNavigation({ navigation, state }: { navigation: NavigationCo
       const item = parseNotifications({ items: [raw] }).items[0];
       if (!item || item.id !== id) throw new Error('Invalid notification');
       consumeRef.current();
-      if (item.type === 'ticket_purchased') openAccountPage(navigation, 'Tickets');
+      if (item.type === 'ticket_purchased' || item.type === 'ticket_program_changed') openAccountPage(navigation, 'Tickets');
+    else if (item.type === 'order_program_changed') openAccountPage(navigation, 'Orders');
       else if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
       else {
         const target = notificationDestination(item);

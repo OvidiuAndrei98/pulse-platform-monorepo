@@ -2921,22 +2921,22 @@ func (q *Queries) UpdateTicketTypeForEvent(ctx context.Context, arg UpdateTicket
 
 const validateTicketOnce = `-- name: ValidateTicketOnce :one
 WITH validation_context AS MATERIALIZED (
-    SELECT set_config('spottr.validation_hash',$4::TEXT,TRUE) AS expected_hash
+    SELECT set_config('spottr.validation_hash',$5::TEXT,TRUE) AS expected_hash
 )
 UPDATE tickets
 SET is_validated = TRUE,
-    validated_at = CURRENT_TIMESTAMP,
+    validated_at = $4::timestamptz,
     validated_by_user_id = $2,
     validated_by_scanner_access_id = $3
 FROM validation_context
 WHERE tickets.id = $1 AND tickets.is_validated = FALSE
-  AND tickets.validation_hash = $4::TEXT
+  AND tickets.validation_hash = $5::TEXT
   AND validation_context.expected_hash = tickets.validation_hash
   AND EXISTS (
       SELECT 1 FROM orders o JOIN events e ON e.id=o.event_id
       WHERE o.id = tickets.order_id AND o.status = 'completed'
-        AND e.status IN ('published','scheduled','completed') AND e.end_time>$5
-        AND ticket_session_open(e.id, tickets.ticket_type_id, $5)
+        AND e.status IN ('published','scheduled','completed') AND e.end_time>$4
+        AND ticket_session_open(e.id, tickets.ticket_type_id, $4)
         AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0
         AND NOT o.stripe_refund_needs_attention
   )
@@ -2947,8 +2947,8 @@ type ValidateTicketOnceParams struct {
 	ID                         pgtype.UUID        `json:"id"`
 	ValidatedByUserID          pgtype.UUID        `json:"validated_by_user_id"`
 	ValidatedByScannerAccessID pgtype.UUID        `json:"validated_by_scanner_access_id"`
-	ValidationHash             string             `json:"validation_hash"`
 	AdmissionAt                pgtype.Timestamptz `json:"admission_at"`
+	ValidationHash             string             `json:"validation_hash"`
 }
 
 func (q *Queries) ValidateTicketOnce(ctx context.Context, arg ValidateTicketOnceParams) (pgtype.Timestamptz, error) {
@@ -2956,8 +2956,8 @@ func (q *Queries) ValidateTicketOnce(ctx context.Context, arg ValidateTicketOnce
 		arg.ID,
 		arg.ValidatedByUserID,
 		arg.ValidatedByScannerAccessID,
-		arg.ValidationHash,
 		arg.AdmissionAt,
+		arg.ValidationHash,
 	)
 	var validated_at pgtype.Timestamptz
 	err := row.Scan(&validated_at)

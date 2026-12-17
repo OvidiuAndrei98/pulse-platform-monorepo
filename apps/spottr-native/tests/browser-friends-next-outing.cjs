@@ -44,9 +44,14 @@ withBrowser(async ({base, call, evaluate, until, click, capture, delay, errors})
       main.name='The entire very long group name with friends from across the city';
       event.title='A long event title that wraps naturally when text is enlarged';
     }
-    if(mode==='live')event.startTime=new Date(Date.now()-60_000).toISOString();
+    const clock=Date.now()+3600_000;
+    if(mode==='live')event.startTime=new Date(clock-60_000).toISOString();
     const item={groupId:main.id,outingId:plan.id,groupName:main.name,outingDate:plan.outingDate,endsAt:plan.expiresAt,
       city:'București',location:named?'Control Club':undefined,confirmedCount:named?2:0,myTicketState:named?'valid':undefined,proposalCount:mode==='ideas'?3:mode==='suggestion'?1:0,
+      confirmedMembers:named?main.members.filter(member=>member.status==='accepted').slice(0,2):[],
+      destinationStatus:mode==='cancelled'?'cancelled':named||preserve?'valid':'none',
+      ...(mode==='live'?{phase:'ongoing',eventId:id(52),hasConflict:true,needsReconfirmation:true,
+        lastEntryAt:new Date(clock+30_000).toISOString(),endsAt:new Date(clock+60_000).toISOString()}:{}),
       proposals:['ideas','suggestion'].includes(mode)?[event,qa.events[1]].slice(0,mode==='ideas'?2:1)
         .map((row,i)=>({title:row.title,startTime:row.startTime,imageUrl:i&&new URL(location.href).searchParams.has('noImage')?undefined:photo})):undefined,
       members:main.members.filter(member=>member.status==='accepted'),stage:mode==='live'?'ongoing':named||preserve?'upcoming':mode==='cancelled'?'replace_destination':'choosing',
@@ -71,7 +76,8 @@ withBrowser(async ({base, call, evaluate, until, click, capture, delay, errors})
         if(mode==='slow')await new Promise(resolve=>setTimeout(resolve,1400));
         if(c.fail)return reply({error:'TEMPORARILY_UNAVAILABLE'},503);
         const cards=qa.cards.filter(item=>!c.revoked||item.groupId!==main.id);
-        return reply({items:cards,hasMore:false});
+        const alerts=mode==='live'&&!c.revoked?[{kind:'payment',groupId:main.id,outingId:id(135),eventId:id(51)}]:[];
+        return reply({items:cards,hasMore:false,alerts,serverNow:new Date(mode==='live'?clock:Date.now()).toISOString()});
       }
       if(route==='/outings/groups'&&method==='GET'){
         c.groupPolls++;
@@ -236,13 +242,19 @@ withBrowser(async ({base, call, evaluate, until, click, capture, delay, errors})
     await landing('chosen');await until(node('friends-next-outing-card'));await assertLayout(1);await shot('one-chosen');
     await click('friends-next-outing-card');await until(`location.pathname==='/groups/${id(20)}/outings/${id(30)}'`,25000);
     await landing('choosing');await until(match('friends-next-outing-card','Where are we going?'));await shot('choosing');
-    await landing('cancelled');await until(match('friends-next-outing-card','Choose a new event'));
-    await landing('live');await until(match('friends-next-outing-card','Happening now'));
+    await landing('cancelled');await until(match('friends-next-outing-card','Event cancelled'));
+    await landing('live');await until(match('friends-next-outing-card','Now · until'));
+    await until(match('friends-private-alerts','Check payment status in Orders'));
+    await until(match('friends-next-outing-card','Overlaps another outing you confirmed'));
+    await until(match('friends-next-outing-card','Schedule changed'));
     await evaluate('__friendsQA.fail=true');
     await until(`document.body.innerText.includes('We couldn’t load your outings')`,20000);
+    await until(match('friends-next-outing-card','Offline · updating'));
+    assert.equal(await evaluate(match('friends-next-outing-card','Now · until')),false);
     assert.equal(await evaluate(`!!${node('friends-next-outing-card')} && !!${node('friends-conversations')}`),true);
     await evaluate('__friendsQA.fail=false;__friendsQA.revoked=true');
     await until(`!${node('friends-next-outing-card')} && !!${node('friends-empty')}`,20000);
+    assert.equal(await evaluate(`!!${node('friends-private-alerts')}`),false);
     await landing('missing');await until(match('friends-next-outing-card','ROOF TOP QA'));
     await call('Emulation.setDeviceMetricsOverride',{width:320,height:844,deviceScaleFactor:1,mobile:true});
     await landing('wide');await until(node('friends-next-outing-card'));

@@ -183,7 +183,7 @@ func (h *CheckoutHandler) checkoutRecoverySelectionReason(ctx context.Context, o
 	var changed, denied bool
 	err := h.db.QueryRow(ctx, `SELECT
  EXISTS(SELECT 1 FROM outing_ticket_recipients a LEFT JOIN outing_plans p ON p.id=a.plan_id
-  WHERE a.order_id=$1 AND a.plan_id IS NOT NULL AND (p.id IS NULL OR p.chosen_event_id IS DISTINCT FROM a.event_id OR p.decision_round<>a.decision_round OR p.expires_at<=CURRENT_TIMESTAMP OR p.destination_invalid
+  WHERE a.order_id=$1 AND a.plan_id IS NOT NULL AND (p.id IS NULL OR p.chosen_event_id IS DISTINCT FROM a.event_id OR p.decision_round<>a.decision_round OR p.expires_at<=CURRENT_TIMESTAMP OR p.destination_invalid OR p.closed_at IS NOT NULL OR a.selection_mode IS NOT NULL AND a.session_id IS DISTINCT FROM p.destination_session_id
     OR p.destination_session_id IS NOT NULL AND NOT EXISTS(
       SELECT 1 FROM events e CROSS JOIN LATERAL event_night_sessions(e,p.outing_date) s
       JOIN order_items i ON i.order_id=a.order_id JOIN ticket_types tt ON tt.id=i.ticket_type_id
@@ -195,9 +195,12 @@ func (h *CheckoutHandler) checkoutRecoverySelectionReason(ctx context.Context, o
    (a.recipient_id<>$2 AND (e.ticket_transfers_locked OR COALESCE(
       (SELECT min(ticket_transfer_deadline(e.id,i.ticket_type_id)) FROM order_items i WHERE i.order_id=a.order_id),e.start_time)<=CURRENT_TIMESTAMP)) OR
    (a.plan_id IS NOT NULL AND (NOT EXISTS(SELECT 1 FROM outing_plans p JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.status='accepted'
-      JOIN outing_plan_members pm ON pm.plan_id=p.id AND pm.user_id=gm.user_id AND pm.status='accepted' WHERE p.id=a.plan_id AND gm.user_id=$2)
+      JOIN outing_plan_members pm ON pm.plan_id=p.id AND pm.user_id=gm.user_id AND pm.status='accepted' WHERE p.id=a.plan_id AND gm.user_id=$2 AND (a.buyer_membership_id IS NULL OR a.buyer_membership_id=gm.membership_id))
       OR NOT EXISTS(SELECT 1 FROM outing_plans p JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.status='accepted'
-      JOIN outing_plan_members pm ON pm.plan_id=p.id AND pm.user_id=gm.user_id AND pm.status='accepted' WHERE p.id=a.plan_id AND gm.user_id=a.recipient_id))) OR
+      JOIN outing_plan_members pm ON pm.plan_id=p.id AND pm.user_id=gm.user_id AND pm.status='accepted' LEFT JOIN outing_attendance r ON r.plan_id=p.id AND r.decision_round=p.decision_round AND r.user_id=gm.user_id AND r.responded_at>=gm.joined_at
+      WHERE p.id=a.plan_id AND gm.user_id=a.recipient_id AND (a.recipient_membership_id IS NULL OR a.recipient_membership_id=gm.membership_id)
+      AND CASE a.selection_mode WHEN 'confirmed' THEN r.answer='yes'
+      WHEN 'explicit' THEN COALESCE(r.answer='no',false)=a.declined_confirmed ELSE true END))) OR
    (a.plan_id IS NULL AND a.recipient_id<>$2 AND NOT EXISTS(SELECT 1 FROM friendships f WHERE f.status='accepted' AND
      ((f.user_id=$2 AND f.friend_id=a.recipient_id) OR (f.friend_id=$2 AND f.user_id=a.recipient_id))))))`, order.ID, order.UserID, order.EventID).Scan(&changed, &denied)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

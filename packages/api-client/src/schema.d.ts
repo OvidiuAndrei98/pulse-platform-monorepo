@@ -1968,7 +1968,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @deprecated */
         post: operations["Outings_arrival"];
         delete?: never;
         options?: never;
@@ -2097,7 +2096,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @deprecated */
         post: operations["Outings_meeting"];
         delete?: never;
         options?: never;
@@ -2196,7 +2194,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @deprecated */
         post: operations["Outings_ticketStatus"];
         delete?: never;
         options?: never;
@@ -2808,7 +2805,7 @@ export interface components {
              * @description Bounded recovery guidance for OUTING_RECIPIENTS_CHANGED; absence supports older servers. Never means a payment can be retried automatically.
              * @enum {string}
              */
-            reason?: "review_recipients" | "outing_changed" | "additional_ticket_confirmation" | "pending_access" | "existing_payment";
+            reason?: "review_recipients" | "outing_changed" | "additional_ticket_confirmation" | "pending_access" | "existing_payment" | "access_unknown" | "already_has_access";
             /** @description Only the authenticated purchaser's existing unclosed order, when reason is existing_payment. Never a friend's order or payment capability. */
             orderId?: string;
         };
@@ -2919,6 +2916,10 @@ export interface components {
             eventId?: string;
         };
         CreateGroupOuting: {
+            predecessorId?: string;
+            /** Format: int64 */
+            predecessorRevision?: number;
+            proposalOnly?: boolean;
             requestId: string;
             title?: string;
             city?: string;
@@ -3232,6 +3233,12 @@ export interface components {
             status: "interested" | "going" | "has_ticket";
         };
         FriendGroup: {
+            /** Format: date-time */
+            serverNow?: string;
+            /** Format: date-time */
+            nextTransitionAt?: string;
+            snapshotVersion?: string;
+            primaryOuting?: components["schemas"]["OutingPlan"];
             id: string;
             name: string;
             ownerId: string;
@@ -3269,6 +3276,7 @@ export interface components {
             sharedEventPosters?: string[];
         };
         FriendGroupAction: {
+            actorMembershipId?: string;
             /** @enum {string} */
             action: "accept" | "decline" | "rename" | "invite" | "transfer-admin" | "leave" | "remove" | "mute" | "read";
             userId?: string;
@@ -3305,6 +3313,13 @@ export interface components {
             event?: components["schemas"]["SharedGroupEvent"];
             outingContext?: components["schemas"]["GroupOutingMessageContext"];
         };
+        FriendsOutingAlert: {
+            groupId: string;
+            outingId: string;
+            eventId: string;
+            sessionId?: string;
+            kind: string;
+        };
         FriendsOutingDestination: {
             title: string;
             imageUrl?: string;
@@ -3312,10 +3327,40 @@ export interface components {
             startTime: string;
         };
         FriendsOutingPage: {
+            /** Format: date-time */
+            serverNow?: string;
+            /** Format: date-time */
+            nextTransitionAt?: string;
+            snapshotVersion?: string;
+            alerts?: components["schemas"]["FriendsOutingAlert"][];
             items: components["schemas"]["FriendsOutingSummary"][];
             hasMore: boolean;
         };
         FriendsOutingSummary: {
+            phase?: string;
+            outcome?: string;
+            destinationStatus?: string;
+            viewerResponse?: string;
+            needsReconfirmation?: boolean;
+            hasConflict?: boolean;
+            /** Format: int32 */
+            eligibleProposalCount?: number;
+            /** Format: int32 */
+            historicalProposalCount?: number;
+            /** Format: date-time */
+            lastEntryAt?: string;
+            /** Format: date-time */
+            startTime?: string;
+            membershipId?: string;
+            eventId?: string;
+            sessionId?: string;
+            /** Format: int64 */
+            revision?: number;
+            /** Format: int32 */
+            decisionRound?: number;
+            /** Format: date-time */
+            decisionAt?: string;
+            confirmedMembers?: components["schemas"]["FriendGroupMember"][];
             groupId: string;
             outingId: string;
             groupName: string;
@@ -3365,6 +3410,14 @@ export interface components {
             endTime?: string;
             location?: string;
             eventTitle?: string;
+            previousAddress?: string;
+            address?: string;
+            /** Format: date-time */
+            previousEndTime?: string;
+            /** Format: date-time */
+            previousLastEntryAt?: string;
+            /** Format: date-time */
+            lastEntryAt?: string;
             /** Format: date-time */
             previousStartTime?: string;
             previousLocation?: string;
@@ -3711,6 +3764,9 @@ export interface components {
             stripeChargeType?: string;
         };
         OutingArrivalUpdate: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
             /** @enum {string} */
             status: "not_set" | "leaving_soon" | "on_way" | "arrived" | "not_coming";
         };
@@ -3723,6 +3779,9 @@ export interface components {
             requestId?: string;
         };
         OutingAvailability: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
             date: string;
             /** @enum {string} */
             answer: "yes" | "maybe" | "no";
@@ -3733,6 +3792,13 @@ export interface components {
             /** Format: int64 */
             revision: number;
             changed: boolean;
+        };
+        OutingClock: {
+            /** Format: date-time */
+            serverNow?: string;
+            /** Format: date-time */
+            nextTransitionAt?: string;
+            snapshotVersion?: string;
         };
         OutingContextError: {
             error: string;
@@ -3754,6 +3820,9 @@ export interface components {
             ticketsUnaffected: boolean;
         };
         OutingDateChoice: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
             date: string;
             /** Format: int64 */
             revision?: number;
@@ -3763,12 +3832,19 @@ export interface components {
             responses: components["schemas"]["OutingReaction"][];
         };
         OutingDeadline: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
             /** Format: date-time */
             decisionAt: string;
             /** Format: int64 */
             revision?: number;
         };
         OutingEventChoice: {
+            /** Format: int32 */
+            decisionRound?: number;
+            replaceSession?: boolean;
+            replaceEventId?: string;
             eventId: string;
             /** Format: int64 */
             revision?: number;
@@ -3777,6 +3853,9 @@ export interface components {
             membershipId?: string;
         };
         OutingEventVote: {
+            /** Format: int32 */
+            decisionRound?: number;
+            sessionId?: string;
             eventId: string;
             /** @enum {string} */
             answer?: "yes" | "maybe" | "no";
@@ -3785,12 +3864,46 @@ export interface components {
             revision?: number;
             membershipId?: string;
         };
+        OutingHistory: {
+            /** Format: int32 */
+            decisionRound: number;
+            outingDate?: string;
+            eventId?: string;
+            sessionId?: string;
+            /** Format: int32 */
+            proposalCount?: number;
+            /** Format: int32 */
+            confirmedCount?: number;
+            /** Format: date-time */
+            startTime?: string;
+            /** Format: date-time */
+            endTime?: string;
+            /** Format: date-time */
+            lastEntryAt?: string;
+            destinationStatus?: string;
+            options?: {
+                eventId: string;
+                sessionId?: string;
+                /** Format: int32 */
+                votes: number;
+                /** Format: date-time */
+                startTime?: string;
+                /** Format: date-time */
+                endTime?: string;
+                unavailable?: boolean;
+            }[];
+            reason: string;
+        };
         OutingMeeting: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
             place: string;
             /** Format: date-time */
             at?: string;
         };
         OutingMember: {
+            membershipId?: string;
             userId: string;
             username: string;
             avatarUrl?: string;
@@ -3810,6 +3923,8 @@ export interface components {
             /** @enum {string} */
             ticketState?: "unknown" | "none" | "processing" | "offered" | "valid" | "used" | "expired";
             hasEntered?: boolean;
+            /** Format: date-time */
+            myOtherSessionStart?: string;
             reserved?: boolean;
             /** @enum {string} */
             myAccessStatus?: "refunded" | "transferred" | "other_session" | "revoked";
@@ -3851,6 +3966,45 @@ export interface components {
             sessionId?: string;
         };
         OutingPlan: {
+            history?: components["schemas"]["OutingHistory"];
+            /** Format: date-time */
+            serverNow?: string;
+            /** Format: date-time */
+            nextTransitionAt?: string;
+            snapshotVersion?: string;
+            phase?: string;
+            outcome?: string;
+            destinationStatus?: string;
+            viewerResponse?: string;
+            needsReconfirmation?: boolean;
+            hasConflict?: boolean;
+            /** Format: int32 */
+            eligibleProposalCount?: number;
+            /** Format: int32 */
+            historicalProposalCount?: number;
+            /** Format: date-time */
+            lastEntryAt?: string;
+            /** Format: date-time */
+            startTime?: string;
+            /** Format: date-time */
+            endsAt?: string;
+            predecessorId?: string;
+            successorId?: string;
+            /** Format: date-time */
+            closedAt?: string;
+            locked?: boolean;
+            /** @enum {string} */
+            lockReason?: "protected" | "payment" | "checking";
+            declaredTicket?: boolean;
+            canVote?: boolean;
+            canDecide?: boolean;
+            canRespond?: boolean;
+            canReopen?: boolean;
+            canChangeContext?: boolean;
+            canCreateSuccessor?: boolean;
+            canBuy?: boolean;
+            canGift?: boolean;
+            reason?: string;
             membershipId?: string;
             sessionId?: string;
             destinationInvalid?: boolean;
@@ -3901,10 +4055,16 @@ export interface components {
             meetingAt?: string;
         };
         OutingPreferences: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
             /** Format: double */
             budgetRon?: number;
         };
         OutingPreviousEvent: {
+            /** Format: int32 */
+            decisionRound?: number;
+            outingDate?: string;
             eventId: string;
             title: string;
             /** Format: date-time */
@@ -3913,7 +4073,30 @@ export interface components {
             /** @description Only the viewer's own valid or used ticket for this exact prior event and session. */
             hasTicket?: boolean;
         };
+        OutingProjection: {
+            phase?: string;
+            outcome?: string;
+            destinationStatus?: string;
+            viewerResponse?: string;
+            needsReconfirmation?: boolean;
+            hasConflict?: boolean;
+            /** Format: int32 */
+            eligibleProposalCount?: number;
+            /** Format: int32 */
+            historicalProposalCount?: number;
+            /** Format: date-time */
+            lastEntryAt?: string;
+            /** Format: date-time */
+            startTime?: string;
+        };
         OutingPurchase: {
+            /** Format: int64 */
+            revision?: number;
+            /** @enum {string} */
+            selectionMode?: "confirmed" | "explicit";
+            /** @description Membership identifiers in recipientIds order, scoped to this group. */
+            recipientMembershipIds?: string[];
+            declinedConfirmedIds?: string[];
             planId?: string;
             /** Format: int32 */
             decisionRound: number;
@@ -3934,6 +4117,9 @@ export interface components {
             answer: "yes" | "maybe" | "no";
         };
         OutingReopen: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
             /** Format: int64 */
             revision: number;
             /** @enum {string} */
@@ -3944,6 +4130,10 @@ export interface components {
             status: "accepted" | "declined";
         };
         OutingTicketStatus: {
+            membershipId?: string;
+            /** Format: int32 */
+            decisionRound?: number;
+            declaredTicket?: boolean;
             shareStatus: boolean;
             needsTicket: boolean;
         };
@@ -4304,6 +4494,7 @@ export interface components {
             expiresAt: string;
         };
         SendGroupMessage: {
+            membershipId?: string;
             requestId: string;
             content: string;
             eventId?: string;
@@ -4858,6 +5049,9 @@ export interface components {
             status: "interested" | "going";
         };
         UpdateOutingContext: {
+            /** Format: int32 */
+            decisionRound?: number;
+            membershipId?: string;
             /** Format: int64 */
             revision: number;
             city: string;
@@ -9128,13 +9322,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Client error */
-            410: {
+            /** @description The request has succeeded. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RetiredFeatureResponse"];
+                    "application/json": components["schemas"]["OutingMutationResult"];
                 };
             };
         };
@@ -9397,13 +9591,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Client error */
-            410: {
+            /** @description The request has succeeded. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RetiredFeatureResponse"];
+                    "application/json": components["schemas"]["OutingMutationResult"];
                 };
             };
         };
@@ -9553,13 +9747,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Client error */
-            410: {
+            /** @description The request has succeeded. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RetiredFeatureResponse"];
+                    "application/json": components["schemas"]["OutingMutationResult"];
                 };
             };
         };

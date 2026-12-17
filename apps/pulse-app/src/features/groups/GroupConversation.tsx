@@ -31,9 +31,9 @@ export function OutingSummary({plan,groupId,onChoose,actor,collection=false,coll
   const covers=presentation.covers;
   return <GroupPin onChoose={onChoose}>
    {covers.length?<span className={s.pinCovers}>{covers.map(option=><span key={option.eventId}>{option.imageUrl&&<img src={option.imageUrl} alt="" draggable={false} onError={e=>{e.currentTarget.hidden=true}}/>}</span>)}</span>:<CalendarDays className={s.summaryIcon} size={22} aria-hidden/>}
-   <span className={s.compact+' '+s.grow}><strong>{heading}</strong><span className={s.muted}>{context}{presentation.eligibleCount>1?' · '+t('groups.moreOutings',{count:presentation.eligibleCount-1}):''}</span></span>
-   {covers.length>1&&<span className={s.pinVote}>{t('groups.ballotVote')}</span>}
-   <ChevronRight size={17} color={covers.length>1?'#ff6a92':undefined}/>
+   <span className={s.compact+' '+s.grow}><strong>{heading}</strong><span className={s.muted}>{context}</span></span>
+   {presentation.action&&<span className={s.pinVote}>{presentation.action}</span>}
+   <ChevronRight size={17} color={presentation.action?'#ff6a92':undefined}/>
   </GroupPin>;
  }
  const content=<>{collection&&event?.imageUrl?<img onError={e=>{e.currentTarget.style.visibility='hidden'}} src={event.imageUrl} alt=""/>:presentation?<CalendarDays className={s.summaryIcon} size={22} aria-hidden/>:<span className={s.summaryDate}><strong>{outingDate(plan.outingDate,i18n.language,'day')||'—'}</strong><span>{outingDate(plan.outingDate,i18n.language,'month')}</span></span>}<span className={`${s.compact} ${s.grow}`}><strong>{heading}</strong><span className={s.muted}>{context||t('groups.suggestionsCount',{count:plan.options.length})}{collection&&['completed','cancelled'].includes(plan.lifecycle??'')?' · '+t('groups.'+plan.lifecycle):''}</span></span>{presentation&&(presentation.eligibleCount??0)>1&&<span className={s.summaryCount} aria-label={t('groups.moreOutings',{count:presentation.eligibleCount!-1})}>+{presentation.eligibleCount!-1}</span>}<ChevronRight size={17}/></>;
@@ -43,7 +43,7 @@ export function SharedEventCard(props:{event:SharedEvent;message?:GroupMessage;g
 const Message=memo(function Message({message,group,model,previous,wasChosen,anchor,navigate}:{anchor?:ChatAnchor;navigate:(href:string)=>void;message:GroupMessage;group:FriendGroup;model:Model;previous?:GroupMessage;wasChosen:boolean}){
  const {t,i18n}=useTranslation(),own=message.senderId===model.user?.properties.id;
  const actor=model.user?.properties.id;
- const decision=chatDecision(anchor,message,group,actor,i18n.language,t,!!model.readErrors[group.id]||!!model.readErrors[group.id+'/'+message.outingId]);
+ const decision=chatDecision(anchor,message,group,actor,i18n.language,t,!!model.readErrors[group.id]||!!model.readErrors[group.id+'/'+message.outingId],model.store.now());
  const card=!!decision||message.kind==='event'||isCanonicalGroupReference(message);
  const source=decision?.kind==='chosen'?decision.poster:message;
  const open=()=>navigate('/groups/'+group.id+'/outings/'+message.outingId);
@@ -93,13 +93,13 @@ export default function GroupConversation({groupId}:{groupId:string}){
  const messageError=model.messageErrors[groupId];
  const rows=useMemo(()=>visibleGroupRows(messages,group?.outings??[],previousBySeq,i18n.language,t),[messages,group?.outings,previousBySeq,i18n.language,t]);
  const anchorMemory=useRef<AnchorMemory|undefined>(undefined);
- const projection=useMemo(()=>group?chatAnchors(group,actor,rows,anchorMemory.current):undefined,[group,actor,rows]);
+ const projection=useMemo(()=>group?chatAnchors(group,actor,rows,anchorMemory.current,model.store.now()):undefined,[model.groups,group,actor,rows]);
  useLayoutEffect(()=>{anchorMemory.current=projection?.memory},[projection]);
  useLayoutEffect(()=>{sendScope.current++;sendingRef.current=false;setSending(false)},[pinKey]);
  useLayoutEffect(()=>{const node=composer.current;if(!node)return;node.style.height='44px';node.style.height=Math.min(Math.max(132,Math.min(220,Math.round(window.innerHeight*.27))),node.scrollHeight)+'px'},[draft]);
  const submitMessage=async()=>{if(sendingRef.current||model.busy||!draft.trim())return;const scope=++sendScope.current;nearBottom.current=true;setNewMessages(false);sendingRef.current=true;setSending(true);try{await model.store.send(groupId)}finally{if(scope===sendScope.current){sendingRef.current=false;setSending(false)}}};
  const lastVisible=rows.at(-1),loadedSeq=lastVisible?.kind==='message'?lastVisible.message.seq:lastVisible?.messages.at(-1)?.seq??0;
- const summary=pinnedOutingPresentation(group?.outings??[],i18n.language,t);
+ const summary=pinnedOutingPresentation(group?.outings??[],i18n.language,t,model.store.now(),group,actor);
  const heights=useMemo(()=>{const offsets=[0];for(const row of rows)offsets.push(offsets.at(-1)!+(sizeCache.current.get(row.id)??(row.kind==='updates'?52:row.message.kind==='text'?90:row.message.senderId===actor?282:315)));return offsets},[rows,measureRevision,actor]);
  const measure=useMemo(()=>(id:string,height:number)=>{if(height<=0||Math.abs((sizeCache.current.get(id)??0)-height)<1)return;sizeCache.current.set(id,height);setMeasureRevision(n=>n+1)},[]);
  let first=0;while(first<rows.length&&heights[first+1]<range.top-700)first++;let end=first;while(end<rows.length&&heights[end]<range.top+range.height+700)end++;
@@ -166,13 +166,14 @@ export default function GroupConversation({groupId}:{groupId:string}){
  };
  useLayoutEffect(()=>{
   if(!jump)return;
+  const fallback=()=>{setJump(undefined);if(group?.status==='accepted'&&group.outings.some(p=>p.id===jump))navigate('/groups/'+groupId+'/outings/'+jump)};
   const node=viewport.current,anchor=projection?.anchors.get(jump);
-  if(!node||!anchor||anchor.kind!=='ballot'){setJump(undefined);return}
+  if(!node||!anchor||anchor.kind!=='ballot'){fallback();return}
   const index=rows.findIndex(row=>row.id===anchor.id);
-  if(index<0){setJump(undefined);return}
+  if(index<0){fallback();return}
   const card=node.querySelector<HTMLElement>('[data-testid="group-ballot-'+jump+'"]');
   if(!card){
-   if(range.top===heights[index]){setJump(undefined);return}
+   if(range.top===heights[index]){fallback();return}
    node.scrollTop=heights[index];
    setRange({top:heights[index],height:node.clientHeight});
    return;
@@ -241,7 +242,9 @@ export default function GroupConversation({groupId}:{groupId:string}){
  <div ref={topFade} data-testid="group-header-fade" aria-hidden className={s.upperFade}/>
  <header className={s.chatHeader}><ActionLink tone="secondary" className={s.circle} aria-label={t('common.back')} href="/friends"><ArrowLeft size={20}/></ActionLink><button data-testid="group-info-open" className={`${s.chatTitle} ${s.grow}`} onClick={()=>navigate('/groups/'+groupId+'/info')}><GroupAvatars group={group}/><span className={s.chatTitleCopy}><span>{conversationTitle(group,actor)}</span><span className={s.muted} style={{display:'block',fontWeight:400}}><GroupMemberCaption group={group}/></span></span></button><ActionMenu testId="group-menu" className={s.circle} label={t('groups.info')} icon={<MoreHorizontal size={21}/>} items={actions('more')}/></header>
  <div className={s.chatPin}>
-  {summary&&<OutingSummary plan={summary.plan} presentation={summary} groupId={groupId} actor={actor} key={pinKey+summary.plan.id} onChoose={openPin}/>}
+  {summary&&<OutingSummary plan={summary.plan} presentation={summary} groupId={groupId} actor={actor} key={pinKey+summary.plan.id+':'+summary.plan.decisionRound} onChoose={openPin}/>}
+  {summary&&summary.eligibleCount>1&&<button type="button" data-testid="group-pin-more" className={s.pinMore} aria-label={t('groups.pinMore',{count:summary.eligibleCount-1})}
+   onClick={()=>navigate('/groups/'+groupId+'/outings?from=chat')}>+{summary.eligibleCount-1}</button>}
  </div>
  {model.actionError&&!model.sendError&&<div className={s.messageNotice}><p className={s.error} role="alert">{t(model.actionError)}</p></div>}
  {model.readError&&!messageError&&(!model.messages[groupId]||model.readError!=='groups.groupLoadFailed')&&<div className={s.messageNotice}><StatusNotice compact kind="error" title={t(model.readError)} actionLabel={t('common.retry')} action={()=>void model.store.load(groupId)}/></div>}

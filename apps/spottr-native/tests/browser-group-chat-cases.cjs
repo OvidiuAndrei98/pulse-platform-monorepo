@@ -303,7 +303,7 @@ withBrowser(async({base,call,evaluate,until,click,capture,errors,delay})=>{
        const sx=newW/w,sy=newH/h;
        if(width===320)assert.deepEqual(middle.geometry,start.geometry,'reduced motion stays still');
        else{
-        assert.ok(sx>1.01&&sy>1.03,'whole glass should stretch '+JSON.stringify([client,sx,sy]));
+        assert.ok(sx===1&&sy===1&&x===left&&y===top,'light follows touch without resizing the pin '+JSON.stringify([client,sx,sy]));
         assert.equal(middle.geometry.length,start.geometry.length);
         const near=(a,b)=>assert.ok(Math.abs(a-b)<.35,'pin child detached '+JSON.stringify({a,b}));
         start.geometry.forEach(([cx,cy,cw,ch],i)=>{

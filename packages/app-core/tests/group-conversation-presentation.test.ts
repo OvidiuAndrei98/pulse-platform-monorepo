@@ -106,7 +106,7 @@ test('the pinned outing is deterministic and ignores navigation order, invitatio
   const excluded = [
     plan({ id: id(22), status: 'pending', outingDate: '2026-11-16' }),
     plan({ id: id(23), lifecycle: 'completed', outingDate: '2026-11-16' }),
-    plan({ id: id(24), lifecycle: 'cancelled', outingDate: '2026-11-16' }),
+    plan({ id: id(24), lifecycle: 'cancelled', closedAt: '2026-11-15T12:00Z', outingDate: '2026-11-16' }),
     plan({ id: id(25), expiresAt: '2026-11-14T04:00:00Z', outingDate: '2026-11-13' }),
   ];
   for (const input of [[december, ...excluded, nearest], [nearest, ...excluded, december]]) {
@@ -116,14 +116,14 @@ test('the pinned outing is deterministic and ignores navigation order, invitatio
   assert.equal(preferredGroupOuting(excluded, now), undefined);
 });
 
-test('pin time ordering uses the Bucharest 06:00 boundary, including winter and summer offsets', () => {
+test('a real chosen event outranks an unchosen night after 06:00 in winter and summer', () => {
   for (const [day, timestamp, eventStart] of [
     ['2026-11-15', '2026-11-15T04:30:00Z', '2026-11-15T05:00:00Z'],
     ['2027-03-28', '2027-03-28T03:30:00Z', '2027-03-28T04:00:00Z'],
   ]) {
     const night = plan({ outingDate: day, expiresAt: day + 'T23:59:00Z' });
     const event = plan({ id: id(21), chosenEventId: id(30), outingDate: day, expiresAt: day + 'T23:59:00Z', options: [{ eventId: id(30), title: 'Later event', startTime: eventStart!, available: true }] });
-    assert.equal(preferredGroupOuting([event, night], Date.parse(timestamp!))?.id, night.id);
+    assert.equal(preferredGroupOuting([event, night], Date.parse(timestamp!))?.id, event.id);
   }
 });
 

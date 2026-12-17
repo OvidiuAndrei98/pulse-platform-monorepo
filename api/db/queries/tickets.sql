@@ -429,7 +429,7 @@ WITH validation_context AS MATERIALIZED (
 )
 UPDATE tickets
 SET is_validated = TRUE,
-    validated_at = CURRENT_TIMESTAMP,
+    validated_at = sqlc.arg(admission_at)::timestamptz,
     validated_by_user_id = $2,
     validated_by_scanner_access_id = $3
 FROM validation_context

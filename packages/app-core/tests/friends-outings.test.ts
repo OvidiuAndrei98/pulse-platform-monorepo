@@ -1,6 +1,6 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
-import {friendsHighlight,friendsPromptKey,isFriendsInboxEmpty,parseFriendsOutingPage,shouldOfferFriendsProposal,singleFriendsGroup,type FriendsOuting} from '../src/social/friendsOutings';
+import {friendsAlerts,friendsHighlight,friendsPromptKey,isFriendsInboxEmpty,parseFriendsOutingPage,shouldOfferFriendsProposal,singleFriendsGroup,type FriendsOuting} from '../src/social/friendsOutings';
 import {translate} from '../src/i18n/translate';
 import {GroupsStore,type FriendGroup} from '../src/social/groups';
 import type {OutingPlan,OutingsRequest} from '../src/outings/model';
@@ -69,6 +69,55 @@ test('a summary never accepts pending member photos, undated entries or a cancel
   assert.throws(()=>parseFriendsOutingPage({items:[{...item,members:[{...item.members[0],status:'pending'}]}],hasMore:false}));
   assert.throws(()=>parseFriendsOutingPage({items:[{...item,outingDate:''}],hasMore:false}));
   assert.throws(()=>parseFriendsOutingPage({items:[{...item,stage:'replace_destination',destination:{title:'Cancelled',startTime:'2030-07-05T22:00:00Z'}}],hasMore:false}));
+});
+
+test('Friends uses the server clock, keeps the gate independent, and only shows confirmed people',()=>{
+  const live:FriendsOuting={...item,stage:'ongoing',phase:'ongoing',lastEntryAt:'2030-07-06T01:00:00Z',
+    destination:{title:'Night',startTime:'2030-07-05T22:00:00Z'},confirmedCount:1,
+    confirmedMembers:item.members,needsReconfirmation:true,hasConflict:true,myTicketState:'offered'};
+  const render=(at:string,override:Partial<FriendsOuting>={})=>friendsHighlight({...live,...override},id(1),'en',
+    (key,values)=>translate('en',key,values),Date.parse(at));
+  const at='2030-07-06T00:00:00Z', result=render(at);
+  assert.equal(result.date,'Now · until 07:00');
+  assert.equal(result.action,'Schedule changed');
+  assert.equal(result.ticket,'Ticket offered');
+  assert.match(result.label,/Overlaps another outing/);
+  assert.deepEqual(result.avatars,item.members);
+  assert.deepEqual(render(at,{confirmedMembers:undefined}).avatars,[]);
+  assert.equal(render(live.lastEntryAt!).date,'Now · entry closed');
+  assert.equal(render(at,{stale:true}).date,'Offline · updating');
+  assert.equal(render(at,{stage:'upcoming'}).live,false);
+  assert.equal(render(live.endsAt).live,false);
+  assert.equal(render(at,{stage:'choosing',destination:undefined,decisionAt:at,proposalCount:0}).propose,false);
+  for(const invalid of [{confirmedMembers:[{...item.members[0],userId:id(7)}]}, {confirmedMembers:[]},
+    {confirmedMembers:[{...item.members[0],status:'pending'}]}, {lastEntryAt:'invalid'}, {eligibleProposalCount:-1},
+    {destinationStatus:'unavailable'}]) {
+    assert.throws(()=>parseFriendsOutingPage({items:[{...live,...invalid}],hasMore:false}));
+  }
+});
+
+test('private alerts use a distinct personal route per type and avoid duplicate occurrences',()=>{
+  const alert={groupId:g.id,outingId:p.id,eventId:id(30),kind:'payment'};
+  assert.deepEqual(friendsAlerts([alert,{...alert,groupId:id(2)}, {...alert,kind:'changed'},
+    {...alert,kind:'changed',sessionId:id(3)}]).map(a=>a.orders),[true,false,false]);
+  assert.throws(()=>parseFriendsOutingPage({items:[],hasMore:false,alerts:[{...alert,sessionId:'invalid'}]}));
+});
+
+test('a changing ordering version cannot concatenate two Friends windows',async()=>{
+  let version='one';
+  const request:OutingsRequest=async<T>(path:string)=>{
+    const later=path.includes('offset=');
+    return {snapshotVersion:later?'two':version,items:[later?{...item,outingId:id(31)}:item],hasMore:!later} as T;
+  };
+  const store=new GroupsStore(request,()=>true,()=>id(99));
+  await store.loadFriendsOutings();
+  await store.loadMoreFriendsOutings();
+  assert.deepEqual(store.getSnapshot().friendsSummary.items,[item]);
+  assert.equal(store.getSnapshot().friendsSummary.hasMore,true);
+  version='two';
+  await store.loadMoreFriendsOutings();
+  assert.equal(store.getSnapshot().friendsSummary.items.length,2);
+  assert.equal(store.getSnapshot().friendsSummary.hasMore,false);
 });
 
 test('the prompt requires confirmed empty outings, one or two groups and an accepted target',()=>{

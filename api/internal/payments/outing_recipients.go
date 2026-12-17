@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"net/http"
 	"pulse-api/internal/common"
@@ -13,13 +14,17 @@ import (
 
 // This is a snapshot of an explicit checkout choice, never a group payment pot.
 type OutingRecipientsRequest struct {
-	MembershipID   string                  `json:"membershipId,omitempty"`
-	SessionID      string                  `json:"sessionId,omitempty"`
-	SelfExtra      *selfTicketConfirmation `json:"selfExtra,omitempty"`
-	PlanID         string                  `json:"planId,omitempty"`
-	DecisionRound  int                     `json:"decisionRound"`
-	RecipientIDs   []string                `json:"recipientIds"`
-	ExtraConfirmed bool                    `json:"extraConfirmed,omitempty"`
+	Revision               int64                   `json:"revision,omitempty"`
+	SelectionMode          string                  `json:"selectionMode,omitempty"`
+	RecipientMembershipIDs []string                `json:"recipientMembershipIds,omitempty"`
+	DeclinedConfirmedIDs   []string                `json:"declinedConfirmedIds,omitempty"`
+	MembershipID           string                  `json:"membershipId,omitempty"`
+	SessionID              string                  `json:"sessionId,omitempty"`
+	SelfExtra              *selfTicketConfirmation `json:"selfExtra,omitempty"`
+	PlanID                 string                  `json:"planId,omitempty"`
+	DecisionRound          int                     `json:"decisionRound"`
+	RecipientIDs           []string                `json:"recipientIds"`
+	ExtraConfirmed         bool                    `json:"extraConfirmed,omitempty"`
 }
 
 // ExtraConfirmed remains decodable for retries from older clients. It has no
@@ -93,9 +98,10 @@ func pendingRecipientConflict(ctx context.Context, q interface {
 	return err
 }
 
-// Group mutations acquire the same parent lock before touching outings. Take
-// it before inventory/event locks so leaving or changing a destination cannot
-// race a purchase snapshot, and so event->group / group->event cannot deadlock.
+// An organizer starts with the event row. Checkouts lock the published event
+// first, then take nonblocking group and plan locks. Never wait for a group
+// mutation which may itself need the event. Existing order recovery does not
+// enter this path, even if its original membership has since been revoked.
 func lockPurchaseGroup(ctx context.Context, tx pgx.Tx, buyer pgtype.UUID) error {
 	selection, _ := ctx.Value(outingPurchaseKey{}).(*OutingRecipientsRequest)
 	if selection == nil || selection.PlanID == "" {
@@ -105,14 +111,54 @@ func lockPurchaseGroup(ctx context.Context, tx pgx.Tx, buyer pgtype.UUID) error 
 	if planID.Scan(selection.PlanID) != nil || !planID.Valid || !buyer.Valid {
 		return recipientConflict()
 	}
-	var groupID pgtype.UUID
-	err := tx.QueryRow(ctx, `SELECT g.id FROM outing_plans p JOIN friend_groups g ON g.id=p.group_id
- JOIN friend_group_members m ON m.group_id=g.id AND m.user_id=$2 AND m.status='accepted'
- WHERE p.id=$1 AND ($3::text='' OR m.membership_id::text=$3) FOR SHARE OF g,m`, planID, buyer, selection.MembershipID).Scan(&groupID)
-	if err == pgx.ErrNoRows {
+	if selection.Revision < 1 || selection.MembershipID == "" ||
+		len(selection.RecipientIDs) == 0 || len(selection.RecipientIDs) > 8 ||
+		len(selection.RecipientMembershipIDs) != len(selection.RecipientIDs) ||
+		len(selection.DeclinedConfirmedIDs) > len(selection.RecipientIDs) ||
+		(selection.SelectionMode != "confirmed" && selection.SelectionMode != "explicit") {
 		return recipientConflict("review_recipients")
 	}
+	var revision int64
+	err := tx.QueryRow(ctx, `SELECT p.revision FROM outing_plans p JOIN friend_groups g ON g.id=p.group_id
+ JOIN friend_group_members m ON m.group_id=g.id AND m.user_id=$2 AND m.status='accepted'
+ WHERE p.id=$1 AND m.membership_id::text=$3 AND g.owner_id IS NOT NULL AND p.owner_id IS NOT NULL
+ FOR SHARE OF g,m,p NOWAIT`, planID, buyer, selection.MembershipID).Scan(&revision)
+	var dbErr *pgconn.PgError
+	if errors.Is(err, pgx.ErrNoRows) || errors.As(err, &dbErr) && dbErr.Code == "55P03" {
+		return recipientConflict("review_recipients")
+	}
+	if err == nil && selection.Revision != revision {
+		return recipientConflict("outing_changed")
+	}
 	return err
+}
+
+// Validate each recipient against the same group membership and current RSVP
+// that the buyer reviewed, including a deliberate gift after a refusal.
+func checkRecipientReview(ctx context.Context, tx pgx.Tx, selection *OutingRecipientsRequest, ids []string) error {
+	if selection.PlanID == "" {
+		if selection.MembershipID != "" || selection.SelectionMode != "" || len(selection.RecipientMembershipIDs) > 0 || len(selection.DeclinedConfirmedIDs) > 0 || selection.Revision != 0 {
+			return recipientConflict("review_recipients")
+		}
+		return nil
+	}
+	var valid bool
+	err := tx.QueryRow(ctx, `WITH reviewed AS (
+ SELECT requested.id, requested.membership, gm.membership_id::text AS current_id, COALESCE(a.answer,'unanswered') AS answer
+ FROM unnest($2::text[], $3::text[]) requested(id,membership)
+ JOIN outing_plans p ON p.id=$1::uuid
+ LEFT JOIN friend_group_members gm ON gm.group_id=p.group_id AND gm.user_id=requested.id::uuid AND gm.status='accepted'
+ LEFT JOIN outing_attendance a ON a.plan_id=p.id AND a.user_id=gm.user_id AND a.decision_round=p.decision_round AND a.responded_at>=gm.joined_at
+ ) SELECT count(*)=cardinality($2) AND COALESCE(bool_and(current_id IS NOT NULL AND current_id=membership AND
+  CASE WHEN $4::text='confirmed' THEN answer='yes' ELSE (answer='no')=(id=ANY($5::text[])) END),false)
+ AND count(*) FILTER(WHERE answer='no')=cardinality($5) FROM reviewed`, selection.PlanID, ids, selection.RecipientMembershipIDs, selection.SelectionMode, append([]string{}, selection.DeclinedConfirmedIDs...)).Scan(&valid)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return recipientConflict("review_recipients")
+	}
+	return nil
 }
 
 // Event is locked by the caller before these locks. Normal self purchases take
@@ -170,11 +216,12 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 			var valid bool
 			// FOR SHARE prevents reopening the destination while its purchase snapshot
 			// is committed. Later fulfillment always uses the saved event/round.
-			err := tx.QueryRow(ctx, `SELECT COALESCE(p.chosen_event_id=$2 AND p.decision_round=$3 AND p.expires_at>CURRENT_TIMESTAMP
-    AND NOT p.destination_invalid AND p.destination_session_id IS NOT DISTINCT FROM $5::uuid
-    AND (p.destination_session_id IS NULL OR EXISTS(
-      SELECT 1 FROM events e CROSS JOIN LATERAL event_night_sessions(e,p.outing_date) s
-      WHERE e.id=$2 AND s.session_id=p.destination_session_id AND LEAST(s.end_time,s.last_entry_at)>CURRENT_TIMESTAMP)),false)
+			err := tx.QueryRow(ctx, `SELECT COALESCE(p.chosen_event_id=$2 AND p.decision_round=$3 AND p.expires_at>clock_timestamp()
+    AND p.closed_at IS NULL AND NOT p.destination_invalid AND p.destination_session_id IS NOT DISTINCT FROM $5::uuid
+    AND EXISTS(SELECT 1 FROM events e CROSS JOIN LATERAL event_night_sessions(e,p.outing_date) s
+      JOIN outing_plan_options opt ON opt.plan_id=p.id AND opt.event_id=p.chosen_event_id AND opt.session_id IS NOT DISTINCT FROM s.session_id
+      WHERE e.id=$2 AND e.status='published' AND outing_location_key(p.city)=outing_location_key(e.city)
+      AND s.session_id IS NOT DISTINCT FROM p.destination_session_id AND LEAST(s.end_time,s.last_entry_at)>clock_timestamp()),false)
     FROM outing_plans p JOIN outing_plan_members m ON m.plan_id=p.id AND m.user_id=$4 AND m.status='accepted'
     JOIN friend_group_members membership ON membership.group_id=p.group_id AND membership.user_id=$4 AND membership.status='accepted'
     JOIN users buyer ON buyer.id=m.user_id AND buyer.is_active
@@ -189,24 +236,26 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 			return nil, recipientConflict()
 		}
 	}
+	if selection != nil {
+		if err := checkRecipientReview(ctx, tx, selection, ids); err != nil {
+			return nil, err
+		}
+	}
 	locks := append([]string{}, ids...)
 	if buyer.Valid {
 		locks = append(locks, common.UUIDToString(buyer))
 	}
-	sort.Strings(locks)
-	previous := ""
-	for _, id := range locks {
-		if id == previous {
-			continue
-		}
-		previous = id
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "outing-admission:"+common.UUIDToString(event)+":"+id); err != nil {
-			return nil, err
-		}
+	if err := common.LockAdmissionAccounts(ctx, tx, event, locks); err != nil {
+		return nil, err
 	}
 	// The same physical ticket can cover more than one session, but remains a
 	// single credential. For generic purchases check all included tiers.
+	tiers := make([]string, 0, len(requested))
 	for raw := range requested {
+		tiers = append(tiers, raw)
+	}
+	sort.Strings(tiers)
+	for _, raw := range tiers {
 		var tier pgtype.UUID
 		if tier.Scan(raw) != nil || !tier.Valid {
 			return nil, &checkoutRequestError{http.StatusBadRequest, "INVALID_TICKET_TYPE"}
@@ -217,9 +266,9 @@ func lockCheckoutRecipients(ctx context.Context, tx pgx.Tx, event, buyer pgtype.
 		err := tx.QueryRow(ctx, `SELECT tt.session_ids,
     tt.session_ids IS NULL AND $3::uuid IS NULL AND COALESCE(e.program->>'mode','single')='single' OR
     EXISTS(SELECT 1 FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)
-      AND ($3::uuid IS NULL OR $3=s.session_id) AND LEAST(s.end_time,s.last_entry_at)>CURRENT_TIMESTAMP),
-    NOT e.ticket_transfers_locked AND ticket_transfer_deadline(e.id,tt.id)>CURRENT_TIMESTAMP
-    FROM ticket_types tt JOIN events e ON e.id=tt.event_id WHERE e.id=$1 AND tt.id=$2`, event, tier, session).Scan(&sessions, &scoped, &transferable)
+      AND ($3::uuid IS NULL OR $3=s.session_id) AND LEAST(s.end_time,s.last_entry_at)>clock_timestamp()),
+    NOT e.ticket_transfers_locked AND ticket_transfer_deadline(e.id,tt.id)>clock_timestamp()
+    FROM ticket_types tt JOIN events e ON e.id=tt.event_id WHERE e.id=$1 AND tt.id=$2 FOR UPDATE OF tt`, event, tier, session).Scan(&sessions, &scoped, &transferable)
 		if errors.Is(err, pgx.ErrNoRows) && selection == nil {
 			continue
 		} // Preserve normal tier lookup errors.
@@ -326,10 +375,60 @@ func saveCheckoutRecipients(ctx context.Context, tx pgx.Tx, order, event pgtype.
 		return nil
 	}
 	for i, id := range ids {
-		if _, err := tx.Exec(ctx, `INSERT INTO outing_ticket_recipients(order_id,ordinal,plan_id,decision_round,event_id,recipient_id,recipient_name)
-	   SELECT $1,$2,NULLIF($3::text,'')::uuid,$4,$5,u.id,u.username FROM users u WHERE u.id=$6::uuid`, order, i, selection.PlanID, selection.DecisionRound, event, id); err != nil {
+		var member string
+		if selection.PlanID != "" {
+			member = selection.RecipientMembershipIDs[i]
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO outing_ticket_recipients(order_id,ordinal,plan_id,decision_round,event_id,recipient_id,recipient_name,
+   session_id,plan_revision,buyer_membership_id,recipient_membership_id,selection_mode,declined_confirmed)
+   SELECT $1,$2,NULLIF($3::text,'')::uuid,$4,$5,u.id,u.username,NULLIF($7::text,'')::uuid,NULLIF($8::bigint,0),
+    NULLIF($9::text,'')::uuid,NULLIF($10::text,'')::uuid,NULLIF($11::text,''),u.id::text=ANY($12::text[])
+   FROM users u WHERE u.id=$6::uuid`, order, i, selection.PlanID, selection.DecisionRound, event, id, selection.SessionID, selection.Revision, selection.MembershipID, member, selection.SelectionMode, append([]string{}, selection.DeclinedConfirmedIDs...)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// Transaction time is stale after waiting for inventory, sale or promo locks.
+// Check the actual clock immediately before committing to this basket.
+func validateSaleClock(ctx context.Context, tx pgx.Tx, event, buyer pgtype.UUID, tiers []string, promo pgtype.UUID) error {
+	var plan, session string
+	gift := false
+	if r, _ := ctx.Value(outingPurchaseKey{}).(*OutingRecipientsRequest); r != nil {
+		plan = r.PlanID
+		session = r.SessionID
+		for _, id := range r.RecipientIDs {
+			if id != common.UUIDToString(buyer) {
+				gift = true
+			}
+		}
+	}
+	var saleOpen, gateOpen, canTransfer, canRedeem bool
+	err := tx.QueryRow(ctx, `WITH checked AS MATERIALIZED(SELECT clock_timestamp() AS at)
+ SELECT bool_and(tt.start_sales<=at AND tt.end_sales>at),
+  bool_and(EXISTS(SELECT 1 FROM event_night_sessions(e) s
+    WHERE (tt.session_ids IS NULL AND s.session_id IS NULL OR s.session_id=ANY(tt.session_ids))
+    AND ($3::text='' OR s.session_id=NULLIF($3,'')::uuid) AND LEAST(s.end_time,s.last_entry_at)>at))
+  AND ($4::text='' OR EXISTS(SELECT FROM outing_plans p WHERE p.id=NULLIF($4,'')::uuid AND p.expires_at>at AND p.closed_at IS NULL)),
+  bool_and(NOT $5 OR NOT e.ticket_transfers_locked AND ticket_transfer_deadline(e.id,tt.id)>at),
+  $6::uuid IS NULL OR EXISTS(SELECT FROM promo_codes c WHERE id=$6 AND (starts_at IS NULL OR starts_at<=at) AND (ends_at IS NULL OR ends_at>at))
+ FROM events e JOIN ticket_types tt ON tt.event_id=e.id CROSS JOIN checked
+ WHERE e.id=$1 AND tt.id=ANY($2::uuid[]) GROUP BY at`, event, tiers, session, plan, gift, promo).Scan(&saleOpen, &gateOpen, &canTransfer, &canRedeem)
+	if err != nil {
+		return err
+	}
+	if !saleOpen {
+		return &checkoutRequestError{http.StatusBadRequest, "Vanzarile pentru acest tip de bilet sunt inchise"}
+	}
+	if !canRedeem {
+		return &checkoutRequestError{http.StatusBadRequest, "Codul promo este invalid, expirat sau epuizat"}
+	}
+	if !gateOpen {
+		return recipientConflict("outing_changed")
+	}
+	if !canTransfer {
+		return &checkoutRequestError{http.StatusConflict, "TICKET_GIFT_WINDOW_CLOSED"}
 	}
 	return nil
 }
@@ -350,7 +449,8 @@ func bindCheckoutRecipient(ctx context.Context, tx pgx.Tx, order, ticket, buyer 
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO ticket_transfers(ticket_id,sender_id,recipient_id,recipient_email,request_id,expires_at)
    SELECT $1,$2,u.id,lower(u.email),gen_random_uuid(),ticket_transfer_deadline(e.id,t.ticket_type_id) FROM users u,orders o JOIN events e ON e.id=o.event_id JOIN tickets t ON t.id=$1 AND t.order_id=o.id
-   WHERE u.id=$3 AND o.id=$4`, ticket, buyer, recipient, order)
+   WHERE u.id=$3 AND u.is_active AND o.id=$4 AND NOT t.offline_credential_exposed
+    AND ticket_transfer_deadline(e.id,t.ticket_type_id)>clock_timestamp()`, ticket, buyer, recipient, order)
 	return err
 }
 

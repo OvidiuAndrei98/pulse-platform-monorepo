@@ -1,3 +1,4 @@
+import {exactDestination,isPast} from '../outings/timeline';
 import type { Copy } from '../i18n/translate';
 import type { OutingPlan } from '../outings/model';
 import type { FriendGroup } from './groups';
@@ -47,34 +48,53 @@ export function sharedCover(entry: SharedEventEntry, language: string, copy: Cop
   };
 }
 
+export function historySummary(plan:OutingPlan,copy:Copy){
+  const archive=plan.history,reason=archive?.reason??plan.outcome;
+  const count=archive?.proposalCount??plan.historicalProposalCount;
+  const confirmed=archive?.confirmedCount;
+  if(plan.successorId||reason==='replaced')return copy('groups.planReplaced');
+  if(plan.lifecycle==='cancelled'||plan.destinationStatus==='cancelled')return copy('groups.cancelled');
+  if(plan.destinationInvalid||reason==='changed')return copy('groups.pinChanged');
+  if(reason==='unknown')return copy('groups.oldUnknown');
+  if(!plan.outingDate||reason==='no_date')return copy('groups.oldNoDate');
+  if(reason==='reopened')return copy('groups.oldReopen');
+  if(reason==='withdrawn')return copy('groups.oldWithdrawn');
+  if(reason==='voting_closed')return copy('groups.oldNoVote');
+  if(plan.chosenEventId)return confirmed==null?copy('groups.completed'):copy(confirmed?'groups.oldConfirmed':'groups.oldNobody',{count:confirmed});
+  if(count===0||reason==='no_proposals')return copy('groups.oldNoIdeas');
+  if(count)return copy('groups.oldNoChoice',{count});
+  return copy('groups.oldUnknown');
+}
+
 function preview(plan: OutingPlan, group: FriendGroup, language: string, copy: Copy, now: number) {
-  const chosen = plan.options.find(o => o.eventId === plan.chosenEventId && (!plan.sessionId || o.sessionId === plan.sessionId));
+  const chosen = exactDestination(plan);
   const day = plan.outingDate;
-  const past = plan.lifecycle === 'completed' || plan.lifecycle === 'cancelled' || Date.parse(plan.expiresAt) <= now;
+  const past = isPast(plan,now);
   const live = !past && !plan.destinationInvalid && !!chosen && chosen.eventStatus !== 'cancelled'
     && chosen.eventStatus !== 'postponed' && Date.parse(chosen.startTime) <= now
     && (!chosen.endTime || Date.parse(chosen.endTime) > now);
-  const proposals = plan.options.filter(option=>currentProposal(plan,option,now));
+  const proposals = past&&!plan.chosenEventId ? plan.options.filter(o=>!!o.title.trim()&&(!o.eventStatus||o.eventStatus==='published'||o.eventStatus==='cancelled')) : plan.options.filter(option=>currentProposal(plan,option,now));
   const compare = proposals.length > 0;
   const suggest = !past && !!day && !plan.chosenEventId && !compare
     && (!plan.decisionAt || Date.parse(plan.decisionAt) > now);
   const votes = (option: OutingPlan['options'][number]) => {
     const poll = decisionState(plan, undefined, { group, now, eventId: option.eventId });
-    return {option, votes: copy('groups.infoVotes', {count: poll.choices[0]?.count ?? 0})};
+    const count=past?plan.history?.options?.find(o=>o.eventId===option.eventId&&o.sessionId===option.sessionId)?.votes:poll.choices[0]?.count;
+    return {option,votes:count===undefined?'':copy('groups.infoVotes',{count})};
   };
   const photos = proposals.slice(0,2).map(votes);
   const summary = decisionState(plan, undefined, {group, now});
   const coming = summary.kind === 'attendance' ? summary.choices.find(c => c.value === 'yes')?.count ?? 0 : 0;
   const members = plan.members.filter(m => m.status === 'accepted' && group.members.some(g => g.userId === m.userId && g.status === 'accepted'));
   const places = chosen ? chosen.location : plan.city;
-  const status = plan.lifecycle === 'cancelled' ? copy('groups.cancelled') : past ? copy('groups.completed')
+  const status = past ? historySummary(plan,copy) : plan.lifecycle === 'cancelled' ? copy('groups.cancelled')
     : plan.chosenEventId ? plan.destinationInvalid || !chosen ? copy('groups.eventUnavailable') : copy('groups.comingCount',{count:coming})
     : compare ? copy('groups.suggestionsCount',{count:proposals.length}) : day ? copy('groups.noSuggestionsYet') : copy('groups.poll');
-  const label = chosen ? chosen.title : compare ? copy('groups.infoWhere') :
+  const label = chosen ? chosen.title.trim()||copy('groups.eventUnavailable') : compare ? copy('groups.infoWhere') :
     outingTitle(plan,language) || groupNightDate(day,language) || copy('groups.infoPickDay');
   const caption = [places, status].filter(Boolean).join(' · ');
   return {
-    plan, live, past, day, compare, suggest, photos, chosen, label, caption, members:members.slice(0,3),
+    plan, primary:!past&&group.primaryOuting?.id===plan.id, live, past, day, compare, suggest, photos, chosen, label, caption, members:members.slice(0,3),
     month: calendarMonth(day, language), calendar: groupCalendar(day, language),
     date: groupNightDate(day,language,now),
   };
@@ -86,7 +106,7 @@ export function groupOutingRows(group: FriendGroup | undefined, language: string
     .filter(p => p.status === 'accepted' && (!p.groupId || p.groupId === group.id)
       && (!p.membershipId || group.membershipId === p.membershipId))
     .map(p => preview(p,group,language,copy,now))
-    .sort((a,b) => Number(a.past)-Number(b.past) || Number(b.live)-Number(a.live)
+    .sort((a,b) => Number(a.past)-Number(b.past) || Number(b.primary)-Number(a.primary) || Number(b.live)-Number(a.live)
       || (a.past ? (b.day ?? '').localeCompare(a.day ?? '') : (a.day ?? '9999').localeCompare(b.day ?? '9999'))
       || a.plan.id.localeCompare(b.plan.id));
 }

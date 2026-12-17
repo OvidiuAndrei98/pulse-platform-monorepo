@@ -16,15 +16,18 @@ import {ActionButton} from '../ui/ActionButton';
 import {Loading} from '../ui/common';
 import {colors} from '../ui/theme';
 
+import {proposalSlot,type Replacement} from '@packages/app-core/social/groupCoordination';
+
 type Props={
- submittingId:string|null; model:ReturnType<typeof useGroups>; onSelect:(event:PickedEvent)=>void;
+ submittingId:string|null; model:ReturnType<typeof useGroups>; onSelect:(event:PickedEvent,change?:Replacement)=>void;
  plan?:OutingPlan; context?:{date?:string;city?:string}; onEdit?:()=>void;
  embedded?:boolean; fromFriends?:boolean; onNext?:()=>void;
 };
 export function EventChooser({model,onSelect,plan,context:override,onEdit,submittingId,embedded,fromFriends,onNext}:Props){
  const {copy,language}=usePreferences(),navigation=useNavigation<any>();
  const [q,setQ]=useState(''),[page,setPage]=useState(1),[debouncing,setDebouncing]=useState(true);
- const [expanded,setExpanded]=useState<string>(),[now,setNow]=useState(()=>new Date());
+ const [replacement,setReplacement]=useState<{key:string;pick:PickedEvent;change:Replacement}>();
+ const [expanded,setExpanded]=useState<string>(),[now,setNow]=useState(()=>new Date(model.store.now()));
  const [showAdvisories,setShowAdvisories]=useState(false);
  const context=override??(plan?{date:plan.outingDate,city:plan.city}:undefined);
  const key=groupCatalogKey(q,context),current=model.catalogKey===key,proposing=!!context||!!fromFriends;
@@ -34,14 +37,14 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
   if(!q.trim()&&!embedded){request();return}
   const timer=setTimeout(request,220);return()=>clearTimeout(timer);
  },[q,plan?.id,context?.date,context?.city,model.store,embedded]);
- useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),30000);return()=>clearInterval(timer)},[]);
+ useEffect(()=>{const timer=setInterval(()=>setNow(new Date(model.store.now())),30000);return()=>clearInterval(timer)},[]);
  const loading=debouncing||!current||model.catalogStatus==='idle'||model.catalogLoading&&page===1,failed=current&&model.catalogStatus==='error';
  const entries=useMemo(()=>!current||loading||failed?[]:catalogEntries(model.events,context,proposing,language,copy,now),
   [current,loading,failed,model.events,context?.date,context?.city,proposing,language,copy,now]);
  const rows=useMemo(()=>catalogRows(entries,showAdvisories),[entries,showAdvisories]);
  const retry=()=>{setPage(1);void model.store.catalog(q,context)};
  const select=(event:PickedEvent)=>{
-  if(proposing&&!validPickedEvent(event,context?.date??event.outingDate,context?.city??event.city)){retry();return}
+  if(proposing&&!validPickedEvent(event,context?.date??event.outingDate,context?.city??event.city,new Date(model.store.now()))){retry();return}
   onSelect(event);
  };
  const empty=loading?<Loading/>:failed?<View testID="group-picker-error" style={{gap:12,paddingVertical:12}}>
@@ -58,12 +61,21 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
    icon={showAdvisories?<ChevronUp size={18}/>:<ChevronDown size={18}/>}
    accessibilityState={{expanded:showAdvisories}} onPress={()=>setShowAdvisories(value=>!value)}/>;
   const {event,choices,readOnly}=row;
-  const added=plan?.options.some(o=>o.eventId===event.id),multiple=choices.length>1,open=expanded===event.id;
-  const disabled=submittingId!==null||model.busy||!readOnly&&(added||!!plan&&plan.options.length>=8);
+  const slot=proposalSlot(plan,model.user?.id,event.id,model.store.now());
+  const canChange=slot.canReplace&&choices.some(choice=>choice.pick.sessionId!==slot.prior?.sessionId&&!choice.closed);
+  const added=!!slot.prior&&!canChange;const multiple=choices.length>1,open=expanded===event.id;
+  const scope=JSON.stringify([plan?.membershipId,plan?.id,plan?.revision,event.id]);
+  const review=replacement?.key===scope?replacement:undefined;
+  const choose=(pick:PickedEvent)=>{
+    if(canChange||slot.retired){
+      setReplacement({key:scope,pick,change:slot.retired?{replaceEventId:slot.retired.eventId}:{replaceSession:true}});
+    }else select(pick);
+  };
+  const disabled=submittingId!==null||model.busy||!readOnly&&(added||slot.full||!!plan?.chosenEventId);
   const hint=added?copy('groups.alreadyProposed'):event.checkProgram?copy('groups.checkSchedule'):
    multiple?copy('eventProgram.choose'):choices[0]?.note;
   const show=()=>navigation.navigate('Event',{id:event.id});
-  const action=readOnly?show:multiple?()=>setExpanded(open?undefined:event.id):()=>select(choices[0]?.pick??event);
+  const action=readOnly?show:multiple?()=>setExpanded(open?undefined:event.id):()=>choose(choices[0]?.pick??event);
   const Icon=readOnly?ChevronRight:added||submittingId===event.id?Check:multiple?ChevronDown:Plus;
   return <View key={event.id} style={{gap:6}}>
    <EventPreview testID={(readOnly?'group-check-program-':'group-send-event-')+event.id} title={event.title}
@@ -72,8 +84,14 @@ export function EventChooser({model,onSelect,plan,context:override,onEdit,submit
     disabled={disabled} onPress={action} trailing={<Icon size={20} color={colors.accent}/>}>
     {!!hint&&<Text style={s.caption}>{hint}</Text>}
    </EventPreview>
+   {slot.prior&&!!slot.existingTime&&<Text style={s.caption}>{copy('groups.currentSession',{time:slot.existingTime})}</Text>}
+   {review&&<>
+    <Text style={s.body}>{slot.retired?copy('groups.replaceUnavailable',{title:slot.retired.title||copy('groups.eventUnavailable')}):copy('groups.replaceSession')}</Text>
+    <ActionButton title={copy('groups.saveChanges')} disabled={disabled} onPress={()=>onSelect(review.pick,review.change)}/>
+    <ActionButton title={copy('common.back')} tone="ghost" onPress={()=>setReplacement(undefined)}/>
+   </>}
    {open&&multiple&&choices.map(choice=><ActionButton key={choice.id} tone="secondary" testID={'group-session-'+choice.id}
-    title={[choice.label,choice.note].filter(Boolean).join(' · ')} disabled={disabled||choice.closed} onPress={()=>select(choice.pick)}/>)}
+    title={[choice.label,choice.note].filter(Boolean).join(' · ')} disabled={disabled||choice.closed||!!slot.prior&&slot.prior.sessionId===choice.pick.sessionId} onPress={()=>choose(choice.pick)}/>)}
   </View>;
  };
  const search=<GroupSearchField label={copy('groups.search')} value={q} onChangeText={setQ}/>;

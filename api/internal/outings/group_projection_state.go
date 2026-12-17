@@ -39,6 +39,28 @@ func loadGroupPlanBatched(ctx context.Context, q queryer, id, actor pgtype.UUID,
 	rows, err := q.Query(ctx, `SELECT m.user_id::text,COALESCE(a.answer,'unanswered'),
  admission.usable,admission.entered,admission.offered,admission.processing,admission.reserved,
  admission.uncertain,admission.private_status,admission.access_version,
+ CASE WHEN admission.entered AND p.destination_session_id IS NOT NULL THEN EXISTS(
+   SELECT FROM tickets t JOIN orders o ON o.id=t.order_id AND o.event_id=$3
+   JOIN ticket_types tt ON tt.id=t.ticket_type_id AND p.destination_session_id=ANY(tt.session_ids)
+   JOIN events e ON e.id=o.event_id
+   JOIN LATERAL event_night_sessions(e,p.outing_date) s ON s.session_id=p.destination_session_id
+   WHERE t.user_id=m.user_id AND t.is_validated AND t.validated_at>=s.start_time
+    AND t.validated_at<LEAST(s.end_time,s.last_entry_at)
+    AND o.status='completed' AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0
+    AND NOT o.stripe_refund_needs_attention
+    AND NOT EXISTS(SELECT FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed')
+    AND NOT EXISTS(SELECT FROM event_night_sessions(e) other WHERE other.session_id<>s.session_id
+      AND other.session_id=ANY(tt.session_ids) AND t.validated_at>=other.start_time AND t.validated_at<LEAST(other.end_time,other.last_entry_at))
+ ) ELSE admission.entered END,
+ CASE WHEN m.user_id=$5 AND admission.private_status='other_session' THEN (
+   SELECT min(s.start_time) FROM tickets t JOIN orders o ON o.id=t.order_id AND o.event_id=$3
+   JOIN ticket_types tt ON tt.id=t.ticket_type_id JOIN events e ON e.id=o.event_id AND e.status='published'
+   JOIN LATERAL event_night_sessions(e) s ON s.session_id=ANY(tt.session_ids)
+   WHERE t.user_id=$5 AND o.status='completed' AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0
+    AND NOT o.stripe_refund_needs_attention
+    AND NOT EXISTS(SELECT FROM order_refund_operations rf WHERE rf.order_id=o.id AND rf.fee_state<>'customer_failed')
+   HAVING count(DISTINCT s.session_id)=1
+ ) END,
  EXISTS(SELECT 1 FROM ticket_types tt JOIN events e ON e.id=tt.event_id
    WHERE tt.event_id=$3 AND e.external_ticket_url IS NULL AND
     (p.destination_session_id IS NULL AND tt.session_ids IS NULL OR p.destination_session_id=ANY(tt.session_ids)))
@@ -46,7 +68,7 @@ func loadGroupPlanBatched(ctx context.Context, q queryer, id, actor pgtype.UUID,
  JOIN outing_plans p ON p.id=m.plan_id
  LEFT JOIN outing_attendance a ON a.plan_id=m.plan_id AND a.user_id=m.user_id AND a.decision_round=$2 AND a.responded_at>=gm.joined_at
  CROSS JOIN LATERAL outing_admission($3,m.user_id,p.destination_session_id) admission
- WHERE m.plan_id=$1 AND m.status='accepted'`, id, p.DecisionRound, event, group)
+ WHERE m.plan_id=$1 AND m.status='accepted'`, id, p.DecisionRound, event, group, actor)
 	if err != nil {
 		return err
 	}
@@ -54,7 +76,9 @@ func loadGroupPlanBatched(ctx context.Context, q queryer, id, actor pgtype.UUID,
 	for rows.Next() {
 		var uid, answer, privateStatus, version string
 		var usable, entered, offered, processing, reserved, uncertain, internal bool
-		if err = rows.Scan(&uid, &answer, &usable, &entered, &offered, &processing, &reserved, &uncertain, &privateStatus, &version, &internal); err != nil {
+		var enteredHere bool
+		var otherStart *time.Time
+		if err = rows.Scan(&uid, &answer, &usable, &entered, &offered, &processing, &reserved, &uncertain, &privateStatus, &version, &enteredHere, &otherStart, &internal); err != nil {
 			return err
 		}
 		for i := range p.Members {
@@ -70,10 +94,11 @@ func loadGroupPlanBatched(ctx context.Context, q queryer, id, actor pgtype.UUID,
 			}
 			// An entry scan and a remaining entitlement can coexist. Only the holder
 			// sees a version for the separate individual checkout or prior history.
-			m.HasEntered = entered
+			m.HasEntered = enteredHere
 			m.Reserved = reserved
 			if uid == sid(actor) {
 				m.MyAccessStatus = privateStatus
+				m.MyOtherSessionStart = otherStart
 				if usable && !uncertain && !reserved && !offered {
 					m.MyAccessVersion = version
 				}
@@ -97,7 +122,7 @@ func loadGroupPlanBatched(ctx context.Context, q queryer, id, actor pgtype.UUID,
 			}
 			if answer == "yes" {
 				p.ConfirmedCount++
-				if (usable || entered) && p.Lifecycle == "event_selected" {
+				if (usable || enteredHere) && p.Lifecycle == "event_selected" {
 					p.ReadyCount++
 				}
 			}

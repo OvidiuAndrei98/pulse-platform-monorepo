@@ -1,6 +1,7 @@
 import type { Copy } from '../i18n/translate';
 import type { FriendsOuting } from './friendsOutings';
 import type { OutingPlan } from '../outings/model';
+import {admissionOpen,exactDestination,isPast,planRank,remainingDates} from '../outings/timeline';
 import { matchesPlanningContext, planningCityKey, planningToday } from '../outings/model';
 import { outingDate } from '../outings/presentation';
 import { validCalendarDay } from '../events/discoveryFilters';
@@ -119,11 +120,11 @@ export function conversationPreview(group: FriendGroup, language: Language, copy
   return group.previewAuthor ? `${group.previewAuthor}: ${content}` : content;
 }
 
-export function friendsOutingPresentation(outing:FriendsOuting, actorId:string|undefined, language:string, copy:Copy){
+export function friendsOutingPresentation(outing:FriendsOuting, actorId:string|undefined, language:string, copy:Copy, now=Date.now()){
   return {
     group:conversationTitle({name:outing.groupName,members:outing.members},actorId,true),
     title:outing.destination?.title??copy(outing.stage==='replace_destination'?'friendsHub.replaceDestination':'friendsHub.chooseDestination'),
-    date:outing.destination?groupEventDate(outing.destination.startTime,language):groupNightDate(outing.outingDate,language),
+    date:outing.destination?groupEventDate(outing.destination.startTime,language,now):groupNightDate(outing.outingDate,language,now),
     members:outing.members.map(member=>member.username).join(', '),
   };
 }
@@ -146,7 +147,7 @@ type Proposal = OutingPlan['options'][number];
 export function currentProposal(plan:OutingPlan, option:Proposal, now:number) {
   return !plan.chosenEventId && !!plan.outingDate && !plan.destinationInvalid &&
     plan.lifecycle !== 'completed' && plan.lifecycle !== 'cancelled' &&
-    Date.parse(plan.expiresAt)>now && option.available &&
+    !isPast(plan,now) && option.available && !!option.title.trim() &&
     (!option.eventStatus || option.eventStatus==='published') &&
     (!option.lastEntryAt || Date.parse(option.lastEntryAt)>now) &&
     (!option.endTime || Date.parse(option.endTime)>now) &&
@@ -182,10 +183,9 @@ export function decisionState(plan: OutingPlan, actorId?: string, context: Decis
   const expired = Number.isFinite(Date.parse(plan.expiresAt)) && Date.parse(plan.expiresAt) <= now;
   const deadlinePassed = kind !== 'attendance' && !!plan.decisionAt && Date.parse(plan.decisionAt) <= now;
   const invalidTarget = kind === 'preference' ? !option || !currentProposal(plan,option,now)
-    : kind === 'availability' ? !date || !plan.candidateDates?.some(item => item.date === date) || !!plan.outingDate && plan.outingDate !== date : false;
-  const chosen=plan.options.find(o=>o.eventId===plan.chosenEventId);
-  const closed = (kind==='attendance'&&(plan.destinationInvalid===true||chosen?.eventStatus==='cancelled'||chosen?.eventStatus==='postponed'||chosen?.available===false||
-    !!plan.sessionId&&plan.sessionId!==chosen?.sessionId||!!chosen?.lastEntryAt&&Date.parse(chosen.lastEntryAt)<=now||!!chosen?.endTime&&Date.parse(chosen.endTime)<=now))||expired || deadlinePassed || invalidTarget || plan.lifecycle === 'completed' || plan.lifecycle === 'cancelled';
+    : kind === 'availability' ? !date || !remainingDates(plan,now).some(item => item.date === date) || !!plan.outingDate && plan.outingDate !== date : false;
+  const closed = (kind==='attendance'? !admissionOpen(plan,now)||plan.canRespond===false : plan.canVote===false)
+    || expired || deadlinePassed || invalidTarget || isPast(plan,now) || plan.lifecycle==='cancelled';
   const pending = (context.group?.members ?? plan.members).filter(member => member.status === 'pending').length;
   return {
     kind, date, eventId: context.eventId ?? plan.chosenEventId,
@@ -312,7 +312,28 @@ export function changeNotice(context:OutingUpdateContext|undefined,language:stri
  const {eventTitle:event,location:place,change}=context;
  const time=groupEventStamp(context.startTime,language)?.time;
  const old=groupEventStamp(context.previousStartTime,language)?.time;
- const date=groupNightDate(context.eventDate??context.outingDate,language);
+ const date=groupNightDate(change==='moved'?context.eventDate:context.eventDate??context.outingDate,language);
+ if(change==='moved'&&!date&&!context.eventCity)return copy('groups.scheduleChange');
+ if(context.source==='organizer'&&change!=='cancelled'&&change!=='moved'){
+  const parts:string[]=[];
+  const describe=(previous?:string,next?:string,caption?:string)=>{
+   if(!previous||!next||previous===next)return;
+   parts.push([caption,previous+' → '+next].filter(Boolean).join(' '));
+  };
+  const timeChange=(previous?:string,next?:string,caption?:string)=>{
+   if(!previous||!next||Date.parse(previous)===Date.parse(next))return;
+   const stamp=(instant:string)=>groupMessageDay(previous)===groupMessageDay(next)
+     ?groupEventStamp(instant,language)?.time:groupEventDate(instant,language);
+   describe(stamp(previous),stamp(next),caption);
+  };
+  timeChange(context.previousStartTime,context.startTime);
+  describe(context.previousLocation,context.location);
+  describe(context.previousAddress,context.address);
+  timeChange(context.previousLastEntryAt,context.lastEntryAt,copy('groups.lastEntryChange'));
+  timeChange(context.previousEndTime,context.endTime,copy('groups.endsChange'));
+  if(parts.length&&(!onCard||parts.length>1||context.previousAddress||context.previousLastEntryAt||context.previousEndTime))
+   return [onCard?'':event,...parts].filter(Boolean).join(' · ');
+ }
  if(change==='cancelled')return onCard||!event?copy('groups.cancelledShort'):copy('groups.cancelledByHost',{event});
  if(change==='moved'&&context.eventCity&&(!context.eventDate||context.eventDate===context.outingDate))return copy('groups.newPlace',{place:context.eventCity});
  if(change==='moved'&&date)return event?copy('groups.eventMoved',{event,date}):copy('groups.dateSet',{date});
@@ -394,13 +415,22 @@ export function groupChatUpdate(messages: readonly GroupMessage[], previousBySeq
   const ordered=[...messages].sort((a,b)=>a.seq-b.seq);
   const last=ordered.at(-1),first=ordered[0];
   const end=last?.outingContext,start=first&&previousBySeq.get(first.seq)?.outingContext;
-  const notice=changeNotice(end,language,copy);
+  const before=first?.outingContext;
+  const combined=before&&end&&end.source==='organizer'&&before!==end?{
+    ...end,previousStartTime:before.previousStartTime??end.previousStartTime,
+    previousLocation:before.previousLocation??end.previousLocation,
+    previousAddress:before.previousAddress??end.previousAddress,
+    previousLastEntryAt:before.previousLastEntryAt??end.previousLastEntryAt,
+    previousEndTime:before.previousEndTime??end.previousEndTime
+  }:end;
+  const notice=changeNotice(combined,language,copy);
   const withReminder = (summary:string) => end?.reconfirm ? [summary,copy('groups.stillComing')].filter(Boolean).join(' ') : summary;
   if(first&&last&&first!==last&&first.outingContext&&end&&end.source==='organizer'&&end.change!=='cancelled'){
     const initial=first.outingContext;
     const timeRestored=!initial.previousStartTime||initial.previousStartTime===end.startTime;
     const locationRestored=!initial.previousLocation||initial.previousLocation===end.location;
-    if((initial.previousStartTime||initial.previousLocation)&&timeRestored&&locationRestored&&!end.reconfirm&&initial.decisionRound===end.decisionRound)return undefined;
+    const restored=(!initial.previousAddress||initial.previousAddress===end.address)&&(!initial.previousEndTime||initial.previousEndTime===end.endTime)&&(!initial.previousLastEntryAt||initial.previousLastEntryAt===end.lastEntryAt);
+    if((initial.previousStartTime||initial.previousLocation)&&restored&&timeRestored&&locationRestored&&!end.reconfirm&&initial.decisionRound===end.decisionRound)return undefined;
   }
   if(last&&notice&&end?.change!=='context')return {summary:withReminder(notice),entries:[],emphasis:groupEventStamp(end?.startTime,language)?.time};
   if(start&&end&&start.outingDate===end.outingDate&&planningCityKey(start.city)===planningCityKey(end.city)&&start.chosenEventId===end.chosenEventId&&[...start.candidateDates].sort().join() === [...end.candidateDates].sort().join()){
@@ -504,7 +534,7 @@ export function groupConversationRows(messages: readonly GroupMessage[], plans: 
     const plan = message.outingId ? planById.get(message.outingId) : undefined;
     const prior=previousBySeq.get(message.seq);
     const move=dateOnlyMove(message,prior);
-    const historical = referenceUpdate(message) || message.kind === 'outing' && !isCanonicalGroupReference(message) && !!plan && (move || !isCurrentOutingMessage(message, plan));
+    const historical = message.kind==='outing'&&!!message.outingId&&message.outingContext?.source==='organizer'&&!isCanonicalGroupReference(message) || referenceUpdate(message) || message.kind === 'outing' && !isCanonicalGroupReference(message) && !!plan && (move || !isCurrentOutingMessage(message, plan));
     const previous = pending[pending.length - 1];
     const first = pending[0];
     const change = historical ? outingUpdate(message, prior) : undefined;
@@ -515,7 +545,13 @@ export function groupConversationRows(messages: readonly GroupMessage[], plans: 
       && !change.after.change && !priorChange.after.change
       && !change.after.reconfirm && !priorChange.after.reconfirm
       && Math.abs(Date.parse(first.createdAt) - Date.parse(message.createdAt)) <= 60_000;
-    const canJoin = previous && first && (chain || briefEdit) && message.username.trim() && previous.username.trim()
+    const earlier=previous?.outingContext,later=message.outingContext;
+    const official=previous&&earlier?.source==='organizer'&&later?.source==='organizer'
+      && previous.outingId===message.outingId&&message.seq===previous.seq+1&&previous.senderId===message.senderId
+      && earlier.chosenEventId===later.chosenEventId&&earlier.sessionId===later.sessionId&&earlier.outingDate===later.outingDate
+      && earlier.change!=='cancelled'&&later.change!=='cancelled'
+      && (!earlier.reconfirm||later.reconfirm)&&later.decisionRound>=earlier.decisionRound;
+    const canJoin = official || previous && first && (chain || briefEdit) && message.username.trim() && previous.username.trim()
       && !!message.senderId && message.senderId !== '00000000-0000-0000-0000-000000000000'
       && previous.senderId === message.senderId && previous.outingId === message.outingId
       && Math.abs(previous.seq - message.seq) === 1
@@ -546,8 +582,8 @@ export function visibleGroupRows(messages:readonly GroupMessage[],plans:readonly
   const ordered=[...updates].sort((a,b)=>a.seq-b.seq);
   const first=ordered[0]!,last=ordered.at(-1)!,id=last.outingId!;
   const change=last.outingContext?.changeId;
-  if(change&&seen.has(change))return [];
-  if(change)seen.add(change);
+  if(change&&seen.has(id+':'+change))return [];
+  if(change)seen.add(id+':'+change);
   if(ordered.length===1&&change&&plans.some(p=>p.id===id&&p.destinationChange?.changeId===change)&&Math.abs(last.seq-(near.get(id)??Infinity))<=3)return [];
   if(!groupChatUpdate(updates,previous,language,copy))return [];
   return [{kind:'updates',id:row.id,outingId:id,messages:ordered,count:ordered.length,firstAt:first.createdAt,lastAt:last.createdAt}];
@@ -555,22 +591,41 @@ export function visibleGroupRows(messages:readonly GroupMessage[],plans:readonly
 }
 
 /** A compact summary for the nearest eligible outing; navigation does not change it. */
-export function pinnedOutingPresentation(plans: readonly OutingPlan[], language: Language, copy: Copy, now = Date.now()) {
-  const plan = preferredGroupOuting(plans, now);
-  if (!plan) return undefined;
-  const eligibleCount = plans.filter(item => item.status === 'accepted' && item.lifecycle !== 'completed' && item.lifecycle !== 'cancelled' && Date.parse(item.expiresAt) > now).length;
-  const event = plan.options.find(option => option.eventId === plan.chosenEventId);
-  const proposals = plan.options.filter(option=>currentProposal(plan,option,now));
-  if (plan.chosenEventId) return {
-    plan, event, eligibleCount, covers:event?[event]:[],
-    title: event?.title ?? copy('groups.eventUnavailable'),
-    subtitle: [event?groupEventDate(event.startTime,language,now):groupNightDate(plan.outingDate,language,now),plan.destinationInvalid?copy('groups.proposeEvent'):copy('groups.comingCount',{count:decisionState(plan,undefined,{now}).choices.find(item=>item.value==='yes')?.count??0})].filter(Boolean).join(' · '),
-  };
-  return {
-    plan, event: undefined, eligibleCount, covers:proposals.slice(0,2),
-    title: plan.outingDate ? groupVoteDate(plan.outingDate, language, now) : outingTitle(plan, language),
-    subtitle: (proposals.length?[proposals.length>1?copy('groups.ballotCount',{count:proposals.length}):copy('groups.ballotOne'),plan.city]:[plan.city,copy('groups.noSuggestionsYet')]).filter(Boolean).join(' · '),
-  };
+export function pinnedOutingPresentation(plans: readonly OutingPlan[], language: Language, copy: Copy, now = Date.now(), group?:FriendGroup, actor?:string) {
+  const authoritative=group?.primaryOuting;
+  const primary=authoritative&&plans.find(p=>p.id===authoritative.id);
+  const plan=primary&&planRank(primary,now)?primary:group?.serverNow&&!authoritative&&group.activeOutingCount===0?undefined:preferredGroupOuting(plans,now);
+  if (!plan) return;
+  const eligibleCount=primary&&plan.id===primary.id&&group?.activeOutingCount!=null
+    ?group.activeOutingCount:plans.filter(p=>planRank(p,now)).length;
+  const option=exactDestination(plan);
+  const invalid=plan.destinationInvalid||plan.lifecycle==='cancelled'||!!plan.chosenEventId&&(!option||!!option.eventStatus&&option.eventStatus!=='published');
+  const event=invalid?undefined:option;
+  const proposals=plan.options.filter(option=>currentProposal(plan,option,now));
+  const owner=actor===plan.ownerId;
+  const closed=plan.canVote===false||!!plan.decisionAt&&Date.parse(plan.decisionAt)<=now;
+  const voted=proposals.some(o=>decisionState(plan,actor,{eventId:o.eventId,now}).current==='yes');
+  const attendance=decisionState(plan,actor,{now});
+  const response=attendance.current??plan.viewerResponse;
+  const changed=plan.destinationChange;
+  const reconfirm=plan.needsReconfirmation||changed?.reconfirm;
+  const unavailable=!proposals.length&&(plan.historicalProposalCount||plan.options.length);
+  const count=proposals.length;
+  const action=invalid?copy(plan.destinationStatus==='moved'||changed?.change==='moved'?'groups.pinChanged':
+    owner&&plan.canCreateSuccessor!==false?'groups.pinAnother':'groups.pinCheck')
+    :event?copy(attendance.canVote&&reconfirm?'groups.pinAgain':attendance.canVote&&!response?'groups.pinRespond':'groups.detailsLink')
+    :!plan.outingDate?copy('groups.poll')
+    :closed?copy(owner&&plan.canDecide!==false&&count?'groups.pinPick':'groups.pinResults')
+    :count>1?copy(voted?'groups.pinVoted':'groups.ballotVote'):copy(count?'groups.pinOption':'groups.pinPropose');
+  const heading=invalid?copy(plan.destinationStatus==='cancelled'||plan.lifecycle==='cancelled'?'groups.cancelled':'groups.eventUnavailable')
+    :event?event.title.trim()||copy('groups.eventUnavailable')
+    :plan.outingDate?groupVoteDate(plan.outingDate,language,now):outingTitle(plan,language);
+  const detail=invalid?groupNightDate(plan.outingDate,language,now)
+    :event?[groupEventDate(event.startTime,language,now),response==='no'?copy('groups.pinDeclined'):
+      copy('groups.comingCount',{count:attendance.choices.find(item=>item.value==='yes')?.count??0})].filter(Boolean).join(' · ')
+    :[closed?copy('groups.pinClosed'):undefined,!count&&plan.city,count?(count>1?copy('groups.ballotCount',{count}):copy((plan.historicalProposalCount??0)>1?'groups.availableOne':'groups.ballotOne')):
+      copy(!plan.outingDate?'groups.infoPickDay':unavailable?'groups.pinNoOptions':'groups.noSuggestionsYet'),count?plan.city:undefined].filter(Boolean).join(' · ');
+  return {plan,event,eligibleCount,covers:event?[event]:proposals.slice(0,2),title:heading,subtitle:detail,action};
 }
 
 export function friendsEventGroups(items: readonly SocialFeedItem[], now = Date.now()): FeedGroup[] {

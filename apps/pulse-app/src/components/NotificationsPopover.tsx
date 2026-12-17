@@ -75,9 +75,9 @@ export function NotificationsPopover() {
     if(notification.type.startsWith('outing_plan_')||notification.type==='ticket_transfer'){
       window.dispatchEvent(new Event('spottr:layer-navigation'));router.push(notification.type==='ticket_transfer'?'/ticket-transfers':'/outings');return;
     }
-    if (notification.type === "ticket_purchased") {
+    if (['ticket_purchased','ticket_program_changed','order_program_changed'].includes(notification.type)) {
       window.dispatchEvent(new Event("spottr:layer-navigation"));
-      router.push(routeForPlatform("/users/me/tickets"));
+      router.push(routeForPlatform(notification.type === "order_program_changed" ? "/users/me/invoices" : "/users/me/tickets"));
       return;
     }
     if (notification.eventId) {
@@ -239,7 +239,7 @@ function NotificationIcon({ notification }: { notification: AppNotification }) {
   const Icon =
     notification.type.startsWith("friend_group_")
       ? UsersRound
-      : notification.type === "ticket_purchased"
+      : ['ticket_purchased','ticket_program_changed','order_program_changed'].includes(notification.type)
       ? Ticket
       : notification.type === "organizer_event"
         ? Calendar

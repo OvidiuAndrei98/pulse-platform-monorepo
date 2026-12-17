@@ -1,3 +1,4 @@
+import {admissionOpen,exactDestination} from './timeline';
 import {planningToday,type OutingPlan} from './model';
 import type {components} from '@packages/api-client/schema';
 import { getTicketAvailability, getRemainingTicketCapacity, groupTicketOfferReason } from '../checkout/ticketAvailability';
@@ -31,7 +32,7 @@ export type RecipientPromo={code:string;discountPercent:number};
 export function eligibleTicketTier(plan:OutingPlan|undefined, tier:{sessionIds?:readonly string[]}, now:number) {
  if (!plan) return true;
  const option=plan.options?.find(o=>o.eventId===plan.chosenEventId&&o.sessionId===plan.sessionId);
- if (plan.destinationInvalid || plan.lifecycle==='cancelled' || plan.lifecycle==='completed' || Date.parse(plan.expiresAt)<=now ||
+ if (!admissionOpen(plan,now)||plan.canBuy===false&&plan.canGift===false||plan.destinationInvalid || plan.lifecycle==='cancelled' || plan.lifecycle==='completed' || Date.parse(plan.expiresAt)<=now ||
      (option?.lastEntryAt && Date.parse(option.lastEntryAt)<=now) || (option?.endTime && Date.parse(option.endTime)<=now)) return false;
  return plan.sessionId ? !!tier.sessionIds?.includes(plan.sessionId) : !tier.sessionIds?.length;
 }
@@ -45,8 +46,8 @@ export function giftWindowOpen(event:{startTime:string;giftPurchasesAvailable?:b
  });
 }
 
-export function selectTicketRecipients({plan,people,actor,transferable,ids,friendsOnly=false}:{
- plan?:OutingPlan; people:Recipient[]; actor:string; transferable:boolean; ids?:readonly string[]; friendsOnly?:boolean;
+export function selectTicketRecipients({plan,people,actor,transferable,ids,friendsOnly=false,selectionMode="explicit"}:{
+ plan?:OutingPlan; people:Recipient[]; actor:string; transferable:boolean; ids?:readonly string[]; friendsOnly?:boolean; selectionMode?:TicketCheckoutSelection["selectionMode"];
 }) {
  const accepted=plan?eligiblePlanRecipients(plan):people.filter(person=>person.status==='accepted');
  const roster=friendsOnly?accepted.filter(person=>person.userId!==actor):accepted;
@@ -60,9 +61,11 @@ export function selectTicketRecipients({plan,people,actor,transferable,ids,frien
  const available=roster.filter(selectable);
  const allowed=new Set(available.map(m=>m.userId));
  const initial=!friendsOnly&&me&&selectable(me)&&(me.attendance==='yes'||!me.attendance)?[actor]:[];
- const selected=[...new Set(ids??initial)].filter(id=>allowed.has(id)).slice(0,8);
- const removed=(ids??[]).filter(id=>!allowed.has(id));
  const automatic=plan?automaticPlanRecipients(plan).map(m=>m.userId).filter(id=>allowed.has(id)):[];
+ // Keep the originally selected subset. Later confirmations never opt people in.
+ const stillIncluded=(id:string)=>allowed.has(id)&&(selectionMode!=='confirmed'||automatic.includes(id));
+ const selected=[...new Set(ids??initial)].filter(stillIncluded).slice(0,8);
+ const removed=(ids??[]).filter(id=>!stillIncluded(id));
  const allSelected=automatic.length>0&&automatic.every(id=>selected.includes(id));
  const toggleAll=()=>allSelected?selected.filter(id=>!automatic.includes(id)):[...new Set([...selected,...automatic])].slice(0,8);
  const toggle=(id:string)=>selected.includes(id)?selected.filter(value=>value!==id):
@@ -81,25 +84,41 @@ export function recipientStatusKey(person:Recipient,actor:string) {
  return person.ticketState==='none'&&person.hasTicket===false?'groups.withoutTicket':'groups.verifyingAccess';
 }
 
-export function ticketCheckoutSelection(plan:OutingPlan|undefined,recipientIds:string[],selfExtra?:TicketCheckoutSelection['selfExtra']):TicketCheckoutSelection {
+export type RecipientMode=NonNullable<TicketCheckoutSelection['selectionMode']>;
+
+// A rejoin, changed answer, tier or total invalidates the buyer's confirmation.
+// This snapshot lives only inside the current purchase task.
+export function recipientReview(plan:OutingPlan|undefined,ids:string[],mode:RecipientMode,tier:string,total:number|undefined) {
+ const members=ids.map(id=>plan?.members.find(m=>m.userId===id&&m.status==='accepted'));
+ const declined=members.filter((m):m is Recipient=>m?.attendance==='no');
+ const signature=JSON.stringify([plan?.id,plan?.sessionId,plan?.decisionRound,plan?.membershipId,plan?.revision,mode,tier,total,
+  members.map(m=>[m?.userId,m?.membershipId,m?.attendance])]);
+ const complete=!plan||!!plan.membershipId&&!!plan.revision&&members.every(m=>!!m?.membershipId&&(mode==='explicit'||m.attendance==='yes'));
+ return {signature,complete,declined};
+}
+
+export function ticketCheckoutSelection(plan:OutingPlan|undefined,recipientIds:string[],selfExtra?:TicketCheckoutSelection['selfExtra'],
+ selectionMode:RecipientMode='explicit',declinedConfirmedIds:string[]=[]):TicketCheckoutSelection {
  const scope=plan?.sessionId?{sessionId:plan.sessionId}:{};
  if(selfExtra)return {...scope,decisionRound:0,recipientIds,selfExtra};
- return plan?{...scope,planId:plan.id,decisionRound:plan.decisionRound??0,recipientIds,...(plan.membershipId?{membershipId:plan.membershipId}:{})}:{decisionRound:0,recipientIds};
+ if(!plan)return {decisionRound:0,recipientIds};
+ const recipientMembershipIds=recipientIds.map(id=>plan.members.find(m=>m.userId===id&&m.status==='accepted')?.membershipId??'');
+ return {...scope,planId:plan.id,decisionRound:plan.decisionRound??0,recipientIds,membershipId:plan.membershipId,
+   revision:plan.revision,selectionMode,recipientMembershipIds,...(declinedConfirmedIds.length?{declinedConfirmedIds}:{})};
 }
 type WalletEntry=components['schemas']['UserTicketResponse'];
 type Offer=components['schemas']['TicketTransfer'];
 export function outingTicketActions(plan:OutingPlan|undefined,actor:string|undefined,tickets:readonly WalletEntry[],transfers:readonly Offer[],now:number) {
  const person=plan?.members.find(m=>m.userId===actor&&m.status==='accepted');
- const option=plan?.options.find(o=>o.eventId===plan.chosenEventId&&o.sessionId===plan.sessionId);
+ const option=plan&&exactDestination(plan);
  const session=(item:{eventId:string;sessionIds?:readonly string[]})=>!!plan?.chosenEventId&&item.eventId===plan.chosenEventId&&
    (plan.sessionId?!!item.sessionIds?.includes(plan.sessionId):!item.sessionIds?.length);
  const personal=(ticket:WalletEntry)=>!ticket.admissionBlocked&&!ticket.isValidated&&(!ticket.assignedRecipientId||ticket.assignedRecipientId===actor)&&
    !transfers.some(x=>x.ticketId===ticket.id&&x.senderId===actor&&x.status==='pending'&&Date.parse(x.expiresAt)>now);
  const entryClosed=!!option?.lastEntryAt&&Date.parse(option.lastEntryAt)<=now;
- const ended=!!plan&&(plan.lifecycle==='completed'||Date.parse(plan.expiresAt)<=now||!!option?.endTime&&Date.parse(option.endTime)<=now);
- const cancelled=plan?.lifecycle==='cancelled'||option?.eventStatus==='cancelled';
- const active=!!person&&!cancelled&&!ended&&!entryClosed&&!plan?.destinationInvalid;
+ const active=!!plan&&!!person&&admissionOpen(plan,now);
  const owned=active&&person.ticketState==='valid'?tickets.filter(ticket=>session(ticket)&&personal(ticket)&&!(Date.parse(ticket.endTime)<=now)):[];
+ const otherSessionStart=person?.myAccessStatus==='other_session'&&person.myOtherSessionStart&&Number.isFinite(Date.parse(person.myOtherSessionStart))?person.myOtherSessionStart:undefined;
  const otherSession=person?.myAccessStatus==='other_session'?tickets.find(ticket=>ticket.eventId===plan?.chosenEventId&&!session(ticket)&&personal(ticket)):undefined;
  const matching=transfers.filter(x=>session(x)&&x.recipientId===actor);
  const incoming=active?matching.find(x=>x.status==='pending'&&!x.blockedReason&&Date.parse(x.expiresAt)>now):undefined;
@@ -111,12 +130,12 @@ export function outingTicketActions(plan:OutingPlan|undefined,actor:string|undef
  const checkStatus=waiting?recipientStatusKey(person,actor!):needsWallet?'groups.verifyingAccess':undefined;
  const purchaseAllowed=active&&!recoverable&&!incoming&&!checkStatus;
  const selling=purchaseAllowed&&option?.available&&option.ticketAvailability==='on_sale';
- const canGift=selling&&plan?.giftPurchasesAvailable!==false&&Date.parse(option.startTime)>now;
+ const canGift=selling&&plan?.canGift!==false&&plan?.giftPurchasesAvailable!==false&&Date.parse(option.startTime)>now;
  const friends=canGift&&plan&&actor?selectTicketRecipients({plan,people:[],actor,transferable:true,friendsOnly:true}).available:[];
  const friendIds=new Set(friends.map(m=>m.userId));
- const canBuySelf=selling&&person.ticketState==='none'&&person.hasTicket===false;
- const canBuyExtra=selling&&owned.length>0&&!!person.myAccessVersion&&option.priceRon!==0;
- return {person,owned,incoming,blocked,active,hasOrder,purchaseAllowed,entryClosed,otherSession,checkStatus,friendIds,canBuySelf,canBuyExtra};
+ const canBuySelf=selling&&plan?.canBuy!==false&&person.ticketState==='none'&&person.hasTicket===false;
+ const canBuyExtra=selling&&plan?.canBuy!==false&&owned.length>0&&!!person.myAccessVersion&&option.priceRon!==0;
+ return {person,owned,incoming,blocked,active,hasOrder,purchaseAllowed,entryClosed,otherSession,otherSessionStart,checkStatus,friendIds,canBuySelf,canBuyExtra};
 }
 
 type PlanOffer=Parameters<typeof getTicketAvailability>[0]&{
@@ -161,7 +180,9 @@ export function currentTicketReview<T extends PlanOffer>(
  const cart=selectTicketRecipients({plan,people:[],actor,ids,transferable:giftWindowOpen(event,type,plan,now)});
  if(extra?!cart.supplement||ids.length!==1||ids[0]!==actor||!type.priceRon:cart.selected.length!==ids.length)return;
  const {subtotal,fee,total}=checkoutTotals(event,{[type.id]:ids.length},discount);
- return JSON.stringify([ticketRights(type),subtotal,fee,total,extra?cart.supplement:null]);
+ const review=recipientReview(plan,ids,'explicit',typeId,total);
+ if(!extra&&!review.complete)return;
+ return JSON.stringify([ticketRights(type),subtotal,fee,total,extra?cart.supplement:review.signature]);
 }
 export type OutingCheckoutRecovery = {
  kind:'review_selection'|'review_outing'|'review_extra'|'pending_access'|'existing_payment'|'gift_window_closed'|'uncertain';

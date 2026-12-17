@@ -37,7 +37,7 @@ function slotLabel(option:Proposal,language:string,now:number) {
 
 export function outingComparison(group:FriendGroup,plan:OutingPlan,actor:string|undefined,language:string,copy:Copy,now=Date.now(),offline=false) {
   const member=authorized(group,plan,actor);
-  const canDecide=member && actor===plan.ownerId && !offline && plan.revision!=null;
+  const canDecide=member && plan.canDecide!==false && !plan.locked && actor===plan.ownerId && !offline && plan.revision!=null;
   const round=comparisonRound(group,plan);
   const options=member?plan.options.filter(o=>currentProposal(plan,o,now)).map(option=>{
     const decision=decisionState(plan,actor,{group,eventId:option.eventId,now});
@@ -52,7 +52,7 @@ export function outingComparison(group:FriendGroup,plan:OutingPlan,actor:string|
       slot:slotLabel(option,language,now),meta:[option.location?.trim(),tag].filter(Boolean).join(' · '),
       supported:decision.current==='yes',
       count:copy(voters.length===1?'groups.ballotSingle':'groups.ballotVotes',{count:voters.length}),
-      venue:[option.location||plan.city,groupEventStamp(option.startTime,language,now)?.time].filter(Boolean).join(' · '),
+      venue:[option.location||plan.city,slotLabel(option,language,now)].filter(Boolean).join(' · '),
       price:price==null?undefined:price.toLocaleString(language.startsWith('ro')?'ro-RO':'en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})+' RON',
     };
   }):[];
@@ -74,10 +74,10 @@ export async function submitComparison(store:GroupsStore,groupId:string,planId:s
   const option=plan?.options.find(o=>proposalKey(o)===key);
   if(!group||!plan||!item||!option||!authorized(group,plan,actor)||state.revoked.includes(groupId)||
     state.readErrors[groupId]||state.readErrors[groupId+'/'+planId]||
-    plan.revision!==ballot.revision||comparisonRound(group,plan)!==ballot.round||!currentProposal(plan,option,Date.now()))
+    plan.revision!==ballot.revision||comparisonRound(group,plan)!==ballot.round||!currentProposal(plan,option,store.now?.()??Date.now()))
     throw new GroupActionError('groups.responseContextChanged');
   const eventId=option.eventId;
-  const vote=decisionState(plan,actor,{group,eventId});
+  const vote=decisionState(plan,actor,{group,eventId,now:store.now?.()});
   if(action==='choose' ? !ballot.canDecide || plan.ownerId!==actor : !item.canVote || !vote.canVote || item.supported!==(vote.current==='yes'))
     throw new GroupActionError('groups.responseContextChanged');
   const payload=action==='choose'?{sessionId:option.sessionId,membershipId:group.membershipId}:item.supported?{remove:true}:{answer:'yes'};
@@ -86,6 +86,11 @@ export async function submitComparison(store:GroupsStore,groupId:string,planId:s
   if(!ok||!fresh||fresh.membershipId!==group.membershipId||fresh.joinedAt!==group.joinedAt)throw new GroupActionError('groups.accessLost');
   const latest=fresh.outings.find(item=>item.id===planId);
   if(!latest||!authorized(fresh,latest,actor))throw new GroupActionError('groups.accessLost');
+  if(latest.serverNow&&action==='vote'){
+    const current=latest.options.find(o=>proposalKey(o)===key);
+    const yes=decisionState(latest,actor,{group:fresh,eventId,now:store.now()}).current==='yes';
+    if(!current||yes===item.supported)throw new GroupActionError('groups.sentRefreshing');
+  }
   if(store.getSnapshot().readErrors[groupId]||store.getSnapshot().readErrors[groupId+'/'+planId])throw new GroupActionError('groups.responseRefreshFailed');
 }
 
@@ -177,7 +182,7 @@ export function chatAnchors(group:FriendGroup,actor:string|undefined,rows:readon
   return {anchors,memory:{scope,ids}};
 }
 
-export function chatDecision(anchor:ChatAnchor|undefined,message:GroupMessage,group:FriendGroup,actor:string|undefined,language:string,copy:Copy,offline:boolean) {
+export function chatDecision(anchor:ChatAnchor|undefined,message:GroupMessage,group:FriendGroup,actor:string|undefined,language:string,copy:Copy,offline:boolean,now=Date.now()) {
   if(!anchor||!anchor.sources.has(message.id))return;
   // With a confirmed destination at its own source, the other real shares
   // can keep their compact historical presentation (including old tickets).
@@ -186,7 +191,7 @@ export function chatDecision(anchor:ChatAnchor|undefined,message:GroupMessage,gr
   const author=message.username||group.members.find(m=>m.userId===message.senderId&&m.status==='accepted')?.username;
   const credit=source&&author?copy('groups.ballotProposed',{name:author,event:source.title}):source?.title;
   if(anchor.id!==message.id)return {kind:'credit' as const,credit};
-  if(anchor.kind==='ballot')return {kind:'ballot' as const,credit,ballot:outingComparison(group,anchor.plan,actor,language,copy,Date.now(),offline)};
+  if(anchor.kind==='ballot')return {kind:'ballot' as const,credit,ballot:outingComparison(group,anchor.plan,actor,language,copy,now,offline)};
   if(anchor.poster&&anchor.poster.id!==message.id)return {kind:'chosen' as const,credit,poster:anchor.poster};
   if(anchor.kind==='date')return {kind:'date' as const, label:[groupVoteDate(anchor.plan.outingDate,language),anchor.plan.city].filter(Boolean).join(' · ')};
 }

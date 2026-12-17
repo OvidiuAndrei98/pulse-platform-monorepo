@@ -734,6 +734,7 @@ type FriendGroupMembers struct {
 	ReadSeq         int64              `json:"read_seq"`
 	Muted           bool               `json:"muted"`
 	MembershipID    pgtype.UUID        `json:"membership_id"`
+	Recycled        bool               `json:"recycled"`
 }
 
 type FriendGroupMessages struct {
@@ -1112,6 +1113,11 @@ type OutingAttendanceRequests struct {
 	Answer        string      `json:"answer"`
 }
 
+type OutingFinalSnapshots struct {
+	PlanID   pgtype.UUID `json:"plan_id"`
+	Snapshot []byte      `json:"snapshot"`
+}
+
 type OutingPlanAvailability struct {
 	PlanID     pgtype.UUID `json:"plan_id"`
 	OutingDate pgtype.Date `json:"outing_date"`
@@ -1142,6 +1148,7 @@ type OutingPlanDecisions struct {
 	ReopenedAt   pgtype.Timestamptz `json:"reopened_at"`
 	ReopenReason pgtype.Text        `json:"reopen_reason"`
 	SessionID    pgtype.UUID        `json:"session_id"`
+	OutingDate   pgtype.Date        `json:"outing_date"`
 }
 
 type OutingPlanMembers struct {
@@ -1153,14 +1160,19 @@ type OutingPlanMembers struct {
 	ArrivalUpdatedAt   pgtype.Timestamptz `json:"arrival_updated_at"`
 	TicketStatusShared bool               `json:"ticket_status_shared"`
 	NeedsTicket        bool               `json:"needs_ticket"`
+	DeclaredTicket     bool               `json:"declared_ticket"`
 }
 
 type OutingPlanOptions struct {
-	PlanID     pgtype.UUID `json:"plan_id"`
-	EventID    pgtype.UUID `json:"event_id"`
-	Position   int16       `json:"position"`
-	ProposedBy pgtype.UUID `json:"proposed_by"`
-	SessionID  pgtype.UUID `json:"session_id"`
+	PlanID            pgtype.UUID        `json:"plan_id"`
+	EventID           pgtype.UUID        `json:"event_id"`
+	Position          int16              `json:"position"`
+	ProposedBy        pgtype.UUID        `json:"proposed_by"`
+	SessionID         pgtype.UUID        `json:"session_id"`
+	StartSnapshot     pgtype.Timestamptz `json:"start_snapshot"`
+	EndSnapshot       pgtype.Timestamptz `json:"end_snapshot"`
+	LastEntrySnapshot pgtype.Timestamptz `json:"last_entry_snapshot"`
+	ArchivedStatus    pgtype.Text        `json:"archived_status"`
 }
 
 type OutingPlanReactions struct {
@@ -1200,17 +1212,41 @@ type OutingPlans struct {
 	DestinationLocation      pgtype.Text        `json:"destination_location"`
 	DestinationSessionID     pgtype.UUID        `json:"destination_session_id"`
 	DestinationInvalid       bool               `json:"destination_invalid"`
+	ClosedAt                 pgtype.Timestamptz `json:"closed_at"`
+	PredecessorID            pgtype.UUID        `json:"predecessor_id"`
+	ArchiveEligible          bool               `json:"archive_eligible"`
+}
+
+type OutingProtectedDecisions struct {
+	PlanID      pgtype.UUID        `json:"plan_id"`
+	FirstRound  int32              `json:"first_round"`
+	ProtectedAt pgtype.Timestamptz `json:"protected_at"`
+}
+
+type OutingReplacedOptions struct {
+	PlanID     pgtype.UUID        `json:"plan_id"`
+	Revision   int64              `json:"revision"`
+	EventID    pgtype.UUID        `json:"event_id"`
+	SessionID  pgtype.UUID        `json:"session_id"`
+	Votes      int32              `json:"votes"`
+	ReplacedAt pgtype.Timestamptz `json:"replaced_at"`
 }
 
 type OutingTicketRecipients struct {
-	OrderID       pgtype.UUID `json:"order_id"`
-	Ordinal       int16       `json:"ordinal"`
-	PlanID        pgtype.UUID `json:"plan_id"`
-	DecisionRound int32       `json:"decision_round"`
-	EventID       pgtype.UUID `json:"event_id"`
-	RecipientID   pgtype.UUID `json:"recipient_id"`
-	RecipientName string      `json:"recipient_name"`
-	TicketID      pgtype.UUID `json:"ticket_id"`
+	OrderID               pgtype.UUID `json:"order_id"`
+	Ordinal               int16       `json:"ordinal"`
+	PlanID                pgtype.UUID `json:"plan_id"`
+	DecisionRound         int32       `json:"decision_round"`
+	EventID               pgtype.UUID `json:"event_id"`
+	RecipientID           pgtype.UUID `json:"recipient_id"`
+	RecipientName         string      `json:"recipient_name"`
+	TicketID              pgtype.UUID `json:"ticket_id"`
+	SessionID             pgtype.UUID `json:"session_id"`
+	PlanRevision          pgtype.Int8 `json:"plan_revision"`
+	BuyerMembershipID     pgtype.UUID `json:"buyer_membership_id"`
+	RecipientMembershipID pgtype.UUID `json:"recipient_membership_id"`
+	SelectionMode         pgtype.Text `json:"selection_mode"`
+	DeclinedConfirmed     pgtype.Bool `json:"declined_confirmed"`
 }
 
 type PlatformCommissionInvoices struct {

@@ -96,7 +96,14 @@ func TestGroupFreeTicketsForSelfFriendAndExplicitExtra(t *testing.T) {
 	api.Post("/events/{id}/tickets/book", h.HandleBookFreeTicket)
 	book := func(recipient string, extra bool, round int) (int, payments.BookFreeTicketResponse) {
 		t.Helper()
-		req := request("POST", "/events/"+sid(f.otherEvent)+"/tickets/book", map[string]any{"items": []map[string]any{{"ticketTypeId": sid(tier), "quantity": 1}}, "outing": map[string]any{"planId": p.ID, "decisionRound": round, "recipientIds": []string{recipient}, "extraConfirmed": extra}}, f.users[0])
+		var ownerMember, beneficiaryMember string
+		var revision int64
+		if err := f.pool.QueryRow(context.Background(), `SELECT p.revision,b.membership_id::text,COALESCE(r.membership_id,gen_random_uuid())::text FROM outing_plans p
+ JOIN friend_group_members b ON b.group_id=p.group_id AND b.user_id=$2
+ LEFT JOIN friend_group_members r ON r.group_id=p.group_id AND r.user_id=$3 WHERE p.id=$1`, p.ID, f.users[0], recipient).Scan(&revision, &ownerMember, &beneficiaryMember); err != nil {
+			t.Fatal(err)
+		}
+		req := request("POST", "/events/"+sid(f.otherEvent)+"/tickets/book", map[string]any{"items": []map[string]any{{"ticketTypeId": sid(tier), "quantity": 1}}, "outing": map[string]any{"planId": p.ID, "membershipId": ownerMember, "revision": revision, "recipientMembershipIds": []string{beneficiaryMember}, "selectionMode": "explicit", "decisionRound": round, "recipientIds": []string{recipient}, "extraConfirmed": extra}}, f.users[0])
 		req.Header.Set("Idempotency-Key", key(t, f))
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, req)
@@ -116,6 +123,10 @@ func TestGroupFreeTicketsForSelfFriendAndExplicitExtra(t *testing.T) {
 	if member(got, f.users[0]).TicketState != "valid" || member(got, f.users[1]).TicketState != "offered" || member(got, f.users[0]).Attendance != "unanswered" || member(got, f.users[1]).Attendance != "unanswered" {
 		t.Fatal("issuance changed attendance or treated an offered ticket as ready")
 	}
+	if !got.Locked || got.LockReason != "protected" {
+		t.Fatal("group ticket did not protect the chosen destination before gift acceptance")
+	}
+	contextCall(t, f, got, map[string]any{"city": "Iasi", "date": got.OutingDate, "confirmImpact": true}, 0, 409)
 	if status, _ := book(sid(f.users[1]), true, p.DecisionRound); status != 409 {
 		t.Fatalf("extra bypassed pending offer status=%d", status)
 	}
@@ -154,10 +165,13 @@ func TestGroupFreeTicketsForSelfFriendAndExplicitExtra(t *testing.T) {
 
 func TestGroupPreferenceAfterReopeningUsesCurrentRevisionAndKeepsOldAttendance(t *testing.T) {
 	f := seed(t)
+	f.event, f.otherEvent = f.otherEvent, f.event
 	g := makeGroup(t, f, true)
-	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.event)})
+	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.event), "proposalOnly": true})
 	path := "/plans/" + p.ID
 	want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": sid(f.otherEvent)}, f.users[1]), 200)
+	want(t, f.call("POST", path+"/choose", map[string]string{"eventId": sid(f.event)}, f.users[0]), 200)
+	p = readAs(t, f, p.ID, f.users[0])
 	attendanceAs(t, f, p, f.users[1], "yes")
 	chosen := readAs(t, f, p.ID, f.users[0])
 	want(t, f.call("POST", path+"/reopen", map[string]any{"revision": chosen.Revision, "reason": "other"}, f.users[1]), 404)

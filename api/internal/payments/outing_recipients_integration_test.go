@@ -23,11 +23,14 @@ func attachPermanentPurchaseGroup(t *testing.T, pool *pgxpool.Pool, plan, owner 
 	if err := pool.QueryRow(ctx, `INSERT INTO friend_groups(owner_id,name,request_id,request_fingerprint) VALUES($1,'Payment fixture',gen_random_uuid(),'fixture') RETURNING id`, owner).Scan(&group); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE outing_plans SET group_id=$2 WHERE id=$1`, plan, group); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE outing_plans SET group_id=$2, outing_date=(SELECT min(s.night_date) FROM events e CROSS JOIN LATERAL event_night_sessions(e) s WHERE e.id=chosen_event_id) WHERE id=$1`, plan, group); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO friend_group_members(group_id,user_id,status,invited_by,joined_at)
  SELECT $2,user_id,status,$3,CURRENT_TIMESTAMP FROM outing_plan_members WHERE plan_id=$1`, plan, group, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO outing_plan_options(plan_id,event_id,position,proposed_by) SELECT id, chosen_event_id,0,$2 FROM outing_plans WHERE id=$1`, plan, owner); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -54,7 +57,7 @@ func TestPlanPurchaseSerializesGiftAgainstSelfPurchase(t *testing.T) {
 	h := &CheckoutHandler{queries: db.New(pool), db: pool}
 	expected := int64(5425)
 	base := testQuote(t, h, ctx, f, &expected, 425)
-	selected := context.WithValue(base, outingPurchaseKey{}, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}})
+	selected := context.WithValue(base, outingPurchaseKey{}, reviewedPlan(t, pool, f.buyerID, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}}))
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	var group sync.WaitGroup
@@ -176,7 +179,7 @@ func TestRetryableStripeFailureKeepsRecipientUntilVerifiedClosure(t *testing.T) 
 	h := &CheckoutHandler{db: pool, queries: db.New(pool)}
 	expected := int64(5425)
 	run := testQuote(t, h, ctx, f, &expected, 425)
-	run = context.WithValue(run, outingPurchaseKey{}, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}})
+	run = context.WithValue(run, outingPurchaseKey{}, reviewedPlan(t, pool, f.buyerID, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}}))
 	reserve := func() error {
 		_, _, _, _, _, _, err := h.reserveOrder(run, f.eventID, f.buyerID, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Bucuresti", Country: "RO"})
 		return err
@@ -212,10 +215,12 @@ func TestTwoPlanMembersCannotBothBuyForTheSameFriend(t *testing.T) {
 	h := &CheckoutHandler{db: pool, queries: db.New(pool)}
 	expected := int64(5425)
 	run := testQuote(t, h, ctx, f, &expected, 425)
-	run = context.WithValue(run, outingPurchaseKey{}, &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(recipient)}})
+	constRecipient := &OutingRecipientsRequest{PlanID: common.UUIDToString(plan), DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(recipient)}}
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for _, buyer := range []pgtype.UUID{f.buyerID, f.secondBuyerID} {
+		snapshot := *constRecipient
+		run := context.WithValue(run, outingPurchaseKey{}, reviewedPlan(t, pool, buyer, &snapshot))
 		go func(buyer pgtype.UUID) {
 			<-start
 			_, _, _, _, _, _, err := h.reserveOrder(run, f.eventID, buyer, f.buyerEmail, nil, map[string]int32{common.UUIDToString(f.paidTicketID): 1}, 1, "", BillingDetailsRequest{Type: "individual", Name: "Test", Address: "Test", City: "Bucuresti", Country: "RO"})
@@ -261,6 +266,7 @@ func TestGiftRequiresAcceptedMembershipCurrentDestinationAndTransferableEvent(t 
 			t.Fatalf("unsafe gift selection: %v", err)
 		}
 	}
+	reviewedPlan(t, pool, f.buyerID, selection)
 	rejected("OUTING_RECIPIENTS_CHANGED")
 	if _, err := pool.Exec(ctx, `UPDATE outing_plan_members SET status='accepted' WHERE plan_id=$1 AND user_id=$2`, plan, f.secondBuyerID); err != nil {
 		t.Fatal(err)
@@ -270,6 +276,7 @@ func TestGiftRequiresAcceptedMembershipCurrentDestinationAndTransferableEvent(t 
 	if _, err := pool.Exec(ctx, `UPDATE friend_group_members SET status='accepted' WHERE group_id=(SELECT group_id FROM outing_plans WHERE id=$1) AND user_id=$2`, plan, f.secondBuyerID); err != nil {
 		t.Fatal(err)
 	}
+	reviewedPlan(t, pool, f.buyerID, selection)
 	selection.DecisionRound = 2
 	rejected("OUTING_RECIPIENTS_CHANGED")
 	selection.DecisionRound = 1

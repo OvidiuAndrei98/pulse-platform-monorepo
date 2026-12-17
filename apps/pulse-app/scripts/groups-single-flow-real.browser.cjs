@@ -2,7 +2,10 @@
 // Session bootstrap uses isolated fixture identities. No production login or Stripe charge.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {withBrowser}=require('../../spottr-native/tests/browser-harness.cjs');
-const fixture=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../api/.tmp/friends-browser-fixture.json'),'utf8'));
+const fixturePort = process.env.SPOTTR_FRIENDS_BROWSER_PORT || '';
+if (fixturePort && !/^\d{4,5}$/.test(fixturePort)) throw Error('INVALID_FIXTURE_PORT');
+const fixtureName = fixturePort ? 'friends-browser-' + fixturePort + '-fixture.json' : 'friends-browser-fixture.json';
+const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../api/.tmp', fixtureName), 'utf8'));
 const origin=process.env.GROUPS_NEXT_URL||'http://localhost:8084';
 for(const value of [origin,fixture.baseUrl])if(!['localhost','127.0.0.1'].includes(new URL(value).hostname))throw Error('LOCAL_ONLY');
 if(!fixture.testOnly)throw Error('FIXTURE_REQUIRED');

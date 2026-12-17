@@ -4,7 +4,7 @@ import {useRouter} from 'next/navigation';
 import {useTranslation} from 'react-i18next';
 import {ApiClient} from '@packages/api-client/client';
 import {parsePlans,type OutingPlan,type PlanFriend} from '@packages/app-core/outings/model';
-import {selectTicketRecipients,recipientStatusKey,planTicketOffers,ticketRights,purchaseScopeChanged,currentTicketReview,giftWindowOpen,ticketCheckoutSelection,type RecipientPromo,outingCheckoutRecovery,type OutingCheckoutRecovery} from '@packages/app-core/outings/experience';
+import {recipientReview,type RecipientMode,selectTicketRecipients,recipientStatusKey,planTicketOffers,ticketRights,purchaseScopeChanged,currentTicketReview,giftWindowOpen,ticketCheckoutSelection,type RecipientPromo,outingCheckoutRecovery,type OutingCheckoutRecovery} from '@packages/app-core/outings/experience';
 import styles from './recipients.module.css';
 import {Check,ChevronRight,Clock,Ticket} from 'lucide-react';
 import {getRemainingTicketCapacity,groupTicketOfferReason} from '@packages/app-core/checkout/ticketAvailability';
@@ -35,7 +35,7 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  const body=useRef<HTMLDivElement>(null),bodyScroll=useRef(0),planSource=useRef(sourcePlan);planSource.current=sourcePlan;
  const request=useRef<{fingerprint:string;key:string}|null>(null),submitting=useRef(false),alive=useRef(true),current=useRef(auth);current.current=auth;
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
- useEffect(()=>{if(!open){if(purchaseTarget){setChosen(friendsOnly?[purchaseTarget]:undefined);setConfirmedTier('');setTier('');setPromo(undefined);setReview(false)}setChoosingType(false);setCheckout(false);setExtra(undefined);setRecovery(undefined);setError('')}},[open]);
+ useEffect(()=>{if(!open){setDeclinedApproval('');if(purchaseTarget){setSelectionMode('explicit')}if(purchaseTarget){setChosen(friendsOnly?[purchaseTarget]:undefined);setConfirmedTier('');setTier('');setPromo(undefined);setReview(false)}setChoosingType(false);setCheckout(false);setExtra(undefined);setRecovery(undefined);setError('')}},[open]);
  // Every new opening rechecks membership and ticket state. Closing keeps the
  // local selection in this mounted, account/outing-scoped editor, never storage.
  useEffect(()=>{
@@ -54,7 +54,9 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  const chooseExplicitly=inlineTypes&&needsChoice&&confirmedTier!==typeIdentity;
  useEffect(()=>{if(!tier&&types[0])setTier(types[0].id)},[tier,types]);
  const transferable=!!event&&giftWindowOpen(event,selected??types[0],plan,now);
- const cart=selectTicketRecipients({plan,people:friends,actor,transferable,ids:chosen,friendsOnly});
+ const [selectionMode,setSelectionMode]=useState<RecipientMode>('explicit');
+ const [declinedApproval,setDeclinedApproval]=useState(''),[noLongerGoing,setNoLongerGoing]=useState('');
+ const cart=selectTicketRecipients({plan,people:friends,actor,transferable,ids:chosen,friendsOnly,selectionMode});
  const {selectable}=cart;
  const eligible=friendsOnly&&plan?cart.available:cart.roster;
  const unit=event&&selected?checkoutTotals(event,{[selected.id]:1},promo?.discountPercent):undefined;
@@ -64,7 +66,11 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  const ids=selfOnly?[actor]:cart.selected;
  const quantities=selected?{[selected.id]:ids.length}:{};
  const totals=event&&selected&&ids.length?checkoutTotals(event,quantities,promo?.discountPercent):undefined;
- const selection=ticketCheckoutSelection(plan,ids,selfOnly?{accessVersion:supplement!,ticketTypeId:tier}:undefined);
+ const reviewTerms=recipientReview(plan,ids,selectionMode,typeIdentity,totals?.total);
+ const declinedApproved=declinedApproval===reviewTerms.signature;
+ const requiresApproval=!selfOnly&&reviewTerms.declined.length>0&&!declinedApproved;
+ const selection=ticketCheckoutSelection(plan,ids,selfOnly?{accessVersion:supplement!,ticketTypeId:tier}:undefined,
+  selectionMode,declinedApproved?reviewTerms.declined.map(m=>m.userId):[]);
  const removed=cart.removed.length>0;
  const changed=review||removed;
  const [conflictId,setConflictId]=useState<string>();
@@ -80,7 +86,13 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  const stillValid=!!selected&&ids.length>0&&ids.length<=8&&!lowStock&&(!plan||!!plan.decisionRound)&&!contextChanged&&!chooseExplicitly&&(!selfOnly||!!confirmation);
  const canChooseType=!inlineTypes&&(types.length>1||!selected&&types.length>0);
  const hasFriend=ids.some(userId=>userId!==actor);
- const choose=(ids:string[])=>{setChosen(ids);setExtra(undefined)};
+ const choose=(ids:string[],mode:RecipientMode='explicit')=>{
+  setSelectionMode(mode);setDeclinedApproval('');setNoLongerGoing('');setChosen(ids);setExtra(undefined);
+ };
+ const chooseConfirmed=()=>{
+  const next=cart.toggleAll();
+  choose(next,next.length&&next.every(id=>cart.automatic.includes(id))?'confirmed':'explicit');
+ };
  const changeType=(id:string)=>{
   const type=types.find(t=>t.id===id);
   if(!type||busy)return;
@@ -91,17 +103,18 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  const resetExtra=()=>setExtra(undefined);
  const refreshable=recovery&&recovery.kind!=='uncertain'&&recovery.kind!=='existing_payment'&&recovery.kind!=='review_outing';
  const checking=query.pending||checkingPlan||query.refreshing&&(!event||!!offerReason);
- const unavailable=checking?'groups.ticketChecking':query.error||query.refreshError||planError||!event?'groups.ticketCheckFailed':contextChanged?'outings.v2.destinationChanged':offerReason??modeUnavailable??(extraOnly&&!cart.supplement?'groups.selectionChanged':undefined);
+ const unavailable=checking?'groups.ticketChecking':plan&&!selfOnly&&!reviewTerms.complete?'groups.ticketCheckFailed':query.error||query.refreshError||planError||!event?'groups.ticketCheckFailed':contextChanged?'outings.v2.destinationChanged':offerReason??modeUnavailable??(extraOnly&&!cart.supplement?'groups.selectionChanged':undefined);
  const blocked=!!unavailable||!!recovery;
  // A removed recipient never comes back silently when a reservation expires.
  useEffect(()=>{
   if(!open||blocked||!removed||!selected||!plan||selfOnly)return;
-  setReview(true);setChosen(cart.selected);
+  setReview(true);setChosen(cart.selected);setDeclinedApproval('');
+  if(selectionMode==='confirmed')setNoLongerGoing(cart.roster.filter(m=>cart.removed.includes(m.userId)&&m.attendance!=='yes').map(m=>m.username).join(', '));
   setConflictId(eligible.find(m=>cart.removed.includes(m.userId)&&(m.ticketState==='processing'||m.reserved))?.userId);
   if(body.current)body.current.scrollTop=0;
  },[open,blocked,removed,selected,plan,cart.selected,cart.removed,eligible]);
  useEffect(()=>{if(blocked&&choosingType)setChoosingType(false)},[blocked,choosingType]);
- const valid=!blocked&&!query.refreshing&&stillValid&&auth.user?.properties.id===actor;
+ const valid=!blocked&&!removed&&!requiresApproval&&(selfOnly||reviewTerms.complete)&&!query.refreshing&&stillValid&&auth.user?.properties.id===actor;
  const basket=JSON.stringify([selection,quantities,totals?.total]);
  const confirmed=useRef('');
  useEffect(()=>{if(checkout&&confirmed.current!==basket){setCheckout(false);setReview(true)}},[basket,checkout]);
@@ -122,7 +135,7 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
     const after=currentTicketReview(fresh,verified,actor,ids,tier,promo?.discountPercent,selfOnly,Date.now());
     if(!before||before!==after||purchaseScopeChanged(plan,verified)||purchaseScopeChanged(plan,planSource.current)){
      setReviewedPlan(verified);query.setData(()=>fresh);
-     setReview(true);setError('groups.selectionChanged');setConfirmedTier('');return;
+     setDeclinedApproval('');setReview(true);setError('groups.selectionChanged');setConfirmedTier('');return;
     }
    }catch{if(alive.current)setError('groups.ticketCheckFailed');return}
    finally{submitting.current=false;if(alive.current)setBusy(false)}
@@ -176,10 +189,10 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
     {(recovery||unavailable==='groups.ticketCheckFailed'||contextChanged)&&<ActionButton data-testid={recovery?'group-review-selection':'outing-ticket-retry'} tone="secondary" size="compact" busy={busy} onClick={()=>void reviewSelection()}>{t(recovery?.actionKey??'common.retry')}</ActionButton>}
    </>}
  </section>:!selfOnly&&<>
- {changed&&<div role="alert" data-testid="outing-revised-selection" className={styles.notice}>{pendingName&&<strong>{t('groups.anotherBuyer',{name:pendingName})}</strong>}{t('groups.selectionChanged')}</div>}
+ {changed&&<div role="alert" data-testid="outing-revised-selection" className={styles.notice}>{pendingName&&<strong>{t('groups.anotherBuyer',{name:pendingName})}</strong>}{noLongerGoing?t('groups.noLongerGoing',{name:noLongerGoing}):t('groups.selectionChanged')}</div>}
  <section className={gs.ticketSection}>
   {!inlineTypes&&<div className={styles.heading}><h3>{t('checkout.ticketCount',{count:ids.length})}</h3>
-   {!!cart.automatic.length&&<button type="button" data-testid="group-ticket-select-without" disabled={busy} onClick={()=>choose(cart.toggleAll())}>{t(cart.allSelected?'groups.clearRecipients':'groups.allWithoutTicket')}</button>}
+   {!!cart.automatic.length&&<button type="button" data-testid="group-ticket-select-without" disabled={busy} onClick={()=>chooseConfirmed()}>{t(cart.allSelected?'groups.clearRecipients':'groups.allWithoutTicket')}</button>}
   </div>}
   <div className={gs.ticketPeople}>{eligible.map(member=>{
    const checked=ids.includes(member.userId),disabled=busy||!selectable(member)||!checked&&ids.length>=8;
@@ -190,6 +203,10 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
     {selectable(member)?<span className={gs.ticketChoiceMark} aria-hidden>{checked&&<Check size={14}/>}</span>:member.ticketState==='valid'?<Ticket size={18} aria-hidden/>:<Clock size={18} aria-hidden/>}
    </label>
   })}</div>
+  {requiresApproval&&<div className={styles.notice} data-testid="outing-declined-gift">
+    {reviewTerms.declined.map(m=><p key={m.userId} role="alert">{m.userId===actor?t('groups.declinedSelf'):t('groups.declinedGift',{name:m.username})}</p>)}
+    <ActionButton tone="secondary" size="compact" disabled={busy} onClick={()=>setDeclinedApproval(reviewTerms.signature)}>{t('groups.confirmDeclinedGift')}</ActionButton>
+  </div>}
   {!cart.available.length&&<p className={gs.sheetFee}>{t('groups.ticketNoRecipients')}</p>}
   {needsRefresh&&<ActionButton tone="ghost" size="compact" disabled={busy} onClick={()=>void reviewSelection()}>{t('groups.refreshRecipients')}</ActionButton>}
   {!inlineTypes&&pendingCount>0&&<p className={gs.sheetFee}>{t('groups.invitedCount',{count:pendingCount})}</p>}

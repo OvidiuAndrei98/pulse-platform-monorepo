@@ -63,6 +63,12 @@ export function notificationText(notification: Notification, t: Copy) {
         : t("notifications.organizerEventBody", { name: notification.actorUsername || "SPOTTR" }),
     };
   }
+  if (notification.type === "ticket_program_changed" || notification.type === "order_program_changed") {
+    return {
+      title: notification.eventTitle ? t('notifications.programChangedNamedTitle',{event:notification.eventTitle}) : t('notifications.programChangedTitle'),
+      body: t(notification.type === 'ticket_program_changed' ? 'notifications.programChangedTicketBody' : 'notifications.programChangedOrderBody'),
+    };
+  }
   if (notification.type === "ticket_purchased") {
     return { title: notification.eventTitle ? t('notifications.ticketPurchasedNamedTitle', {event:notification.eventTitle}) : t("notifications.ticketPurchasedTitle"), body: t("notifications.ticketPurchasedBody") };
   }

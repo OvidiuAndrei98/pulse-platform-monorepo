@@ -12,14 +12,11 @@ export function GroupPin({children,label,testID,onPress}:{children:React.ReactNo
  const native=supportsLiquidGlass&&!matte;
  const opacity=useRef(new Animated.Value(0)).current;
  const position=useRef(new Animated.ValueXY()).current;
- const drag=useRef(new Animated.ValueXY()).current;
- const stretch=!native&&!motion&&!matte;
+ const followTouch=!motion&&!matte;
  const start=useRef<{x:number;y:number;left:number;top:number}|undefined>(undefined);
  const cancelled=useRef(false),last=useRef(-Infinity);
  const fade=(value:number)=>{
-  if(native&&!motion)return;
-  if(!stretch){opacity.setValue(value);return}
-  if(!value)Animated.timing(drag,{toValue:{x:0,y:0},duration:210,useNativeDriver:Platform.OS!=='web'}).start();
+  if(!followTouch){opacity.setValue(value);return}
   Animated.timing(opacity,{toValue:value,duration:value?95:210,useNativeDriver:Platform.OS!=='web'}).start();
  };
  function cancel(){
@@ -34,17 +31,14 @@ export function GroupPin({children,label,testID,onPress}:{children:React.ReactNo
    start.current=undefined;
    opacity.stopAnimation();
    opacity.setValue(0);
-   drag.stopAnimation();
-   drag.setValue({x:0,y:0});
   };
- },[focused,opacity,drag,native,stretch]);
+ },[focused,opacity,native,followTouch]);
  const move=(e:GestureResponderEvent)=>{
   const origin=start.current;
   if(!origin)return;
   const dx=e.nativeEvent.pageX-origin.x,dy=e.nativeEvent.pageY-origin.y;
   if(Math.hypot(dx,dy)>14){cancel();return}
-  if(stretch){
-   drag.setValue({x:dx*.28,y:dy*.28});
+  if(followTouch){
    position.setValue({x:origin.left+dx-100,y:origin.top+dy-100});
   }
  };
@@ -56,7 +50,6 @@ export function GroupPin({children,label,testID,onPress}:{children:React.ReactNo
    cancelled.current=false;
    const {pageX:x,pageY:y,locationX:left,locationY:top}=e.nativeEvent;
    start.current={x,y,left,top};
-   if(stretch)drag.stopAnimation();
    move(e);fade(1);
   }}
   onPressMove={move} onTouchCancel={cancel} onPressOut={()=>{start.current=undefined;fade(0)}}
@@ -64,23 +57,18 @@ export function GroupPin({children,label,testID,onPress}:{children:React.ReactNo
    if(!focused||cancelled.current||Date.now()-last.current<400)return;
    last.current=Date.now();onPress();
   }}>
-  {(!native||motion)&&<View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.reflection,native&&{borderWidth:0}]}>
+  {<View pointerEvents="none" style={[StyleSheet.absoluteFill,styles.reflection,native&&{borderWidth:0}]}>
    <Animated.View style={[motion||matte?[StyleSheet.absoluteFill,{backgroundColor:'#ffffff21'}]:{width:200,height:200,transform:position.getTranslateTransform()},{opacity}]}>
     {!motion&&!matte&&<Svg width={200} height={200}><Defs><RadialGradient id="pinLight" cx="50%" cy="50%" r="50%"><Stop offset="0" stopColor="white" stopOpacity={.26}/><Stop offset="1" stopColor="white" stopOpacity={0}/></RadialGradient></Defs><Rect width="100%" height="100%" fill="url(#pinLight)"/></Svg>}
    </Animated.View>
   </View>}
   <View pointerEvents="none" accessible={false} style={styles.content}>{children}</View>
  </Pressable>;
- const surface=<GroupControlSurface accessible={false} interactive={native&&!motion}
+ const surface=<GroupControlSurface accessible={false} interactive={false}
    style={[styles.pin,styles.glass,matte&&styles.matte]} tintColor="#19191f77" glassEffectStyle="regular">
   {target}
  </GroupControlSurface>;
- if(!stretch)return surface;
- return <Animated.View style={[styles.pin,{transform:[
-  ...drag.getTranslateTransform(),
-  {scaleX:opacity.interpolate({inputRange:[0,1],outputRange:[1,1.018]})},
-  {scaleY:opacity.interpolate({inputRange:[0,1],outputRange:[1,1.055]})},
- ]}]}>{surface}</Animated.View>;
+ return surface;
 }
 const styles=StyleSheet.create({
  pin:{position:'relative',borderRadius:22,width:'100%'},

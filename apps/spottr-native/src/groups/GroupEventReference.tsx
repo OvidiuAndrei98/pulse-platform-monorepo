@@ -27,7 +27,7 @@ export function GroupEventReference({collectionView,message,cardWidth,group,acto
  const [working,setWorking]=useState(false),[slow,setSlow]=useState(false),[failure,setFailure]=useState(''),[choose,setChoose]=useState(false);
  const [closing,setClosing]=useState(false);
  const association=message?.outingId,hasPlan=group.outings.some(p=>p.id===association);
- const card=chatEventCard({event,message,group,actor,compact,wasChosen,language,copy,now:Date.now(),timeZone:'Europe/Bucharest',offline:!!store.getSnapshot().readErrors[group.id]});
+ const card=chatEventCard({event,message,group,actor,compact,wasChosen,language,copy,now:store.now(),timeZone:'Europe/Bucharest',offline:!!store.getSnapshot().readErrors[group.id]});
  useEffect(()=>{if(association&&!hasPlan)void store.loadPlan(group.id,association)},[association,hasPlan,group.id,store]);
  useEffect(()=>{if(!working)return;const timer=setTimeout(()=>setSlow(true),380);return()=>clearTimeout(timer)},[working]);
  const propose=async(night?:PlanningSession)=>{

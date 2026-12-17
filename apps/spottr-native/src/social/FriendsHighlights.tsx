@@ -19,8 +19,8 @@ function OutingCover({uri}:{uri?:string}){
     :<ImageIcon size={18} color={colors.muted}/>;
 }
 
-export function OutingHighlight({item,actor,open,compact=false}:{item:FriendsOuting;actor:string;open:()=>void;compact?:boolean}){
-  const {copy,language}=usePreferences('copy'),content=friendsHighlight(item,actor,language,copy);
+export function OutingHighlight({item,actor,now,open,compact=false}:{item:FriendsOuting;actor:string;now:number;open:()=>void;compact?:boolean}){
+  const {copy,language}=usePreferences('copy'),content=friendsHighlight(item,actor,language,copy,now);
   const hero=!compact&&!!item.destination;
   return <OutingPressable static testID={compact?'friends-outing-'+item.outingId:'friends-next-outing-card'}
     accessibilityRole="button" accessibilityLabel={content.label} onPress={open} style={s.highlight}>
@@ -37,13 +37,14 @@ export function OutingHighlight({item,actor,open,compact=false}:{item:FriendsOut
       </View>
     </View>
     <View style={s.groupLine}>
-      <View style={s.avatars}>
+      {content.avatars.length>0&&<View style={s.avatars}>
         {content.avatars.map((person,i)=><View key={person.userId} style={[s.avatar,i>0&&{marginStart:-6}]}>
           <SocialPhoto initial={person.username} initialSize={10} uri={person.avatarUrl} style={s.avatarImage}/>
         </View>)}
-      </View>
+      </View>}
       <Text style={[s.meta,s.group]}>{content.groupLine}</Text><Text style={s.accent}>{content.action}</Text>
-    </View></>:<View style={[s.card,compact&&s.listRow]}>
+    </View>
+    {!!content.conflict&&<Text style={s.meta}>{content.conflict}</Text>}</>:<View style={[s.card,compact&&s.listRow]}>
       {content.covers.length ? <View testID="friends-outing-covers" style={content.covers.length===1?s.singleCover:s.stack}>
         {content.covers.map((uri,index)=><View key={index} testID="friends-outing-cover"
           style={[s.thumb,content.covers.length===2&&(index===0?s.back:s.front)]}>
@@ -53,8 +54,8 @@ export function OutingHighlight({item,actor,open,compact=false}:{item:FriendsOut
       <View style={s.textColumn}>
         <Text style={s.meta}>{content.groupLine}</Text>
         <Text style={compact?s.rowTitle:s.cardTitle}>{content.title}</Text>
-        {compact&&item.destination?<Text style={s.meta}>{content.date}</Text>:<View style={s.actionLine}>
-          {item.stage==='choosing'&&!item.proposalCount&&<Plus size={14} color={colors.accent}/>}<Text style={s.accent}>{content.action}</Text>
+        {compact&&item.destination?<Text style={s.meta}>{[content.date,content.ticket,item.needsReconfirmation&&content.action,content.conflict].filter(Boolean).join(' · ')}</Text>:<View style={s.actionLine}>
+          {content.propose&&<Plus size={14} color={colors.accent}/>}<Text style={s.accent}>{content.action}</Text>
         </View>}
       </View>
       <ChevronRight size={19} color={colors.text}/>

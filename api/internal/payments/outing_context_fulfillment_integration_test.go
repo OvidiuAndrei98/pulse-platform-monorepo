@@ -15,7 +15,7 @@ import (
 
 // A social edit must not retarget an already prepared payment. The immutable
 // purchase snapshot, not the group's current destination, decides fulfillment.
-func TestPendingGiftFulfillsOriginalEventAfterActualOutingContextEdit(t *testing.T) {
+func TestPendingGiftFulfillsOriginalEventAfterDeniedContextEdit(t *testing.T) {
 	pool, h, f, order, intent := seedNativePaymentFixture(t)
 	ctx := context.Background()
 	var buyer, recipient, plan pgtype.UUID
@@ -40,9 +40,6 @@ func TestPendingGiftFulfillsOriginalEventAfterActualOutingContextEdit(t *testing
 		t.Fatal(err)
 	}
 	attachPermanentPurchaseGroup(t, pool, plan, buyer)
-	if _, err := pool.Exec(ctx, `INSERT INTO outing_plan_options(plan_id,event_id,position,proposed_by) VALUES($1,$2,0,$3)`, plan, f.eventID, buyer); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `INSERT INTO outing_plan_dates(plan_id,outing_date) SELECT id,outing_date FROM outing_plans WHERE id=$1`, plan); err != nil {
 		t.Fatal(err)
 	}
@@ -61,21 +58,21 @@ func TestPendingGiftFulfillsOriginalEventAfterActualOutingContextEdit(t *testing
 	if err := pool.QueryRow(ctx, `SELECT revision,(outing_date+1)::text FROM outing_plans WHERE id=$1`, plan).Scan(&revision, &targetDay); err != nil {
 		t.Fatal(err)
 	}
-	payload, _ := json.Marshal(map[string]any{"revision": revision, "date": targetDay, "city": "Bucuresti", "confirmImpact": true})
+	var membership string
+	if err := pool.QueryRow(ctx, `SELECT membership_id::text FROM friend_group_members gm JOIN outing_plans p ON p.group_id=gm.group_id WHERE p.id=$1 AND gm.user_id=$2`, plan, buyer).Scan(&membership); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]any{"membershipId": membership, "revision": revision, "date": targetDay, "city": "Bucuresti", "confirmImpact": true})
 	r := httptest.NewRequest("POST", "/plans/"+common.UUIDToString(plan)+"/context", bytes.NewReader(payload))
 	r = r.WithContext(context.WithValue(r.Context(), auth.UserIDKey, common.UUIDToString(buyer)))
 	w := httptest.NewRecorder()
 	(&outings.Handler{Pool: pool}).Routes().ServeHTTP(w, r)
-	if w.Code != 200 {
-		t.Fatalf("context edit status=%d response=%s", w.Code, w.Body.String())
+	if w.Code != 409 || !bytes.Contains(w.Body.Bytes(), []byte("OUTING_LOCKED")) {
+		t.Fatalf("expected protected payment, status=%d response=%s", w.Code, w.Body.String())
 	}
-	var changed struct {
-		ID            string `json:"id"`
-		ChosenEventID string `json:"chosenEventId"`
-		DecisionRound int    `json:"decisionRound"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &changed); err != nil || changed.ID != common.UUIDToString(plan) || changed.ChosenEventID != "" || changed.DecisionRound != 2 {
-		t.Fatalf("social context was not corrected in place: %s", w.Body.String())
+	var unchanged bool
+	if err := pool.QueryRow(ctx, `SELECT chosen_event_id=$2 AND decision_round=1 FROM outing_plans WHERE id=$1`, plan, f.eventID).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatalf("selection changed during payment: %v", err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT to_jsonb(o)::text FROM orders o WHERE id=$1`, order.ID).Scan(&after); err != nil || after != before {
 		t.Fatalf("editing an outing changed its prepared order: %v", err)

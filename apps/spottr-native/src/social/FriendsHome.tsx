@@ -4,7 +4,7 @@ import {useIsFocused,useNavigation} from '@react-navigation/native';
 import {usePageInsets} from '../ui/usePageInsets';
 import {SquarePen, UsersRound} from 'lucide-react-native';
 import {conversationTitle,friendsInboxGroups} from '@packages/app-core/social/groupPresentation';
-import {isFriendsInboxEmpty,shouldOfferFriendsProposal,singleFriendsGroup,type FriendsOuting} from '@packages/app-core/social/friendsOutings';
+import {friendsAlerts,isFriendsInboxEmpty,shouldOfferFriendsProposal,singleFriendsGroup,type FriendsOuting} from '@packages/app-core/social/friendsOutings';
 import {useAuth} from '../auth/AuthProvider';
 import {usePreferences} from '../usePreferences';
 import {useGroups} from '../groups/useGroups';
@@ -16,6 +16,7 @@ import {Text} from '../ui/Text';
 import {Feedback, Loading} from '../ui/common';
 import {colors, tokens} from '../ui/theme';
 import {useNavbarScroll} from '../navigation/useNavbarScroll';
+import {openAccountPage} from '../navigation/accountNavigation';
 import {iosTabBarBottom, tabBarBottom, tabBarHeight} from '../navigation/tabCapsuleGeometry';
 import {FriendsListSheet} from './components';
 import {useSocial} from './useSocial';
@@ -58,6 +59,7 @@ function FriendsContent({manage}: {manage:boolean}) {
   const preview = useMemo(() => friendsInboxGroups(plans.groups), [plans.groups]);
   const waitingForGroups = !plans.hasLoadedList;
   const summary=plans.friendsSummary,next=summary.items[0];
+  const now=plans.store.now(), alerts=friendsAlerts(summary.alerts);
   const inboxEmpty=!!user&&ready&&!organizer&&isFriendsInboxEmpty(preview.length,plans.hasLoadedList,plans.groupsHasMore,plans.listError,!!next);
   const accepted=preview.filter(group=>group.status==='accepted');
   const single=singleFriendsGroup(plans);
@@ -87,11 +89,16 @@ function FriendsContent({manage}: {manage:boolean}) {
       </View>
       {!ready ? <Loading /> : !user ? <View style={s.accountNotice}><Text style={s.muted}>{copy('friendsHub.guestHint')}</Text><ActionButton title={copy('social.signIn')} onPress={() => jump('Auth', {returnTab: 'Friends'})} /></View>
         : organizer ? <View style={s.accountNotice}><Text style={s.muted}>{copy('friendsHub.organizer')}</Text><ActionButton title={copy('nav.feed')} onPress={openFeed} /></View> : <>
+          {alerts.length>0&&<View style={s.section} testID="friends-private-alerts">
+            {alerts.map(alert=><ActionButton key={alert.key} title={copy(alert.label)} tone="ghost" size="compact"
+              onPress={()=>openAccountPage(navigation,alert.orders?'Orders':'Tickets')}/>)}
+          </View>}
+          {!summary.loaded&&!summary.error&&!waitingForGroups&&accepted.length>0&&<SectionPlaceholder/>}
           {!!next&&user&&<View style={s.section} testID="friends-next-outing">
             <View style={s.sectionHead}><Text accessibilityRole="header" style={s.sectionTitle}>{copy('friendsHub.nextOuting')}</Text>
               {(summary.hasMore||summary.items.length>1)&&<ActionButton testID="friends-see-all-outings" title={copy('friendsHub.seeAll')} tone="ghost" size="compact" onPress={()=>setSheet('outings')}/>}
             </View>
-            <OutingHighlight item={next} actor={user.id} open={()=>openOuting(next)}/>
+            <OutingHighlight item={next} actor={user.id} now={now} open={()=>openOuting(next)}/>
           </View>}
           {summary.error&&!inboxEmpty&&(!waitingForGroups||next)&&<Feedback compact title={copy('friendsHub.couldntLoadOutings')} retry={()=>void plans.store.loadFriendsOutings()}/>}
           {inboxEmpty?<FriendsStarter withoutFriends={withoutFriends} open={withoutFriends?()=>jump('Search'):createGroup}/>:<View style={s.section}>
@@ -115,15 +122,16 @@ function FriendsContent({manage}: {manage:boolean}) {
         setSheet(null);
         if (manage) navigation.replace('FriendsHome');
       }} openProfile={id => {setSheet(null); jump('PublicProfile', {id});}} />}
-    {(sheet==='outings'||sheet==='chooseGroup')&&user&&<GroupActionSheet
+    {(sheet==='outings'||sheet==='chooseGroup')&&ready&&user&&!organizer&&<GroupActionSheet
       title={copy(sheet==='outings'?'friendsHub.outings':'friendsHub.chooseGroup')}
       testID={sheet==='outings'?'friends-outings-sheet':'friends-proposal-groups'} closing={closing}
       onRequestClose={()=>closeSheet()} onDismiss={finishSheet}>
         {sheet==='outings'?<>
-          {summary.items.map(item=><OutingHighlight key={item.outingId} item={item} actor={user.id} compact open={()=>closeSheet(()=>openOuting(item))}/>)}
+          {summary.items.map(item=><OutingHighlight key={item.groupId+'/'+item.outingId} item={item} actor={user.id} now={now} compact open={()=>closeSheet(()=>openOuting(item))}/>)}
           {summary.hasMore&&<ActionButton title={copy('feed.loadMore')} tone="ghost" disabled={summary.loadingMore} onPress={()=>void plans.store.loadMoreFriendsOutings()}/>}
           {summary.error&&<Feedback compact title={copy('friendsHub.couldntLoadOutings')} retry={()=>void plans.store.loadFriendsOutings()}/>}
-          {!summary.items.length&&!summary.error&&<Text style={s.muted}>{copy('outings.empty')}</Text>}
+          {!summary.loaded&&!summary.error&&<SectionPlaceholder/>}
+          {summary.loaded&&!summary.items.length&&!summary.error&&<Text style={s.muted}>{copy('outings.empty')}</Text>}
         </>:accepted.map(group=><ConversationRow key={group.id} group={group} testID={'friends-proposal-group-'+group.id} onPress={()=>closeSheet(()=>openPicker(group.id))}/>)}
       </GroupActionSheet>}
   </View>;

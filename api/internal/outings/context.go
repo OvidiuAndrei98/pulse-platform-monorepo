@@ -33,6 +33,8 @@ type contextConflict struct {
 func (e contextConflict) Error() string { return e.Code }
 
 type contextRequest struct {
+	MembershipID  string   `json:"membershipId,omitempty"`
+	DecisionRound int      `json:"decisionRound,omitempty"`
 	Revision      int64    `json:"revision"`
 	City          string   `json:"city"`
 	Date          string   `json:"date,omitempty"`
@@ -104,6 +106,9 @@ func (h *Handler) editContext(w http.ResponseWriter, r *http.Request, actor pgty
 	if owner != actor {
 		return fault{403, "OUTING_EDIT_FORBIDDEN"}
 	}
+	if err = checkPlanScope(r.Context(), tx, id, actor, req.MembershipID, req.DecisionRound, revision); err != nil {
+		return err
+	}
 	if !expiry.After(time.Now()) {
 		return conflict("OUTING_COMPLETED")
 	}
@@ -158,9 +163,15 @@ func (h *Handler) editContext(w http.ResponseWriter, r *http.Request, actor pgty
 		}
 		return respondContext(r.Context(), tx, w, id, actor)
 	}
+	if err = requireMutableIdentity(r.Context(), tx, id, chosen); err != nil {
+		return err
+	}
 	if day != "" {
+		if err = closeExpiredNight(r.Context(), tx, group, day); err != nil {
+			return err
+		}
 		var existing pgtype.UUID
-		err = tx.QueryRow(r.Context(), `SELECT id FROM outing_plans WHERE group_id=$1 AND id<>$2 AND outing_date=$3::date`, group, id, day).Scan(&existing)
+		err = tx.QueryRow(r.Context(), `SELECT id FROM outing_plans WHERE group_id=$1 AND id<>$2 AND outing_date=$3::date AND closed_at IS NULL`, group, id, day).Scan(&existing)
 		if err == nil {
 			return contextConflict{Code: "OUTING_EXISTS", ExistingPlanID: sid(existing)}
 		}

@@ -89,7 +89,7 @@ func member(p plan, id pgtype.UUID) planMember {
 }
 func attendanceAs(t *testing.T, f fixture, p plan, actor pgtype.UUID, answer string) {
 	t.Helper()
-	want(t, f.call("POST", "/plans/"+p.ID+"/attendance", map[string]any{"answer": answer, "decisionRound": p.DecisionRound}, actor), 200)
+	want(t, f.call("POST", "/plans/"+p.ID+"/attendance", map[string]any{"answer": answer, "decisionRound": p.DecisionRound, "membershipId": member(p, actor).MembershipID}, actor), 200)
 }
 
 func TestPermanentGroupPrivacyAcceptanceAndHistoryBoundary(t *testing.T) {
@@ -153,6 +153,8 @@ func TestPermanentGroupShareRetryAndSecondNight(t *testing.T) {
 	}
 	payload["content"] = "changed request"
 	want(t, f.call("POST", path+"/messages", payload, f.users[1]), 409)
+	// Use a real active interval. An end before a future start is an unavailable session.
+	mustExec(t, f.pool, `UPDATE events SET start_time=now()-interval '10 minutes',end_time=now()+interval '1 hour' WHERE id=$1`, f.event)
 	first := createOuting(t, f, g, f.users[1], map[string]any{"eventId": sid(f.event)})
 	if first.OwnerID != sid(f.users[1]) || first.ChosenEventID != sid(f.event) || first.Lifecycle != "event_selected" || first.ConfirmedCount != 0 || first.AllConfirmedReady {
 		t.Fatal("known event pathincorrect")
@@ -192,7 +194,11 @@ func TestPermanentGroupRemovalReinvitationRevokesDataAndPreservesTickets(t *test
 	}
 	want(t, f.call("POST", path+"/messages", map[string]string{"requestId": key(t, f), "content": "private while absent"}, f.users[0]), 201)
 	want(t, f.call("POST", path+"/actions", map[string]string{"action": "invite", "userId": sid(f.users[1])}, f.users[0]), 200)
-	want(t, f.call("POST", path+"/actions", map[string]string{"action": "accept"}, f.users[1]), 200)
+	next := groupAs(t, f, g, f.users[1])
+	want(t, f.call("POST", path+"/actions", map[string]string{"action": "accept"}, f.users[1]), 409)
+	want(t, f.call("POST", path+"/actions", map[string]string{"action": "accept", "membershipId": p.MembershipID}, f.users[1]), 409)
+	want(t, f.call("POST", path+"/actions", map[string]string{"action": "accept", "membershipId": next.MembershipID}, f.users[1]), 200)
+	want(t, f.call("POST", path+"/messages", map[string]string{"requestId": key(t, f), "membershipId": p.MembershipID, "content": "stale"}, f.users[1]), 409)
 	msgs, _ := messagesAs(t, f, g, f.users[1], "")
 	if len(msgs) != 0 {
 		t.Fatal("rejoin importedabsencehistory")
@@ -215,6 +221,8 @@ func TestPermanentGroupRemovalReinvitationRevokesDataAndPreservesTickets(t *test
 }
 func TestPermanentGroupDateDedupPreferencesAndDestinationVersion(t *testing.T) {
 	f := seed(t)
+	// Reopening is only legal before a participant holds admission to the selected event.
+	f.event, f.otherEvent = f.otherEvent, f.event
 	g := makeGroup(t, f, true)
 	var day string
 	if err := f.pool.QueryRow(context.Background(), `SELECT ((start_time AT TIME ZONE 'Europe/Bucharest')-interval '6 hours')::date::text FROM events WHERE id=$1`, f.event).Scan(&day); err != nil {
@@ -234,19 +242,22 @@ func TestPermanentGroupDateDedupPreferencesAndDestinationVersion(t *testing.T) {
 	}
 	attendanceAs(t, f, p, f.users[0], "yes")
 	p = readAs(t, f, p.ID, f.users[0])
-	if p.ConfirmedCount != 1 || p.ReadyCount != 1 || !p.AllConfirmedReady {
+	if p.ConfirmedCount != 1 || p.ReadyCount != 0 || p.AllConfirmedReady {
 		t.Fatal("readiness denominatorwrong", p.ConfirmedCount, p.ReadyCount)
 	}
 	attendanceAs(t, f, p, f.users[1], "no")
 	if readAs(t, f, p.ID, f.users[0]).ConfirmedCount != 1 {
 		t.Fatal("declined member blocksconfirmedparticipants")
 	}
-	want(t, f.call("POST", path+"/proposals", map[string]string{"eventId": sid(f.otherEvent)}, f.users[0]), 200)
+	want(t, f.call("POST", path+"/proposals", map[string]string{"eventId": sid(f.otherEvent)}, f.users[0]), 409)
 	want(t, f.call("POST", path+"/reopen", map[string]any{"revision": readAs(t, f, p.ID, f.users[1]).Revision, "reason": "other"}, f.users[1]), 200)
 	if readAs(t, f, p.ID, f.users[1]).DecisionAt != nil {
 		t.Fatal("reopening silently introduced a voting deadline")
 	}
-	want(t, f.call("POST", path+"/choose", map[string]string{"eventId": sid(f.otherEvent)}, f.users[1]), 200)
+	reopened := readAs(t, f, p.ID, f.users[1])
+	want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": sid(f.otherEvent), "decisionRound": reopened.DecisionRound, "revision": reopened.Revision}, f.users[0]), 200)
+	reopened = readAs(t, f, p.ID, f.users[1])
+	want(t, f.call("POST", path+"/choose", map[string]any{"eventId": sid(f.otherEvent), "decisionRound": reopened.DecisionRound, "revision": reopened.Revision}, f.users[1]), 200)
 	changed := readAs(t, f, p.ID, f.users[0])
 	if changed.DecisionRound != p.DecisionRound+1 || changed.ConfirmedCount != 0 || member(changed, f.users[0]).Attendance != "unanswered" || len(changed.Options[0].Reactions) == 0 {
 		t.Fatal("version resetlostpreferences or keptattendance")
@@ -308,10 +319,13 @@ func TestPermanentGroupPollSelectionRacesAndServerEligibility(t *testing.T) {
 		t.Fatal("night dedup race")
 	}
 	fixed := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.event)})
-	want(t, f.call("POST", "/plans/"+fixed.ID+"/proposals", map[string]string{"eventId": sid(f.otherEvent)}, f.users[1]), 200)
+	want(t, f.call("POST", "/plans/"+fixed.ID+"/proposals", map[string]string{"eventId": sid(f.otherEvent)}, f.users[1]), 409)
 	mustExec(t, f.pool, `UPDATE events SET city='Iasi' WHERE id=$1`, f.otherEvent)
 	want(t, f.call("POST", "/plans/"+fixed.ID+"/proposals", map[string]string{"eventId": sid(f.otherEvent)}, f.users[1]), 409)
-	for _, action := range []string{"arrival", "meeting", "preferences", "ticket-status", "respond"} {
+	for _, action := range []string{"arrival", "meeting", "ticket-status"} {
+		want(t, f.call("POST", "/plans/"+fixed.ID+"/"+action, map[string]any{}, f.users[0]), 409)
+	}
+	for _, action := range []string{"preferences", "respond"} {
 		want(t, f.call("POST", "/plans/"+fixed.ID+"/"+action, map[string]any{}, f.users[0]), 410)
 	}
 }

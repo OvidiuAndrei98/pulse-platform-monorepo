@@ -3,7 +3,10 @@
 // network failure are synthetic; no Stripe, production or UIKit claims.
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const {withBrowser} = require('./browser-harness.cjs');
-const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../api/.tmp/friends-browser-fixture.json'), 'utf8'));
+const fixturePort = process.env.SPOTTR_FRIENDS_BROWSER_PORT || '';
+if (fixturePort && !/^\d{4,5}$/.test(fixturePort)) throw Error('INVALID_FIXTURE_PORT');
+const fixtureName = fixturePort ? 'friends-browser-' + fixturePort + '-fixture.json' : 'friends-browser-fixture.json';
+const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../api/.tmp', fixtureName), 'utf8'));
 const origin = process.env.GROUPS_NATIVE_URL || 'http://localhost:8083';
 for (const url of [origin, fixture.baseUrl]) if (!['localhost', '127.0.0.1'].includes(new URL(url).hostname)) throw Error('LOCAL_ONLY');
 assert.equal(fixture.testOnly, true);

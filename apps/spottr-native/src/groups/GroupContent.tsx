@@ -95,19 +95,18 @@ export function EventPreview({title,startTime,imageUrl,location,city,stage,separ
  return <View testID={testID} style={[s.compactCard,style]}>{onPress?<OutingPressable static accessibilityLabel={accessibilityLabel??title} disabled={disabled} onPress={onPress} style={bodyStyle}>{details}</OutingPressable>:<View style={bodyStyle}>{details}</View>}{separateActions&&children}</View>;
 }
 
-export function OutingSummary({plan,onPress,testID,compact=false,otherCount=0}:{plan:OutingPlan;onPress:()=>void;testID?:string;compact?:boolean;otherCount?:number}){
+export function OutingSummary({plan,onPress,testID,compact=false,presentation}:{plan:OutingPlan;onPress:()=>void;testID?:string;compact?:boolean;presentation?:ReturnType<typeof pinnedOutingPresentation>}){
  const {copy,language}=usePreferences('copy'),event=plan.options.find(o=>o.eventId===plan.chosenEventId);
  const state=plan.lifecycle==='cancelled'?'groups.cancelled':plan.lifecycle==='completed'?'groups.completed':event?'groups.chosen':plan.options.length?'groups.suggestionsCount':'groups.noEventChosen';
  if(compact){
-  const pinned=pinnedOutingPresentation([plan],language,copy);
+  const pinned=presentation??pinnedOutingPresentation([plan],language,copy);
   const title=pinned?.title??outingTitle(plan,language);
   const options=pinned?.covers??[];
-  const more=otherCount>0?copy('groups.moreOutings',{count:otherCount}):'';
-  const vote=options.length>1?copy('groups.ballotVote'):'';
-  return <GroupPin testID={testID} label={[title,pinned?.subtitle,vote,more].filter(Boolean).join(', ')} onPress={onPress}>
+  const vote=pinned?.action;
+  return <GroupPin testID={testID} label={[title,pinned?.subtitle,vote].filter(Boolean).join(', ')} onPress={onPress}>
    {options.length?<View style={{flexDirection:'row'}}>{options.map((option,i)=><View key={option.eventId} style={{width:34,height:40,marginLeft:i?-13:0,transform:[{rotate:options.length===1?'0deg':i?'7deg':'-7deg'}],borderRadius:9,overflow:'hidden',backgroundColor:colors.raised}}><EventImage uri={option.imageUrl} style={StyleSheet.absoluteFill}/></View>)}</View>:<CalendarDays size={26} color={colors.muted}/>}
-   <View style={s.flex}><Text style={[g.muted,{color:colors.text,fontWeight:'600'}]}>{title}</Text><Text style={g.caption}>{pinned?.subtitle??plan.city}{more?' · '+more:''}</Text></View>
-   {!!vote&&<Text style={[g.caption,{color:'#ff6a92',fontWeight:'600'}]}>{vote}</Text>}
+   <View style={s.flex}><Text style={[g.muted,{color:colors.text,fontWeight:'600'}]}>{title}</Text><Text style={g.caption}>{pinned?.subtitle??plan.city}</Text></View>
+   {!!vote&&<Text style={[g.caption,{color:'#ff6a92',fontWeight:'600',maxWidth:'31%'}]}>{vote}</Text>}
    <ChevronRight size={17} color={vote?'#ff6a92':colors.muted}/>
   </GroupPin>;
  }

@@ -32,8 +32,11 @@ export function GroupCollectionsScreen({groupId,kind}:{groupId:string;kind:'outi
  useEffect(()=>{if(focused&&accepted)void load()},[focused,accepted,scope,model.store,kind]);
  const status=(outings?model.historyStatus:model.collectionStatus)[groupId]??'idle';
  const error=(outings?model.historyError:model.collectionError)[groupId],more=(outings?model.historyMore:model.collectionMore)[groupId];
- const plans=useMemo(()=>outings?groupOutingRows(group,language,copy):[],[group,language,copy,outings]);
+ const plans=outings?groupOutingRows(group,language,copy,model.store.now()):[];
  const rows=plans.filter(item=>item.past===(period==='past'));
+ useEffect(()=>{
+  if(focused&&accepted&&outings&&status==='success'&&more&&!error&&!rows.length)void load(true);
+ },[focused,scope,accepted,outings,status,more,error,rows.length,plans.length,period]);
  const shared=useMemo(()=>groupSharedEventReferences(model.collection[groupId]??[],group),
    [model.collection[groupId],group?.visibleAfterSeq,group?.joinedAt,group?.status]);
  const covers=useMemo(()=>shared.map(item=>sharedCover(item,language,copy,!!more)),[shared,language,copy,more]);

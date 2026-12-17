@@ -84,6 +84,24 @@ func (h *CheckoutHandler) beginCheckoutRequest(w http.ResponseWriter, r *http.Re
 	return r.WithContext(context.WithValue(r.Context(), checkoutRequestContextKey{}, id)), id, true
 }
 
+// A retry may recover an existing order, but must not hand out a live
+// payment capability for an obsolete group selection.
+func (h *CheckoutHandler) checkoutReplayAllowed(w http.ResponseWriter, r *http.Request, id pgtype.UUID) bool {
+	var order db.Orders
+	order.ID = id
+	if err := h.db.QueryRow(r.Context(), `SELECT user_id,event_id FROM orders WHERE id=$1`, id).Scan(&order.UserID, &order.EventID); err == nil {
+		if reason, err := h.checkoutRecoverySelectionReason(r.Context(), order); err == nil {
+			if reason == "" {
+				return true
+			}
+			respondCheckoutRequestError(w, recipientConflict(reason))
+			return false
+		}
+	}
+	router.RespondWithError(w, 503, "Cererea nu a putut fi verificata")
+	return false
+}
+
 func (h *CheckoutHandler) replayCheckoutRequest(w http.ResponseWriter, r *http.Request, id pgtype.UUID, client string, origins ...string) {
 	if client == checkoutClientNativeSheet {
 		h.replayNativePaymentSheet(w, r, id)
@@ -124,6 +142,9 @@ FROM checkout_requests cr LEFT JOIN orders o ON o.id = cr.order_id WHERE cr.id =
 					}
 				case stripe.CheckoutSessionStatusOpen:
 					if status == db.OrderStatusPending {
+						if !h.checkoutReplayAllowed(w, r, orderID) {
+							return
+						}
 						result.CheckoutURL = session.URL
 					}
 				}

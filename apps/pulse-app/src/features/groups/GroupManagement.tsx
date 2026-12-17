@@ -163,8 +163,11 @@ export function GroupContentList({groupId,kind,from='info'}:{groupId:string;kind
  const accepted=!!actor&&model.ready&&group?.status==='accepted'&&!model.revoked.includes(groupId);
  useEffect(()=>{if(accepted)void load()},[scope,accepted,model.store]);
  useLayoutEffect(()=>{setPeriod(collectionPeriodsByScope.get(scope)??'upcoming');setSource(undefined);setInvite(false)},[scope]);
- const plans=useMemo(()=>outings?groupOutingRows(group,i18n.language,t):[],[group,i18n.language,t,outings]);
+ const plans=outings?groupOutingRows(group,i18n.language,t,model.store.now()):[];
  const rows=plans.filter(row=>row.past===(period==='past'));
+ useEffect(()=>{
+  if(accepted&&outings&&status==='success'&&more&&!error&&!rows.length)void load(true);
+ },[scope,accepted,outings,status,more,error,rows.length,plans.length,period]);
  const shared=useMemo(()=>groupSharedEventReferences(model.collection[groupId]??[],group),
    [model.collection[groupId],group?.visibleAfterSeq,group?.joinedAt,group?.status]);
  const covers=useMemo(()=>shared.map(item=>sharedCover(item,i18n.language,t,!!more)),[shared,i18n.language,t,more]);

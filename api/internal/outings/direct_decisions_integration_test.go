@@ -13,6 +13,8 @@ import (
 // rows. They run only against the existing guarded, loopback test database.
 func TestGroupDirectDecisionsTwoAccountsAndHistoricalContexts(t *testing.T) {
 	f := seed(t)
+	// Exercise a mutable destination, while leaving the fixture ticket on the other proposal.
+	f.event, f.otherEvent = f.otherEvent, f.event
 	g := makeGroup(t, f, true)
 	var day string
 	if err := f.pool.QueryRow(context.Background(), `SELECT ((start_time AT TIME ZONE 'Europe/Bucharest')-interval '6 hours')::date::text FROM events WHERE id=$1`, f.event).Scan(&day); err != nil {
@@ -273,11 +275,10 @@ func TestExistingOutingBeyondFirstDetailPageIsReturnedWithoutDuplication(t *test
 	if err := f.pool.QueryRow(context.Background(), `SELECT count(*) FROM outing_plans WHERE group_id=$1`, g.ID).Scan(&count); err != nil || count != 21 {
 		t.Fatal("reusing an old outing duplicated the night", count, err)
 	}
-	// The client can then explicitly add the shared alternative through the
-	// existing proposal operation without changing the chosen destination.
-	want(t, f.call("POST", "/plans/"+reused.ID+"/proposals", map[string]any{"eventId": sid(f.otherEvent), "revision": reused.Revision}, f.users[1]), 200)
+	// A suggestion remains a chat idea after a choice. A stale proposal must fail.
+	want(t, f.call("POST", "/plans/"+reused.ID+"/proposals", map[string]any{"eventId": sid(f.otherEvent), "revision": reused.Revision}, f.users[1]), 409)
 	got := readAs(t, f, reused.ID, f.users[0])
-	if len(got.Options) != 2 || got.ChosenEventID != original.ChosenEventID {
+	if len(got.Options) != 1 || got.ChosenEventID != original.ChosenEventID || got.Revision != original.Revision {
 		t.Fatal("adding an alternative lost or changed the existing decision")
 	}
 }

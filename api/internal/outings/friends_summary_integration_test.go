@@ -102,6 +102,9 @@ func TestFriendsSummaryIncludesGroupsOutsideInboxPage(t *testing.T) {
 
 func TestFriendsSummaryPreviewsOnlyEligibleOptionsInPlanOrder(t *testing.T) {
 	f := seed(t)
+	// Reopening is allowed only before the selected occurrence has admissions.
+	// Keep the fixture ticket on the second, unchosen idea.
+	f.event, f.otherEvent = f.otherEvent, f.event
 	mustExec(t, f.pool, `UPDATE events SET title='First',banner_url='first.jpg' WHERE id=$1`, f.event)
 	mustExec(t, f.pool, `UPDATE events SET title='Second' WHERE id=$1`, f.otherEvent)
 	third := rowID(t, f.pool, `INSERT INTO events(organizer_id,title,category,location_name,city,vibe,latitude,longitude,start_time,end_time,google_place_id,status)
@@ -110,9 +113,6 @@ func TestFriendsSummaryPreviewsOnlyEligibleOptionsInPlanOrder(t *testing.T) {
 	g := makeGroup(t, f, true)
 	p := createOuting(t, f, g, f.users[0], map[string]any{"eventId": sid(f.event)})
 	path := "/plans/" + p.ID
-	for _, event := range []string{sid(f.otherEvent), sid(third)} {
-		want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": event}, f.users[1]), 200)
-	}
 	get := func(total int) []friendsOutingDestination {
 		t.Helper()
 		w := f.call("GET", "/friends-summary", nil, f.users[1])
@@ -126,11 +126,15 @@ func TestFriendsSummaryPreviewsOnlyEligibleOptionsInPlanOrder(t *testing.T) {
 		}
 		return page.Items[0].Proposals
 	}
-	if got := get(3); len(got) != 0 {
+	if got := get(1); len(got) != 0 {
 		t.Fatalf("chosen event mixed with proposals: %+v", got)
 	}
 	chosen := readAs(t, f, p.ID, f.users[0])
 	want(t, f.call("POST", path+"/reopen", map[string]any{"revision": chosen.Revision, "reason": "other"}, f.users[0]), 200)
+	for _, event := range []string{sid(f.otherEvent), sid(third)} {
+		current := readAs(t, f, p.ID, f.users[1])
+		want(t, f.call("POST", path+"/proposals", map[string]any{"eventId": event, "decisionRound": current.DecisionRound, "revision": current.Revision}, f.users[1]), 200)
+	}
 	if got := get(3); len(got) != 2 || got[0].Title != "First" || got[0].ImageURL != "first.jpg" || got[1].Title != "Second" || got[1].StartTime.IsZero() {
 		t.Fatalf("expected first two previews: %+v", got)
 	}

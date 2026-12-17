@@ -129,7 +129,7 @@ function CheckoutContent(props: Parameters<typeof useCheckoutController>[0]) {
       {model.outingRecovery?<UIActionButton testID="checkout-outing-recovery" busy={busy||checking} disabled={busy||checking} onPress={()=>void review()} style={s.cta}><Text style={{color:'white',fontSize:14,fontWeight:'600'}}>{copy(model.outingRecovery.actionKey)}</Text></UIActionButton>:<UIActionButton testID="checkout-next" accessibilityRole="button" disabled={blocked} onPress={() => void (step === 2 ? pay() : advance())} style={[s.cta, blocked && { opacity: 0.4 }]}>{busy ? <ActivityIndicator size="small" color="white" /> : step === 2 ? <Ticket size={16} color="white" /> : <ArrowRight size={16} color="white" />}<Text style={{ color: 'white', fontSize: 14, fontWeight: '600' }}>{copy(busy ? 'checkout.preparingPayment' : step === 2 ? 'checkout.confirmAndPay' : step === 1 ? 'checkout.continueToSummary' : 'common.next', { total: formatRon(totals?.total ?? 0) })}</Text></UIActionButton>}
       <CheckoutReservationActions model={model.reservationActions} onClosed={model.reservationActions.onClosed}/>
     </LinearGradient></KeyboardFooter>
-    {reviewPlan&&user&&outing&&<PlanTicketRecipients plan={reviewPlan} actor={user.id} reviewCheckout={{ids:outing.recipientIds,tier:Object.keys(model.quantities)[0]??'',promo:promo.applied??undefined}}
+    {reviewPlan&&user&&outing&&<PlanTicketRecipients plan={reviewPlan} actor={user.id} reviewCheckout={{selectionMode:outing.selectionMode,ids:outing.recipientIds,tier:Object.keys(model.quantities)[0]??'',promo:promo.applied??undefined}}
       purchaseTarget={outing.recipientIds.includes(user.id)?undefined:outing.recipientIds[0]}
       onClose={continued=>{setReviewPlan(undefined);if(!continued)navigation.goBack()}}/>}
   </View>;

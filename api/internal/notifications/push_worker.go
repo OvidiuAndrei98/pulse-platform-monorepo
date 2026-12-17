@@ -66,6 +66,8 @@ func pushCopy(kind, language string) (string, string) {
 			return "Cerere de prietenie", "Ai primit o cerere nouă de prietenie."
 		case "friend_accepted":
 			return "Sunteți prieteni", "Cererea ta de prietenie a fost acceptată."
+		case "ticket_program_changed", "order_program_changed":
+			return "Schimbare la eveniment", "Verifică detaliile în contul tău SPOTTR."
 		case "ticket_purchased":
 			return "Biletele tale sunt pregătite", "Le găsești în contul tău SPOTTR."
 		case "organizer_event":
@@ -85,6 +87,8 @@ func pushCopy(kind, language string) (string, string) {
 		return "Friend request", "You have a new friend request."
 	case "friend_accepted":
 		return "You're now friends", "Your friend request was accepted."
+	case "ticket_program_changed", "order_program_changed":
+		return "Event update", "Review the new details in your SPOTTR account."
 	case "ticket_purchased":
 		return "Your tickets are ready", "Find them in your SPOTTR account."
 	case "organizer_event":

@@ -1208,6 +1208,11 @@ func (h *Handler) validateTicketForEvent(ctx context.Context, eventID pgtype.UUI
 	}
 	defer tx.Rollback(ctx)
 
+	// Take the event before the order, as transfers and official changes do.
+	// A scan which waited for either must use the committed program and hash.
+	if _, err := tx.Exec(ctx, `SELECT id FROM events WHERE id=$1 FOR SHARE`, eventID); err != nil {
+		return TicketValidationResponse{}, http.StatusServiceUnavailable, "Validarea este temporar indisponibila"
+	}
 	qtx := h.Queries.WithTx(tx)
 	ticketRow, err := qtx.GetTicketByHash(ctx, validationHash)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1225,9 +1230,15 @@ func (h *Handler) validateTicketForEvent(ctx context.Context, eventID pgtype.UUI
 		return response, http.StatusOK, ""
 	}
 
+	// Use a single database time for admission and the stored scan. The
+	// conditional update below remains the sole consumer of this credential.
+	var scannedAt pgtype.Timestamptz
+	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&scannedAt); err != nil {
+		return TicketValidationResponse{}, http.StatusServiceUnavailable, "Validarea este temporar indisponibila"
+	}
 	validatedAt, err := qtx.ValidateTicketOnce(ctx, db.ValidateTicketOnceParams{
 		ValidationHash:             validationHash,
-		AdmissionAt:                pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		AdmissionAt:                scannedAt,
 		ID:                         ticketRow.ID,
 		ValidatedByUserID:          validatedByUserID,
 		ValidatedByScannerAccessID: validatedByScannerAccessID,

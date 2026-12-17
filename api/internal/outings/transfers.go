@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
 	"net/http"
 	"net/mail"
+	"pulse-api/internal/common"
 	"strings"
 	"time"
 
@@ -152,15 +154,19 @@ func lockTransferTicket(ctx context.Context, tx pgx.Tx, ticketID pgtype.UUID, re
 	if err != nil {
 		return t, err
 	}
-	err = tx.QueryRow(ctx, `SELECT ticket_transfer_deadline(e.id,t.ticket_type_id),e.status FROM events e JOIN tickets t ON t.id=$2 WHERE e.id=$1 FOR UPDATE OF e`, t.eventID, ticketID).Scan(&t.start, &t.eventStatus)
+	err = tx.QueryRow(ctx, `SELECT GREATEST(ticket_transfer_deadline(e.id,t.ticket_type_id),timestamptz 'epoch'),e.status FROM events e JOIN tickets t ON t.id=$2 WHERE e.id=$1 FOR UPDATE OF e`, t.eventID, ticketID).Scan(&t.start, &t.eventStatus)
 	if err != nil {
 		return t, err
 	}
-	if requireEligible && (!time.Now().Before(t.start) || t.eventStatus != "published" && t.eventStatus != "scheduled") {
+	if requireEligible && t.eventStatus != "published" && t.eventStatus != "scheduled" {
 		return t, conflict("TRANSFER_WINDOW_CLOSED")
 	}
-	err = tx.QueryRow(ctx, `SELECT status,stripe_refund_status,stripe_amount_refunded_bani,stripe_refund_needs_attention FROM orders WHERE id=$1 FOR UPDATE`, t.orderID).
+	err = tx.QueryRow(ctx, `SELECT status,stripe_refund_status,stripe_amount_refunded_bani,stripe_refund_needs_attention FROM orders WHERE id=$1 FOR UPDATE NOWAIT`, t.orderID).
 		Scan(&t.orderStatus, &t.refund, &t.refunded, &t.attention)
+	var dbErr *pgconn.PgError
+	if errors.As(err, &dbErr) && dbErr.Code == "55P03" {
+		return t, conflict("TICKET_NOT_TRANSFERABLE")
+	}
 	if err != nil {
 		return t, err
 	}
@@ -239,12 +245,19 @@ func (h *Handler) createTransfer(w http.ResponseWriter, r *http.Request, actor p
 	if err != nil {
 		return err
 	}
-	if err = t.eligible(actor, time.Now()); err != nil {
+	if err = common.LockAdmissionAccounts(r.Context(), tx, t.eventID, []string{sid(actor)}); err != nil {
+		return err
+	}
+	var now time.Time
+	if err = tx.QueryRow(r.Context(), `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return err
+	}
+	if err = t.eligible(actor, now); err != nil {
 		return err
 	}
 	// Do not look up accounts: a valid email always creates the same invitation.
 	// The authenticated recipient is bound only when they explicitly respond.
-	if _, err = tx.Exec(r.Context(), `UPDATE ticket_transfers SET status='expired',responded_at=CURRENT_TIMESTAMP WHERE ticket_id=$1 AND status='pending' AND expires_at<=CURRENT_TIMESTAMP`, ticketID); err != nil {
+	if _, err = tx.Exec(r.Context(), `UPDATE ticket_transfers SET status='expired',responded_at=$2 WHERE ticket_id=$1 AND status='pending' AND expires_at<=$2`, ticketID, now); err != nil {
 		return err
 	}
 	var pending bool
@@ -254,7 +267,7 @@ func (h *Handler) createTransfer(w http.ResponseWriter, r *http.Request, actor p
 	if pending {
 		return conflict("TRANSFER_PENDING")
 	}
-	expires := time.Now().Add(24 * time.Hour)
+	expires := now.Add(24 * time.Hour)
 	if t.start.Before(expires) {
 		expires = t.start
 	}
@@ -339,10 +352,17 @@ func (h *Handler) respondTransfer(w http.ResponseWriter, r *http.Request, actor 
 		return conflict("TRANSFER_CLOSED")
 	}
 	if req.Status == "accepted" {
-		if !time.Now().Before(expires) {
+		if err = common.LockAdmissionAccounts(r.Context(), tx, t.eventID, []string{sid(sender), sid(actor)}); err != nil {
+			return err
+		}
+		var now time.Time
+		if err = tx.QueryRow(r.Context(), `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return err
+		}
+		if !now.Before(expires) {
 			return conflict("TRANSFER_CLOSED")
 		}
-		if err = t.eligible(sender, time.Now()); err != nil {
+		if err = t.eligible(sender, now); err != nil {
 			return err
 		}
 		var active bool
@@ -354,6 +374,21 @@ func (h *Handler) respondTransfer(w http.ResponseWriter, r *http.Request, actor 
 		}
 		if !active {
 			return conflict("RECIPIENT_UNAVAILABLE")
+		}
+		// An invitation never reveals whether its email already has an account.
+		// Check only at authenticated acceptance. Ignore this offer itself, but
+		// block an overlapping paid or reserved right across every day of a pass.
+		var duplicate bool
+		if err = tx.QueryRow(r.Context(), `SELECT EXISTS (
+    SELECT 1 FROM tickets t JOIN ticket_types tt ON tt.id=t.ticket_type_id
+    CROSS JOIN LATERAL unnest(COALESCE(tt.session_ids,ARRAY[NULL::uuid])) scope(session_id)
+    CROSS JOIN LATERAL outing_admission($1,$2,scope.session_id) a
+    WHERE t.id=$3 AND (a.usable OR a.entered OR a.reserved OR a.uncertain)
+  )`, t.eventID, actor, ticketID).Scan(&duplicate); err != nil {
+			return err
+		}
+		if duplicate {
+			return conflict("TICKET_NOT_TRANSFERABLE")
 		}
 		recipient = actor
 		var secret [32]byte

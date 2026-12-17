@@ -85,7 +85,7 @@ func TestOutingBasketRace(t *testing.T) {
 				if tc.sameBuyer {
 					buyer = f.buyerID
 				}
-				run := context.WithValue(quote, outingPurchaseKey{}, selection)
+				run := context.WithValue(quote, outingPurchaseKey{}, reviewedPlan(t, pool, buyer, selection))
 				var requestID pgtype.UUID
 				if tc.free {
 					var key pgtype.UUID
@@ -153,6 +153,7 @@ func TestStaleGroupConsentCannotAuthorizeAnotherRecipient(t *testing.T) {
 		t.Fatal(err)
 	}
 	selection := &OutingRecipientsRequest{PlanID: plan, DecisionRound: 1, RecipientIDs: []string{common.UUIDToString(f.buyerID), common.UUIDToString(f.secondBuyerID)}, ExtraConfirmed: true}
+	reviewedPlan(t, pool, f.buyerID, selection)
 	if _, _, err = h.bookFreeTicket(ctx, f.eventID, f.secondBuyerID, f.secondBuyerEmail, free); err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +200,9 @@ func TestOutingPassOverlapAcrossGroups(t *testing.T) {
 			tiers := []pgtype.UUID{f.freeTicketID, f.paidTicketID}
 			sessions := []pgtype.UUID{a, b}
 			for i, id := range sessions {
+				if _, err := pool.Exec(ctx, `UPDATE outing_plan_options SET session_id=$2 WHERE plan_id=$1`, plans[i], id); err != nil {
+					t.Fatal(err)
+				}
 				covered := []pgtype.UUID{id}
 				if tc.pass && i == 0 {
 					covered = sessions
@@ -214,9 +218,13 @@ func TestOutingPassOverlapAcrossGroups(t *testing.T) {
 			h := &CheckoutHandler{db: pool, queries: db.New(pool)}
 			total := int64(5425)
 			quote := testQuote(t, h, ctx, f, &total, 425)
-			reserve := func(i int) error {
+			var snapshots [2]*OutingRecipientsRequest
+			for i := range 2 {
 				selection := &OutingRecipientsRequest{PlanID: plans[i], DecisionRound: 1, SessionID: common.UUIDToString(sessions[i]), RecipientIDs: []string{common.UUIDToString(f.secondBuyerID)}}
-				run := context.WithValue(quote, outingPurchaseKey{}, selection)
+				snapshots[i] = reviewedPlan(t, pool, members[i], selection)
+			}
+			reserve := func(i int) error {
+				run := context.WithValue(quote, outingPurchaseKey{}, snapshots[i])
 				_, _, _, _, _, _, err := h.reserveOrder(run, f.eventID, members[i], []string{f.buyerEmail, f.secondBuyerEmail}[i], nil, map[string]int32{common.UUIDToString(tiers[i]): 1}, 1, "", BillingDetailsRequest{Type: "individual", Country: "RO"})
 				return err
 			}
@@ -333,6 +341,28 @@ func TestOutingSessionAdmissionAndScan(t *testing.T) {
 		}
 	}
 	checkWallet(false)
+	// A pass is one credential even though both nights are eligible.
+	var pass pgtype.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO ticket_types (event_id,name,price_ron,capacity,start_sales,end_sales,session_ids)
+     VALUES($1,'Pass',0,10,now()-interval '1 day',now()+interval '1 day',ARRAY[$2::uuid,$3::uuid]) RETURNING id`,
+		f.eventID, first, second).Scan(&pass); err != nil {
+		t.Fatal(err)
+	}
+	passOrder, _, err := h.bookFreeTicket(ctx, f.eventID, f.secondBuyerID, f.secondBuyerEmail, map[string]int32{common.UUIDToString(pass): 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT id,validation_hash FROM tickets WHERE order_id=$1`, passOrder).Scan(&scan.ID, &scan.ValidationHash); err != nil {
+		t.Fatal(err)
+	}
+	scan.AdmissionAt = pgtype.Timestamptz{Time: start.Add(time.Minute), Valid: true}
+	if _, err := h.queries.ValidateTicketOnce(ctx, scan); err != nil {
+		t.Fatal(err)
+	}
+	scan.AdmissionAt.Time = start.Add(24*time.Hour + time.Minute)
+	if _, err := h.queries.ValidateTicketOnce(ctx, scan); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("pass reused on second night: %v", err)
+	}
 	if _, err := pool.Exec(ctx, `UPDATE events SET program=jsonb_set(program,'{sessions,0,cancelled}','true') WHERE id=$1`, f.eventID); err != nil {
 		t.Fatal(err)
 	}

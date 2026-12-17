@@ -103,7 +103,7 @@ func (h *Handler) endpoint(scope string, write bool, f operation) http.HandlerFu
 				if err == nil && write {
 					var group pgtype.UUID
 					err = h.Pool.QueryRow(r.Context(), `SELECT group_id FROM outing_plans WHERE id=$1`, id).Scan(&group)
-					if err == nil && (!group.Valid || scope == "respond_plan" || scope == "arrival" || scope == "meeting" || scope == "preferences" || scope == "ticket_status") {
+					if err == nil && (!group.Valid || scope == "respond_plan" || scope == "preferences") {
 						err = fault{410, "LEGACY_PLAN_READ_ONLY"}
 					}
 				}
@@ -226,6 +226,10 @@ func (h *Handler) StartCleanupWorker(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if _, err := h.Pool.Exec(ctx, `WITH due AS (SELECT id FROM outing_plans WHERE group_id IS NOT NULL AND closed_at IS NULL AND expires_at<=now() ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED)
+    UPDATE outing_plans p SET closed_at=expires_at FROM due WHERE p.id=due.id`); err != nil {
+					log.Print("outing archival failed")
+				}
 				if err := h.notifyPlanDeadlines(ctx); err != nil {
 					log.Print("outing deadline notification delivery failed")
 				}

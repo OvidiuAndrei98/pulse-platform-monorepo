@@ -127,8 +127,9 @@ func loadPermanentPlanDetails(ctx context.Context, q queryer, id, actor pgtype.U
 		return rows.Err()
 	}
 	rows, err = q.Query(ctx, `SELECT d.event_id::text,CASE WHEN e.status IN ('published','cancelled') THEN e.title ELSE '' END,d.reopened_at,
-  COALESCE(d.session_id::text,''),a.usable OR a.entered
-  FROM outing_plan_decisions d JOIN events e ON e.id=d.event_id
+  COALESCE(d.session_id::text,''), (a.usable OR a.entered) AND (d.session_id IS NOT NULL OR e.program IS NULL OR e.program->>'mode'='single'),d.round,COALESCE(d.outing_date::text,'')
+  FROM outing_plan_decisions d JOIN events e ON e.id=d.event_id JOIN outing_plans p ON p.id=d.plan_id
+ JOIN friend_group_members member ON member.group_id=p.group_id AND member.user_id=$2 AND member.status='accepted' AND member.joined_at<=d.chosen_at
   CROSS JOIN LATERAL outing_admission(d.event_id,$2,d.session_id) a
   WHERE d.plan_id=$1 AND d.reopened_at IS NOT NULL ORDER BY d.round DESC`, id, actor)
 	if err != nil {
@@ -136,7 +137,7 @@ func loadPermanentPlanDetails(ctx context.Context, q queryer, id, actor pgtype.U
 	}
 	for rows.Next() {
 		var prior previousPlanEvent
-		if err = rows.Scan(&prior.EventID, &prior.Title, &prior.ChangedAt, &prior.SessionID, &prior.HasTicket); err != nil {
+		if err = rows.Scan(&prior.EventID, &prior.Title, &prior.ChangedAt, &prior.SessionID, &prior.HasTicket, &prior.DecisionRound, &prior.OutingDate); err != nil {
 			break
 		}
 		p.PreviousEvents = append(p.PreviousEvents, prior)

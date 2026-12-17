@@ -61,7 +61,8 @@ function NotificationsInbox({ navigation }: Props) {
     else if (target?.kind === 'group') navigation.navigate('FriendGroup',{id:target.id});
     else if (target?.kind === 'outing') navigation.navigate('GroupOuting',{groupId:target.groupId,planId:target.id});
     else if (item.type.startsWith('outing_plan_')) navigation.navigate('Groups');
-    else if (item.type === 'ticket_purchased') openAccountPage(navigation, 'Tickets');
+    else if (item.type === 'ticket_purchased' || item.type === 'ticket_program_changed') openAccountPage(navigation, 'Tickets');
+    else if (item.type === 'order_program_changed') openAccountPage(navigation, 'Orders');
     else if (target?.kind === 'event') navigation.navigate('Event', { id: target.id, presentation: 'page' });
     else if (target?.kind === 'profile') navigation.navigate('PublicProfile', { id: target.id });
   };
@@ -194,7 +195,7 @@ function NotificationAvatar({ item, image }: { item: Notification; image?: strin
   }
   if (item.actorAvatarUrl || item.actorUsername) return <SocialPhoto uri={item.actorAvatarUrl} initial={item.actorUsername} initialSize={18} style={s.avatar} />;
   if (image) return <EventImage uri={image} fadeIn={false} style={s.eventAvatar} />;
-  const Icon = item.type.startsWith('safety_') ? ShieldAlert : item.type === 'ticket_purchased' ? Ticket : item.type === 'organizer_event' ? Calendar
+  const Icon = item.type.startsWith('safety_') ? ShieldAlert : ['ticket_purchased','ticket_program_changed','order_program_changed'].includes(item.type) ? Ticket : item.type === 'organizer_event' ? Calendar
     : item.type === 'friend_request' ? UserPlus : item.type === 'friend_accepted' ? UsersRound : item.type === 'saved_event' ? Heart : item.type === 'message' ? MessageCircle : Sparkles;
   return <View style={[s.avatar, s.icon]}><Icon size={23} strokeWidth={1.7} color={colors.accent} /></View>;
 }

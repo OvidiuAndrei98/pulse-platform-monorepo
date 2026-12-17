@@ -5458,12 +5458,12 @@
           }
         ],
         "responses": {
-          "410": {
-            "description": "Client error",
+          "200": {
+            "description": "The request has succeeded.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RetiredFeatureResponse"
+                  "$ref": "#/components/schemas/OutingMutationResult"
                 }
               }
             }
@@ -5478,8 +5478,7 @@
               }
             }
           }
-        },
-        "deprecated": true
+        }
       }
     },
     "/outings/plans/{planID}/attendance": {
@@ -5825,12 +5824,12 @@
           }
         ],
         "responses": {
-          "410": {
-            "description": "Client error",
+          "200": {
+            "description": "The request has succeeded.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RetiredFeatureResponse"
+                  "$ref": "#/components/schemas/OutingMutationResult"
                 }
               }
             }
@@ -5845,8 +5844,7 @@
               }
             }
           }
-        },
-        "deprecated": true
+        }
       }
     },
     "/outings/plans/{planID}/preferences": {
@@ -6050,12 +6048,12 @@
           }
         ],
         "responses": {
-          "410": {
-            "description": "Client error",
+          "200": {
+            "description": "The request has succeeded.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RetiredFeatureResponse"
+                  "$ref": "#/components/schemas/OutingMutationResult"
                 }
               }
             }
@@ -6070,8 +6068,7 @@
               }
             }
           }
-        },
-        "deprecated": true
+        }
       }
     },
     "/outings/plans/{planID}/vote": {
@@ -8531,7 +8528,9 @@
               "outing_changed",
               "additional_ticket_confirmation",
               "pending_access",
-              "existing_payment"
+              "existing_payment",
+              "access_unknown",
+              "already_has_access"
             ],
             "description": "Bounded recovery guidance for OUTING_RECIPIENTS_CHANGED; absence supports older servers. Never means a payment can be retried automatically."
           },
@@ -8919,6 +8918,16 @@
           "requestId"
         ],
         "properties": {
+          "predecessorId": {
+            "type": "string"
+          },
+          "predecessorRevision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "proposalOnly": {
+            "type": "boolean"
+          },
           "requestId": {
             "type": "string"
           },
@@ -9934,6 +9943,20 @@
           "outingsHasMore"
         ],
         "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextTransitionAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "snapshotVersion": {
+            "type": "string"
+          },
+          "primaryOuting": {
+            "$ref": "#/components/schemas/OutingPlan"
+          },
           "id": {
             "type": "string"
           },
@@ -10043,6 +10066,9 @@
           "action"
         ],
         "properties": {
+          "actorMembershipId": {
+            "type": "string"
+          },
           "action": {
             "type": "string",
             "enum": [
@@ -10168,6 +10194,32 @@
           }
         }
       },
+      "FriendsOutingAlert": {
+        "type": "object",
+        "required": [
+          "groupId",
+          "outingId",
+          "eventId",
+          "kind"
+        ],
+        "properties": {
+          "groupId": {
+            "type": "string"
+          },
+          "outingId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
       "FriendsOutingDestination": {
         "type": "object",
         "required": [
@@ -10194,6 +10246,23 @@
           "hasMore"
         ],
         "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextTransitionAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "snapshotVersion": {
+            "type": "string"
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendsOutingAlert"
+            }
+          },
           "items": {
             "type": "array",
             "items": {
@@ -10217,6 +10286,67 @@
           "stage"
         ],
         "properties": {
+          "phase": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "destinationStatus": {
+            "type": "string"
+          },
+          "viewerResponse": {
+            "type": "string"
+          },
+          "needsReconfirmation": {
+            "type": "boolean"
+          },
+          "hasConflict": {
+            "type": "boolean"
+          },
+          "eligibleProposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "historicalProposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastEntryAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "membershipId": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "decisionAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmedMembers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendGroupMember"
+            }
+          },
           "groupId": {
             "type": "string"
           },
@@ -10387,6 +10517,24 @@
           },
           "eventTitle": {
             "type": "string"
+          },
+          "previousAddress": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "previousEndTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previousLastEntryAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastEntryAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "previousStartTime": {
             "type": "string",
@@ -11555,6 +11703,13 @@
           "status"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -11602,6 +11757,13 @@
           "answer"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
           "date": {
             "type": "string"
           },
@@ -11632,6 +11794,22 @@
           },
           "changed": {
             "type": "boolean"
+          }
+        }
+      },
+      "OutingClock": {
+        "type": "object",
+        "properties": {
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextTransitionAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "snapshotVersion": {
+            "type": "string"
           }
         }
       },
@@ -11698,6 +11876,13 @@
           "date"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
           "date": {
             "type": "string"
           },
@@ -11731,6 +11916,13 @@
           "decisionAt"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
           "decisionAt": {
             "type": "string",
             "format": "date-time"
@@ -11747,6 +11939,16 @@
           "eventId"
         ],
         "properties": {
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "replaceSession": {
+            "type": "boolean"
+          },
+          "replaceEventId": {
+            "type": "string"
+          },
           "eventId": {
             "type": "string"
           },
@@ -11771,6 +11973,13 @@
           "eventId"
         ],
         "properties": {
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sessionId": {
+            "type": "string"
+          },
           "eventId": {
             "type": "string"
           },
@@ -11794,12 +12003,100 @@
           }
         }
       },
+      "OutingHistory": {
+        "type": "object",
+        "required": [
+          "decisionRound",
+          "reason"
+        ],
+        "properties": {
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "outingDate": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "proposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "confirmedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastEntryAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "destinationStatus": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "eventId": {
+                  "type": "string"
+                },
+                "sessionId": {
+                  "type": "string"
+                },
+                "votes": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "startTime": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endTime": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "unavailable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "eventId",
+                "votes"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "OutingMeeting": {
         "type": "object",
         "required": [
           "place"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
           "place": {
             "type": "string"
           },
@@ -11817,6 +12114,9 @@
           "status"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
           "userId": {
             "type": "string"
           },
@@ -11886,6 +12186,10 @@
           },
           "hasEntered": {
             "type": "boolean"
+          },
+          "myOtherSessionStart": {
+            "type": "string",
+            "format": "date-time"
           },
           "reserved": {
             "type": "boolean"
@@ -12025,6 +12329,109 @@
           "options"
         ],
         "properties": {
+          "history": {
+            "$ref": "#/components/schemas/OutingHistory"
+          },
+          "serverNow": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "nextTransitionAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "snapshotVersion": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "destinationStatus": {
+            "type": "string"
+          },
+          "viewerResponse": {
+            "type": "string"
+          },
+          "needsReconfirmation": {
+            "type": "boolean"
+          },
+          "hasConflict": {
+            "type": "boolean"
+          },
+          "eligibleProposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "historicalProposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastEntryAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "predecessorId": {
+            "type": "string"
+          },
+          "successorId": {
+            "type": "string"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "lockReason": {
+            "type": "string",
+            "enum": [
+              "protected",
+              "payment",
+              "checking"
+            ]
+          },
+          "declaredTicket": {
+            "type": "boolean"
+          },
+          "canVote": {
+            "type": "boolean"
+          },
+          "canDecide": {
+            "type": "boolean"
+          },
+          "canRespond": {
+            "type": "boolean"
+          },
+          "canReopen": {
+            "type": "boolean"
+          },
+          "canChangeContext": {
+            "type": "boolean"
+          },
+          "canCreateSuccessor": {
+            "type": "boolean"
+          },
+          "canBuy": {
+            "type": "boolean"
+          },
+          "canGift": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
           "membershipId": {
             "type": "string"
           },
@@ -12174,6 +12581,13 @@
       "OutingPreferences": {
         "type": "object",
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
           "budgetRon": {
             "type": "number",
             "format": "double"
@@ -12188,6 +12602,13 @@
           "changedAt"
         ],
         "properties": {
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "outingDate": {
+            "type": "string"
+          },
           "eventId": {
             "type": "string"
           },
@@ -12207,6 +12628,45 @@
           }
         }
       },
+      "OutingProjection": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "destinationStatus": {
+            "type": "string"
+          },
+          "viewerResponse": {
+            "type": "string"
+          },
+          "needsReconfirmation": {
+            "type": "boolean"
+          },
+          "hasConflict": {
+            "type": "boolean"
+          },
+          "eligibleProposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "historicalProposalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastEntryAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "OutingPurchase": {
         "type": "object",
         "required": [
@@ -12214,6 +12674,30 @@
           "recipientIds"
         ],
         "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "selectionMode": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "explicit"
+            ]
+          },
+          "recipientMembershipIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Membership identifiers in recipientIds order, scoped to this group."
+          },
+          "declinedConfirmedIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "planId": {
             "type": "string"
           },
@@ -12282,6 +12766,13 @@
           "reason"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
           "revision": {
             "type": "integer",
             "format": "int64"
@@ -12318,6 +12809,16 @@
           "needsTicket"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "declaredTicket": {
+            "type": "boolean"
+          },
           "shareStatus": {
             "type": "boolean"
           },
@@ -13530,6 +14031,9 @@
           "content"
         ],
         "properties": {
+          "membershipId": {
+            "type": "string"
+          },
           "requestId": {
             "type": "string"
           },
@@ -15106,6 +15610,13 @@
           "city"
         ],
         "properties": {
+          "decisionRound": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membershipId": {
+            "type": "string"
+          },
           "revision": {
             "type": "integer",
             "format": "int64"

@@ -18,20 +18,23 @@ func (h *Handler) createGroupOuting(w http.ResponseWriter, r *http.Request, acto
 		return err
 	}
 	var req struct {
-		RequestID       string   `json:"requestId"`
-		Title           string   `json:"title,omitempty"`
-		City            string   `json:"city,omitempty"`
-		Date            string   `json:"date,omitempty"`
-		Dates           []string `json:"dates,omitempty"`
-		EventID         string   `json:"eventId,omitempty"`
-		SourceMessageID string   `json:"sourceMessageId,omitempty"`
-		SessionID       string   `json:"sessionId,omitempty"`
-		MembershipID    string   `json:"membershipId,omitempty"`
+		PredecessorID       string   `json:"predecessorId,omitempty"`
+		PredecessorRevision int64    `json:"predecessorRevision,omitempty"`
+		ProposalOnly        bool     `json:"proposalOnly,omitempty"`
+		RequestID           string   `json:"requestId"`
+		Title               string   `json:"title,omitempty"`
+		City                string   `json:"city,omitempty"`
+		Date                string   `json:"date,omitempty"`
+		Dates               []string `json:"dates,omitempty"`
+		EventID             string   `json:"eventId,omitempty"`
+		SourceMessageID     string   `json:"sourceMessageId,omitempty"`
+		SessionID           string   `json:"sessionId,omitempty"`
+		MembershipID        string   `json:"membershipId,omitempty"`
 	}
 	if err = body(r, &req); err != nil {
 		return err
 	}
-	if (req.SourceMessageID != "" || req.SessionID != "") && req.EventID == "" {
+	if (req.SourceMessageID != "" || req.SessionID != "" || req.ProposalOnly) && req.EventID == "" {
 		return invalid("INVALID_MESSAGE")
 	}
 	key, err := uuid(req.RequestID)
@@ -52,6 +55,15 @@ func (h *Handler) createGroupOuting(w http.ResponseWriter, r *http.Request, acto
 	}
 	if req.MembershipID != "" && req.MembershipID != g.MembershipID {
 		return conflict("PLAN_CHANGED")
+	}
+	if req.MembershipID == "" {
+		var fresh bool
+		if err = tx.QueryRow(r.Context(), "SELECT outing_membership_fresh($1,$2)", group, actor).Scan(&fresh); err != nil {
+			return err
+		}
+		if !fresh {
+			return conflict("PLAN_CHANGED")
+		}
 	}
 	fingerprint := groupFingerprint([]any{sid(group), req})
 	var id pgtype.UUID
@@ -119,13 +131,44 @@ func (h *Handler) createGroupOuting(w http.ResponseWriter, r *http.Request, acto
 	}
 	// A single choice is already a fixed night, never an artificial date poll.
 	var day any
+	var predecessor pgtype.UUID
+	if req.PredecessorID != "" {
+		if req.MembershipID == "" || req.PredecessorRevision < 1 || len(dates) != 1 {
+			return conflict("PLAN_CHANGED")
+		}
+		predecessor, err = uuid(req.PredecessorID)
+		if err != nil {
+			return err
+		}
+		if err = confirmPredecessor(r.Context(), tx, group, actor, predecessor, req.PredecessorRevision, dates[0]); err != nil {
+			return err
+		}
+	}
 	if len(dates) == 1 {
 		day = dates[0]
+		if err = closeExpiredNight(r.Context(), tx, group, dates[0]); err != nil {
+			return err
+		}
 		var existingCity string
-		err = tx.QueryRow(r.Context(), `SELECT id,city FROM outing_plans WHERE group_id=$1 AND outing_date=$2::date`, group, day).Scan(&id, &existingCity)
+		err = tx.QueryRow(r.Context(), `SELECT id,city FROM outing_plans WHERE group_id=$1 AND outing_date=$2::date AND closed_at IS NULL FOR UPDATE`, group, day).Scan(&id, &existingCity)
 		if err == nil {
-			if existingCity != req.City {
+			if predecessor.Valid || existingCity != req.City {
 				return contextConflict{Code: "OUTING_EXISTS", ExistingPlanID: sid(id)}
+			}
+			if event.Valid {
+				var differentSlot, selected bool
+				err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT FROM outing_plan_options
+				 WHERE plan_id=p.id AND event_id=$2 AND session_id IS DISTINCT FROM $3::uuid),p.chosen_event_id IS NOT NULL
+				 FROM outing_plans p WHERE p.id=$1`, id, event, session.ID).Scan(&differentSlot, &selected)
+				if err != nil {
+					return err
+				}
+				if differentSlot {
+					return contextConflict{Code: "SESSION_EXISTS", ExistingPlanID: sid(id)}
+				}
+				if req.ProposalOnly && selected {
+					return contextConflict{Code: "PLAN_DECIDED", ExistingPlanID: sid(id)}
+				}
 			}
 			// Reusing a night is explicit. Bind only an already proposed occurrence;
 			// the client can deliberately propose a different one next.
@@ -169,12 +212,16 @@ func (h *Handler) createGroupOuting(w http.ResponseWriter, r *http.Request, acto
 		return err
 	}
 	var start *time.Time
-	if event.Valid {
+	var chosen pgtype.UUID
+	var selected groupSession
+	if event.Valid && !req.ProposalOnly {
+		chosen = event
+		selected = session
 		expiry = session.End
 		start = &session.Start
 	}
-	err = tx.QueryRow(r.Context(), `INSERT INTO outing_plans(group_id,owner_id,request_id,request_fingerprint,title,city,outing_date,chosen_event_id,expires_at,destination_start_time,destination_location,destination_session_id)
- VALUES($1,$2,$3,$4,$5,$6,$7::date,$8,$9,$10,NULLIF($11,''),$12) RETURNING id`, group, actor, key, fingerprint, title, req.City, day, event, expiry, start, session.Location, session.ID).Scan(&id)
+	err = tx.QueryRow(r.Context(), `INSERT INTO outing_plans(group_id,owner_id,request_id,request_fingerprint,title,city,outing_date,chosen_event_id,expires_at,destination_start_time,destination_location,destination_session_id,predecessor_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7::date,$8,$9,$10,NULLIF($11,''),$12,$13) RETURNING id`, group, actor, key, fingerprint, title, req.City, day, chosen, expiry, start, selected.Location, selected.ID, predecessor).Scan(&id)
 	if err != nil {
 		return err
 	}
@@ -191,8 +238,16 @@ func (h *Handler) createGroupOuting(w http.ResponseWriter, r *http.Request, acto
 		if _, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_options(plan_id,event_id,position,proposed_by,session_id) VALUES($1,$2,0,$3,$4)`, id, event, actor, session.ID); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_decisions(plan_id,round,event_id) VALUES($1,1,$2)`, id, event); err != nil {
-			return err
+		if chosen.Valid {
+			if err = lockIdentityParticipants(r.Context(), tx, id, chosen); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(r.Context(), `INSERT INTO outing_protected_decisions(plan_id,first_round) SELECT id,decision_round FROM outing_plans p WHERE id=$1 AND outing_has_issued_right(p) ON CONFLICT DO NOTHING`, id); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_decisions(plan_id,round,event_id) VALUES($1,1,$2)`, id, event); err != nil {
+				return err
+			}
 		}
 	}
 	if req.SourceMessageID != "" {
@@ -252,17 +307,11 @@ func (h *Handler) attendance(w http.ResponseWriter, r *http.Request, actor pgtyp
 	if round != req.DecisionRound {
 		return conflict("PLAN_CHANGED")
 	}
-	// A cancelled event may still have a future end time. Its conversation stays
-	// available, but it must not keep accepting attendance responses.
-	var available bool
-	if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM outing_plans p JOIN events e ON e.id=p.chosen_event_id
- CROSS JOIN LATERAL event_night_sessions(e,p.outing_date) s
- WHERE p.id=$1 AND NOT p.destination_invalid AND e.status='published' AND s.end_time>clock_timestamp()
- AND s.session_id IS NOT DISTINCT FROM p.destination_session_id AND outing_location_key(p.city)=outing_location_key(e.city))`, id).Scan(&available); err != nil {
+	if err = checkPlanScope(r.Context(), tx, id, actor, req.MembershipID, req.DecisionRound, 0); err != nil {
 		return err
 	}
-	if !available {
-		return conflict("EVENT_UNAVAILABLE")
+	if err = requireOpenDestination(r.Context(), tx, id, p.chosen); err != nil {
+		return err
 	}
 	if req.RequestID != "" {
 		key, e := uuid(req.RequestID)
@@ -305,6 +354,12 @@ func (h *Handler) attendance(w http.ResponseWriter, r *http.Request, actor pgtyp
 	}
 	// Retrying an already saved answer must not manufacture a context revision
 	// or replace its original response time. A real change still invalidates reads.
+	if req.Answer == "no" || req.Answer == "yes" {
+		if _, err = tx.Exec(r.Context(), `UPDATE outing_plan_members SET arrival_status='not_set',arrival_updated_at=NULL WHERE plan_id=$1 AND user_id=$2 AND
+    (($3='no' AND arrival_status IN ('on_way','leaving_soon')) OR ($3='yes' AND arrival_status='not_coming'))`, id, actor, req.Answer); err != nil {
+			return err
+		}
+	}
 	if changed {
 		if _, err = tx.Exec(r.Context(), `UPDATE outing_plans SET revision=revision+1 WHERE id=$1`, id); err != nil {
 			return err

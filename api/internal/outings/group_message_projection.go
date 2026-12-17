@@ -11,16 +11,13 @@ import (
 // contain member IDs or their answers. A later response dismisses the prompt.
 const visibleOutingContext = `NULLIF(CASE WHEN msg.event_id IS NULL OR e.status IN ('published','cancelled')
  THEN msg.outing_context ELSE msg.outing_context - ARRAY['eventTitle','location','startTime','endTime','eventDate','eventCity',
- 'previousStartTime','previousLocation','previousDate','previousCity','sessionId']::text[] END - 'referenceMessageId','{}'::jsonb)`
+ 'address','previousAddress','previousStartTime','previousEndTime','lastEntryAt','previousLastEntryAt','previousLocation','previousDate','previousCity','sessionId']::text[] END - 'referenceMessageId','{}'::jsonb)`
 
 const viewerOutingContext = visibleOutingContext + ` ||
  CASE WHEN msg.outing_context->>'change' IN ('context','time','schedule','location') AND EXISTS (
- SELECT 1 FROM outing_attendance prior JOIN outing_plans current ON current.id=prior.plan_id
- WHERE prior.plan_id=msg.outing_id AND prior.user_id=member.user_id AND prior.responded_at>=member.joined_at
- AND prior.answer='yes' AND prior.decision_round=(msg.outing_context->>'decisionRound')::integer-1
- AND current.decision_round=prior.decision_round+1 AND NOT current.destination_invalid
- AND NOT EXISTS (SELECT 1 FROM outing_attendance a WHERE a.plan_id=current.id AND a.user_id=prior.user_id
-   AND a.decision_round=current.decision_round AND a.responded_at>=member.joined_at))
+ SELECT 1 FROM outing_plans current WHERE current.id=msg.outing_id
+ AND current.decision_round=(msg.outing_context->>'decisionRound')::integer
+ AND outing_reconfirm(current.id,member.user_id))
  THEN '{"reconfirm":true}'::jsonb ELSE '{}'::jsonb END`
 
 const groupMessageProjection = `SELECT msg.id::text,msg.request_id::text,msg.seq,COALESCE(msg.sender_id::text,'00000000-0000-4000-8000-000000000000'),COALESCE(u.username,''),COALESCE(u.avatar_url,''),msg.kind,msg.content,COALESCE(msg.event_id::text,''),COALESCE(msg.outing_id::text,''),msg.created_at,` + viewerOutingContext + `,COALESCE(reference.id::text,''),

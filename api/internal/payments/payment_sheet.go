@@ -231,6 +231,9 @@ func (h *CheckoutHandler) replayNativePaymentSheet(w http.ResponseWriter, r *htt
 					}
 				}
 				if intent.ClientSecret != "" {
+					if order.Status == db.OrderStatusPending && intent.Status != stripe.PaymentIntentStatusSucceeded && !h.checkoutReplayAllowed(w, r, orderID) {
+						return
+					}
 					// Retrieve anew: never store a guest payment capability in the
 					// idempotency response JSON, logs or a navigation URL.
 					h.respondNativePaymentSheet(w, order, intent, expiresAt)

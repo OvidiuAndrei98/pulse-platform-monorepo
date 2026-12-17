@@ -34,6 +34,8 @@ type groupMember struct {
 	Status       string `json:"status"`
 }
 type friendGroup struct {
+	outingClock
+	PrimaryOuting      *plan                      `json:"primaryOuting,omitempty"`
 	ActiveOutingCount  *int                       `json:"activeOutingCount,omitempty"`
 	NextOutingDate     string                     `json:"nextOutingDate,omitempty"`
 	SharedEventCount   *int                       `json:"sharedEventCount,omitempty"`
@@ -77,28 +79,33 @@ type groupMessage struct {
 	OutingContext      *groupOutingMessageContext `json:"outingContext,omitempty"`
 }
 type groupOutingMessageContext struct {
-	ChangeID          string     `json:"changeId,omitempty"`
-	Source            string     `json:"source,omitempty"`
-	Change            string     `json:"change,omitempty"`
-	Revision          int64      `json:"revision,omitempty"`
-	StartTime         *time.Time `json:"startTime,omitempty"`
-	EndTime           *time.Time `json:"endTime,omitempty"`
-	Location          string     `json:"location,omitempty"`
-	PreviousStartTime *time.Time `json:"previousStartTime,omitempty"`
-	PreviousLocation  string     `json:"previousLocation,omitempty"`
-	PreviousDate      string     `json:"previousDate,omitempty"`
-	PreviousCity      string     `json:"previousCity,omitempty"`
-	EventTitle        string     `json:"eventTitle,omitempty"`
-	EventDate         string     `json:"eventDate,omitempty"`
-	EventCity         string     `json:"eventCity,omitempty"`
-	SessionID         string     `json:"sessionId,omitempty"`
-	Reconfirm         bool       `json:"reconfirm,omitempty"`
-	DecisionRound     int32      `json:"decisionRound"`
-	Title             string     `json:"title"`
-	City              string     `json:"city"`
-	OutingDate        string     `json:"outingDate,omitempty"`
-	CandidateDates    []string   `json:"candidateDates"`
-	ChosenEventID     string     `json:"chosenEventId,omitempty"`
+	ChangeID            string     `json:"changeId,omitempty"`
+	Source              string     `json:"source,omitempty"`
+	Change              string     `json:"change,omitempty"`
+	Revision            int64      `json:"revision,omitempty"`
+	StartTime           *time.Time `json:"startTime,omitempty"`
+	EndTime             *time.Time `json:"endTime,omitempty"`
+	Location            string     `json:"location,omitempty"`
+	PreviousStartTime   *time.Time `json:"previousStartTime,omitempty"`
+	PreviousEndTime     *time.Time `json:"previousEndTime,omitempty"`
+	PreviousLastEntryAt *time.Time `json:"previousLastEntryAt,omitempty"`
+	LastEntryAt         *time.Time `json:"lastEntryAt,omitempty"`
+	PreviousLocation    string     `json:"previousLocation,omitempty"`
+	PreviousAddress     string     `json:"previousAddress,omitempty"`
+	Address             string     `json:"address,omitempty"`
+	PreviousDate        string     `json:"previousDate,omitempty"`
+	PreviousCity        string     `json:"previousCity,omitempty"`
+	EventTitle          string     `json:"eventTitle,omitempty"`
+	EventDate           string     `json:"eventDate,omitempty"`
+	EventCity           string     `json:"eventCity,omitempty"`
+	SessionID           string     `json:"sessionId,omitempty"`
+	Reconfirm           bool       `json:"reconfirm,omitempty"`
+	DecisionRound       int32      `json:"decisionRound"`
+	Title               string     `json:"title"`
+	City                string     `json:"city"`
+	OutingDate          string     `json:"outingDate,omitempty"`
+	CandidateDates      []string   `json:"candidateDates"`
+	ChosenEventID       string     `json:"chosenEventId,omitempty"`
 }
 type sharedEvent struct {
 	Program   json.RawMessage `json:"program,omitempty"`
@@ -175,11 +182,13 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 	}
 	// The detail tiles use complete authorized collections even when the first
 	// page is full. A shared idea is counted once per canonical reference.
-	err = q.QueryRow(ctx, `WITH active AS (
-	 SELECT p.id,p.outing_date,COALESCE(p.destination_start_time<=CURRENT_TIMESTAMP AND NOT p.destination_invalid,false) AS live
-	  FROM outing_plans p JOIN outing_plan_members pm ON pm.plan_id=p.id AND pm.user_id=$2 AND pm.status='accepted'
-	  WHERE p.group_id=$1 AND p.expires_at>CURRENT_TIMESTAMP AND p.owner_id IS NOT NULL
-	), shared AS (
+	now := time.Now().UTC()
+	ctx = context.WithValue(ctx, projectionTimeKey{}, now)
+	primary, err := loadGroupSchedule(ctx, q, id, actor, &g, now)
+	if err != nil {
+		return g, err
+	}
+	err = q.QueryRow(ctx, `WITH shared AS (
 	  SELECT msg.event_id,msg.seq,e.banner_url FROM friend_group_messages msg
 	  JOIN events e ON e.id=msg.event_id AND e.status IN ('published','cancelled')
 	  WHERE msg.group_id=$1 AND msg.kind='event' AND msg.seq>$3
@@ -188,10 +197,9 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 	   WHERE original.group_id=msg.group_id AND original.outing_id=msg.outing_id AND original.event_id=msg.event_id AND original.seq>$3
 	   ORDER BY (original.outing_context->>'referenceMessageId'=original.id::text) DESC NULLS LAST,original.seq LIMIT 1))
 	)
-	SELECT (SELECT count(*) FROM active),
-	 COALESCE((SELECT outing_date::text FROM active WHERE outing_date IS NOT NULL ORDER BY live DESC NULLS LAST,outing_date,id LIMIT 1),''),
-	 (SELECT count(*) FROM shared),ARRAY(SELECT banner_url FROM shared WHERE COALESCE(banner_url,'')<>'' GROUP BY banner_url ORDER BY max(seq) DESC LIMIT 2)`,
-		id, actor, g.VisibleAfterSeq).Scan(&g.ActiveOutingCount, &g.NextOutingDate, &g.SharedEventCount, &g.SharedEventPosters)
+	SELECT (SELECT count(*) FROM shared),ARRAY(SELECT banner_url FROM shared WHERE COALESCE(banner_url,'')<>'' GROUP BY banner_url ORDER BY max(seq) DESC LIMIT 2)
+	FROM friend_group_members m WHERE m.group_id=$1 AND m.user_id=$2 AND m.status='accepted'`,
+		id, actor, g.VisibleAfterSeq).Scan(&g.SharedEventCount, &g.SharedEventPosters)
 	if err != nil {
 		return g, err
 	}
@@ -224,6 +232,23 @@ func readGroup(ctx context.Context, q queryer, id, actor pgtype.UUID, includeOut
 			return g, e
 		}
 		g.Outings = append(g.Outings, p)
+		if pid == primary {
+			g.PrimaryOuting = &p
+		}
+	}
+	if primary.Valid && g.PrimaryOuting == nil {
+		p, e := readPlan(ctx, q, primary, actor)
+		if e != nil {
+			return g, e
+		}
+		g.PrimaryOuting = &p
+	}
+	if g.PrimaryOuting != nil {
+		version, e := projectionVersion([]string{g.SnapshotVersion, g.PrimaryOuting.SnapshotVersion})
+		if e != nil {
+			return g, e
+		}
+		g.SnapshotVersion = version
 	}
 	return g, nil
 }
@@ -441,12 +466,13 @@ func (h *Handler) groupAction(w http.ResponseWriter, r *http.Request, actor pgty
 		return err
 	}
 	var req struct {
-		Action       string `json:"action"`
-		MembershipID string `json:"membershipId,omitempty"`
-		UserID       string `json:"userId,omitempty"`
-		Name         string `json:"name,omitempty"`
-		Muted        bool   `json:"muted,omitempty"`
-		Seq          int64  `json:"seq,omitempty"`
+		Action            string `json:"action"`
+		ActorMembershipID string `json:"actorMembershipId,omitempty"`
+		MembershipID      string `json:"membershipId,omitempty"`
+		UserID            string `json:"userId,omitempty"`
+		Name              string `json:"name,omitempty"`
+		Muted             bool   `json:"muted,omitempty"`
+		Seq               int64  `json:"seq,omitempty"`
 	}
 	if err = body(r, &req); err != nil {
 		return err
@@ -461,8 +487,17 @@ func (h *Handler) groupAction(w http.ResponseWriter, r *http.Request, actor pgty
 		return err
 	}
 	owner := g.OwnerID == sid(actor)
-	if req.MembershipID != "" && req.Action != "remove" && req.MembershipID != g.MembershipID {
-		return conflict("INVITATION_CLOSED")
+	actorMembership := req.ActorMembershipID
+	if req.Action != "remove" && req.MembershipID != "" {
+		if req.MembershipID != g.MembershipID {
+			return conflict("INVITATION_CLOSED")
+		}
+		if actorMembership == "" {
+			actorMembership = req.MembershipID
+		}
+	}
+	if err = checkMembershipIntent(r.Context(), tx, id, actor, actorMembership, g.MembershipID); err != nil {
+		return err
 	}
 	if g.Status != "accepted" && req.Action != "accept" && req.Action != "decline" {
 		return missing()
@@ -483,7 +518,7 @@ func (h *Handler) groupAction(w http.ResponseWriter, r *http.Request, actor pgty
 			}
 			_, err = tx.Exec(r.Context(), `UPDATE friend_group_members SET status='accepted',joined_at=clock_timestamp(),visible_after_seq=$3,read_seq=$3 WHERE group_id=$1 AND user_id=$2`, id, actor, g.LastSeq)
 			if err == nil {
-				_, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_members(plan_id,user_id,status,ticket_status_shared) SELECT p.id,$2,'accepted',TRUE FROM outing_plans p WHERE p.group_id=$1 AND p.expires_at>CURRENT_TIMESTAMP ON CONFLICT(plan_id,user_id) DO UPDATE SET status='accepted',ticket_status_shared=TRUE`, id, actor)
+				_, err = tx.Exec(r.Context(), `INSERT INTO outing_plan_members(plan_id,user_id,status,ticket_status_shared) SELECT p.id,$2,'accepted',TRUE FROM outing_plans p WHERE p.group_id=$1 AND p.expires_at>CURRENT_TIMESTAMP AND p.closed_at IS NULL ON CONFLICT(plan_id,user_id) DO UPDATE SET status='accepted',ticket_status_shared=TRUE`, id, actor)
 			}
 			if err == nil {
 				_, err = tx.Exec(r.Context(), `UPDATE notifications SET read_at=COALESCE(read_at,clock_timestamp()) WHERE friend_group_id=$1 AND user_id=$2 AND type='friend_group_invite'`, id, actor)
@@ -559,14 +594,12 @@ func (h *Handler) groupAction(w http.ResponseWriter, r *http.Request, actor pgty
 			if err != nil {
 				return err
 			}
-			if req.MembershipID != "" {
-				var current string
-				if err = tx.QueryRow(r.Context(), `SELECT membership_id::text FROM friend_group_members WHERE group_id=$1 AND user_id=$2`, id, target).Scan(&current); err != nil {
-					return err
-				}
-				if req.MembershipID != current {
-					return conflict("INVITATION_CLOSED")
-				}
+			var current string
+			if err = tx.QueryRow(r.Context(), `SELECT membership_id::text FROM friend_group_members WHERE group_id=$1 AND user_id=$2`, id, target).Scan(&current); err != nil {
+				return err
+			}
+			if err = checkMembershipIntent(r.Context(), tx, id, target, req.MembershipID, current); err != nil {
+				return err
 			}
 			if target == actor {
 				return invalid("TRANSFER_ADMIN_FIRST")
@@ -735,15 +768,36 @@ func appendGroupMessage(ctx context.Context, q queryer, group, actor, key pgtype
 	}
 	return err
 }
+
+// Legacy writes without a membership token are unambiguous only on a first join.
+// In particular, an old invitation may not accept a replacement invitation.
+func checkMembershipIntent(ctx context.Context, q queryer, group, actor pgtype.UUID, given, current string) error {
+	if given != "" {
+		if given != current {
+			return conflict("INVITATION_CLOSED")
+		}
+		return nil
+	}
+	var fresh bool
+	if err := q.QueryRow(ctx, `SELECT outing_membership_fresh($1,$2)`, group, actor).Scan(&fresh); err != nil {
+		return err
+	}
+	if !fresh {
+		return conflict("INVITATION_CLOSED")
+	}
+	return nil
+}
+
 func (h *Handler) sendGroupMessage(w http.ResponseWriter, r *http.Request, actor pgtype.UUID) error {
 	id, err := uuid(chi.URLParam(r, "groupID"))
 	if err != nil {
 		return err
 	}
 	var req struct {
-		RequestID string `json:"requestId"`
-		Content   string `json:"content"`
-		EventID   string `json:"eventId,omitempty"`
+		RequestID    string `json:"requestId"`
+		Content      string `json:"content"`
+		MembershipID string `json:"membershipId,omitempty"`
+		EventID      string `json:"eventId,omitempty"`
 	}
 	if err = body(r, &req); err != nil {
 		return err
@@ -768,6 +822,9 @@ func (h *Handler) sendGroupMessage(w http.ResponseWriter, r *http.Request, actor
 	if g.Status != "accepted" {
 		return missing()
 	}
+	if err = checkMembershipIntent(r.Context(), tx, id, actor, req.MembershipID, g.MembershipID); err != nil {
+		return err
+	}
 	event := pgtype.UUID{}
 	kind := "text"
 	if req.EventID != "" {
@@ -779,9 +836,10 @@ func (h *Handler) sendGroupMessage(w http.ResponseWriter, r *http.Request, actor
 		req.EventID = sid(event)
 	}
 	var oldContent, oldEvent string
-	err = tx.QueryRow(r.Context(), `SELECT content,COALESCE(event_id::text,'') FROM friend_group_messages WHERE group_id=$1 AND sender_id=$2 AND request_id=$3`, id, actor, key).Scan(&oldContent, &oldEvent)
+	var oldSeq int64
+	err = tx.QueryRow(r.Context(), `SELECT content,COALESCE(event_id::text,''),seq FROM friend_group_messages WHERE group_id=$1 AND sender_id=$2 AND request_id=$3`, id, actor, key).Scan(&oldContent, &oldEvent, &oldSeq)
 	if err == nil {
-		if oldContent != req.Content || oldEvent != req.EventID {
+		if oldSeq <= g.VisibleAfterSeq || oldContent != req.Content || oldEvent != req.EventID {
 			return conflict("REQUEST_REUSED")
 		}
 		router.RespondWithJSON(w, 200, map[string]bool{"ok": true})

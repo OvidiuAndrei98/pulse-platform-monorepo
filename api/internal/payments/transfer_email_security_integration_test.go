@@ -57,13 +57,19 @@ func TestEmailRetryCannotExposeTransferredAdmissionCodes(t *testing.T) {
 		routes.ServeHTTP(w, r)
 		return w
 	}
-	transferTicket := func(ticket pgtype.UUID) {
+	var third pgtype.UUID
+	var thirdMail string
+	if err := pool.QueryRow(ctx, `INSERT INTO users(username,email,password_hash,role,is_active) VALUES('Recipient',gen_random_uuid()::text||'@example.invalid','fixture','user',true) RETURNING id,email`).Scan(&third, &thirdMail); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, third) })
+	transferTicket := func(ticket, recipient pgtype.UUID, email string) {
 		t.Helper()
 		var key string
 		if err = pool.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&key); err != nil {
 			t.Fatal(err)
 		}
-		w := call("/transfers", map[string]string{"ticketId": common.UUIDToString(ticket), "recipientEmail": f.secondBuyerEmail, "requestId": key}, f.buyerID)
+		w := call("/transfers", map[string]string{"ticketId": common.UUIDToString(ticket), "recipientEmail": email, "requestId": key}, f.buyerID)
 		if w.Code != 201 {
 			t.Fatal("create failed", w.Code, w.Body.String())
 		}
@@ -71,12 +77,12 @@ func TestEmailRetryCannotExposeTransferredAdmissionCodes(t *testing.T) {
 			ID string `json:"id"`
 		}
 		_ = json.Unmarshal(w.Body.Bytes(), &x)
-		w = call("/transfers/"+x.ID+"/respond", map[string]string{"status": "accepted"}, f.secondBuyerID)
+		w = call("/transfers/"+x.ID+"/respond", map[string]string{"status": "accepted"}, recipient)
 		if w.Code != 200 {
 			t.Fatal("accept failed", w.Code, w.Body.String())
 		}
 	}
-	transferTicket(original[0].TicketID)
+	transferTicket(original[0].TicketID, f.secondBuyerID, f.secondBuyerEmail)
 	var rotated string
 	if err = pool.QueryRow(ctx, `SELECT validation_hash FROM tickets WHERE id=$1`, original[0].TicketID).Scan(&rotated); err != nil {
 		t.Fatal(err)
@@ -87,7 +93,7 @@ func TestEmailRetryCannotExposeTransferredAdmissionCodes(t *testing.T) {
 	if len(mailer.sent) != 1 || len(mailer.sent[0]) != 1 || mailer.to[0] != f.buyerEmail || mailer.sent[0][0].ValidationHash != original[1].ValidationHash || mailer.sent[0][0].ValidationHash == rotated {
 		t.Fatal("email retry leaked or misrouted an admission code")
 	}
-	transferTicket(original[1].TicketID)
+	transferTicket(original[1].TicketID, third, thirdMail)
 	if _, err = pool.Exec(ctx, `UPDATE orders SET ticket_email_sent_at=NULL,ticket_email_next_attempt_at=now()-interval '1 second' WHERE id=$1`, order); err != nil {
 		t.Fatal(err)
 	}

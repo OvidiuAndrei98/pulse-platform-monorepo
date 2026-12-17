@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { type OutingPlan } from '../src/outings/model';
-import { currentTicketReview, eligibleTicketTier, giftWindowOpen, outingTicketActions, planTicketOffers, purchaseScopeChanged, recipientStatusKey, selectTicketRecipients, ticketCheckoutSelection } from '../src/outings/experience';
+import { recipientReview,currentTicketReview, eligibleTicketTier, giftWindowOpen, outingTicketActions, planTicketOffers, purchaseScopeChanged, recipientStatusKey, selectTicketRecipients, ticketCheckoutSelection } from '../src/outings/experience';
 import { checkoutTotals } from '../src/checkout/totals';
 import { hasTicketCode } from '../src/tickets/wallet';
 
 type Person=OutingPlan['members'][number];
 const now=Date.parse('2026-12-17T15:00:00Z');
 const startTime='2026-12-21T18:00:00Z',endTime='2026-12-22T01:00:00Z';
-const member=(userId:string,props:Partial<Person>={}):Person=>({userId,username:userId,status:'accepted',attendance:'yes',ticketState:'none',hasTicket:false,...props});
+const member=(userId:string,props:Partial<Person>={}):Person=>({userId,membershipId:'member-'+userId,username:userId,status:'accepted',attendance:'yes',ticketState:'none',hasTicket:false,...props});
 const me=member('me',{hasTicket:true,ticketState:'valid',myAccessVersion:'a'.repeat(64)});
-const plan:OutingPlan={id:'outing',title:'Night',ownerId:'me',status:'accepted',expiresAt:endTime,decisionRound:2,chosenEventId:'event',sessionId:'s2',membershipId:'join',
+const plan:OutingPlan={revision:3,id:'outing',title:'Night',ownerId:'me',status:'accepted',expiresAt:endTime,decisionRound:2,chosenEventId:'event',sessionId:'s2',membershipId:'join',
  members:[me,member('yes'),member('declined',{attendance:'no'}),member('undecided',{attendance:'unanswered'}),member('held',{reserved:true}),member('gift',{ticketState:'offered'}),member('payment',{ticketState:'processing'}),member('used',{ticketState:'used'}),member('pending',{status:'pending'}),member('unknown',{ticketState:'unknown'})],
  options:[{eventId:'event',sessionId:'s2',title:'Night',location:'Club',startTime,endTime,available:true,ticketAvailability:'on_sale'}]};
 const cart={plan,people:[],actor:'me',transferable:true};
@@ -43,6 +43,17 @@ test('the cheapest transferable offer comes first and terms must be current',()=
  assert.deepEqual(catalogue.types,[general,vip]);assert.equal(catalogue.needsChoice,true);
  const review=(e=event,p=plan)=>currentTicketReview(e,p,'me',['yes','undecided'],'g',undefined,false,now);
  assert.ok(review());
+ const declined={...plan,members:[me,member('yes',{attendance:'no'}),member('undecided')]};
+ assert.notEqual(review(event,declined),review());
+ const changed=selectTicketRecipients({...cart,plan:declined,selectionMode:'confirmed',ids:['yes']});
+ assert.deepEqual(changed.removed,['yes']);
+ assert.deepEqual(changed.selected,[]);
+ assert.deepEqual(recipientReview(declined,['yes'],'explicit','g',50).declined.map(m=>m.userId),['yes']);
+ assert.deepEqual(ticketCheckoutSelection(declined,['yes'],undefined,'explicit',['yes']).declinedConfirmedIds,['yes']);
+ assert.equal(review(event,{...plan,options:[{...plan.options![0]!,sessionId:'s1'}]}),undefined);
+ assert.equal(review(event,{...plan,options:[{...plan.options![0]!,title:''}]}),undefined);
+ assert.equal(review(event,{...plan,members:[me,member('yes',{membershipId:undefined}),member('undecided')]}),undefined);
+ assert.notEqual(review(),review({...event,ticketTypes:[{...general,priceRon:100}]}));
  assert.notEqual(review(),review({...event,ticketTypes:[{...general,priceRon:53}]}));
  assert.notEqual(review(),review({...event,ticketTypes:[{...general,sessionIds:['s2','s3']}]}));
  assert.equal(review({...event,ticketTypes:[{...general,capacity:2}]}),undefined);
@@ -62,7 +73,7 @@ test('bulk and manual choices exclude unrelated, unknown and duplicate admission
  assert.equal(s.supplement,me.myAccessVersion);
  assert.equal(recipientStatusKey(me,'me'),'groups.youHaveTicket');
  assert.equal(recipientStatusKey(member('unverified',{ticketState:undefined}),'me'),'groups.verifyingAccess');
- assert.deepEqual(ticketCheckoutSelection(plan,['yes']),{planId:'outing',sessionId:'s2',decisionRound:2,membershipId:'join',recipientIds:['yes']});
+ assert.deepEqual(ticketCheckoutSelection(plan,['yes']),{planId:'outing',sessionId:'s2',decisionRound:2,membershipId:'join',revision:3,selectionMode:'explicit',recipientMembershipIds:['member-yes'],recipientIds:['yes']});
  const extra={ticketTypeId:'tier',accessVersion:me.myAccessVersion!};
  assert.deepEqual(ticketCheckoutSelection(plan,['me'],extra),{sessionId:'s2',decisionRound:0,recipientIds:['me'],selfExtra:extra});
 });

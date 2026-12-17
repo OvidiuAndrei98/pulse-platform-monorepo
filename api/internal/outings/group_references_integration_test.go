@@ -199,6 +199,7 @@ func TestExplicitGroupReferenceRetainsSourceAndResponsesDoNotRepeatPoster(t *tes
 
 func TestExplicitReferencesSeparateOutingsAndRejectStalePreferences(t *testing.T) {
 	f := seed(t)
+	f.event = f.otherEvent // destination with no issued rights
 	g := makeGroup(t, f, true)
 	var day string
 	if err := f.pool.QueryRow(context.Background(), `SELECT ((start_time AT TIME ZONE 'Europe/Bucharest')-interval '6 hours')::date::text FROM events WHERE id=$1`, f.event).Scan(&day); err != nil {

@@ -13,15 +13,18 @@ import {EventPreview} from './EventPreview';
 import {useGroups} from './useGroups';
 import s from './groups.module.css';
 
+import {proposalSlot,type Replacement} from '@packages/app-core/social/groupCoordination';
+
 type Props={
- model:ReturnType<typeof useGroups>; onSelect:(event:PickedEvent)=>void; submittingId:string|null;
+ model:ReturnType<typeof useGroups>; onSelect:(event:PickedEvent,change?:Replacement)=>void; submittingId:string|null;
  context?:{date?:string;city?:string}; plan?:OutingPlan; from:string; selectedId?:string;
  onEdit?:()=>void; onNext?:()=>void; embedded?:boolean;
 };
 export function GroupEventChooser({model,context,plan,onSelect,submittingId,from,selectedId,onEdit,onNext,embedded}:Props){
  const {t,i18n}=useTranslation();
  const [search,setSearch]=useState(''),[page,setPage]=useState(1),[debouncing,setDebouncing]=useState(true);
- const [expanded,setExpanded]=useState<string>(),[now,setNow]=useState(()=>new Date());
+ const [replacement,setReplacement]=useState<{key:string;pick:PickedEvent;change:Replacement}>();
+ const [expanded,setExpanded]=useState<string>(),[now,setNow]=useState(()=>new Date(model.store.now()));
  const [showAdvisories,setShowAdvisories]=useState(false);
  const key=groupCatalogKey(search,context),current=model.catalogKey===key;
  const proposing=!!context||from==='friends';
@@ -32,13 +35,13 @@ export function GroupEventChooser({model,context,plan,onSelect,submittingId,from
   const timer=setTimeout(()=>{setPage(1);setDebouncing(false);void model.store.catalog(search,context)},search||embedded?220:0);
   return()=>clearTimeout(timer);
  },[search,context?.date,context?.city,model.store,embedded]);
- useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),30000);return()=>clearInterval(timer)},[]);
+ useEffect(()=>{const timer=setInterval(()=>setNow(new Date(model.store.now())),30000);return()=>clearInterval(timer)},[]);
  const entries=useMemo(()=>!current||loading||failed?[]:catalogEntries(model.events,context,proposing,i18n.language,t,now),
   [current,loading,failed,model.events,context?.date,context?.city,proposing,i18n.language,t,now]);
  const rows=useMemo(()=>catalogRows(entries,showAdvisories),[entries,showAdvisories]);
  const reload=()=>{setPage(1);void model.store.catalog(search,context)};
  const select=(event:PickedEvent)=>{
-  if(proposing&&!validPickedEvent(event,context?.date??event.outingDate,context?.city??event.city)){reload();return}
+  if(proposing&&!validPickedEvent(event,context?.date??event.outingDate,context?.city??event.city,new Date(model.store.now()))){reload();return}
   onSelect(event);
  };
  const label=!embedded&&context?[outingDate(context.date,i18n.language)||t('groups.poll'),context.city].filter(Boolean).join(' · '):undefined;
@@ -61,12 +64,21 @@ export function GroupEventChooser({model,context,plan,onSelect,submittingId,from
       {showAdvisories?<ChevronUp size={18}/>:<ChevronDown size={18}/>}{t('groups.scheduleToCheck',{count:row.advisoryCount})}
     </ActionButton>;
     const {event,choices,readOnly}=row;
-    const added=!!plan?.options.some(option=>option.eventId===event.id)||selectedId===event.id;
+  const slot=proposalSlot(plan,model.user?.properties.id,event.id,model.store.now());
+  const canChange=slot.canReplace&&choices.some(choice=>choice.pick.sessionId!==slot.prior?.sessionId&&!choice.closed);
+  const added=!!slot.prior&&!canChange||selectedId===event.id;
+  const scope=JSON.stringify([plan?.membershipId,plan?.id,plan?.revision,event.id]);
+  const review=replacement?.key===scope?replacement:undefined;
+  const choose=(pick:PickedEvent)=>{
+    if(canChange||slot.retired){
+      setReplacement({key:scope,pick,change:slot.retired?{replaceEventId:slot.retired.eventId}:{replaceSession:true}});
+    }else select(pick);
+  };
     const multiple=choices.length>1,open=expanded===event.id;
-    const disabled=submittingId!==null||added||!!plan&&plan.options.length>=8;
+    const disabled=submittingId!==null||added||slot.full||!!plan?.chosenEventId;
     const buttonLabel=added?plan?'groups.alreadyProposed':'groups.selectedEvent':multiple?'eventProgram.choose':
      from==='night'?'groups.selectEvent':proposing?'groups.addProposal':'groups.share';
-    const action=multiple?()=>setExpanded(open?undefined:event.id):()=>select(choices[0]?.pick??event);
+    const action=multiple?()=>setExpanded(open?undefined:event.id):()=>choose(choices[0]?.pick??event);
     const Icon=added||submittingId===event.id?Check:multiple?ChevronDown:Plus;
     const hint=event.checkProgram?t('groups.checkSchedule'):multiple?t('eventProgram.choose'):choices[0]?.note;
     return <div key={event.id} className={s.stack} style={{gap:6}}>
@@ -79,8 +91,14 @@ export function GroupEventChooser({model,context,plan,onSelect,submittingId,from
       {readOnly&&<span className={s.state} data-testid={'group-check-program-'+event.id}>{t('groups.detailsLink')}</span>}
       {added&&<span className={s.state}>{t(plan?'groups.alreadyProposed':'groups.selectedEvent')}</span>}
      </EventPreview>
-     {open&&multiple&&choices.map(choice=><ActionButton key={choice.id} tone="secondary" data-testid={'group-session-'+choice.id}
-      disabled={disabled||choice.closed} onClick={()=>select(choice.pick)}>{[choice.label,choice.note].filter(Boolean).join(' · ')}</ActionButton>)}
+     {slot.prior&&!!slot.existingTime&&<span className={s.state}>{t('groups.currentSession',{time:slot.existingTime})}</span>}
+   {review&&<>
+    <p className={s.muted}>{slot.retired?t('groups.replaceUnavailable',{title:slot.retired.title||t('groups.eventUnavailable')}):t('groups.replaceSession')}</p>
+    <ActionButton disabled={disabled} onClick={()=>onSelect(review.pick,review.change)}>{t('groups.saveChanges')}</ActionButton>
+    <ActionButton tone="ghost" onClick={()=>setReplacement(undefined)}>{t('common.back')}</ActionButton>
+   </>}
+   {open&&multiple&&choices.map(choice=><ActionButton key={choice.id} tone="secondary" data-testid={'group-session-'+choice.id}
+      disabled={disabled||choice.closed||!!slot.prior&&slot.prior.sessionId===choice.pick.sessionId} onClick={()=>choose(choice.pick)}>{[choice.label,choice.note].filter(Boolean).join(' · ')}</ActionButton>)}
     </div>;
    })}</div>:<div data-testid="group-event-empty" className={s.empty}>
     <p className={s.muted}>{t(search?'groups.emptySearchResults':context?.date?'groups.eventPickerEmpty':'groups.eventPickerEmptyGeneral',{night:outingDate(context?.date,i18n.language),city:context?.city??''})}</p>

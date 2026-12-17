@@ -581,9 +581,8 @@ LIMIT 1`, eventID, userID, ticketTypeID).Scan(&existingOrderID)
 	if ticketType.TicketsSold >= ticketType.Capacity {
 		return pgtype.UUID{}, false, &checkoutRequestError{status: http.StatusConflict, message: "Nu mai exista bilete gratuite disponibile"}
 	}
-	now := time.Now()
-	if now.Before(ticketType.StartSales.Time) || now.After(ticketType.EndSales.Time) {
-		return pgtype.UUID{}, false, &checkoutRequestError{status: http.StatusBadRequest, message: "Rezervarile pentru acest tip de bilet sunt inchise"}
+	if err := validateSaleClock(ctx, tx, eventID, userID, []string{common.UUIDToString(ticketTypeID)}, pgtype.UUID{}); err != nil {
+		return pgtype.UUID{}, false, err
 	}
 	if err := qtx.IncrementTicketsSold(ctx, db.IncrementTicketsSoldParams{ID: ticketType.ID, TicketsSold: 1}); err != nil {
 		return pgtype.UUID{}, false, err
@@ -751,9 +750,6 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		return db.Orders{}, nil, "", "", "", false, err
 	}
 	defer tx.Rollback(ctx)
-	if err := lockPurchaseGroup(ctx, tx, userID); err != nil {
-		return db.Orders{}, nil, "", "", "", false, err
-	}
 
 	qtx := h.queries.WithTx(tx)
 	if _, err := qtx.LockPublishedEventForCheckout(ctx, eventID); err != nil {
@@ -799,6 +795,9 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	}
 
 	keys := make([]string, 0, len(requested))
+	if err := lockPurchaseGroup(ctx, tx, userID); err != nil {
+		return db.Orders{}, nil, "", "", "", false, err
+	}
 	recipients, recipientErr := lockCheckoutRecipients(ctx, tx, eventID, userID, totalTicketCount, requested)
 	if recipientErr != nil {
 		return db.Orders{}, nil, "", "", "", false, recipientErr
@@ -813,7 +812,6 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 
 	items := make([]checkoutItem, 0, len(keys))
 	var originalAmount int64
-	now := time.Now()
 	for _, id := range keys {
 		var ticketTypeID pgtype.UUID
 		if err := ticketTypeID.Scan(id); err != nil || !ticketTypeID.Valid {
@@ -830,9 +828,6 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		quantity := requested[id]
 		if int64(ticketType.TicketsSold)+int64(quantity) > int64(ticketType.Capacity) {
 			return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusConflict, message: "Nu mai exista suficiente bilete disponibile"}
-		}
-		if now.Before(ticketType.StartSales.Time) || now.After(ticketType.EndSales.Time) {
-			return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Vanzarile pentru acest tip de bilet sunt inchise"}
 		}
 
 		originalAmount += int64(ticketType.PriceRon) * int64(quantity)
@@ -903,6 +898,9 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	}
 	if platformFeeBani > int64(^uint32(0)>>1) || totalAmount*100+customerTicketingFeeBani > int64(^uint32(0)>>1) {
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Valoarea totala a comenzii este invalida"}
+	}
+	if err := validateSaleClock(ctx, tx, eventID, userID, keys, promoCodeID); err != nil {
+		return db.Orders{}, nil, "", "", "", false, err
 	}
 	for _, item := range items {
 		if err := qtx.IncrementTicketsSold(ctx, db.IncrementTicketsSoldParams{
@@ -1212,6 +1210,18 @@ func (h *CheckoutHandler) fulfillPaidOrder(ctx context.Context, sessionID, payme
 
 	items, err := qtx.GetOrderItems(ctx, order.ID)
 	if err != nil {
+		return err
+	}
+	// Use the immutable personal and named beneficiaries even if the group
+	// has changed. A delayed provider callback may arrive after an exit.
+	var beneficiaries []string
+	if err = tx.QueryRow(ctx, `SELECT ARRAY(SELECT recipient_id::text FROM outing_ticket_recipients WHERE order_id=$1 AND recipient_id IS NOT NULL)`, order.ID).Scan(&beneficiaries); err != nil {
+		return err
+	}
+	if order.UserID.Valid {
+		beneficiaries = append(beneficiaries, common.UUIDToString(order.UserID))
+	}
+	if err = common.LockAdmissionAccounts(ctx, tx, order.EventID, beneficiaries); err != nil {
 		return err
 	}
 	// Older releases treated a failed PaymentIntent attempt as terminal and

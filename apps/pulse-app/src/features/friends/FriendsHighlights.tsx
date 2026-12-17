@@ -17,8 +17,8 @@ function OutingCover({uri}:{uri?:string}){
   </span>;
 }
 
-export function OutingHighlight({item,actor,compact=false,onNavigate}:{item:FriendsOuting;actor:string;compact?:boolean;onNavigate?:LinkProps['onNavigate']}){
-  const {t,i18n}=useTranslation(),content=friendsHighlight(item,actor,i18n.language,(key,values)=>String(t(key,values)));
+export function OutingHighlight({item,actor,now,compact=false,onNavigate}:{item:FriendsOuting;actor:string;now:number;compact?:boolean;onNavigate?:LinkProps['onNavigate']}){
+  const {t,i18n}=useTranslation(),content=friendsHighlight(item,actor,i18n.language,(key,values)=>String(t(key,values)),now);
   const [failed,setFailed]=useState<string>(),src=item.destination?.imageUrl;
   const hero=!compact&&!!item.destination;
   const href='/groups/'+item.groupId+'/outings/'+item.outingId+'?from=friends';
@@ -37,19 +37,20 @@ export function OutingHighlight({item,actor,compact=false,onNavigate}:{item:Frie
       </span>
     </span>
     <span className={s.groupLine}>
-      <span className={s.friendAvatars} aria-hidden>
+      {content.avatars.length>0&&<span className={s.friendAvatars} aria-hidden>
         {content.avatars.map(person=><MemberAvatar key={person.userId} name={person.username} uri={person.avatarUrl} userId={person.userId}/>)}
-      </span>
+      </span>}
       <span className={s.meta}>{content.groupLine}</span><span className={s.accent}>{content.action}</span>
-    </span></>:<span className={s.outingCard} data-compact={compact||undefined}>
+    </span>
+    {content.conflict&&<span className={s.meta}>{content.conflict}</span>}</>:<span className={s.outingCard} data-compact={compact||undefined}>
       {content.covers.length ? <span data-testid="friends-outing-covers" aria-hidden className={s.outingCovers}>
         {content.covers.map((uri,index)=><OutingCover key={index} uri={uri}/>)}
       </span>:<span className={s.symbol} aria-hidden><span>{content.weekday}</span><strong>{content.day}</strong></span>}
       <span className={s.outingCopy}>
         <span className={s.meta}>{content.groupLine}</span>
         <strong>{content.title}</strong>
-        {compact&&item.destination?<span className={s.meta}>{content.date}</span>:<span className={s.accent}>
-          {item.stage==='choosing'&&!item.proposalCount&&<Plus size={14} aria-hidden/>}{content.action}
+        {compact&&item.destination?<span className={s.meta}>{[content.date,content.ticket,item.needsReconfirmation&&content.action,content.conflict].filter(Boolean).join(' · ')}</span>:<span className={s.accent}>
+          {content.propose&&<Plus size={14} aria-hidden/>}{content.action}
         </span>}
       </span>
       <ChevronRight className={s.chevron} size={19} aria-hidden/>

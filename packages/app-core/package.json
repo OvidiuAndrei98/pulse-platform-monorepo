@@ -95,6 +95,7 @@
     "./social/groups": "./src/social/groups.ts",
     "./social/friendsOutings": "./src/social/friendsOutings.ts",
     "./social/groupPresentation": "./src/social/groupPresentation.ts",
+    "./social/groupCoordination": "./src/social/groupCoordination.ts",
     "./social/groupCollections": "./src/social/groupCollections.ts",
     "./wardrobe/flow": "./src/wardrobe/flow.ts",
     "./wardrobe/inventory": "./src/wardrobe/inventory.ts",
