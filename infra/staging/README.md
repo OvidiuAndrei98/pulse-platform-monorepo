@@ -223,11 +223,15 @@ to `apps/spottr-native/.env.local` for staging only. Keep the existing
 rebuild the installed app for the new configuration. Expo Go still requires
 Metro. An installed Release build includes the JS bundle.
 
-For Next.js use the same two public values in Vercel Preview scoped to the
-`staging` branch (or `apps/pulse-app/.env.local` for local tests). Map
+The Next.js Vercel `staging` branch includes the two public stack identifiers
+in `apps/pulse-app/next.config.ts`. If the stack is replaced, update the pair
+or override both in Vercel Preview scoped to `staging`. For local tests set
+the pair in `apps/pulse-app/.env.local`. Map
 `EXPO_PUBLIC_STAGING_WAKE_API_ID` to `NEXT_PUBLIC_STAGING_WAKE_API_ID` and
 `EXPO_PUBLIC_STAGING_WAKE_CLIENT_ID` to `NEXT_PUBLIC_STAGING_WAKE_CLIENT_ID`.
 The original Expo names also work if already set in the web build environment.
+Incomplete or invalid overrides disable the action. The hosted defaults are
+never used for local builds, other branches or production.
 Vercel cannot read a developer's native .env.local. Rebuild after setting
 the variables. No new operator enrollment or Go deployment is required.
 

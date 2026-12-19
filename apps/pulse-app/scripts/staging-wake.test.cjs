@@ -28,8 +28,29 @@ function fixture(fetch, globals) {
   return { ...web, config };
 }
 
+const config = env => load(path.join(__dirname, "../next.config.ts"), { process: { env } }).default;
+
+test("only the hosted staging branch can use the public wake defaults", () => {
+  const stage = { VERCEL: "1", VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "staging" };
+  const { env } = config(stage);
+  assert.equal(env.NEXT_PUBLIC_STAGING_WEB, "1");
+  assert.ok(fixture().webWakeConfig(origin, env.NEXT_PUBLIC_API_URL,
+    env.NEXT_PUBLIC_STAGING_WAKE_API_ID, env.NEXT_PUBLIC_STAGING_WAKE_CLIENT_ID));
+  for (const override of [
+    { VERCEL_ENV: "production" }, { VERCEL_GIT_COMMIT_REF: "main" },
+    { VERCEL: undefined }, { NEXT_PUBLIC_STAGING_WAKE_API_ID: "abc123test" },
+    { EXPO_PUBLIC_STAGING_WAKE_CLIENT_ID: "phone" }, { NEXT_PUBLIC_STAGING_WAKE_API_ID: "" },
+    { NEXT_PUBLIC_STAGING_WAKE_API_ID: "not-an-id", NEXT_PUBLIC_STAGING_WAKE_CLIENT_ID: "web" },
+  ]) {
+    const disabled = config({ ...stage, ...override });
+    assert.equal(disabled.env.NEXT_PUBLIC_STAGING_WEB, "0");
+    assert.equal(disabled.env.NEXT_PUBLIC_STAGING_WAKE_API_ID, undefined);
+    assert.equal(disabled.env.NEXT_PUBLIC_STAGING_WAKE_CLIENT_ID, undefined);
+    assert.equal(disabled.rewrites, undefined);
+  }
+});
+
 test("only staging web gets the fixed health rewrite, even with Vercel fallback", async () => {
-  const config = env => load(path.join(__dirname, "../next.config.ts"), { process: { env } }).default;
   const branch = { VERCEL: "1", VERCEL_GIT_COMMIT_REF: "staging",
     EXPO_PUBLIC_STAGING_WAKE_API_ID: "abc123test", EXPO_PUBLIC_STAGING_WAKE_CLIENT_ID: "phone" };
   const enabled = config(branch);

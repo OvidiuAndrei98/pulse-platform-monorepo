@@ -4,14 +4,18 @@ const isMobileBuild = process.env.CAPACITOR_BUILD === "true";
 const isSimulator = process.env.SPOTTR_SIMULATOR_NEXT === '1';
 const isStagingBranch = process.env.VERCEL_GIT_COMMIT_REF === "staging";
 const stagingApiUrl = "https://api-staging.spottr.ro/api/v1";
-const stagingWeb = !isMobileBuild && !isSimulator &&
+const stagingWeb = !isMobileBuild && !isSimulator && process.env.VERCEL_ENV !== "production" &&
   (!process.env.VERCEL || isStagingBranch) &&
   (process.env.NEXT_PUBLIC_API_URL ?? (isStagingBranch ? stagingApiUrl : "")) === stagingApiUrl;
-// Accept the existing Expo names in a shared build environment. Only these
-// two public identifiers are needed, never AWS credentials or a client secret.
-const wakeApiId = process.env.NEXT_PUBLIC_STAGING_WAKE_API_ID || process.env.EXPO_PUBLIC_STAGING_WAKE_API_ID;
-const wakeClientId = process.env.NEXT_PUBLIC_STAGING_WAKE_CLIENT_ID || process.env.EXPO_PUBLIC_STAGING_WAKE_CLIENT_ID;
-const wakeEnabled = stagingWeb && !!wakeApiId && !!wakeClientId;
+// Public spottr-staging-wake stack outputs. Only the hosted staging branch
+// uses defaults. A partial override must never pair two different deployments.
+const configuredApiId = process.env.NEXT_PUBLIC_STAGING_WAKE_API_ID ?? process.env.EXPO_PUBLIC_STAGING_WAKE_API_ID;
+const configuredClientId = process.env.NEXT_PUBLIC_STAGING_WAKE_CLIENT_ID ?? process.env.EXPO_PUBLIC_STAGING_WAKE_CLIENT_ID;
+const useStagingDefaults = stagingWeb && isStagingBranch && process.env.VERCEL === "1" &&
+  configuredApiId === undefined && configuredClientId === undefined;
+const wakeApiId = useStagingDefaults ? "0radmp1zzc" : configuredApiId;
+const wakeClientId = useStagingDefaults ? "4ae36ip61s5ln4biec4254l8qu" : configuredClientId;
+const wakeEnabled = stagingWeb && /^[a-z0-9]{10}$/.test(wakeApiId ?? "") && /^[a-z0-9]{1,128}$/.test(wakeClientId ?? "");
 
 const nextConfig: NextConfig = {
 	distDir: isSimulator ? '.next-simulator' : undefined,
