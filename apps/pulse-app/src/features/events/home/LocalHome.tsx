@@ -8,11 +8,12 @@ import { useTranslation } from "react-i18next";
 import { buildLocalHome, DEFAULT_HOME_CITY } from "@packages/app-core/events/localHome";
 import { PROMOTION_REFRESH_MS } from "@packages/app-core/events/promotions";
 import { useEventDetails } from "@/components/EventDetailsSheet";
-import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
+import { RequestProgress } from "@/components/ui/RequestFeedback";
 import { PublicEventsService, type Event, type PromotedEvent, type User } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { WardrobeCard } from "@/features/wardrobe/Wardrobe";
 import { useCachedClientQuery } from "@/lib/useCachedClientQuery";
+import { HomeFeedback } from "./HomeFeedback";
 import { HomeHeader } from "./HomeHeader";
 import { HomeCityDialog } from "./HomeCityDialog";
 import { HomeLocationSkeleton } from "./HomeLocationSkeleton";
@@ -36,6 +37,7 @@ export function LocalHome() {
 function HomeContent({ user, loading, location }: { user?: User; loading: boolean; location: ReturnType<typeof useHomeLocation> }) {
   const { t } = useTranslation();
   const { selectedEvent } = useEventDetails();
+  const { getToken, reloadSession } = useDataProvider();
   const { city, coords } = location;
   const viewer = user?.properties.id || "guest";
   const scope = !loading && city ? viewer + ":" + city : null;
@@ -155,7 +157,11 @@ function HomeContent({ user, loading, location }: { user?: User; loading: boolea
       tonightCount={city && snapshot?.events && !catalog.error && !catalog.refreshError ? model.tonightCount : undefined}/>
     {!city ? <HomeLocationSkeleton /> : <>
     <div className="app-page-gutter mx-auto max-w-7xl"><WardrobeCard /></div>
-      {error ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestError onRetry={() => void revalidate(true)}/></div> : null}
+      <HomeFeedback error={error} catalogError={catalog.error ?? catalog.refreshError} foreground={foreground}
+        onRetry={() => void revalidate(true)} onReady={() => {
+          void revalidate(true);
+          if (getToken()) void reloadSession();
+        }} />
       {model.heroState === "empty" && !waiting ? <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><div className="rounded-3xl bg-white/[.045] p-6"><p>{t("localHome.empty", { city })}</p>
           <Link className="mt-2 inline-flex min-h-11 items-center text-primary" href="/events">{t("localHome.explore")}</Link></div></div> :
           <div className="relative">{waiting && !error && <div className="app-page-gutter mx-auto mt-6 max-w-7xl"><RequestProgress label={t("common.loading")} /></div>}

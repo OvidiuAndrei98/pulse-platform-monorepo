@@ -223,6 +223,23 @@ to `apps/spottr-native/.env.local` for staging only. Keep the existing
 rebuild the installed app for the new configuration. Expo Go still requires
 Metro. An installed Release build includes the JS bundle.
 
+For Next.js use the same two public values in Vercel Preview scoped to the
+`staging` branch (or `apps/pulse-app/.env.local` for local tests). Map
+`EXPO_PUBLIC_STAGING_WAKE_API_ID` to `NEXT_PUBLIC_STAGING_WAKE_API_ID` and
+`EXPO_PUBLIC_STAGING_WAKE_CLIENT_ID` to `NEXT_PUBLIC_STAGING_WAKE_CLIENT_ID`.
+The original Expo names also work if already set in the web build environment.
+Vercel cannot read a developer's native .env.local. Rebuild after setting
+the variables. No new operator enrollment or Go deployment is required.
+
+Web Home offers the action for catalog HTTP 502 or 503 only on the staging
+API and a gateway-approved web origin (dev.spottr.ro or http://localhost
+ports 8081–8083). Browser preflight errors may hide the status when the
+load balancer has no targets. In that case the web client requires a 502
+or 503 from the same-origin `/_spottr/staging-health` rewrite to the fixed
+staging health URL. An offline browser, unrelated request failures and
+missing IDs keep normal retry. Operator authentication and start go directly
+to the existing services, never through the health rewrite.
+
 Enroll one approved mailbox at a time. The CLI suppresses the invitation.
 The operator requests the one-time code in the app. No AWS credentials or
 operator addresses belong in the app configuration.
@@ -236,7 +253,7 @@ To revoke access, set the same variable to the address being revoked and
 run `node infra/staging/wake/manage.cjs disable`. The Lambda checks the current
 account status on every start. No user pool data is copied into SPOTTR.
 
-Home offers **Start server** when the configured staging event catalog returns
+Native Home offers **Start server** when the configured staging event catalog returns
 HTTP 503. It does not interpret a loss of connectivity as a stopped service.
 The normal retry is available without operator sign-in. A start requires a
 fresh code from the approved mailbox. The control route accepts no body,
