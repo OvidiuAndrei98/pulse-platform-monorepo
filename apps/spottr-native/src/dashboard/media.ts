@@ -7,6 +7,12 @@ import { accountApi, sessionController } from "../auth/AuthProvider";
 export async function uploadDashboardImage(
   kind: "event-banner" | "organizer-update" | "artist-image" = "event-banner",
 ) {
+  const photo=await prepareDashboardImage(kind);
+  return photo ? photo.upload() : null;
+}
+
+// A prepared image stays local to the form. Retrying a failed transfer never reopens the picker.
+export async function prepareDashboardImage(kind: "event-banner" | "organizer-update" | "artist-image") {
   const token = sessionController.getToken();
   if (!token) throw new Error("Unauthorized");
   const result = await ImagePicker.launchImageLibraryAsync({
@@ -42,14 +48,10 @@ export async function uploadDashboardImage(
       ? new Uint8Array(await (await fetch(image.uri)).arrayBuffer())
       : await new File(image.uri).bytes();
   if (bytes.length > 2 * 1024 * 1024) throw new Error("Image too large");
-  if (sessionController.getToken() !== token)
-    throw new Error("Session changed");
-  return (
-    await accountApi<{ url: string }>(`/dashboard/uploads/${kind === "artist-image" ? "event-banner" : kind}`, {
-      method: "POST",
-      token,
-      binary: Uint8Array.from(bytes).buffer,
-      contentType: "image/webp",
-    })
-  ).url;
+  return { uri:image.uri, async upload() {
+    if (sessionController.getToken() !== token) throw new Error("Session changed");
+    return (await accountApi<{ url: string }>(`/dashboard/uploads/${kind === "artist-image" ? "event-banner" : kind}`, {
+      method:"POST", token, binary:Uint8Array.from(bytes).buffer, contentType:"image/webp",
+    })).url;
+  }};
 }

@@ -11,21 +11,21 @@ export function useEntryChart(data: StudioOperations, hour: boolean, ro: boolean
   const [selection, select] = useState<number>();
   const focused = useSummaryFocus();
   const [active, setActive] = useState(AppState.currentState !== "background");
-  const pausedAt = useRef<string | null>(null);
+  const session = useRef(data.eventId);
   useEffect(() => {
     const sub = AppState.addEventListener("change", state => setActive(state === "active"));
     return () => sub.remove();
   }, []);
   useLayoutEffect(() => {
     if (!active || !focused) {
-      pausedAt.current = asOf;
       select(undefined);
       return;
     }
-    const reset = pausedAt.current !== null;
-    if (pausedAt.current !== asOf) pausedAt.current = null;
+    // A cached poll can predate the projected boundary when a tab regains focus.
+    const reset = session.current !== data.eventId;
+    session.current = data.eventId;
     return followEntries({ asOf, minutes, hour }, update, reset);
-  }, [active, focused, asOf, minutes, hour]);
+  }, [active, focused, asOf, minutes, hour, data.eventId]);
   const plot = useMemo(() => entryPlot(frame, ro, selection), [frame, ro, selection]);
   return { frame, plot, select };
 }

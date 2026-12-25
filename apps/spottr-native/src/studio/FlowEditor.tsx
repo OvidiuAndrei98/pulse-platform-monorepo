@@ -315,6 +315,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
   const hasFooter = !locked || event?.status === "cancel_pending" && !!open;
   const next = locked ? t("request") :
     reviewing ? t("save") :
+    !wide && panel==="lineup" ? (language==="ro"?"Confirmă programul":"Confirm lineup") :
     missingDates ? t("dates") : panel !== undefined ? copy("common.confirm") :
     editing && step === 2 ? t("check") : step === 3 ? t(scheduled ? "schedule" : "publish") : step === 2 ? t("reviewEvent") : stepTitles[step + 1]!;
   const date = displayDate(draft.startTime, language);

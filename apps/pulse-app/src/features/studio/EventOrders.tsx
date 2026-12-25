@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CircleCheck,
   Download,
+  BadgePercent,
   Mail,
   Pencil,
   ScanLine,
@@ -43,7 +44,13 @@ import { useStudioDesktop } from "./useStudioDesktop";
 import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
 import settings from "@/components/profile/ProfileSettings.module.css";
 
+import { teamInitials } from "@packages/app-core/studio/desktopEvent";
+import { phoneCopy, type PhonePage } from "@packages/app-core/studio/phoneEvent";
+import { ModalFrame } from "@/components/ui/ModalFrame";
 type Props = {
+  phone?(target:PhonePage):void;
+  focusSearch?:boolean;
+  types?:boolean;
   event: OrderEvent;
   stamp: string;
   data?: StudioOperations;
@@ -62,7 +69,9 @@ function OrderRow({
   open,
   toggle,
   changed,
+  separate,
 }: {
+  separate?:boolean;
   item: StudioPayment;
   language: string;
   c: Copy;
@@ -73,46 +82,12 @@ function OrderRow({
   const row = orderFields(item, language);
   const Scan = row.all ? CircleCheck : ScanLine;
   const detail = "order-" + item.orderId;
-  return (
-    <article className={s.item + (open ? " " + s.isOpen : "")}>
-      <button
-        className={s.row}
-        type="button"
-        onClick={toggle}
-        aria-expanded={open}
-        aria-controls={open ? detail : undefined}
-        data-testid="order-row"
-      >
-        <span className={s.person}>
-          <span className={s.avatar} aria-hidden>
-            {row.initials}
-          </span>
-          <span>
-            <b>{row.name}</b>
-            <small>{row.id}</small>
-          </span>
-        </span>
-        <span className={s.kind}>{row.kind}</span>
-        <b className={s.price}>{row.value}</b>
-        <span className={s.scan + (row.all ? " " + s.all : "")} aria-label={c.valid + " " + row.checked}>
-          {row.checked !== "—" && <Scan aria-hidden />}
-          {row.checked}
-        </span>
-        <span className={s.pay}>
-          <span className={s.tag} data-ok={row.paid}>
-            {row.status}
-          </span>
-        </span>
-        <span className={s.more}>
-          <ChevronDown size={17} aria-hidden />
-        </span>
-      </button>
-      {open && (
+  const details=open && (
         <div className={s.detail} id={detail} data-testid="order-detail">
           <div className={s.receipt}>
-            <strong title={item.orderId}>
+            {!separate && <strong title={item.orderId}>
               {c.orderTitle} {row.id}
-            </strong>
+            </strong>}
             <small>
               {row.date}
               {item.stripeLivemode === false && " · " + c.test}
@@ -169,7 +144,46 @@ function OrderRow({
             </div>
           )}
         </div>
-      )}
+  );
+  return (
+    <article className={s.item + (open ? " " + s.isOpen : "")}>
+      <button
+        className={s.row}
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls={open ? detail : undefined}
+        data-testid="order-row"
+      >
+        <span className={s.person}>
+          <span className={s.avatar} aria-hidden>
+            {separate ? teamInitials(row.name) : row.initials}
+          </span>
+          <span>
+            <b>{row.name}</b>
+            <small>{row.id}</small>
+          </span>
+        </span>
+        <span className={s.kind}>{row.kind}</span>
+        <b className={s.price}>{row.value}</b>
+        <span className={s.scan + (row.all ? " " + s.all : "")} aria-label={c.valid + " " + row.checked}>
+          {row.checked !== "—" && <Scan aria-hidden />}
+          {row.checked}
+        </span>
+        <span className={s.pay}>
+          <span className={s.tag} data-ok={row.paid}>
+            {row.status}
+          </span>
+        </span>
+        <span className={s.more}>
+          {separate?<ChevronRight size={17}/>:<ChevronDown size={17} aria-hidden />}
+        </span>
+      </button>
+      {open && (separate ? <ModalFrame open onClose={toggle} label={c.orderTitle+" "+row.id} placement="side" className={s.orderPage}>
+        <header className={b.row}><button type="button" onClick={toggle} aria-label={c.ro?"Înapoi":"Back"}><ChevronLeft/></button>
+          <strong>{c.orderTitle} {row.id}</strong></header>
+        <div className={settings.surface}><div className={s.pair}><strong>{row.name}</strong>{row.status} · {row.checked}</div>{details}</div>
+      </ModalFrame> : details)}
     </article>
   );
 }
@@ -276,7 +290,7 @@ function TicketStock({
   );
 }
 
-export function EventOrders({ event, stamp, data, edit, invites, refresh, children }: Props) {
+export function EventOrders({ phone:visit, focusSearch, types, event, stamp, data, edit, invites, refresh, children }: Props) {
   const panel = useStudioDesktop() ? s.widePanel : settings.surface;
   const {
     i18n: { language },
@@ -288,7 +302,14 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
     feed.getSnapshot,
     feed.getSnapshot,
   );
-  const [tab, select] = useState<"orders" | "types" | "people">("orders");
+  const [tab, select] = useState<"orders" | "types" | "people">(types?"types":"orders");
+  const words=phoneCopy(c.ro);
+  const [searching, setSearching] = useState(false);
+  const canFocus = !!focusSearch && (orderTotal != null ? orderTotal > 0 : (data?.totalTicketsSold ?? 0) > 0);
+  const showOrders = !!orderTotal || !!visit && orderTotal == null;
+  const stock=orderStock(event,data,language);
+  const [sold,,revenue]=stock.summary;
+  const focus=useRef((node:HTMLDivElement|null)=>{node?.querySelector("input")?.focus();}).current;
   const [expanded, expand] = useState<string>();
   const visible = useRef(false);
   const exporting = useRef<AbortController | null>(null);
@@ -345,14 +366,26 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
   }
   return (
     <div className={s.view + " " + b.stack} data-testid="event-orders">
+      {visit && !types && !searching && <>
+        <div className={settings.surface+" "+s.revenue}><span>{c.ro?"Venit din bilete":"Ticket revenue"}</span>
+          <div><strong>{revenue?.value}</strong> {revenue?.suffix}</div>
+          <small>{words.fees}</small>
+          <div className={b.heading}><span>{sold?.value} {sold?.suffix} {c.sold}</span><span>{orderTotal??"—"} {c.orders.toLowerCase()}</span></div>
+        </div>
+        <div className={s.actions}>
+          <button className={settings.surface} onClick={()=>visit("types")} data-testid="order-tab-types"><Ticket/>{c.types}</button>
+          <button className={settings.surface} onClick={invites} data-testid="orders-invites"><Mail/>{words.guests}</button>
+          <button className={settings.surface} onClick={()=>visit("codes")} data-testid="orders-codes"><BadgePercent/>{words.codes}</button>
+        </div>
+      </>}
       <div className={b.heading}>
-        <div>
+        {visit ? tab==="orders" && <h2>{c.orders}</h2> : <div>
           <h1>{c.title}</h1>
           <span className={b.sub}>
             {event.title} · {stamp}
           </span>
-        </div>
-        {tab === "orders" && !!orderTotal && (
+        </div>}
+        {tab === "orders" && showOrders && (
           <button
             className={b.pill + " " + s.export}
             aria-label={c.download}
@@ -366,7 +399,7 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
           </button>
         )}
       </div>
-      <div className={b.tabs + " " + s.tabs}>
+      {!visit && <div className={b.tabs + " " + s.tabs}>
         {(["orders", "types"] as const).map((key) => {
           const count = key === "orders" ? orderTotal : (event.ticketTypes?.length ?? 0);
           return (
@@ -381,7 +414,8 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
             </button>
           );
         })}
-      </div>
+      </div>}
+      {visit && types && tab==="orders" && <button className={b.text} onClick={()=>change("types")}><ChevronLeft/>{c.types}</button>}
       {tab === "people" ? (
         <>
           <button className={b.text} onClick={() => change("types")}>
@@ -401,8 +435,10 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
         />
       ) : (
         <>
-          {(!!orderTotal || filtered) && (
-            <div className={s.search}>
+          {(showOrders || filtered) && (
+            <div className={s.search} ref={canFocus ? focus : undefined}
+              onFocus={e=>{if(visit && e.target.tagName==="INPUT") setSearching(true);}}
+              onBlur={()=>setSearching(false)}>
               <FinanceFilters
                 query={query}
                 values={values}
@@ -415,7 +451,7 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
                 testPrefix="order"
                 filterLabel={c.filters}
                 resultLabel={c.showOrders}
-                placeholder={compact ? c.compact : c.search}
+                placeholder={compact && !visit ? c.compact : c.search}
               />
             </div>
           )}
@@ -444,6 +480,7 @@ export function EventOrders({ event, stamp, data, edit, invites, refresh, childr
                   <OrderRow
                     key={item.orderId}
                     {...{ item, c, language }}
+                    separate={!!visit}
                     open={expanded === item.orderId}
                     toggle={() => expand(expanded === item.orderId ? undefined : item.orderId)}
                     changed={onRefundSubmitted}

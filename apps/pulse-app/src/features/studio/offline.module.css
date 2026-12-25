@@ -61,3 +61,7 @@
   .rows p { min-height: 61px; font-size: 1rem; }
   .work footer p { border-top: 1px solid #ffffff14; font-size: .9375rem; padding-block: 16px 34px; }
 }
+
+@media (max-width:759px) {
+  .work .rows { margin-top:16px; border-radius:21px; background:#1d1d1f; }
+}

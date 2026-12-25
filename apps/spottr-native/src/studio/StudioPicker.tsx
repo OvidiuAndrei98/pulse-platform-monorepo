@@ -51,7 +51,7 @@ export function StudioPicker({
   testID, label, eventPicker, hideLabel, value, placeholder, options, onChange,
   disabled, error, icon: Icon, triggerStyle,
 }: Props) {
-  const { copy } = usePreferences("copy");
+  const { copy, language } = usePreferences("copy");
   const { width, height } = useWindowDimensions();
   const [open, show] = useState(false);
   const wide = useStudioDesktop();
@@ -116,8 +116,8 @@ export function StudioPicker({
     </AppModal>}
     {!wide && open && <AppModal presentation="sheet" title={label} open onClose={close}>
       <View testID={testID && testID + "-options"} accessibilityRole="radiogroup" accessibilityLabel={label}>
-        {options.length > 8 && <StudioSearch query={query} onQueryChange={search}
-          placeholder={copy("common.searchOptions")} inSheet={width < 700} />}
+        {(eventPicker || options.length > 8) && <StudioSearch query={query} onQueryChange={search}
+          placeholder={eventPicker ? (language==="ro"?"Caută evenimente":"Search events") : copy("common.searchOptions")} inSheet={width < 700} />}
         {!visible.length && <Text style={[s.label, { paddingVertical: 20 }]}>{copy("common.noOptions")}</Text>}
         {visible.map(option => {
           const selected = option.value === value;

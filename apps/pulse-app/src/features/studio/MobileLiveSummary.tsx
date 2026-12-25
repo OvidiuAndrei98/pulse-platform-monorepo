@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CheckCircle, ChevronRight, FileText, Link2, Mail, Megaphone, Search, Ticket, UsersRound, Wallet } from "lucide-react";
+import { phoneCopy, shortReference } from "@packages/app-core/studio/phoneEvent";
+import { CloudDownload, CheckCircle, ChevronRight, FileText, Link2, Mail, Megaphone, Search, Ticket, UsersRound, Wallet } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
 import { hangerPath, latestAdmissions, liveSummary, mobileSummary, type SummaryPhase, type LiveModel, type liveTeam, revenueCurves } from "@packages/app-core/studio/liveSummary";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
@@ -25,7 +26,9 @@ type Props = {
   readOnly: boolean;
   go(to: SummaryTarget): void;
   invites(create: boolean): void;
-  team: ReactNode;
+  team(openTeam:(()=>void)|undefined, action?:string): ReactNode;
+  history?(): void;
+  prepared?: boolean;
 };
 const surface = settings.surface + " " + s.card;
 
@@ -53,23 +56,23 @@ function Latest({ model, data, history }: Pick<Props, "model" | "data"> & { hist
     }));
   }, undefined);
   return <section className={surface}>
-    <Header title={copy.latest} action={copy.past} open={history} id="live-history"/>
+    <Header title={copy.latest} action={phoneCopy(copy.ro).all} open={history} id="live-history"/>
     {recent.error || recent.refreshError ? <RequestError onRetry={recent.retry}/> :
       recent.pending ? <RequestProgress/> : !recent.data?.length ? <p className={s.muted}>{copy.empty}</p> :
       recent.data.map(({ id: ticketId, ticket, name, initials, time, colors }, index) =>
         <button type="button" key={ticketId} data-testid={"event-entry-" + index} onClick={history} className={s.entry}>
           <span className={s.person} style={colors} aria-hidden>{initials || <Ticket size={18}/>}</span>
-          <span className={s.detail}>{name || ticket}{name && <span className={s.muted}>{ticket}</span>}</span>
+          <span className={s.detail}>{name || ticket}<span className={s.muted}>{name && ticket + " · "}{shortReference(ticketId, recent.data?.map(row => row.id))}</span></span>
           <CheckCircle size={17} className={s.mint}/><span className={s.muted}>{time}</span>
         </button>)}
   </section>;
 }
 
-export function LiveTeamRows({ model, people, links, avatars, openLinks }: ReturnType<typeof liveTeam> & {
-  model: LiveModel; openLinks(): void;
+export function LiveTeamRows({ model, people, links, avatars, openLinks, openTeam, teamAction }: ReturnType<typeof liveTeam> & {
+  model: LiveModel; openLinks(): void; openTeam?():void; teamAction?:string;
 }) {
   return <>
-    <div className={s.staff}>
+    <button className={s.staff} type="button" disabled={!openTeam} onClick={openTeam} data-testid="live-team">
       <div className={s.people} aria-hidden>
         {!avatars.length && <UsersRound size={22}/>}
         {avatars.map(({ color, backgroundColor, initials, online }, i) =>
@@ -77,17 +80,17 @@ export function LiveTeamRows({ model, people, links, avatars, openLinks }: Retur
             {initials}{online && <i/>}
           </span>)}
       </div>
-      <span className={s.muted}>{people}</span>
-    </div>
+      <span className={s.detail}>{phoneCopy(model.copy.ro).team}<span className={s.muted}>{teamAction || people}</span></span><ChevronRight size={16}/>
+    </button>
     {model.state.internal && <button type="button" data-testid="event-team-links" className={s.links} onClick={openLinks}>
       <span className={s.icon}><Link2 size={20}/></span>
-      <span className={s.detail}>{model.copy.links}<span className={s.muted}>{model.copy.scanOnly}</span></span>
+      <span className={s.detail}>{phoneCopy(model.copy.ro).links}<span className={s.muted}>{model.copy.scanOnly}</span></span>
       <span className={s.muted}>{links}</span><ChevronRight size={16}/>
     </button>}
   </>;
 }
 
-function LiveEntries({ model, data }: Pick<Props, "model" | "data">) {
+function LiveEntries({ model, data, go }: Pick<Props, "model" | "data" | "go">) {
   const [hour, setHour] = useState(false);
   const { copy } = model;
   const { frame, plot, select } = useEntryChart(data, hour, copy.ro);
@@ -97,7 +100,7 @@ function LiveEntries({ model, data }: Pick<Props, "model" | "data">) {
     <section className={surface + " " + s.chart}>
       <div className={s.split + " " + s.chartHeader}>
         <h2 className={s.row}><i className={s.dot}/>{entries.label}
-          {!live.waiting && <span className={s.scale} data-testid="entry-scale">{plot.scale}</span>}
+          {frame.available && <span className={s.scale} data-testid="entry-scale">{plot.scale}</span>}
         </h2>
         {frame.available && <GlassSegmentedControl<"quarter" | "hour"> compact label={copy.chart}
           value={hour ? "hour" : "quarter"} onChange={value => { select(undefined); setHour(value === "hour"); }}
@@ -108,33 +111,39 @@ function LiveEntries({ model, data }: Pick<Props, "model" | "data">) {
       </div>
       <div className={s.split}>
         <strong className={s.total}>{entries.value} <span>{entries.unit}</span></strong>
-        {!live.waiting && <span data-testid="entry-detail" className={frame.count || plot.detail ? s.activity : s.muted}>
-          {plot.detail ?? live.activity}
+        {frame.available && <span data-testid="entry-detail" className={frame.count || plot.detail ? s.activity : s.muted}>
+          {plot.detail ?? live.interval}
         </span>}
       </div>
-      {live.waiting ? <p className={s.muted}>{live.waiting}</p> : <>
+      <div className={s.plot}>
         <EntryBars frame={frame} plot={plot} select={select}/>
         <div className={s.ticks}>{frame.times.map((time, i) => <span key={i}>{time}</span>)}</div>
-      </>}
+        {!frame.count && !plot.detail && <span className={s.quiet}>{live.waiting ?? live.quiet}</span>}
+      </div>
+      <div className={s.split + " " + s.foot}>
+        <span className={s.muted}>{live.admission}</span>
+        <button type="button" className={s.link} data-testid="live-statistics" onClick={() => go("scans")}>{phoneCopy(copy.ro).statistics}</button>
+      </div>
     </section>
   );
 }
 
 const hanger = <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d={hangerPath} stroke="white" fill="none" strokeWidth="1.6"/></svg>;
 
-export function MobileEventSummary({ phase, pending, renderChecklist, model, event, data, readOnly, go, invites, team }: Props) {
+export function MobileEventSummary({ phase, pending, renderChecklist, model, event, data, readOnly, go, invites, team, history: openEntries, prepared }: Props) {
   const { copy, state } = model;
   const [expanded, setExpanded] = useState(false);
   const cards = mobileSummary(model, data, phase, readOnly, pending);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const history = () => setHistoryOpen(true);
+  const history = openEntries ?? (() => setHistoryOpen(true));
+  const ready = cards.review.filter(item=>item.done).length;
   const [, sales, revenue] = model.metrics;
   const stacked = sales.value.length + sales.unit.length > 12 || revenue.value.length > 7;
   return <div className={s.stack} data-testid={phase + "-overview"}>
     {historyOpen && <ValidationHistoryDrawer eventId={data.eventId} title={event.title} startTime={event.startTime}
       totals={data.scans} onClose={() => setHistoryOpen(false)}
       onScan={model.state.canScan ? () => { setHistoryOpen(false); go("scanner"); } : undefined}/>}
-    {phase === "live" && <LiveEntries model={model} data={data}/>}
+    {phase === "live" && <LiveEntries model={model} data={data} go={go}/>}
     {cards.showAttendance && <section className={surface} data-testid="event-attendance">
       <Header title={cards.attendance} action={copy.past} open={history} id="event-history"/>
       <strong className={s.total}>{cards.attendanceValue} <span>{cards.entries}</span></strong>
@@ -177,30 +186,24 @@ export function MobileEventSummary({ phase, pending, renderChecklist, model, eve
         </span>
         <span className={s.muted}>{cards.ready}</span>
         <span className={s.places} aria-hidden>
-          {cards.review.map(({ to, done }) => <i key={to} data-filled={done}/>)}
+          {cards.review.map(({ to }, index) => <i key={to} data-filled={index < ready}/>)}
         </span>
       </button>
       {expanded && renderChecklist(cards.review)}
     </section>}
     {!cards.completed && <>
-      <section className={surface + " " + s.cloakroom}>
-        <Header title={copy.wardrobe} action={cards.configured ? copy.open : cards.setup} id={cards.upcoming ? "event-action-wardrobe" : "live-wardrobe"} open={() => go("wardrobe")}
-          icon={hanger}/>
-        {cards.configured && (cards.upcoming ? <strong className={s.mint}>{cards.places}</strong> : <>
-          <div className={s.split}>
-            <strong className={s.total}>{model.occupied} <span>{cards.occupied}</span></strong>
-            <strong className={s.mint}>{cards.free}</strong>
-          </div>
-          <div className={s.places} data-testid="live-places" aria-hidden>
-            {Array.from({ length: cards.segments }, (_, i) => <i key={i} data-filled={i < cards.filled}/>)}
-          </div>
-        </>)}
-      </section>
+      {cards.upcoming && <section className={surface + " " + s.cloakroom}>
+        <Header title={copy.wardrobe} action={cards.configured ? cards.places : cards.setup} id="event-action-wardrobe" open={() => go("wardrobe")} icon={hanger}/>
+      </section>}
       <section className={surface}>
-        <Header title={copy.team} action={cards.teamAction} open={() => go(cards.teamTarget)} id="live-team"/>
-        {team}
+        {team(()=>go(cards.teamTarget),cards.teamTarget==="addMember" ? cards.teamAction : undefined)}
       </section>
     </>}
+    {state.internal && (phase === "live" || cards.upcoming || !!pending) &&
+      <button type="button" className={settings.surface + " " + s.order} onClick={() => go("offline")} data-testid="live-offline">
+        <CloudDownload size={22}/><span className={s.detail}>{phoneCopy(copy.ro).offline}
+          <span className={s.muted}>{pending ? phoneCopy(copy.ro).pending + " · " + pending : prepared == null ? "—" : prepared ? phoneCopy(copy.ro).ready : phoneCopy(copy.ro).prepare}</span></span><ChevronRight size={17}/>
+      </button>}
     {cards.rows.map(({ to, label, note }) => {
       const Icon = to === "promotions" ? Megaphone : to === "details" ? FileText : cards.completed ? Ticket : Search;
       return <button key={to} type="button" data-testid={"event-action-" + to} onClick={() => go(to)}

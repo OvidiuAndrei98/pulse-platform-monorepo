@@ -223,3 +223,13 @@
 .empty { padding-block:56px; text-align:center; color:#b1b1bd; }
 .thumb { height:44px; width:44px; border-radius:10px; object-fit:cover; }
 @media(max-width:759px) { .advance > * { flex:1; padding-inline:8px; } }
+
+@media (max-width: 759px) {
+  @container (max-width: 17rem) {
+    .page .header h1 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .steps { flex-direction: column; align-items: stretch; gap: 8px; }
+    .steps li { gap: 8px; font-size: .8125rem; overflow-wrap: anywhere; }
+    .steps span { width: 1.375rem; flex-shrink: 0; }
+    .steps li + li::before { display: none; }
+  }
+}

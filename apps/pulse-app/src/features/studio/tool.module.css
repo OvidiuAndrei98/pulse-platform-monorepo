@@ -147,3 +147,25 @@ dialog:has(.page.embedded):focus { outline:none; }
 @media (max-width:759px) {
   .page > section > [data-mobile-workspace] { margin-bottom:-12px; }
 }
+
+@media (max-width:759px) {
+  .page:not(.embedded)>section {gap:16px;overflow-wrap:anywhere}
+  .page:not(.embedded) .box,.page:not(.embedded) .warning {background:#1c1c20;border-radius:21px;corner-shape:superellipse(1.5)}
+  .page .photo {padding:12px; overflow:hidden; min-height:0; border:0}
+  .previewPhoto {width:100%;height:clamp(170px,35dvh,310px);object-fit:contain;border-radius:16px}
+  .page .compactEvent {display:flex;gap:14px;align-items:center;padding:14px}
+  .compactEvent img {width:52px;height:52px;border-radius:14px;object-fit:cover}
+  .quota {padding:16px;display:grid;gap:12px}
+  .replacePhoto {color:var(--studio-pink);font-weight:600;min-height:44px}
+  .page label textarea,.page label input {font-size:16px;min-height:50px}
+  .page [role=alert] {color:#ff8299}
+}
+
+@media (max-width:759px) {
+  .action.secondary { background:#27272c }
+  .page .quota[data-status] strong {display:flex;align-items:center;gap:8px}
+  .page .quota[data-status=pending] {background:#30221d;color:#ffbd76}
+  .page .quota[data-status=rejected] strong {color:#ff8299}
+  .page .steps {margin-top:0}
+  .page .photo {background:var(--ui-profile-panel,#1d1d1f)}
+}

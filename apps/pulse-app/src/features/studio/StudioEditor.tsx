@@ -21,6 +21,7 @@ import { adminLink, editionOrigin, manageLink, returnToEdition } from "./edition
 import { draftValues, editorPayload, editorValidation, readEditorDraft, type Draft, type Panel } from "./editorData";
 import { LockedEditor } from "./StudioEditorMenu";
 import { EditorFields } from "./StudioEditorFields";
+import { useStudioDesktop as useWideEditor } from "./useStudioDesktop";
 import s from "./editor.module.css";
 
 export function StudioEditor() {
@@ -31,7 +32,8 @@ export function StudioEditor() {
   const origin = editionOrigin(params.get("origin"));
   const summary = params.get("summary");
   const tab = eventSections.find(key => key === params.get("returnTab"));
-  const suffix = tab ? "&section=" + tab : "";
+  const wideEditor=useWideEditor();
+  const suffix = !wideEditor && ["details","types","orders"].includes(params.get("returnTab")??"") ? "&section="+params.get("returnTab") : tab ? "&section=" + tab : "";
   const back = id && from === "manage" ? adminLink(id, origin) + (isEditionSection(summary) ? "&section=" + summary : suffix) :
     id && from === "event" ? manageLink(id, origin) + suffix :
     from === "studio-account" ? "/studio/account" : from === "studio-events" ? "/studio/events" : "/studio";

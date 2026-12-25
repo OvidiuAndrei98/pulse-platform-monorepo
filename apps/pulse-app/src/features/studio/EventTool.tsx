@@ -25,13 +25,13 @@ export function OwnedEvent({ children }: { children(event: Event): ReactNode }) 
 }
 
 type Props = {
-  subtitle?: string; workspaceTabs?: ReactNode; embedded?: boolean; dialog?: boolean; dirty?: boolean;
+  phoneStep?: string; subtitle?: string; workspaceTabs?: ReactNode; embedded?: boolean; dialog?: boolean; dirty?: boolean;
   workspace?: "team" | "tickets" | "guests" | "more";
   extra?: ReactNode; wideEditor?: boolean; sheet?: boolean;
   title: string; event: Event; id: "team" | "manage" | "editor"; busy: boolean;
   exit(): void; children: ReactNode; control?: ReactNode; footer?: ReactNode;
 };
-export function EventTool({workspaceTabs,subtitle,title, event, id, workspace, busy, exit, control, children, footer, extra, embedded, dialog, dirty, wideEditor, sheet}: Props) {
+export function EventTool({workspaceTabs,phoneStep,subtitle,title, event, id, workspace, busy, exit, control, children, footer, extra, embedded, dialog, dirty, wideEditor, sheet}: Props) {
   const { t } = useTranslation("studio");
   const { t: copy } = useTranslation(undefined, {keyPrefix: "studioFlow"});
   const [tickets, open] = useState(false);
@@ -51,7 +51,7 @@ export function EventTool({workspaceTabs,subtitle,title, event, id, workspace, b
       <header><h2>{title}</h2>{control}{footer}</header>{children}
     </section></div>;
   }
-  const back = <button type="button" className={s.circle} aria-label={t("back")} data-testid="studio-tool-back" disabled={busy} onClick={exit}><ChevronLeft /></button>;
+  const back = <button type="button" className={s.circle} aria-label={t("back")} data-testid="studio-tool-back" disabled={busy} onClick={()=>{if(!dirty || !window.matchMedia("(max-width:759px)").matches || window.confirm(desktopCopy(i18n.language.startsWith("ro")).discard)) exit();}}><ChevronLeft /></button>;
   return <main className={s.page} data-testid={"studio-" + id} data-studio-busy={busy} data-wide-editor={wideEditor || undefined}>
     <aside inert={busy}>
       <Poster item={event} />
@@ -66,7 +66,7 @@ export function EventTool({workspaceTabs,subtitle,title, event, id, workspace, b
     </aside>
     <section>
       {workspace && <MobileEventNav page={workspace} disabled={busy} />}
-      <header>{!wideEditor && back}<div><h1>{title}</h1>{!wideEditor && <p>{event.title}</p>}</div>{control}</header>
+      <header>{!wideEditor && back}<div><h1>{title}</h1>{!wideEditor && <p>{phoneStep ?? event.title}</p>}</div>{control}</header>
       {children}
       {footer && <footer>{footer}</footer>}
     </section>

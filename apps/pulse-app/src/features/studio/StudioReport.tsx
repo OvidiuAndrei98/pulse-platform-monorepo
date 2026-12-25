@@ -1,6 +1,9 @@
 "use client";
 
-import { summaryModel } from "@packages/app-core/studio/summary";
+import { studioEdition } from "@packages/app-core/studio/flow";
+import { PhoneAccountGroup as Group, PhoneAccountRow as Row } from "./AccountSections";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
+import { timeLabel, summaryModel } from "@packages/app-core/studio/summary";
 import { Counters, Trail, RecentEntries } from "./EventBrief";
 import b from "./brief.module.css";
 import { useState } from "react";
@@ -53,29 +56,55 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
   const { i18n } = useTranslation();
   const [values, apply] = useState<StudioFilterValues>({});
   const query = scanReportQuery(values);
-  const { data, failed, retry } = useOperations(event, !desktop && statistics && view === "scans" ? query : undefined);
+  const params = useSearchParams();
+  const preparing = !desktop && view==="scans" && studioEdition(event, Date.now()).canPrepare;
+  const setup = preparing && params.get("stats") !== "1";
+  const { data, failed, retry } = useOperations(event, !desktop && view === "scans" && !setup ? query : undefined);
   const [dialog, open] = useState<"history" | "tickets">();
   const router = useRouter();
   const method = view === "method";
   const admissions = view === "scans";
   const canScan = event.status === "published" && Date.parse(event.endTime) > Date.now() && !event.externalTicketUrl;
-  const params = useSearchParams();
   const parent = editionParent(event.id, params);
   const source = new URLSearchParams();
   const from = params.get("from");
   const origin = params.get("origin");
   if (parent && from) source.set("from", from);
   if (parent && origin) source.set("origin", origin);
+  const returning=!desktop && params.get("returnTab")==="details";
+  if(returning) source.set("returnTab","details");
   const suffix = source.size ? "&" + source : "";
   const social = reportLink(event.id, "social") + suffix;
   const how = reportLink(event.id, "method") + suffix;
-  const back = method ? social : parent ?? "/studio";
+  const back = preparing && !setup ? reportLink(event.id,"scans",true) : method ? social : parent && returning ? parent+"&section=details" : parent ?? "/studio";
   const exit = <BackLink canReturnTo={path => path === back} className={s.circle} href={back} aria-label={t("back")} data-testid="studio-report-back"><ChevronLeft /></BackLink>;
   const history = () => open("history");
-  const tickets = () => open("tickets");
+  const tickets = () => desktop ? open("tickets") : router.push(manageLink(event.id)+"&section=find&via=scans");
   const scan = () => router.push(entryLink(event.id, "scan", "scans"));
   const close = () => open(undefined);
-  if (admissions && !statistics) {
+  if (setup) {
+    const words = summaryModel(event, Date.now(), i18n.language, data).copy;
+    const phone = phoneCopy(words.ro);
+    const team = entryLink(event.id,"team","scans");
+    return <main className={s.report} data-testid="studio-prepare">
+      <header>{exit}<div><h1>{words.prepare}</h1><p>{event.title}</p></div></header>
+      {failed && <RequestError onRetry={retry}/>}
+      <Group>
+        <Row testId="prepare-team" icon={UsersRound} title={phone.team} href={team}/>
+        <Row testId="prepare-links" icon={Link2} title={phone.links} detail={words.scanOnly} href={team+"&tab=links"}/>
+        {canScan && <Row testId="prepare-offline" icon={CloudDownload} title={phone.offline} href={entryLink(event.id,"offline","scans")}/>}
+      </Group>
+      <Group>
+        <Row testId="prepare-ticket" icon={Ticket} title={words.search} onClick={tickets}/>
+        <Row testId="prepare-history" icon={History} title={words.history} onClick={history}/>
+        <Row testId="prepare-statistics" icon={ShieldCheck} title={phone.statistics} href={reportLink(event.id,"scans",true)+"&stats=1"}/>
+      </Group>
+      {canScan && <button className={b.pill+" "+b.primary} onClick={scan}><ScanLine size={19}/>{t("scan")}</button>}
+      {dialog==="history" && <ValidationHistoryDrawer journal eventId={event.id} title={event.title} startTime={event.startTime}
+        totals={data?.scans} onClose={close} onScan={canScan ? scan : undefined}/>}
+    </main>;
+  }
+  if (desktop && admissions && !statistics) {
     const model = summaryModel(event, Date.now(), i18n.language, data);
     const words = model.copy;
     const title = desktop ? words.admissions : copy("scanTools");
@@ -128,7 +157,7 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
       </nav>
     </aside>}
     <header>
-      {statistics ? <button type="button" className={s.circle} aria-label={t("back")} onClick={()=>showStatistics(false)}><ChevronLeft/></button> : exit}<div><h1>{copy(view)}</h1><p>{event.title}</p></div>
+      {desktop && statistics ? <button type="button" className={s.circle} aria-label={t("back")} onClick={()=>showStatistics(false)}><ChevronLeft/></button> : exit}<div><h1>{admissions && !desktop ? phoneCopy(i18n.language.startsWith("ro")).statistics:copy(view)}</h1><p>{event.title}</p></div>
       {view === "social" && <Link className={s.circle} aria-label={copy("method")} href={how}><CircleHelp size={20} /></Link>}
       {admissions && <>
         {data?.scans.report && <OperationsFilters id="studio-report-filter" title={copy("scans")} className={s.circle}
@@ -136,13 +165,17 @@ function Report({ event, view }: { event: Event; view: "method" | "social" | "sc
         {canScan && <button type="button" className={s.scan} onClick={scan}><ScanLine size={20} />{t("scan")}</button>}
       </>}
     </header>
+    {!desktop && admissions && data?.scans.report && <div className={s.intervals} role="group" aria-label={copy("reportFilters")}>
+      {[15,30,60].map(period=><button key={period} data-testid={"report-period-"+period} type="button" aria-pressed={query.entryMinutes===period}
+        onClick={()=>apply({...values,entryMinutes:String(period)})}>{period} min</button>)}
+    </div>}
     {failed ? <div>
       <RequestError onRetry={retry} />
       {Object.keys(values).length > 0 && <button type="button" className={s.how} onClick={() => apply({})}>{copy("mReset")}</button>}
     </div> : !data ? <RequestProgress /> :
       admissions ? <ScanSummary data={data} event={event} history={history} tickets={tickets} canScan={canScan} query={query} /> :
         <Social data={data} event={event} method={method} how={how} />}
-    {dialog === "history" && <ValidationHistoryDrawer eventId={event.id} title={event.title} startTime={event.startTime}
+    {dialog === "history" && <ValidationHistoryDrawer journal={!desktop} eventId={event.id} title={event.title} startTime={event.startTime}
       totals={data?.scans} onClose={close} onScan={canScan ? scan : undefined} />}
     {dialog === "tickets" && <StudioTickets event={event} close={close} />}
   </main>;
@@ -214,7 +247,7 @@ function ScanSummary({ data, event, canScan, history, tickets, query }: {
     }), null,
   );
   return <>
-    <section className={s.graph} data-testid="studio-report-chart">
+    <section className={s.graph} data-studio-report data-testid="studio-report-chart">
       <div><strong>{t("regCount", { used: scans.totalScanned, total: scans.totalTickets })}</strong>
         {canScan && <Link href={team} data-online={!!scans.online}><UsersRound size={17} />{presence}</Link>}
       </div>
@@ -245,7 +278,7 @@ function ScanSummary({ data, event, canScan, history, tickets, query }: {
           recent.pending ? <RequestProgress /> : !recent.data?.scans.length ? <p>{t("noScans")}</p> :
           recent.data.scans.map(item => <article key={item.ticketId}>
             <div>{item.ticketType}<small>{item.scannedBy?.name}</small></div>
-            <CheckCircle2 size={17} /><time>{formatEventTime(item.validatedAt)}</time>
+            <CheckCircle2 size={17} /><time>{timeLabel(item.validatedAt)}</time>
           </article>)}
       </div>}
     </section>

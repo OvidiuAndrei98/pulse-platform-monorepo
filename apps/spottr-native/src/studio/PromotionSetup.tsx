@@ -22,6 +22,7 @@ export function PromotionHeading({ step, horizontal, back }: HeadingProps) {
   const { width, fontScale } = useWindowDimensions();
   const small = width < 360 * fontScale;
   const labels = promotionLabels(language).steps;
+  const stack = width < 760 && width - 40 < 272 * fontScale;
   return <View style={[s.head, horizontal && s.across]}>
     <View style={studioTitleRow}>
       <SettingsBack onPress={back} />
@@ -29,16 +30,22 @@ export function PromotionHeading({ step, horizontal, back }: HeadingProps) {
         {t("mNewPromo")}
       </Text>
     </View>
-    <View style={[s.steps, horizontal && { gap: 8 }]} accessible
+    <View style={[s.steps, horizontal && { gap: 8 }, stack && s.vertical]} accessible
       accessibilityLiveRegion="polite" accessibilityLabel={`${step + 1} / 3 · ${labels[step]}`}>
-      {labels.map((label, index) => <React.Fragment key={label}>
-        {index > 0 && <View style={[s.connector, horizontal ? { width: 32 } : { flex: 1 }]} />}
-        <View style={[s.disc, small && s.smallDisc, step > index && s.done, step === index && s.current]}>
-          {step > index ? <Check size={14} color="#ff6086" /> :
-            <Text style={[s.caption, step === index && s.active]}>{index + 1}</Text>}
-        </View>
-        <Text style={[s.caption, small && { fontSize: 12 }, step === index && s.active]}>{label}</Text>
-      </React.Fragment>)}
+      {labels.map((label, index) => {
+        const stepLabel = <>
+          <View style={[s.disc, small && !stack && s.smallDisc, stack && { minWidth: 22 * fontScale }, step > index && s.done, step === index && s.current]}>
+            {step > index ? <Check size={14} color="#ff6086" /> :
+              <Text style={[s.caption, step === index && s.active]}>{index + 1}</Text>}
+          </View>
+          <Text style={[s.caption, small && !stack && { fontSize: 12 }, step === index && s.active]}>{label}</Text>
+        </>;
+        if (stack) return <View style={[s.line, { gap: 8 }]} key={label}>{stepLabel}</View>;
+        return <React.Fragment key={label}>
+          {index > 0 && <View style={[s.connector, horizontal ? { width: 32 } : { flex: 1 }]} />}
+          {stepLabel}
+        </React.Fragment>;
+      })}
     </View>
   </View>;
 }
@@ -106,6 +113,7 @@ const s = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center" },
   across: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   mobileTitle: { fontSize: 22, lineHeight: 28, letterSpacing: -1, flexShrink: 1 },
+  vertical: { flexDirection: "column", alignItems: "stretch", gap: 8 },
   steps: { flexDirection: "row", alignItems: "center", gap: 5 },
   connector: { height: 1, backgroundColor: "#ffffff30" },
   disc: { alignItems: "center", justifyContent: "center", width: 24, minHeight: 24, borderRadius: 16, backgroundColor: "#242429" },

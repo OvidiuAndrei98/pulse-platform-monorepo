@@ -3102,6 +3102,19 @@
               "type": "boolean"
             },
             "explode": false
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "Optional Studio order. Unused admissions first, then newest validations, with ticket ID as the tie-breaker. Keep the same order while paging.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "admission"
+              ]
+            },
+            "explode": false
           }
         ],
         "responses": {

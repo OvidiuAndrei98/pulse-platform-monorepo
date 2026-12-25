@@ -32,7 +32,7 @@ export type StudioScene = {
   detail?: Detail;
   hidden?: boolean;
   selectTab?(tab: StudioFlowTab): void;
-  replace?(detail: Detail): void;
+  replace?(detail: Detail, remember?: boolean): void;
   push(next: Detail): void;
   section(next: Detail): void;
   pop(): void;
@@ -115,7 +115,7 @@ function workspacePath({tab, detail}: WorkspaceLocation) {
 
 // React Navigation registers its window listener when the shell mounts. Route
 // same-workspace Back/Forward first, before it can remount the whole catalog.
-// Only a currently mounted desktop workspace can claim its own entries.
+// Only a currently mounted Studio workspace can claim its own entries.
 const workspaces = new Map<string, (item: WorkspaceLocation) => void>();
 
 export function useStudioBrowserHistory() {
@@ -135,11 +135,12 @@ export function useStudioBrowserHistory() {
 
 function BrowserStack({ initial, render, tab = "home", selectTab }: Props) {
   const desktop = useStudioDesktop() && !!selectTab;
+  const routed = !!selectTab;
   const scope = useRef<string>("");
   const current = useRef<WorkspaceLocation>({ tab, detail: initial });
   const [detail, set] = useState(initial);
   useLayoutEffect(() => {
-    if (!desktop) return;
+    if (!routed) return;
     const token = scope.current ||= Math.random().toString(36).slice(2);
     current.current = { tab, detail };
     const studio = { ...current.current, token };
@@ -150,7 +151,7 @@ function BrowserStack({ initial, render, tab = "home", selectTab }: Props) {
       selectTab?.(item.tab);
     });
     return () => { workspaces.delete(token); };
-  }, [desktop, selectTab]);
+  }, [routed, selectTab]);
   function visit(next: Detail | undefined, target = tab, replace = false) {
     const destination = { tab: target, detail: next };
     const path = workspacePath(destination);
@@ -171,10 +172,10 @@ function BrowserStack({ initial, render, tab = "home", selectTab }: Props) {
       {render({
         detail: page,
         hidden: page !== detail,
-        selectTab: desktop ? target => visit(undefined, target) : undefined,
-        replace: desktop ? target => visit(target, tab, true) : undefined,
+        selectTab: routed ? target => visit(undefined, target) : undefined,
+        replace: routed && (desktop || page?.page==="event") ? (target, remember) => visit(target, tab, !remember) : undefined,
         section: desktop ? next => visit(next) : next => set(current => current === page ? next : current),
-        push: desktop ? next => {
+        push: routed ? next => {
           if (detail !== page) return;
           if (page && sameDestination(page, next)) return;
           visit({ ...next, parent: page });
@@ -185,11 +186,11 @@ function BrowserStack({ initial, render, tab = "home", selectTab }: Props) {
           }
           return { ...next, parent: current };
         }),
-        pop: desktop ? () => {
+        pop: routed ? () => {
           if (history.state?.studio?.previous) history.back();
           else visit(page?.parent, tab, true);
         } : () => set(current => current === page ? current?.parent : current),
-        root: desktop ? () => visit(undefined) : () => set(current => current === page ? undefined : current),
+        root: routed ? () => visit(undefined) : () => set(current => current === page ? undefined : current),
       })}
     </React.Activity>
   ))}</>;

@@ -94,3 +94,9 @@
   .value[data-overview] ~ .items { margin-block:8px; }
 }
 .chart[data-large=true] .bars { height: 116px; }
+
+@media (max-width:759px) {
+  [data-studio-report] .chart[data-full=true] .bars button span {background:linear-gradient(#cc2454,#bc1b47)}
+  [data-studio-report] .chart[data-full=true] .bars button:is(:hover,:focus) span,
+  [data-studio-report] .chart[data-full=true] .bars button span:has(b) {background:linear-gradient(#ff6084,#ff0446)}
+}

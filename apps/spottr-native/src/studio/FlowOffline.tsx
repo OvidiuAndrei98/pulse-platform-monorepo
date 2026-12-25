@@ -18,9 +18,11 @@ import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import { useScannerController } from "../scanner/useScannerController";
 import { offlinePackageStatus, PreparationError, type PreparationProgress } from "../scanner/preparation";
 import { useEventClock } from "../data/useEventClock";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
 import { scannerOutcome } from "@packages/app-core/tickets/scanner";
 import { EventImage, Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
+import { phonePanel } from "./AccountSections";
 import { FlowBack, PosterTitle, useFlowText } from "./FlowControls";
 import { Meter } from "./FlowHome";
 import { studioPageHeading, flowColors as c, useFlowLayout } from "./flowTheme";
@@ -127,7 +129,12 @@ export function FlowOffline({ id, exit }: { id: string; exit: () => void }) {
     ["pending", pending],
     ["conflicts", conflicts.length],
   ] as const;
-  const rows = [
+  const words=phoneCopy(language==="ro");
+  const rows = !wide ? [
+    {icon:Ticket,label:"availableTickets",value:model.totals.isError ? "—" : model.totals.data?.totalTickets ?? "—"},
+    {icon:Smartphone,label:"savedTickets",value:snapshot?.ticketCount ?? (local?0:"—")},
+    {icon:Clock,label:"updateTime",value:snapshot ? stamp(snapshot.generatedAt,language) : t("notYet")},
+  ] : [
     {
       icon: Ticket,
       label: snapshot ? "stored" : "edition.ticketList",
@@ -142,7 +149,7 @@ export function FlowOffline({ id, exit }: { id: string; exit: () => void }) {
     { icon: Smartphone, label: "device", value: ready ? t("prepared") : t("notReady") },
   ];
   const card = (
-    <View style={[s.panel, { gap: 16 }]}>
+    <View style={[s.panel, !wide && phonePanel, { gap: 16 }]}>
       <View style={s.row}>
         <ShieldCheck size={18} color={accent} />
         <Text style={s.medium}>{t("device")}</Text>
@@ -167,11 +174,6 @@ export function FlowOffline({ id, exit }: { id: string; exit: () => void }) {
             <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
               {t(review ? "reconcile" : "offline")}
             </Text>
-            {allowed && !wide && (
-              <Text style={s.note} numberOfLines={1}>
-                {event?.title}
-              </Text>
-            )}
           </View>
           {wide && (
             <View style={[s.row, s.badge]}>
@@ -277,11 +279,11 @@ export function FlowOffline({ id, exit }: { id: string; exit: () => void }) {
                   />
                 </View>
               )}
-              <View style={[s.panel, { backgroundColor: wide ? "#212126" : c.panel, paddingVertical: 2 }]}>
+              <View style={[s.panel, wide ? {backgroundColor:"#212126"} : phonePanel, { paddingVertical: 2 }]}>
                 {rows.map(({ icon: Glyph, label, value }, i) => (
                   <View key={label} style={[s.row, { minHeight: wide ? 62 : 54 }, i !== 0 && s.line]}>
                     <Glyph size={18} color={c.muted} />
-                    <Text style={[s.medium, { flex: 1 }]}>{t(label)}</Text>
+                    <Text style={[s.medium, { flex: 1 }]}>{label==="savedTickets"||label==="availableTickets" ? words[label] : t(label)}</Text>
                     <Text style={s.note}>{value}</Text>
                   </View>
                 ))}

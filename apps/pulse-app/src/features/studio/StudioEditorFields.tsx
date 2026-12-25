@@ -42,6 +42,7 @@ function AgreementNotice() {
   return notice ? <p><a href="/organizers/agreement?returnTo=%2Fstudio%2Fprofile" target="_blank" rel="noopener noreferrer">{t("agreement")}</a></p> : null;
 }
 
+import { useStudioDesktop } from "./useStudioDesktop";
 export function EditorFields({initial, form, original, editing, source, templates, choose, panel, dirty, values, busy, error, go, leave, submit, validate}: Fields) {
   const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
   const { t: copy, i18n } = useTranslation();
@@ -52,6 +53,8 @@ export function EditorFields({initial, form, original, editing, source, template
   const choice = templates.find(item => item.id === selected);
   const step = Math.max(0,steps.findIndex(item => item === panel));
   const params = useSearchParams();
+  const phone=!useStudioDesktop();
+  const directLineup=phone && params.get("section")==="lineup" && panel==="lineup";
   const fromPreparation = editing && params.get("via") === "preparation" && panel === params.get("section");
   const price = values.ticketTypes.map(item => item.priceRon);
   const quantity = values.ticketTypes.reduce((sum,item) => sum + item.capacity,0);
@@ -102,12 +105,13 @@ export function EditorFields({initial, form, original, editing, source, template
   function back() {
     if (busy) return;
     if (sub) switchTier();
+    else if (directLineup) leave();
     else if (panel === "lineup" || panel === "templates") go("details");
     else if (step && !fromPreparation) go(steps[step-1]);
     else leave();
   }
   const action = panel === "templates" ? choice ? t("use",{name:choice.title}) : t("noPast") : sub ? copy("datePicker.done") :
-    panel === "lineup" ? t("details") :
+    panel === "lineup" ? phone ? (i18n.language.startsWith("ro")?"Confirmă programul":"Confirm lineup") : t("details") :
     editing && panel === "review" ? t("save") : editing && panel === "tickets" ? t("check") :
     panel === "review" ? t(values.status === "scheduled" ? "schedule" : "publish") :
     t(panel === "tickets" ? "reviewEvent" : steps[step+1]);
@@ -146,7 +150,7 @@ export function EditorFields({initial, form, original, editing, source, template
       })}</nav>
     </aside>
     <section>
-      <header>{previous}<div><h1>{t(heading)}</h1><p>{copy("checkout.stepOf",{step:step+1,total:4})}</p></div>
+      <header>{previous}<div><h1>{t(heading)}</h1><p>{directLineup?values.title:copy("checkout.stepOf",{step:step+1,total:4})}</p></div>
         {editing && dirty && !sub && step < 3 && <button className={s.text} type="button" data-testid="studio-check-changes"
           aria-label={t("check")} onClick={()=>validate("review")} disabled={busy}>{t("checkShort")}</button>}
         {!editing && <button className={s.text} type="button" data-testid="studio-save-draft" onClick={()=>void submit(true)} disabled={busy}>{t("saveDraft")}</button>}

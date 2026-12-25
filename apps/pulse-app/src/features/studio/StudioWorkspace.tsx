@@ -22,11 +22,11 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { useDashboardClock } from "@/features/events/useDashboardClock";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
-import { mobileEventActions, mobileTabs, type EditionPage, type MobileTab, editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
+import { phoneTabs, type PhoneTab } from "@packages/app-core/studio/phoneEvent";
+import { type EditionPage, editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
 import { editionOrigin, deskLink, entryLink, manageLink, reportLink } from "./edition";
 import { stripeGuidePath, studioAccountLink, studioFinancialSection } from "./studioAccountLink";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
-import { MobileEventMore } from "./MobileEventMore";
 import { StudioChoice } from "./StudioChoice";
 import { StudioShift } from "./StudioShift";
 import { useStudioDesktop } from "./useStudioDesktop";
@@ -81,7 +81,7 @@ function WorkspaceRoute({ user, organizer, children }: { user:User; organizer:bo
 }
 
 function OrganizerWorkspace({ user, children }: { user: User; children: ReactNode }) {
-  const { t } = useTranslation("studio");
+  const { t, i18n } = useTranslation("studio");
   const path = usePathname();
   const params = useSearchParams();
   const wide = useStudioDesktop();
@@ -179,15 +179,15 @@ function OrganizerWorkspace({ user, children }: { user: User; children: ReactNod
       </div> : independent ? children : query.pending ? <RequestProgress className="min-h-[65dvh] justify-center" /> :
         query.error || query.refreshError ? <RequestError className="m-5" busy={query.refreshing} onRetry={query.retry} /> :
           children}
-      {!wide && (root || path==="/studio/team" || path==="/studio/report") && <StudioDock selection={root ? undefined : "events"}/>}
+      {!wide && root && <StudioDock selection={root ? undefined : "events"}/>}
       {switching && <ModalFrame open onClose={close} label={t("switch")} sheet>
         <ModalHeader title={t("switch")} onClose={close} />
         <div className={s.options}>
-          {home.live.map(event => <button key={event.id} type="button" onClick={() => choose(event.id)}
-            aria-pressed={event.id === home.featured?.id} data-testid={"studio-select-" + event.id}>
-            <StudioEventImage src={event.bannerUrl} width={54} height={54} />
-            <span>{event.title}<small>{eventLabel(event)}</small></span>
-            {event.id === home.featured?.id && <Check aria-hidden size={20} />}
+          {workspaceOptions(home.live, i18n.language, now).map(option => <button key={option.value} type="button" onClick={() => choose(option.value)}
+            aria-pressed={option.value === home.featured?.id} data-testid={"studio-select-" + option.value}>
+            <StudioEventImage src={option.image} width={54} height={54} />
+            <span>{option.label}<small>{option.subtitle}</small></span>
+            {option.value === home.featured?.id && <Check aria-hidden size={20} />}
           </button>)}
         </div>
       </ModalFrame>}
@@ -214,7 +214,8 @@ function workspaceLink(id: string, page: WorkspacePage) {
   return manageLink(id, "studio-events") + "&section=" + page;
 }
 
-export function MobileEventNav({ page, disabled = false, readOnly, onSection, totals, backHref }: {
+export function MobileEventNav({ page, disabled = false, readOnly, onSection, totals, backHref, phonePage, onTab, onBack }: {
+  phonePage?: PhoneTab; onTab?(value: PhoneTab):void; onBack?():void;
   backHref?: string;
   totals?: StudioOperations["scans"];
   page: WorkspacePage | "more"; disabled?: boolean; readOnly?: boolean;
@@ -227,7 +228,7 @@ export function MobileEventNav({ page, disabled = false, readOnly, onSection, to
   const wide = useStudioDesktop();
   const owned = useMemo(() => data?.events.filter(event => event.organizerId === data.user.properties.id) ?? [],
     [data?.events, data?.user.properties.id]);
-  const options = useMemo(() => workspaceOptions(owned, i18n.language), [owned, i18n.language]);
+  const options = useMemo(() => workspaceOptions(owned, i18n.language,data?.now), [owned, i18n.language,data?.now]);
   const eventId = params.get("eventId");
   if (wide || !data || !eventId) return null;
   const { current, pages, destination } = studioWorkspace(owned, eventId, undefined, undefined, data.now);
@@ -242,38 +243,30 @@ export function MobileEventNav({ page, disabled = false, readOnly, onSection, to
       : key === "scans" ? reportLink(id, key, from === "event") : deskLink(id, from === "event");
     return from === "event" ? route + "&origin=" + origin : route;
   };
-  const tab: MobileTab = page === "team" || page === "scans" || page === "wardrobe" ? "more" : page;
-  const more = mobileEventActions(pages, studioEdition(current, data.now).editable && !readOnly);
-  const tabs = mobileTabs(pages, more.length > 0);
+  if (!phonePage) return null;
+  const tabs = phoneTabs(studioEdition(current, data.now), i18n.language.startsWith("ro"));
   const back = origin === "studio" ? destinations.home.href :
     origin === "studio-account" ? destinations.studio.href : destinations.events.href;
   return <div className={s.eventNav} data-mobile-workspace="" inert={disabled}>
-    <div className={onSection || backHref ? s.eventHeading : undefined}>
-      {(onSection || backHref) && <BackLink href={backHref ?? back} canReturnTo={path => backHref ? path === backHref : path.split("?")[0] === back}
-        className={s.eventBack} aria-label={t("goBack")} data-testid="studio-event-back">
-        <ChevronLeft size={22} />
-      </BackLink>}
+    <div className={s.eventHeading}>
+      {onBack ? <button className={s.eventBack} aria-label={t("goBack")} data-testid="studio-event-back" onClick={onBack}><ChevronLeft size={22}/></button> :
+      <BackLink href={back} canReturnTo={path => path.split("?")[0] === back} className={s.eventBack} aria-label={t("goBack")} data-testid="studio-event-back"><ChevronLeft size={22}/></BackLink>}
       <StudioBrand className={s.mobileLogo} />
       <StudioChoice eventPicker placeholder={t("railEvent")} testId="studio-mobile-event"
         value={current.id} options={options} onChange={next => {
-          const target = destination(next, page);
+          const target = destination(next, phonePage === "entries" ? "summary" : phonePage);
           if (next === current.id || !target) return;
           // The picker already owns an entry. Replace it instead of popping the new destination.
           window.dispatchEvent(new window.Event("spottr:layer-navigation"));
-          router.replace(link(next, target));
+          const other = owned.find(item => item.id === next);
+          const entries = other && phonePage === "entries" && phoneTabs(studioEdition(other, data.now),false).some(item => item.value === "entries");
+          router.replace(link(next, target) + (entries ? "&section=entries" : ""));
         }} />
     </div>
-    <PillTabs navigation label={current.title} count={tabs.length} index={tabs.findIndex(item => item.value === tab)}>
-      {tabs.map(({ value, label }) => value === "more" ?
-        <MobileEventMore key={current.id} event={current} page={page} pages={pages} origin={origin}
-          active={tab === "more"} totals={totals} disabled={disabled} readOnly={readOnly}/> :
-        onSection ? <button key={value} type="button" aria-pressed={tab === value} disabled={disabled}
-          data-testid={"studio-shortcut-" + value} onClick={() => onSection(value)}>{t(label)}</button> :
-        <Link key={value} aria-current={tab === value ? "page" : undefined}
-          href={link(current.id, value)} data-testid={"studio-shortcut-" + value}>
-          {t(label)}
-        </Link>)}
-    </PillTabs>
+    {tabs.length > 1 && <PillTabs navigation label={current.title} count={tabs.length} index={tabs.findIndex(item => item.value === phonePage)}>
+      {tabs.map(({ value, label }) => <button key={value} type="button" aria-pressed={phonePage === value} disabled={disabled}
+        data-testid={"studio-shortcut-" + value} onClick={() => onTab?.(value)}>{label}</button>)}
+    </PillTabs>}
   </div>;
 }
 

@@ -142,3 +142,35 @@ button.row:hover { background: #ffffff06; }
   .gate > :nth-child(4) { grid-row: 1; }
   .gate { padding-block: 12px; }
 }
+
+@media(max-width:759px){
+  .table.table {border:0; border-radius:21px; background:#1d1d1f; padding-inline:15px}
+  .table .row {border-radius:0}
+  .head > .back {padding:0;display:grid;place-items:center;min-width:44px;height:44px;background:#1c1c20;border-radius:50%}
+  .table .row:first-child {display:none}
+  .table .row strong b {display:grid;place-items:center;width:40px;height:40px;position:absolute;left:0;top:calc(50% - 20px)}
+  .table button.row {position:relative;padding-left:52px;min-height:68px}
+  .table button.row strong {overflow-wrap:anywhere}
+  .tabs button {flex:1;flex-direction:column;justify-content:center;gap:4px;padding-block:8px;white-space:normal}
+}
+
+@media(max-width:759px) {
+  .actionName {display:grid}
+  .actionName span {grid-area:1 / 1;text-align:center}
+  .actionName span[aria-hidden] {visibility:hidden}
+  .head {flex-wrap:wrap;gap:8px}
+  .head>div {flex:1;min-width:120px}
+  .head>button:not(.back) {margin-left:auto;max-width:100%;border-radius:9999px;corner-shape:superellipse(1.25)}
+  .group {padding-top:16px;font-size:15px;font-weight:650}
+  .table .gate .status {white-space:nowrap;grid-column:2/-1;grid-row:1}
+  .table .gate button {min-height:44px}
+  .table .gate strong {overflow-wrap:anywhere}
+  .tabs button {min-height:64px}
+}
+@media(max-width:359px) {
+  .head>button:not(.back) {width:100%}
+  .table .row.gate {grid-template-columns:1fr auto}
+  .table .gate strong,.table .gate>:nth-child(3){grid-column:1/-1}
+  .table .gate .status {grid-column:1;grid-row:3}
+  .table .gate button {grid-row:3;grid-column:2}
+}

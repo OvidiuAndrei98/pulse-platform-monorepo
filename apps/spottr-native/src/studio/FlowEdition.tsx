@@ -11,6 +11,7 @@ import { useEventClock } from "../data/useEventClock";
 import { Loading } from "../ui/common";
 import { MotionPressable } from "../ui/MotionPressable";
 import { Text } from "../ui/Text";
+import { PhoneEvent } from "./PhoneEvent";
 import { DesktopEvent } from "./DesktopEvent";
 import { FlowBack, useFlowText } from "./FlowControls";
 import type { ManageProps } from "./FlowManage";
@@ -29,6 +30,7 @@ export type EditionProps = Pick<ManageProps, "event" | "active" | "exit" | "prep
 
 export function FlowEdition(props: ManageProps) {
   const desktop = useStudioDesktop();
+  const Scene = desktop ? DesktopEvent : PhoneEvent;
   const { event, active = true, exit } = props;
   const { user } = useAuth("account");
   const { t } = useFlowText();
@@ -65,7 +67,7 @@ export function FlowEdition(props: ManageProps) {
         </MotionPressable>
       </View> : denied ? <View testID="flow-edition-denied" style={{ padding: pad, paddingTop: top, gap: 18 }}>
         <FlowBack onPress={exit} /><Text style={s.note}>{t("edition.denied")}</Text>
-      </View> : <DesktopEvent workspace={props} active={active} exit={exit} prepared={props.prepared}
+      </View> : <Scene workspace={props} active={active} exit={exit} prepared={props.prepared}
         event={verify && check.data ? check.data : event} data={data}
         state={verify && check.data ? studioEdition(check.data, now) : state} now={now}
         refreshOperations={() => void query.refetch()}

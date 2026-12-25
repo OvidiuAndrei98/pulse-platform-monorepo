@@ -3,7 +3,9 @@
 import { useId, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Calendar, CheckCircle, ChevronRight, Circle, CloudDownload, Copy, FileText, History, Link2, Mail, MapPin, Megaphone, Pencil, ScanLine, Search, Shirt, Ticket, UsersRound, Wallet } from "lucide-react";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
+import { studioFreePlaces } from "@packages/app-core/studio/operations";
+import { ArrowRight, Calendar, ClipboardCheck, CheckCircle, ChevronRight, Circle, CloudDownload, Copy, FileText, History, Link2, Mail, MapPin, Megaphone, Pencil, ScanLine, Search, Shirt, Ticket, UsersRound, Wallet } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
 import { summaryModel, entryCurve, summaryCopy, timeLabel, loadTeamPreview, teamPreview, teamPreviewKey, type Destination, type SummaryTarget } from "@packages/app-core/studio/summary";
 import type { StudioOperations } from "@packages/app-core/studio/operations";
@@ -15,6 +17,7 @@ import { LiveTeamRows, MobileEventSummary } from "./MobileLiveSummary";
 import { StudioEventImage } from "./StudioEventImage";
 import { useStudio } from "./StudioWorkspace";
 import s from "./brief.module.css";
+import home from "./overview.module.css";
 import { PhoneAccountGroup, PhoneAccountRow } from "./AccountSections";
 import { useStudioDesktop } from "./useStudioDesktop";
 import settings from "@/components/profile/ProfileSettings.module.css";
@@ -90,7 +93,7 @@ export function RecentEntries({event,data,history,search,limit=3}:{event:Event;d
   </section>;
 }
 
-function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; model: Model; openLinks(): void }) {
+function TeamPreview({ data, model, openLinks, openTeam, teamAction }: { openTeam?():void; teamAction?:string; data?: StudioOperations; model: Model; openLinks(): void }) {
   const phone = !useStudioDesktop();
   const { user } = useStudio();
   const { copy, state: { internal } } = model;
@@ -105,11 +108,11 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
         entry: () => api.get("/dashboard/ticket-validation/events/{id}/staff", { params: { path: { id } }, cache: "no-store" }),
         desk: () => api.get("/wardrobe/events/{eventId}", { params: { path: { eventId: id }, query: { includeAudit: false } }, cache: "no-store" }),
         links: () => api.get("/dashboard/ticket-validation/events/{id}/quick-access", { params: { path: { id } }, cache: "no-store" }),
-      });
+      }, phone);
     }, undefined,
   );
   const preview = query.refreshError ? undefined : query.data;
-  if (phone && (internal || model.state.prepare) && data) return <LiveTeamRows model={model} openLinks={openLinks}
+  if (phone && (internal || model.state.prepare) && data) return <LiveTeamRows model={model} openTeam={openTeam} teamAction={teamAction} openLinks={openLinks}
     {...liveTeam(data, preview, Date.now(), model)}/>;
   const { avatars, members, links } = teamPreview(data, preview, Date.now());
   return <>
@@ -128,21 +131,24 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
   </>;
 }
 
-export function EventBrief({event,pending,invites,failed,data,prepared,status,bannerActions,go,readOnly}:{event:Event;data?:StudioOperations;prepared?:boolean;status:string;bannerActions:ReactNode;go(to:SummaryTarget):void;invites(create:boolean):void;failed:boolean;
-  pending?:number; readOnly:boolean}) {
+export function EventBrief({event,pending,history,invites,discounts,failed,data,prepared,status,bannerActions,go,readOnly,checking}:{event:Event;data?:StudioOperations;prepared?:boolean;status:string;bannerActions:ReactNode;go(to:SummaryTarget):void;invites(create:boolean):void;discounts?():void;failed:boolean;
+  history?():void; pending?:number; readOnly:boolean; checking?:boolean}) {
   const {i18n}=useTranslation();
   const {now}=useStudio();
   const model=summaryModel(event,now,i18n.language,data,prepared);
   const phone = !useStudioDesktop();
   const {state,copy}=model;
   const phase = phone ? mobileSummaryPhase(state) : undefined;
+  const free = data && studioFreePlaces(data.cloakroom);
+  const places = !data ? "—" : !data.cloakroom.zones ? (copy.ro ? "Configurează" : "Set up") :
+    free == null ? "—" : free + " / " + data.cloakroom.capacity + (copy.ro ? " libere" : " free");
   const enabled=(to:Destination)=>!readOnly || (to!=="edit" && to!=="promotions");
   const link=(to:Destination,label:string)=><button type="button" onClick={()=>go(to)} className={s.text}>{label}<ArrowRight/></button>;
   const lines=(items:(Model["checks"][number] & {target?: SummaryTarget})[], review = false)=>items.filter(({to})=>enabled(to)).map(({to,label,done,note,target})=>{
     const Icon=done==null?icons[to]:done?CheckCircle:Circle;
     const value = note ?? (done == null ? "" : done ? copy.ready : copy.open);
     if (phone) return <PhoneAccountRow key={to} testId={(review ? "event-check-" : "event-action-") + to} icon={Icon}
-      title={label} value={value} success={!!done} onClick={() => go(target ?? to)} />;
+      title={to==="guests" && discounts ? phoneCopy(copy.ro).guests : label} value={value} success={!!done} onClick={() => go(target ?? to)} />;
     return <button key={to} className={s.line} type="button" onClick={()=>go(to)}><i><Icon/></i><strong>{label}</strong>
       <small className={done?s.good:undefined}>{value}</small><ChevronRight/></button>;
   });
@@ -155,22 +161,33 @@ export function EventBrief({event,pending,invites,failed,data,prepared,status,ba
         <span className={s.desk}>{model.subtitle}</span>
         <div className={s.bannerActions}>{bannerActions}</div>
       </div>
+      {phone ? <button className={s.eventIdentity} type="button" aria-label={phoneCopy(copy.ro).details} data-testid="studio-edition-details" onClick={()=>go("details")}>
+        <strong>{event.title} <ChevronRight size={20}/></strong>
+        <span className={s.meta}>{[model.venue,model.stamp].filter(Boolean).join(" · ")}</span></button> : <>
       <h1>{event.title}</h1>
-      <div className={s.meta}>{model.venue && <span><MapPin/>{model.venue}</span>}<span><Calendar/>{model.stamp}</span></div>
+      <div className={s.meta}>{model.venue && <span><MapPin/>{model.venue}</span>}<span><Calendar/>{model.stamp}</span></div></>}
     </div>
-    <div className={s.heading}><h2 className={s.desk}>{model.heading}</h2><div className={s.actions}>
+    {phone ? <div className={home.eventActions}>
+      {model.actions.filter(({to})=>enabled(to) || (checking && to==="edit")).map(({to,label},index)=>{
+        const Icon=to==="scans" && state.prepare ? ClipboardCheck : icons[to];
+        return <button type="button" key={to} disabled={!enabled(to)} data-testid={to==="edit" ? "studio-mEdit" : "event-primary-"+to}
+          className={to==="wardrobe" || index===1 ? home.desk : home.scan} onClick={()=>go(to)}>
+          <Icon aria-hidden size={19}/><span>{label}{to==="wardrobe" && <small>{places}</small>}</span>
+        </button>;
+      })}
+    </div> : <div className={s.heading}><h2 className={s.desk}>{model.heading}</h2><div className={s.actions}>
       {model.actions.filter(({to})=>enabled(to)).map(({to,label},i)=>{
         const Icon=icons[to];
-        const tone = phone && (to === "wardrobe" || (!!phase && i === 1)) ? s.cloakroom : !i ? s.primary : "";
+        const tone = !i ? s.primary : "";
         return <button type="button" key={to} data-testid={to === "edit" ? "studio-mEdit" : "event-primary-" + to}
           className={s.pill + " " + tone} onClick={() => go(to)}><Icon/>{label}</button>;
       })}
-    </div></div>
+    </div></div>}
     {phase ? (
       data && data.eventId === event.id ? <MobileEventSummary key={event.id + phase} phase={phase} pending={pending}
         renderChecklist={items => lines(items, true)} event={event} model={model} data={data} readOnly={readOnly}
-        go={go} invites={invites} team={<TeamPreview data={data} model={model} openLinks={() => go("links")}/>}/>
-        : failed ? null : <RequestProgress/>
+        go={go} history={history} prepared={prepared} invites={invites} team={(openTeam,teamAction)=><TeamPreview data={data} model={model} openTeam={openTeam} teamAction={teamAction} openLinks={() => go("links")}/>}/>
+        : <div className={s.reserved} aria-busy={!failed}>{failed ? copy.error : <span aria-hidden/>}</div>
     ) : <>
     <Counters model={model} phone={phone}/>
     <div className={s.columns}>
@@ -190,7 +207,10 @@ export function EventBrief({event,pending,invites,failed,data,prepared,status,ba
         </div>
       </> : <>
         <EventPanel phone={phone} title={model.checklist}>{lines(model.checks)}</EventPanel>
-        <EventPanel phone={phone} title={model.eventLabel}>{lines(model.shortcuts)}</EventPanel>
+        <EventPanel phone={phone} title={model.eventLabel}>{lines(model.shortcuts)}
+            {phone && state.internal && discounts && <PhoneAccountRow testId="event-action-codes" icon={Ticket}
+              title={phoneCopy(copy.ro).codes} onClick={discounts}/>}
+          </EventPanel>
       </>}
     </div>
     </>}

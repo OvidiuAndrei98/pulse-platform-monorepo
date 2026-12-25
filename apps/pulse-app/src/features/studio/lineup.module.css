@@ -94,3 +94,10 @@ dialog.artistSheet > header button { background:#ffffff0d; color:#d5d5dc; border
 .row[aria-checked=true] i { background:#ff0446; }
 .row[aria-checked=true] i::after { transform:translateX(20px); }
 .row[aria-checked=true] svg { color:#ffc65b; fill:#ffc65b; }
+
+.program {padding:0 16px}
+.program .row {border:0;background:transparent;min-height:68px;border-radius:0;padding:12px 0}
+.program .row+.row {border-top:1px solid #ffffff14}
+.program .row:active {background:#ffffff08}
+.program .row strong svg {display:inline;color:#ffca64}
+.program .photo {width:44px;height:44px;border-radius:15px}

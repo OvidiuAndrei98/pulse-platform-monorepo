@@ -284,3 +284,37 @@ dialog.sheet[open] {
     flex: none;
   }
 }
+
+.inline .body {padding:0;gap:12px;overflow:visible}
+.root .rows.phoneRows {overflow:auto}
+.inline .rows {overflow:visible;flex:none;min-height:0}
+.phoneRows li+li {position:relative}
+.phoneRows li+li::before {content:"";position:absolute;inset:0 12px auto 66px;border-top:1px solid #ffffff14}
+.phoneRows li button:has(.person) {min-height:64px}
+.phoneRows li span:has(>.person) {width:40px;height:40px;background:transparent}
+.phoneRows li button:has(.person)>:first-child {width:40px;height:40px;background:transparent}
+.phoneRows section>p,.picked {padding:16px;overflow-wrap:anywhere}
+.inline .metrics {display:block}
+.inline .metrics progress {margin:0}
+.tools,.controls,.controls button,.person {display:flex;align-items:center;gap:8px;justify-content:space-between}
+.tools p {font-size:13px;color:#b1b1bd}
+.tools strong {font-size:30px;color:white}
+.tools .action {width:auto;padding:0 16px;min-height:44px}
+.controls {font-size:13px;color:#b1b1bd}
+.controls button {min-height:44px;min-width:44px;justify-content:center}
+.controls b {margin-left:auto;color:white}
+.person {width:40px;height:40px;flex-shrink:0;justify-content:center;border-radius:50%;font-weight:600}
+.picked {display:grid;gap:12px;user-select:text}
+.inline .tabs button {font-size:12px;white-space:normal;padding-inline:4px}
+
+.inline .tools {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-height:54px;gap:11px}
+.tools p {font-size:12px;line-height:17px}
+.tools strong {display:block;font-size:24px;line-height:29px;font-variant-numeric:tabular-nums}
+.tools .action {min-height:54px;width:100%;padding:7px;line-height:1.2;border-radius:9999px;corner-shape:superellipse(1.25)}
+.tools .action svg {flex:none}
+.track {height:6px;border-radius:3px;overflow:hidden}
+.track:not(:empty) {background:#313138}
+.track>div {height:100%;background:var(--studio-pink)}
+.inline .tabs button {min-width:0;min-height:44px}
+.phoneRows section>p {padding:14px 16px}
+.phoneRows section {position:relative}

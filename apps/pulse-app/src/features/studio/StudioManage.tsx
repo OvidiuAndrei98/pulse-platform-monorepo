@@ -24,6 +24,7 @@ import { EditionDetails } from "./EditionDetails";
 import { StudioEditionSummary } from "./StudioEditionSummary";
 import { EventTool, OwnedEvent } from "./EventTool";
 import s from "./tool.module.css";
+import { PhoneEvent } from "./PhoneEvent";
 import { DesktopEvent } from "./DesktopEvent";
 import { useStudioDesktop } from "./useStudioDesktop";
 
@@ -114,6 +115,10 @@ function Manage({event}: {event: Event}) {
       </button>}
   </>;
   const part = { event, readOnly, busy, setBusy, extra, exit };
+  if (!desktop && viewName !== "operations" && viewName !== "entry-settings") return (
+    <PhoneEvent {...part} request={status} canCancel={showRequest}
+      promotion={canPromote ? promotion : undefined}/>
+  );
   if (workspace) return <DesktopEvent {...part} details={()=>view(true)}
     cancel={showRequest ? ()=>showCancel(true) : undefined}
     cancelLabel={t(status.data ? "mRequest" : "mCancel")}

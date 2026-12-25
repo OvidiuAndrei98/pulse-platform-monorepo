@@ -6,9 +6,13 @@ import { ArrowUpRight, ChevronRight, ScanFace, Search, Settings2, Tag } from "lu
 import { useTranslation } from "react-i18next";
 import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app-core/wardrobe/model";
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
-import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
+import { wardrobeAvailability, zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { RequestError } from "@/components/ui/RequestFeedback";
 import { Trail } from "./EventBrief";
+import { BackLink } from "@/components/BackLink";
+import { useStudioDesktop } from "./useStudioDesktop";
+import { ChevronLeft } from "lucide-react";
+import settingsStyle from "@/components/profile/ProfileSettings.module.css";
 import { MobileEventNav } from "./StudioWorkspace";
 import b from "./brief.module.css";
 import type { DeskProps } from "./StudioDesk";
@@ -56,6 +60,7 @@ export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zone
   const { t,i18n }=useTranslation("studio");
   const { t: copy } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const ro=i18n.language.startsWith("ro");
+  const wide=useStudioDesktop();
   const [query,search]=useState("");
   const [localZone, pick] = useState("");
   const zone=overview.zones.find(row=>row.id===(chooseZone?zoneId:localZone))??overview.zones[0];
@@ -70,6 +75,7 @@ export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zone
       <Trail event={edition} title={t("cloakroom")}/>
     </>}
     <header className={base.head}>
+      {!wide && overview.canManage && <BackLink className={base.pill} href={back} aria-label={copy("goBack")} canReturnTo={path=>path.split("?")[0]===back.split("?")[0]}><ChevronLeft size={19}/></BackLink>}
       <div className={s.heading}>
         <h1>{t("cloakroom")}</h1>
         <p title={edition.title}>{edition.title}</p>
@@ -78,6 +84,9 @@ export function DesktopCloakroom({overview,edition,failed,refresh,open,back,zone
         <Link className={base.pill} href={back}>{t("myEvents")}</Link>}
     </header>
     {failed && <RequestError onRetry={refresh}/>}
+    {!wide && <div className={settingsStyle.surface} style={{padding:16,display:"flex",justifyContent:"space-between"}}>
+      {ro?"Toate zonele":"All zones"}<strong>{wardrobeAvailability(overview.zones,ro).label}</strong>
+    </div>}
     <div className={s.actions}>
       <button type="button" disabled={failed || !drop} data-testid="studio-drop" onClick={() => open("receive")}>
         <ScanFace /><span>{t("drop")}<small>{copy("dropHint")}</small></span><ArrowUpRight />

@@ -24,17 +24,17 @@ type TeamSources = {
 export function teamPreviewKey(data: StudioOperations, owner: string, internal: boolean, presence = false) {
   return [owner, data.eventId, internal, data.scans.staff, data.cloakroom.staff,
     data.members, data.scans.links == null,
-    presence && (data.scans.staff || data.cloakroom.staff) ? Math.floor(Date.parse(data.asOf) / 60000) : ""].join(":");
+    presence && (data.scans.staff || data.cloakroom.staff || internal) ? Math.floor(Date.parse(data.asOf) / 60000) : ""].join(":");
 }
 
-export async function loadTeamPreview(data: StudioOperations, owner: string, internal: boolean, source: TeamSources) {
+export async function loadTeamPreview(data: StudioOperations, owner: string, internal: boolean, source: TeamSources, includeLinks = false) {
   const [entry, desk, links] = await Promise.allSettled([
     internal && data.scans.staff !== 0 ? source.entry() : [],
     data.cloakroom.staff !== 0 ? source.desk().then(result => {
       if (!result.canManage || result.eventId !== data.eventId) throw new Error("INVALID_DESK");
       return result.staff ?? [];
     }) : [],
-    internal && data.scans.links == null ? source.links() : [],
+    internal && (includeLinks || data.scans.links == null) ? source.links() : [],
   ]);
   const assignments: Assignment[] = [];
   if (entry.status === "fulfilled") {
@@ -63,6 +63,7 @@ export async function loadTeamPreview(data: StudioOperations, owner: string, int
       initials: teamInitials(p.name), ...teamAvatar(p.id),
     })),
     members: complete ? people.length : undefined,
+    linkTotal: includeLinks && links.status === "fulfilled" ? links.value?.length : undefined,
     expirations: links.status === "fulfilled"
       ? (links.value ?? []).filter(link => !link.revokedAt).map(link => Date.parse(link.endsAt))
       : undefined,

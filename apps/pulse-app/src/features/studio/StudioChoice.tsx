@@ -51,9 +51,9 @@ export function StudioChoice({label, eventPicker, value, options, placeholder, o
     {open && !wide && <ModalFrame open onClose={close} label={heading} sheet testId="studio-choice" className={s.sheet}>
       <ModalHeader title={heading} onClose={close}/>
       <div className={s.body} data-drawer-keyboard-scroll>
-        {options.length > 7 && <div className={s.search}><Search size={19}/>
+        {(eventPicker || options.length > 7) && <div className={s.search}><Search size={19}/>
           <input type="search" value={query} onChange={event => search(event.currentTarget.value)}
-            aria-label={heading} placeholder={heading} autoComplete="off" enterKeyHint="done"
+            aria-label={heading} placeholder={eventPicker ? (i18n.language.startsWith("ro")?"Caută evenimente":"Search events") : heading} autoComplete="off" enterKeyHint="done"
             onKeyDown={event=>{ if(event.key==="Enter"){event.preventDefault();event.currentTarget.blur();} }}/>
         </div>}
         {rows.length ? rows.map(item => <button type="button" key={item.value} aria-pressed={value === item.value} data-value={item.value}

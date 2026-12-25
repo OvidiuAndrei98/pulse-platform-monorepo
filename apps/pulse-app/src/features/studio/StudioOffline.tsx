@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, Clock3, CloudDownload, RefreshCw, ShieldCheck, Smartphone, Ticket, TriangleAlert } from "lucide-react";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
 import { scannerOutcome } from "@packages/app-core/tickets/scanner";
 import { useDataProvider } from "@/core/DataProviderContext";
 import type { TicketValidationWorkspaceModel } from "@/features/scanner/useTicketValidation";
 import { formatEventDateShort, formatEventTime } from "@/features/events/dateFormat";
+import settings from "@/components/profile/ProfileSettings.module.css";
+import { useStudioDesktop } from "./useStudioDesktop";
 import s from "./offline.module.css";
 
 export function StudioOffline({ model, back }: { model: TicketValidationWorkspaceModel; back: () => void }) {
@@ -15,6 +18,8 @@ export function StudioOffline({ model, back }: { model: TicketValidationWorkspac
   const { user } = useDataProvider();
   const { selectedEvent, offlineSnapshot, offlinePendingCount: pending, offlineConflicts, offlineConfirmed,
     isOnline, preparingOffline, syncingOffline, checkingConnection, notice, error, totals } = model;
+  const wide = useStudioDesktop();
+  const words = phoneCopy(i18n.language.startsWith("ro"));
   const event = selectedEvent!;
   const snapshot = offlineSnapshot?.eventId === event.id ? offlineSnapshot : undefined;
   const [review, setReview] = useState(false);
@@ -33,7 +38,11 @@ export function StudioOffline({ model, back }: { model: TicketValidationWorkspac
     pending ? local("pending", { count: pending }) : ready ? t("offlineReady") : local("prepareDevice");
   const description = busy ? t("offlineStatus") : conflicts.length ? t("reconcileHint") :
     pending ? t("waiting") : ready ? t("offlineLimits") : t("offlineHelp");
-  const timestamp = snapshot && formatEventDateShort(snapshot.generatedAt) + " · " + formatEventTime(snapshot.generatedAt);
+  const stamp = (value:string) => wide ? formatEventDateShort(value) + " · " + formatEventTime(value) :
+    new Date(value).toLocaleString(i18n.language.startsWith("ro") ? "ro-RO" : "en-GB", {
+      timeZone:"Europe/Bucharest", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit",
+    });
+  const timestamp = snapshot && stamp(snapshot.generatedAt);
   useEffect(() => {
     mounted.current = true;
     const timer = window.setInterval(() => clock(Date.now()), 10000);
@@ -57,13 +66,13 @@ export function StudioOffline({ model, back }: { model: TicketValidationWorkspac
     <header>
       <button type="button" disabled={busy} data-testid="studio-offline-back" aria-label={t("goBack")}
         onClick={() => review ? setReview(false) : back()}><ChevronLeft /></button>
-      <div><h1>{t("offline")}</h1><p>{event.title}</p></div>
+      <div><h1>{t("offline")}</h1>{wide && <p>{event.title}</p>}</div>
       <span><Smartphone size={17} />{t("device")}</span>
     </header>
     <section className={s.cover}>
       {event.bannerUrl && <img src={event.bannerUrl} alt="" />}
       <span>{status}</span>
-      <h2>{event.title}</h2><p>{[event.locationName, formatEventDateShort(event.startTime), formatEventTime(event.startTime)].filter(Boolean).join("　·　")}</p>
+      <h2>{event.title}</h2><p>{[event.locationName, ...(wide ? [formatEventDateShort(event.startTime), formatEventTime(event.startTime)] : [stamp(event.startTime)])].filter(Boolean).join("　·　")}</p>
     </section>
     <section className={s.summary}>
       <h3><ShieldCheck size={19} />{ready ? t("offlineReady") : t("ready")}</h3>
@@ -75,20 +84,24 @@ export function StudioOffline({ model, back }: { model: TicketValidationWorkspac
       <h2><span><Icon size={22} /></span>{heading}</h2>
       <p>{description}</p>
       {busy && <div role="status">{t(checking ? "cameraCheck" : syncingOffline ? "resync" : "saveCheck")}<progress /></div>}
-      <div className={s.rows}>
-        <p><Ticket />{snapshot ? t("stored") : t("tickets")}<span>{snapshot?.ticketCount ?? totals?.totalTickets ?? "—"}</span></p>
+      <div className={wide ? s.rows : settings.surface+" "+s.rows}>
+        {wide ? <p><Ticket />{snapshot ? t("stored") : t("tickets")}<span>{snapshot?.ticketCount ?? totals?.totalTickets ?? "—"}</span></p> : <>
+          <p><Ticket />{words.availableTickets}<span>{totals?.totalTickets ?? "—"}</span></p>
+          <p><Smartphone />{words.savedTickets}<span>{snapshot?.ticketCount ?? (error ? "—" : 0)}</span></p>
+          <p><Clock3 />{t("updateTime")}<span>{timestamp || t("notYet")}</span></p>
+        </>}
         {warning ? <>
           <p><RefreshCw />{t("pending")}<span>{pending}</span></p>
           <p><ShieldCheck />{t("confirmed")}<span>{offlineConfirmed}</span></p>
           <p><TriangleAlert />{t("conflicts")}<span>{conflicts.length}</span></p>
-        </> : <>
+        </> : wide && <>
           <p><Clock3 />{t("updateTime")}<span>{timestamp || t("notYet")}</span></p>
-          <p><Smartphone />{t("device")}<span>{user?.properties.username}</span></p>
+          <p><Smartphone />{t("device")}<span>{wide ? user?.properties.username : ready ? t("prepared") : t("notReady")}</span></p>
         </>}
       </div>
       {review && conflicts.map(row => <article key={row.clientScanId}>
         <strong>{scannerOutcome(row.reason || row.serverStatus || "invalid", i18n.language.startsWith("ro")).title}</strong>
-        <p>{row.ticketType} · {formatEventDateShort(row.scannedAt)} · {formatEventTime(row.scannedAt)}</p>
+        <p>{row.ticketType} · {stamp(row.scannedAt)}</p>
       </article>)}
       {(failure || error) && <p role="alert">{failure || error}</p>}
       {notice && <p role="status">{notice}</p>}

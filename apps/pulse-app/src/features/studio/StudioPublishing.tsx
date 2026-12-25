@@ -13,6 +13,8 @@ import type { ManagementPart } from "./StudioManage";
 import { EventTool } from "./EventTool";
 import { eventLabel, useStudio } from "./StudioWorkspace";
 import s from "./tool.module.css";
+import settings from "@/components/profile/ProfileSettings.module.css";
+import { cancellationInput, phoneCopy } from "@packages/app-core/studio/phoneEvent";
 
 type Update = ReadableSchema<"OrganizerEventUpdateResponse">;
 
@@ -30,6 +32,10 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit, embe
   const { user } = useStudio();
   const id = event.id;
   const organizer = user.properties.id;
+  const {i18n}=useTranslation();
+  const words=phoneCopy(i18n.language.startsWith("ro"));
+  const [transferred, cache] = useState("");
+  const [uncertain, reconcile] = useState(false);
   const [updates, setUpdates] = useState<Update[]>();
   const [all, setAll] = useState<Update[]>([]);
   const [failed, setFailed] = useState(false);
@@ -55,7 +61,14 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit, embe
     void Promise.all([
       ApiClient.instance.get("/events/{id}/updates", {params:{path:{id}}, signal, cache:"no-store"}), limits(signal),
     ]).then(([rows, total]) => {
-      if (!signal.aborted) { setUpdates(rows ?? []); setAll(total ?? []); }
+      if (signal.aborted) return;
+      setUpdates(rows ?? []);
+      setAll(total ?? []);
+      // A lost POST response is resolved only by fresh reads of both resources.
+      if (uncertain) {
+        if (rows?.some((row: Update) => row.eventId === id && row.imageUrl === transferred)) reset();
+        else reconcile(false);
+      }
     }).catch(() => { if (!signal.aborted) setFailed(true); });
     const timer = setInterval(() => tick(Date.now()), 30000);
     const focus = () => { if (!document.hidden) refresh(n => n+1); };
@@ -68,10 +81,17 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit, embe
     preview(url);
     return () => URL.revokeObjectURL(url);
   },[file]);
-  function reset() { add(false); choose(undefined); write(""); ask(undefined); fail(""); }
+  function reset() { cache(""); reconcile(false); add(false); choose(undefined); write(""); ask(undefined); fail(""); }
   async function submit() {
     if (busy || latch.current || !allowed || failed) return;
-    if (!adding) return add(true);
+    if (!adding) {
+      if (!embedded) return input.current?.click();
+      return add(true);
+    }
+    if (!embedded && uncertain) {
+      refresh(n=>n+1);
+      return;
+    }
     if (!file || !image) return input.current?.click();
     latch.current = true;
     setBusy(true);
@@ -79,10 +99,26 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit, embe
     try {
       const current = (await limits()) ?? [];
       setAll(current);
-      if (current.filter(item => Date.parse(item.expiresAt) > Date.now()).length >= 3) { fail(t("uLimitReached")); return; }
+      if (current.filter(item => Date.parse(item.expiresAt) > Date.now()).length >= 3) {
+        if (embedded) fail(t("uLimitReached"));
+        return;
+      }
       if (Date.parse(event.endTime) <= Date.now()) { fail(copy("unavailable")); return; }
-      const uploaded = await user.uploadOrganizerUpdateImage(file);
-      await user.createEventUpdate(id,{ imageUrl:uploaded.url, caption:caption.trim() || undefined });
+      let url=transferred;
+      if (!url) {
+        try { url=(await user.uploadOrganizerUpdateImage(file)).url; }
+        catch { fail(embedded ? copy("publishFailed") : words.upload); return; }
+        if (!embedded) {
+          cache(url);
+          if (error === words.upload) return;
+        }
+      }
+      if (!embedded && Date.parse(event.endTime) <= Date.now()) { fail(copy("unavailable")); return; }
+      try { await user.createEventUpdate(id,{ imageUrl:url, caption:caption.trim() || undefined }); }
+      catch (error) {
+        if (!embedded) reconcile(true);
+        throw error;
+      }
       reset();
     } catch { fail(copy("publishFailed")); }
     finally { latch.current = false; setBusy(false); refresh(n => n+1); }
@@ -95,28 +131,30 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit, embe
     catch { fail(copy("deleteFailed")); }
     finally { latch.current = false; setBusy(false); refresh(n => n+1); }
   }
-  const action = allowed && !failed && !!updates && <button className={s.action} type="button" disabled={busy || count >= 3}
+  const action = allowed && !failed && !!updates && <button className={s.action} type="button" disabled={busy || (!uncertain && count >= 3)}
     onClick={submit} data-testid="studio-publish">
-    {image ? <Send size={20}/> : <ImagePlus size={20}/>}{!adding ? t("uNew") : image ? copy("publish") : t("uPhoto")}
+    {image ? <Send size={20}/> : <ImagePlus size={20}/>}{uncertain ? t("retry") : !adding ? t("uNew") : error===words.upload ? words.retry : image ? copy("publish") : t("uPhoto")}
   </button>;
   return <EventTool event={event} id="manage" busy={busy} extra={extra} exit={adding ? reset : exit}
     embedded={embedded} dialog={adding} dirty={!!image || !!caption}
     title={t(adding ? image ? "uPreview" : "uNew" : "mUpdates")} footer={action}>
-    {failed ? <RequestError onRetry={() => refresh(n=>n+1)} /> : !updates ? <RequestProgress/> : adding ? <>
-      <input ref={input} hidden disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
+    <input ref={input} hidden disabled={busy} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
         const selected = e.currentTarget.files?.[0];
         e.currentTarget.value = "";
         if (!selected) return;
         const valid = selected.size > 0 && selected.size <= 2 * 1024 * 1024 && ["image/jpeg","image/png","image/webp"].includes(selected.type);
-        choose(valid ? selected : undefined);
-        fail(valid ? "" : copy("invalidImage"));
+        if (valid || embedded) { choose(valid ? selected : undefined); cache(""); add(true); }
+        fail(valid ? "" : words.invalid);
       }}/>
-      <button type="button" className={s.photo} onClick={() => input.current?.click()} disabled={busy} aria-label={t("uPhoto")}>
-        {image ? <Poster image={image} title={event.title} subtitle={caption}/> : <><ImagePlus size={38}/><strong>{t("uPhoto")}</strong><p>{t("uRules")}</p></>}
+    {failed ? <RequestError onRetry={() => refresh(n=>n+1)} /> : !updates ? <RequestProgress/> : adding ? <>
+      <button type="button" className={embedded ? s.photo : settings.surface+" "+s.photo} onClick={() => input.current?.click()} disabled={busy || uncertain} aria-label={image ? words.replace : t("uPhoto")}>
+        {image ? embedded ? <Poster image={image} title={event.title} subtitle={caption}/> :
+          <img className={s.previewPhoto} src={image} alt={event.title}/> : <><ImagePlus size={38}/><strong>{t("uPhoto")}</strong><p>{t("uRules")}</p></>}
       </button>
-      <label>{t("uCaption")}<input type="text" maxLength={160} value={caption} disabled={busy} onChange={e=>write(e.target.value)}
+      {!embedded && image && <button className={s.replacePhoto} disabled={busy||uncertain} onClick={()=>input.current?.click()}>{words.replace}</button>}
+      <label>{t("uCaption")}<input type="text" maxLength={embedded?160:undefined} value={caption} disabled={busy||uncertain} onChange={e=>write(embedded?e.target.value:Array.from(e.target.value).slice(0,160).join(""))}
         placeholder={copy("captionPlaceholder")} /></label>
-      <p>{caption.length} / 160　·　{t("uDuration")}</p>
+      <p>{embedded ? caption.length : Array.from(caption).length} / 160　·　{t("uDuration")}</p>
     </> : embedded ? <>
       {active?.map(item=><div key={item.id} className={s.box}>
         <div className={s.row}>
@@ -128,13 +166,18 @@ export function StudioUpdates({event, busy, setBusy, readOnly, extra, exit, embe
       {!active?.length && <p>{copy("empty")}</p>}
       <p>{allowed ? t("uLimit") : copy("unavailable")} · {count} / 3</p>
     </> : <>
-      <h2>{t("uLive")}<small>{count} / 3</small></h2>
+      <div className={settings.surface+" "+s.quota}>
+      <h2>{words.global}<small>{count} / 3</small></h2>
       <div className={s.slots}>{[0,1,2].map(n => <span key={n} data-active={n < count}/>)}</div>
-      <p>{allowed ? t("uLimit") : copy("unavailable")}</p>
-      {!active?.length && <p>{copy("empty")}</p>}
+      <p>{allowed ? t("uLimit") : copy("unavailable")}</p></div>
+      <h2>{words.here}<small>{active?.length}</small></h2>
+      {!active?.length && <div className={settings.surface+" "+s.quota}>
+        {event.bannerUrl && <Poster image={event.bannerUrl} title={event.title}/>}
+        <p>{copy("empty")}</p>
+      </div>}
       {active?.map(item => <section key={item.id}>
         <Poster image={item.imageUrl} title={event.title} subtitle={item.caption}/>
-        <div className={s.box}>
+        <div className={settings.surface+" "+s.quota}>
           <div className={s.row}><Clock/><div>{copy("expires",{time:formatEventDateShort(item.expiresAt)+" · "+formatEventTime(item.expiresAt)})}</div>
             <small>{Math.ceil((Date.parse(item.expiresAt)-now)/60000)} min</small></div>
           {!readOnly && <button type="button" className={s.row} disabled={busy} onClick={() => ask(item)}><Trash2/>{copy("delete")}</button>}
@@ -163,6 +206,10 @@ export function StudioCancellation({event, busy, setBusy, readOnly, extra, exit,
   const { t } = useTranslation(undefined, {keyPrefix:"studioFlow"});
   const { t: copy } = useTranslation();
   const { user } = useStudio();
+  const {i18n}=useTranslation();
+  const words=phoneCopy(i18n.language.startsWith("ro"));
+  const [again, retry]=useState(false);
+  const [uncertain, verify]=useState(false);
   const [request, created] = useState<EventCancellationRequest>();
   const [reason, write] = useState("");
   const [evidence, attach] = useState("");
@@ -170,10 +217,35 @@ export function StudioCancellation({event, busy, setBusy, readOnly, extra, exit,
   const [error, fail] = useState(false);
   const latch = useRef(false);
   const item = request ?? current;
-  const processing = item && item.status !== "rejected";
-  const valid = reason.trim().length >= 10 && reason.length <= 4000 && validEvidence(evidence);
+  const processing = item && (item.status !== "rejected" || (!embedded && !again));
+  const result = cancellationInput(reason,evidence);
+  const valid = embedded ? reason.trim().length >= 10 && reason.length <= 4000 && validEvidence(evidence) : result.valid;
+  async function resolveSubmission() {
+    verify(true);
+    fail(false);
+    try {
+      const confirmed=await user.getEventCancellationRequest(event.id);
+      if (confirmed) {
+        created(confirmed);
+        retry(false);
+        check(false);
+        refresh();
+      } else {
+        fail(true);
+        check(false);
+      }
+      verify(false);
+    } catch { fail(true); }
+  }
+  async function recheck() {
+    if (latch.current) return;
+    latch.current=true;
+    setBusy(true);
+    try { await resolveSubmission(); }
+    finally {latch.current=false;setBusy(false);}
+  }
   async function submit() {
-    if (busy || latch.current || processing || readOnly || !valid) return;
+    if (busy || latch.current || processing || uncertain || readOnly || !valid) return;
     if (!review) return check(true);
     latch.current = true;
     setBusy(true);
@@ -181,35 +253,70 @@ export function StudioCancellation({event, busy, setBusy, readOnly, extra, exit,
       created(await user.requestEventCancellation(event.id, reason.trim(), evidence.trim() || undefined));
       check(false);
       refresh();
-    } catch { fail(true); refresh(); }
+    } catch {
+      if (embedded) { fail(true); refresh(); }
+      else await resolveSubmission();
+    }
     finally { latch.current = false; setBusy(false); }
   }
-  const action = processing || readOnly ? <button className={s.action} type="button" onClick={exit}>{t("cBack")}</button> :
+  const declined = item?.status==="rejected";
+  const canRepeat = !embedded && declined && !!processing && !readOnly;
+  const action = canRepeat ? <button className={s.action} type="button" data-testid="cancel-again" disabled={busy}
+    onClick={()=>{retry(true);verify(false);fail(false);}}>{words.again}</button> :
+    uncertain && !processing ? <button className={s.action} type="button" disabled={busy} onClick={recheck}>{t("retry")}</button> :
+    processing || readOnly ? <button className={embedded?s.action:s.action+" "+s.secondary} type="button" onClick={exit}>{embedded?t("cBack"):words.backEvent}</button> :
     <button className={s.action} type="button" data-testid="studio-cancel-next" disabled={busy || !valid} onClick={submit}>
       {review ? <Send size={18}/> : <ArrowRight size={18}/>}{t(review ? "cSubmit" : "cReview")}
     </button>;
-  return <EventTool event={event} id="manage" busy={busy} extra={extra} exit={review ? () => check(false) : exit}
-    embedded={embedded} dialog dirty={!!reason || !!evidence}
+  return <EventTool event={event} id="manage" busy={busy} extra={extra} exit={review && !processing ? () => check(false) : again && !processing ? ()=>retry(false) : exit}
+    phoneStep={!embedded && !processing ? words.progress(review?2:1) : undefined}
+    embedded={embedded} dialog dirty={!processing && (embedded || !review) && (!!reason || !!evidence)}
     title={t(processing ? "mRequest" : review ? "cReview" : "mCancel")} footer={action}>
-    <Poster image={event.bannerUrl} title={event.title} subtitle={review && event.stats?.totalTicketsSold != null ?
-      formatEventDateShort(event.startTime)+" · "+copy("studioFlow.editor.sold",{count:event.stats.totalTicketsSold}) : eventLabel(event)} />
+    {!embedded && !processing && <div className={s.slots} aria-hidden><span data-active/><span data-active={review}/></div>}
+    {!embedded ? <div className={settings.surface+" "+s.compactEvent}>
+      {event.bannerUrl && <img src={event.bannerUrl} alt=""/>}
+      <div><strong>{event.title}</strong><p>{[event.locationName, new Date(event.startTime).toLocaleString(i18n.language.startsWith("ro")?"ro-RO":"en-GB",{timeZone:"Europe/Bucharest",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})].filter(Boolean).join(" · ")}</p>
+      {review && event.stats?.totalTicketsSold!=null && <p>{copy("studioFlow.editor.sold",{count:event.stats.totalTicketsSold})}</p>}</div>
+    </div> : <Poster image={event.bannerUrl} title={event.title} subtitle={review && event.stats?.totalTicketsSold != null ?
+      formatEventDateShort(event.startTime)+" · "+copy("studioFlow.editor.sold",{count:event.stats.totalTicketsSold}) : eventLabel(event)} />}
     {processing && item ? <>
-      <h2>{copy("eventCancellation.status." + item.status)}</h2>
-      <p>{item.reason}</p>
-      {item.adminNote && <p>{item.adminNote}</p>}
+      {embedded ? <><h2>{copy("eventCancellation.status." + item.status)}</h2>
+        <p>{item.reason}</p>{item.adminNote && <p>{item.adminNote}</p>}</> : <>
+        <div className={settings.surface+" "+s.quota} data-status={item.status} role="status">
+          <strong>{declined ? <TriangleAlert size={18}/> : <Clock size={18}/>}
+            {declined ? words.declined : item.status==="pending" ? t("cPending") : t("mRequest")}
+          </strong>
+          <p>{copy("eventCancellation.status." + item.status)}</p>
+        </div>
+        {item.adminNote && <div className={settings.surface+" "+s.quota}><strong>{words.review}</strong><p>{item.adminNote}</p></div>}
+        <div className={settings.surface+" "+s.quota}><strong>{words.reason}</strong><p>{item.reason}</p>
+          {item.evidenceUrl && <p>{item.evidenceUrl}</p>}
+        </div>
+      </>}
       {(item.status === "refunding" || item.status === "failed") && <Link href="/dashboard/finance?view=refunds">{t("cFinance")}</Link>}
     </> : review ? <>
-      <h2>{t("cReason").split(" · ")[0]}<button type="button" disabled={busy} onClick={() => check(false)}>{t("mEdit")}</button></h2>
-      <p>{reason.trim()}</p>
-      {evidence && <p>{evidence}</p>}
+      {embedded ? <>
+        <h2>{t("cReason").split(" · ")[0]}<button type="button" disabled={busy} onClick={() => check(false)}>{t("mEdit")}</button></h2>
+        <p>{reason.trim()}</p>
+        {evidence && <p>{evidence}</p>}
+      </> : <>
+        <div className={settings.surface+" "+s.quota}>
+          <h2>{t("cReason").split(" · ")[0]}<button type="button" disabled={busy} onClick={()=>check(false)}>{words.change}</button></h2>
+          <p>{reason.trim()}</p>{evidence.trim() && <p>{evidence.trim()}</p>}
+        </div>
+        <h2>{words.nextSteps}</h2>
+      </>}
       <ol className={s.steps}>{[1,2,3].map(n => <li key={n}>{t("cStep" + n)}<p>{t("cDesc" + n)}</p></li>)}</ol>
     </> : <>
       {item?.adminNote && <p>{item.adminNote}</p>}
       <section className={s.warning}><TriangleAlert size={20}/><div>{t("cWarning")}<p>{t("cWarn")}</p></div></section>
-      <label>{t("cReason")}<textarea rows={2} maxLength={4000} value={reason} onChange={e=>write(e.target.value)} /></label>
-      <label>{t("cEvidence")}<input type="url" maxLength={2048} placeholder="https://…" value={evidence} onChange={e=>attach(e.target.value)}
-        aria-invalid={!validEvidence(evidence)}/></label>
+      <label>{t("cReason")}<textarea rows={embedded?2:5} maxLength={embedded?4000:undefined} aria-invalid={!embedded && !!reason && (result.count<10 || result.count>4000)} value={reason} onChange={e=>write(e.target.value)} /></label>
+      {!embedded && <p aria-live="polite">{result.count} / 4000 {result.count<10 && " · "+words.minimum}</p>}
+      <label>{t("cEvidence")}<input type="url" maxLength={embedded?2048:undefined} placeholder="https://…" value={evidence} onChange={e=>attach(e.target.value)}
+        aria-invalid={embedded?!validEvidence(evidence):!result.secure}/></label>
+      {!embedded && !result.secure && <p role="alert">{words.linkError}</p>}
     </>}
-    {error && <p role="alert">{t("cState")}</p>}
+    {uncertain && busy && <p role="status">{words.verifying}</p>}
+    {error && (embedded || !processing) && <p role="alert">{t("cState")}</p>}
   </EventTool>;
 }

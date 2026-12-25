@@ -8,7 +8,7 @@ async function manager() {
   const state = { updates:[update("existing")],creates:0,uploads:0,busy:false };
   const user = {
     properties: { id: "organizer" },
-    uploadOrganizerUpdateImage: async () => { state.uploads++; return { url: "/new.webp" }; },
+    uploadOrganizerUpdateImage: async () => { state.uploads++; if(state.uploadFails) throw new Error("upload failed"); return { url: "/new.webp" }; },
     createEventUpdate: async () => { state.creates++; return saved.promise; },
     deleteEventUpdate: async (_, id) => { state.updates=state.updates.filter(item=>item.id!==id); },
   };
@@ -16,7 +16,7 @@ async function manager() {
     react:hook.react, "next/link":{default:"a"},
     "@/components/ui/ModalFrame":{ModalFrame:"dialog", ModalHeader:"header"},
     "@/components/ui/RequestFeedback":{},
-    "react-i18next":{ useTranslation:()=>({ t:key=>key }) },
+    "react-i18next":{ useTranslation:()=>({ t:key=>key, i18n:{ language:"en" } }) },
     "./StudioWorkspace":{ useStudio:()=>({user}) },
     "./EventTool":{ EventTool:"section" },
     "@/features/events/dateFormat":{formatEventDateShort:()=>"",formatEventTime:()=>""},
@@ -61,7 +61,7 @@ test("refresh while publishing shows the created update once",async()=>{
   assert.equal(view.state.creates,1);
 });
 
-test("rapid publish taps start only one upload and create request, failure allows retry",async()=>{
+test("rapid taps run once and a retry after reconciliation reuses the uploaded photo",async()=>{
   const view=await manager();
   await view.compose();
   const publish=view.publish(), first=publish(), second=publish();
@@ -73,7 +73,8 @@ test("rapid publish taps start only one upload and create request, failure allow
   await view.refresh();
   assert.equal(find(view.render(),n=>n.props?.role==="alert").props.children,"publishFailed");
   await view.publish()();
-  assert.equal(view.state.uploads,2);
+  assert.equal(view.state.uploads,1);
+  assert.equal(view.state.creates,2);
   assert.deepEqual(view.state.updates.map(item=>item.id),["existing"]);
 });
 
@@ -85,4 +86,35 @@ test("deleting an update requires confirmation and uses the refreshed list",asyn
   await find(dialog,n=>n.type==="button"&&n.props.children==="delete").props.onClick();
   await view.refresh();
   assert.deepEqual(view.images(),[]);
+});
+
+test("retrying a failed image upload requires a separate publish tap",async()=>{
+  const view=await manager();
+  await view.compose();
+  view.state.uploadFails=true;
+  await view.publish()();
+  await view.refresh();
+  assert.equal(view.state.creates,0);
+  view.state.uploadFails=false;
+  await view.publish()();
+  await view.refresh();
+  assert.equal(view.state.uploads,2);
+  assert.equal(view.state.creates,0);
+  view.saved.resolve(update("new"));
+  await view.publish()();
+  assert.equal(view.state.creates,1);
+  assert.equal(view.state.uploads,2);
+});
+
+test("a lost response after a successful post reconciles without a second create",async()=>{
+  const view=await manager();
+  await view.compose();
+  const post=view.publish()();
+  await settle();
+  view.state.updates=[update("new"),update("existing")];
+  view.saved.reject(new Error("network"));
+  await post;
+  await view.refresh();
+  assert.deepEqual(view.images(),["/new.webp","/existing.webp"]);
+  assert.equal(view.state.creates,1);
 });

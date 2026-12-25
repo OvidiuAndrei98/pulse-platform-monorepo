@@ -1974,7 +1974,9 @@ interface TicketValidationOperations {
   @doc("Admission roster for the owner and assigned staff. Search by holder or exact code. No credentials in URLs or results.")
   searchValidationTickets(@path id: string, @body payload: TicketRegistryRequest,
     @doc("Return authorized event totals with an empty ticket list, without searching holders.")
-    @query totalsOnly?: boolean): TicketRegistryResponse | {
+    @query totalsOnly?: boolean,
+    @doc("Optional Studio order. Unused admissions first, then newest validations, with ticket ID as the tie-breaker. Keep the same order while paging.")
+    @query order?: "admission"): TicketRegistryResponse | {
     @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
     @body response: ApiError;
   };

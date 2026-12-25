@@ -2,7 +2,9 @@ import React,{useState} from "react";
 import { View, StyleSheet } from "react-native";
 import Svg,{ Defs,LinearGradient as Gradient,Stop,Path } from "react-native-svg";
 import { LinearGradient } from "expo-linear-gradient";
-import { ArrowRight,Calendar,CheckCircle,ChevronRight,Circle,CloudDownload,Copy,FileText,History,Link2,Mail,MapPin,Megaphone,Pencil,ScanLine,Search,Shirt,Ticket,UsersRound,Wallet } from "lucide-react-native";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
+import { studioFreePlaces } from "@packages/app-core/studio/operations";
+import { ArrowRight,Calendar,ClipboardCheck,CheckCircle,ChevronRight,Circle,CloudDownload,Copy,FileText,History,Link2,Mail,MapPin,Megaphone,Pencil,ScanLine,Search,Shirt,Ticket,UsersRound,Wallet } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useSummaryFocus } from "./SummaryPane";
 import { entryCurve,summaryModel,timeLabel,loadTeamPreview,teamPreview,teamPreviewKey,type Destination, type SummaryTarget } from "@packages/app-core/studio/summary";
@@ -13,6 +15,7 @@ import { scannerApi } from "../scanner/runtime";
 import { EventImage,Feedback,Loading } from "../ui/common";
 import { Text } from "../ui/Text";
 import { MotionPressable as Button } from "../ui/MotionPressable";
+import { FlowButton } from "./FlowControls";
 import { flowColors, useFlowLayout } from "./flowTheme";
 import { PhoneAccountGroup, PhoneAccountRow, phonePanel } from "./AccountSections";
 import { useStudioDesktop } from "./useStudioDesktop";
@@ -117,7 +120,7 @@ export function RecentEntries({id,data,model,history,search}:{id:string;data:Stu
     {search&&<Button testID="flow-report-history" onPress={history} accessibilityRole="button"><Text style={b.link}>{copy.past}</Text></Button>}
   </View>;
 }
-function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; model: Model; openLinks(): void }) {
+function TeamPreview({ data, model, openLinks, openTeam, teamAction }: { openTeam?():void; teamAction?:string; data?: StudioOperations; model: Model; openLinks(): void }) {
   const { controller, user } = useAuth("account");
   const phone = !useStudioDesktop();
   const token = controller.getToken();
@@ -135,11 +138,11 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
         entry: () => scannerApi.staff(id, token, signal),
         desk: () => accountApi<Overview>("/wardrobe/events/" + id + "?includeAudit=false", { token, signal }),
         links: () => scannerApi.accesses(id, token),
-      });
+      }, phone);
     },
   });
   const preview = query.isSuccess ? query.data : undefined;
-  if (phone && (internal || model.state.prepare) && data) return <LiveTeamRows model={model} openLinks={openLinks}
+  if (phone && (internal || model.state.prepare) && data) return <LiveTeamRows model={model} openTeam={openTeam} teamAction={teamAction} openLinks={openLinks}
     {...liveTeam(data, preview, Date.now(), model)}/>;
   const { avatars, members, links } = teamPreview(data, preview, Date.now());
   return <>
@@ -161,14 +164,17 @@ function TeamPreview({ data, model, openLinks }: { data?: StudioOperations; mode
     </Button>)}
   </>;
 }
-export function EventBrief({event,pending,history,invites,failed,model,data,go,more,status,readOnly,checking,editLabel}:{event:{id:string;title:string;bannerUrl?:string|null};model:Model;data?:StudioOperations;
-  go(to:SummaryTarget):void;history?():void;invites(create:boolean):void;failed:boolean;
-  pending?:number; more:React.ReactNode;status:string;readOnly:boolean;checking:boolean;editLabel:string}){
-  const {wide,width}=useFlowLayout();
+export function EventBrief({event,pending,prepared,history,invites,discounts,failed,model,data,go,more,status,readOnly,checking,editLabel}:{event:{id:string;title:string;bannerUrl?:string|null};model:Model;data?:StudioOperations;
+  go(to:SummaryTarget):void;history?():void;invites(create:boolean):void;discounts?():void;failed:boolean;
+  prepared?:boolean; pending?:number; more:React.ReactNode;status:string;readOnly:boolean;checking:boolean;editLabel:string}){
+  const {wide,width,narrow}=useFlowLayout();
   const columns=width>=990;
   const phone = !useStudioDesktop();
   const {state,copy}=model;
   const phase = phone ? mobileSummaryPhase(state) : undefined;
+  const free = data && studioFreePlaces(data.cloakroom);
+  const places = !data ? "—" : !data.cloakroom.zones ? (copy.ro ? "Configurează" : "Set up") :
+    free == null ? "—" : free + " / " + data.cloakroom.capacity + (copy.ro ? " libere" : " free");
   const needsEdit = (to: SummaryTarget) => to === "edit" || to === "promotions" || to === "editDetails" || to === "editTickets";
   const enabled=(to:Destination)=>!readOnly || !needsEdit(to);
   const link=(to:Destination,label:string)=><Button style={[b.row,phone&&mobile.action]} onPress={()=>go(to)} accessibilityRole="button"><Text style={b.link}>{label}</Text><ArrowRight size={14} color={pink}/></Button>;
@@ -176,7 +182,7 @@ export function EventBrief({event,pending,history,invites,failed,model,data,go,m
     const Icon=done==null?icons[to]:done?CheckCircle:Circle;
     const value = note ?? (done == null ? "" : done ? copy.ready : copy.open);
     if (phone) return <PhoneAccountRow key={to} first={i === 0} testID={(review ? "event-check-" : "event-action-") + to}
-      icon={Icon} title={label} value={value} success={!!done} busy={checking && needsEdit(target ?? to)} onPress={() => go(target ?? to)} />;
+      icon={Icon} title={to==="guests" && discounts ? phoneCopy(copy.ro).guests : label} value={value} success={!!done} busy={checking && needsEdit(target ?? to)} onPress={() => go(target ?? to)} />;
     return <Button key={to} style={[b.line,i>0&&b.border]} accessibilityRole="button" onPress={()=>go(to)}>
       <View style={b.icon}><Icon size={19} color={pink}/></View><Text style={[b.text,{flex:1}]}>{label}</Text>
       <Text style={[b.sub,done&&{color:green}]}>{value}</Text><ChevronRight size={15} color={muted}/></Button>;
@@ -190,6 +196,7 @@ export function EventBrief({event,pending,history,invites,failed,model,data,go,m
         <View style={[b.badge,state.live&&{backgroundColor:"#0d352e"}]}><Text style={[b.text,{fontSize:12},state.live&&{color:green}]}>●  {state.live?"Live":status}</Text></View>
         {wide&&<Text style={b.sub}>{model.subtitle}</Text>}
         <View style={[b.row,{marginLeft:"auto",marginRight:wide?-10:-8,marginTop:wide?-10:-6,marginBottom:wide?-6:-4,gap:wide?8:6}]}>
+          {phone && more}
           {state.live&&!readOnly&&(
             <Button accessibilityRole="button" accessibilityLabel={editLabel} testID="studio-mEdit" disabled={checking} onPress={()=>go("edit")}
               style={[b.pill,{minHeight:44,paddingHorizontal:wide?16:12,backgroundColor:"#101014cc",borderColor:"#ffffff30",borderWidth:1}]}>
@@ -197,32 +204,41 @@ export function EventBrief({event,pending,history,invites,failed,model,data,go,m
               <Text style={[b.text,{fontSize:wide?14:13}]}>{wide?editLabel:copy.edit}</Text>
             </Button>
           )}
-          {more}
+          {!phone && more}
         </View>
       </View>
+      {phone ? <Button testID="studio-edition-details" accessibilityRole="button" accessibilityLabel={phoneCopy(copy.ro).details} onPress={()=>go("details")} style={{gap:6,minHeight:48}}>
+        <Text style={[b.title,{fontSize:28}]}>{event.title} ›</Text>
+        <Text style={[b.sub,{color:"white",fontSize:13}]}>{[model.venue,model.stamp].filter(Boolean).join(" · ")}</Text>
+      </Button> : <>
       <Text accessibilityRole="header" style={[b.title,{fontSize:wide?36:28}]}>{event.title}</Text>
       <View style={[b.row,{flexWrap:"wrap",gap:5}]}>
         <MapPin size={14} color="white"/><Text style={[b.sub,{color:"white",fontSize:wide?13:12,flexShrink:1}]}>{model.venue}</Text>
         <Calendar size={14} color="white"/><Text style={[b.sub,{color:"white",fontSize:wide?13:12}]}>{model.stamp}</Text>
-      </View>
+      </View></>}
     </View>
-    <View style={b.split}>{wide&&<Text style={b.h2}>{model.heading}</Text>}
+    {phone ? <View style={{flexDirection:narrow ? "column" : "row",gap:10}}>
+      {model.actions.filter(({to})=>enabled(to)).map(({to,label},index) =>
+        <FlowButton key={to} squircle stacked={narrow} icon={to==="scans" && state.prepare ? ClipboardCheck : icons[to]} label={label}
+          id={to==="edit" ? "studio-mEdit" : "event-primary-"+to}
+          subtitle={to==="wardrobe" ? places : undefined} light={to==="wardrobe" || index===1}
+          disabled={checking && needsEdit(to)} onPress={()=>go(to)}/>)}
+    </View> : <View style={b.split}>{wide&&<Text style={b.h2}>{model.heading}</Text>}
       <View style={[b.row,!wide&&{flex:1}]}>{model.actions.filter(({to})=>enabled(to)).map(({to,label},i)=>{
         const Icon=icons[to];
-        const light = phone && (to === "wardrobe" || (!!phase && i === 1));
         return <Button key={to} testID={to === "edit" ? "studio-mEdit" : "event-primary-" + to}
           accessibilityRole="button" disabled={checking && needsEdit(to)} onPress={() => go(to)}
-          style={[b.pill, !i && {backgroundColor:"#d6003c"}, light && {backgroundColor:flowColors.lightButton}, !wide && {flex:1,paddingHorizontal:6}]}>
-          <Icon color={light ? flowColors.onLightButton : "white"} size={16}/>
-          <Text style={[b.text,{fontSize:wide?14:13,flexShrink:1,textAlign:"center"},light && {color:flowColors.onLightButton}]}>{label}</Text>
+          style={[b.pill, !i && {backgroundColor:"#d6003c"}, !wide && {flex:1,paddingHorizontal:6}]}>
+          <Icon color="white" size={16}/>
+          <Text style={[b.text,{fontSize:wide?14:13,flexShrink:1,textAlign:"center"}]}>{label}</Text>
         </Button>;
       })}</View>
-    </View>
+    </View>}
     {phase ? (
       data && data.eventId === event.id ? <MobileEventSummary key={event.id + phase} phase={phase} pending={pending}
         renderChecklist={items => lines(items, true)} model={model} data={data} readOnly={readOnly} checking={checking}
-        go={go} history={history ?? (() => go("scans"))} invites={invites} team={<TeamPreview data={data} model={model} openLinks={() => go("links")}/>}/>
-        : failed ? null : <Loading/>
+        go={go} prepared={prepared} history={history ?? (() => go("scans"))} invites={invites} team={(openTeam,teamAction)=><TeamPreview data={data} model={model} openTeam={openTeam} teamAction={teamAction} openLinks={() => go("links")}/>}/>
+        : <View style={[phonePanel,{minHeight:223,justifyContent:"center"}]}>{failed ? <Text style={b.sub}>{copy.error}</Text> : <View accessibilityState={{busy:true}} style={{gap:20,padding:16}}>{[.55,.8,.42].map(v=><View key={v} style={{width:`${v*100}%`,height:14,borderRadius:7,backgroundColor:"#303035"}}/>)}</View>}</View>
     ) : <>
     <Counters model={model} phone={phone}/>
     <View style={columns?b.columns:b.stack}>
@@ -239,7 +255,10 @@ export function EventBrief({event,pending,history,invites,failed,model,data,go,m
           <TeamPreview data={data} model={model} openLinks={()=>go("links")}/>
         </EventPanel>
         {state.internal&&<EventPanel phone={phone} title={copy.quick}>{lines([...(readOnly?[]:[{to:"guests" as const,label:copy.invite}]),{to:"tickets",label:copy.order}])}</EventPanel>}</>:
-          <EventPanel phone={phone} title={model.eventLabel}>{lines(model.shortcuts)}</EventPanel>}
+          <EventPanel phone={phone} title={model.eventLabel}>{lines(model.shortcuts)}
+            {phone && state.internal && discounts && <PhoneAccountRow testID="event-action-codes" icon={Ticket}
+              title={phoneCopy(copy.ro).codes} onPress={discounts}/>}
+          </EventPanel>}
       </View>
     </View>
     </>}

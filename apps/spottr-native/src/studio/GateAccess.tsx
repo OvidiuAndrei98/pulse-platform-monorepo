@@ -32,6 +32,7 @@ type Props = {
 
 export function GateAccess(props: Props) {
   const { t, language } = useFlowText();
+  const desktop = useStudioDesktop();
   const { busy, label, start, end, copied } = props;
 
   if (props.created) return <View style={s.content}>
@@ -39,7 +40,7 @@ export function GateAccess(props: Props) {
       <CheckCircle2 size={30} color={c.green} />
       <Text style={s.heading}>{t("gateReady")}</Text>
       <Text style={[s.strong, { marginTop: 10 }]}>{label.trim()}</Text>
-      <Text style={s.note}>{gateTime(language, start, end)}</Text>
+      <Text style={s.note}>{gateTime(language, start, end, !desktop)}</Text>
     </View>
     <Text style={[s.note, { textAlign: "center" }]}>{t("gateOnce")}</Text>
     <ActionButton size="large" testID={copied ? "flow-team-gateCopied" : "flow-team-gateCopy"}
@@ -76,7 +77,10 @@ export function GateAccess(props: Props) {
   </View>;
 }
 
+import { gateLabel } from "@packages/app-core/studio/phoneEvent";
+import { useStudioDesktop } from "./useStudioDesktop";
 export function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" | "onRevoke" | "busy">) {
+  const desktop=useStudioDesktop();
   const { t, language } = useFlowText();
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -96,13 +100,13 @@ export function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" |
         return <View key={item.id} style={[s.row, s.item, index > 0 && s.line]}>
           <View style={s.meta}>
             <View style={[s.row, {flexWrap:"wrap"}]}>
-              <Text style={s.strong}>{item.label}</Text>
+              <Text style={s.strong}>{desktop?item.label:gateLabel(item,entries)}</Text>
               <Text style={[s.status, active && s.active, scheduled && s.scheduled]}>{t(state)}</Text>
             </View>
-            <Text style={s.note}>{gateTime(language, item.startsAt, item.endsAt)}</Text>
+            <Text style={s.note}>{gateTime(language, item.startsAt, item.endsAt, !desktop)}</Text>
           </View>
           {(active || scheduled) && <ActionButton tone="ghost" style={s.revoke} testID="flow-access"
-            disabled={busy} onPress={() => onRevoke(item)} accessibilityLabel={t("memberRevoke") + " · " + item.label}>
+            disabled={busy} onPress={() => onRevoke(item)} accessibilityLabel={t("memberRevoke") + " · " + (desktop?item.label:gateLabel(item,entries))}>
             <Text style={s.remove}>{t("memberRevoke")}</Text>
           </ActionButton>}
         </View>;

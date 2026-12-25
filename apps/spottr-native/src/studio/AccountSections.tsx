@@ -1,10 +1,11 @@
 import React from "react";
-import { Platform, Pressable, View, StyleSheet, type ViewStyle } from "react-native";
+import { Pressable, View, StyleSheet } from "react-native";
 import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import { Text } from "../ui/Text";
 import { MotionPressable } from "../ui/MotionPressable";
 import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
-import { profilePanel, settingsStyles } from "../profile/settingsStyles";
+import { phonePanel } from "./phonePanel";
+import { settingsStyles } from "../profile/settingsStyles";
 import { brief as b } from "./briefStyles";
 import { flowColors as c } from "./flowTheme";
 
@@ -34,9 +35,7 @@ type RowProps = {
   onPress(): void;
 };
 
-export const phonePanel = Platform.OS === "web"
-  ? { ...profilePanel, cornerShape: "superellipse(1.5)" } as ViewStyle
-  : profilePanel;
+export { phonePanel };
 
 export function PhoneAccountGroup({ title, action, live, children }: GroupProps & { action?: React.ReactNode; live?: boolean }) {
   return <View>

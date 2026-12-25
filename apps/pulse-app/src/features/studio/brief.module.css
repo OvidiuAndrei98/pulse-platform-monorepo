@@ -128,3 +128,12 @@
   .actions .pill {font-size:12px}
   .heading {flex-wrap:wrap}
 }
+
+.phoneBanner > .row { flex-wrap:wrap }
+.phoneBanner .bannerActions { flex-wrap:wrap; max-width:100% }
+.phoneBanner .bannerActions .edit { padding:0 10px; backdrop-filter:blur(14px); min-height:44px }
+.eventIdentity { text-align:left; min-height:52px; display:grid; gap:5px; width:100%; min-width:0 }
+.eventIdentity strong { font-size:clamp(23px,7vw,28px); font-weight:750; letter-spacing:-.045em; line-height:1.13 }
+.eventIdentity svg { display:inline; vertical-align:middle }
+.reserved { min-height:223px; display:grid; place-items:center; background:var(--ui-profile-panel); border-radius:22px; corner-shape:superellipse(1.5) }
+.reserved>span {height:14px;width:62%;margin-right:24%;background:#303035;border-radius:7px;box-shadow:0 34px #303035,0 -34px #303035}

@@ -10,9 +10,11 @@ import { startVisiblePolling } from "@/lib/visiblePolling";
 import type { Event } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import { wallTime, venueTime } from "@packages/app-core/events/dateTimeValues";
 import { toDateTimeLocal, type ScannerAccess } from "@/features/scanner/useTicketValidation.contracts";
 import { editionParent, entryLink, reportLink, returnToEdition } from "./edition";
 import { EventTool, OwnedEvent } from "./EventTool";
+import { gateLabel } from "@packages/app-core/studio/phoneEvent";
 import { DesktopTeam } from "./DesktopTeam";
 import { TeamMemberAccess } from "./TeamMemberAccess";
 import { desktopCopy, toggleTeamRole, type Assignment as Member, type TeamRole as Role } from "@packages/app-core/studio/desktopEvent";
@@ -58,8 +60,9 @@ function Team({ event }: {event: Event}) {
   const [lead, supervise] = useState(false);
   const [email, contact] = useState("");
   const [label, name] = useState("");
-  const [start, setStart] = useState(toDateTimeLocal(event.startTime));
-  const [end, setEnd] = useState(toDateTimeLocal(event.endTime));
+  const pickerTime = desktop ? toDateTimeLocal : wallTime;
+  const [start, setStart] = useState(pickerTime(event.startTime));
+  const [end, setEnd] = useState(pickerTime(event.endTime));
   const [link, reveal] = useState("");
   const [copied, mark] = useState(false);
   const [dialog, setDialog] = useState<Gate | { role: "member"; id: string }>();
@@ -70,7 +73,10 @@ function Team({ event }: {event: Event}) {
   const mounted = useRef(false);
   const roles: Role[] = external ? ["desk"] : ["entry", "desk"];
   const title = t(panel === "team" ? "edition.team" : panel === "member" ? "addTeammate" : "gateTemporary");
-  const wireDate = (value: string, original: string) => value === toDateTimeLocal(original) ? original : new Date(value).toJSON();
+  const wireDate = (value: string, original: string) => {
+    if (!desktop) return venueTime(value, original);
+    return value === toDateTimeLocal(original) ? original : new Date(value).toJSON();
+  };
   const startsAt = wireDate(start, event.startTime);
   const endsAt = wireDate(end, event.endTime);
   const valid = !!startsAt && !!endsAt && Date.parse(startsAt) >= Date.parse(event.startTime) &&
@@ -132,8 +138,8 @@ function Team({ event }: {event: Event}) {
     assign([]);
     supervise(false);
     contact(""); name(""); reveal(""); mark(false); fail(false);
-    setStart(toDateTimeLocal(event.startTime));
-    setEnd(toDateTimeLocal(event.endTime));
+    setStart(pickerTime(event.startTime));
+    setEnd(pickerTime(event.endTime));
   }
   function exit() {
     if (busy) return;
@@ -219,16 +225,16 @@ function Team({ event }: {event: Event}) {
         {t("memberRemove")}</ActionButton></div>
   </ModalFrame>;
   const feedback=<>
-    {!members && <RequestProgress/>}
+    {!members && (desktop || panel!=="team") && <RequestProgress/>}
     {members && (failed.entry || failed.desk || ((history || panel === "gate") && failed.gate)) && <RequestError onRetry={() => refresh(n => n+1)} />}
     {!dialog && issue}
   </>;
   const confirmLink = (item: { id: string; label: string }) => {
     fail(false);
-    setDialog({ role: "gate", id: item.id, name: item.label });
+    setDialog({ role: "gate", id: item.id, name: desktop?item.label:gateLabel(item,access??undefined) });
   };
   const form = panel !== "team" && <EventTool id="team" title={title} event={event} exit={exit} busy={busy} footer={footer}
-    embedded sheet={!desktop} dialog dirty={desktop && (!!email || (!!label && !link))}>
+    embedded sheet={!desktop} dialog dirty={!!email || (!!label && !link)}>
     {feedback}
     {panel === "member" ? <>
       <label>{t("memberEmail")}<input data-testid="flow-member-email" type="email" autoComplete="off" disabled={busy||partial} value={email} onChange={e => contact(e.target.value)} maxLength={254}/></label>
@@ -249,13 +255,14 @@ function Team({ event }: {event: Event}) {
         <button type="button" key={String(value)} aria-pressed={lead === value} disabled={busy} onClick={() => supervise(value)}
           data-testid={value ? "studio-lead" : "studio-operator"}>{t(value ? "deskLead" : "deskRole")}</button>)}</div><p>{t("roleHint")}</p></>}
     </> : <GateAccess editable={editable} busy={busy} valid={valid}
-      disabled={!members || !access || failed.entry || failed.gate} label={label} start={start} end={end}
-      created={!!link} copied={copied} entries={access ?? []}
+      disabled={!members || !access || failed.entry || failed.gate} label={label}
+      start={link && !desktop ? startsAt : start} end={link && !desktop ? endsAt : end}
+      created={!!link} copied={copied} entries={desktop || section==="temporary" ? access ?? [] : []}
       onLabel={name} onStart={setStart} onEnd={setEnd} onCreate={create} onCopy={copyLink}
       onReset={() => go("gate")} onRevoke={confirmLink} />}
     {confirmation}
   </EventTool>;
-  return <DesktopTeam event={event} members={members} busy={busy} failed={failed} feedback={panel==="team"?feedback:null}
+  return <DesktopTeam back={exit} event={event} members={members} busy={busy} failed={failed} feedback={panel==="team"?feedback:null}
     gate={members && !external && !failed.entry ? () => go("gate") : undefined}
     showHistory={showHistory} history={history}
     links={access} onRevoke={confirmLink} editable={editable}

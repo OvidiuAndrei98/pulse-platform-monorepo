@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View, type TextInputInstance } from "react-native";
 import {
   ArrowRight,
   ChevronDown,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleCheck,
   Download,
+  BadgePercent,
   Mail,
   Pencil,
   ScanLine,
@@ -44,7 +45,14 @@ import { useFlowText } from "./FlowControls";
 import { flowColors as colors } from "./flowTheme";
 import { OrderRefund } from "./OrderRefund";
 
+import { teamInitials } from "@packages/app-core/studio/desktopEvent";
+import { phoneCopy, type PhonePage } from "@packages/app-core/studio/phoneEvent";
+import { AppModal } from "../ui/AppModal";
+import { LinearGradient } from "expo-linear-gradient";
 type Props = {
+  phone?(target:PhonePage):void;
+  focusSearch?:boolean;
+  types?:boolean;
   event: OrderEvent;
   stamp: string;
   data?: StudioOperations;
@@ -85,7 +93,9 @@ function OrderRow({
   open,
   toggle,
   changed,
+  separate,
 }: {
+  separate?:boolean;
   item: StudioPayment;
   language: string;
   c: Copy;
@@ -97,7 +107,7 @@ function OrderRow({
 }) {
   const row = orderFields(item, language);
   const mobile = width <= 670;
-  const avatar = width > 780 || (mobile && width > 355);
+  const avatar = separate || width > 780 || (mobile && width > 355);
   const [backgroundColor, color] = palette[index % palette.length]!;
   const Scan = row.all ? CircleCheck : ScanLine;
   const amount = <Text style={b.text}>{row.value}</Text>;
@@ -112,7 +122,7 @@ function OrderRow({
     <View style={[b.row, { flex: 1.35 }]}>
       {avatar && (
         <View style={[b.avatar, { backgroundColor, borderWidth: 0 }]}>
-          <Text style={{ color, fontSize: 12, fontWeight: "700" }}>{row.initials}</Text>
+          <Text style={{ color, fontSize: 12, fontWeight: "700" }}>{separate ? teamInitials(row.name) : row.initials}</Text>
         </View>
       )}
       <View style={{ flex: 1, gap: 3 }}>
@@ -121,47 +131,13 @@ function OrderRow({
       </View>
     </View>
   );
-  return (
-    <View style={(!!index || !mobile) && b.border}>
-      <Pressable
-        onPress={toggle}
-        testID="order-row"
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={({ pressed }) => [s.row, { gap: mobile ? 9 : 14 }, (open || pressed) && { backgroundColor: "#1d1d23" }]}
-      >
-        {mobile ? (
-          <View style={{ flex: 1, gap: 5 }}>
-            <View style={b.row}>
-              {buyer}
-              <View style={s.amount}>
-                {amount}
-                {badge}
-              </View>
-            </View>
-            <View style={[b.row, avatar && { paddingLeft: 44 }]}>
-              <Text style={[s.small, { flex: 1 }]}>{row.kind}</Text>
-              {scan}
-            </View>
-          </View>
-        ) : (
-          <>
-            {buyer}
-            <Text style={[s.kind, { color: "white", fontSize: 14 }]}>{row.kind}</Text>
-            <View style={s.price}>{amount}</View>
-            <View style={s.scans}>{scan}</View>
-            <View style={s.status}>{badge}</View>
-          </>
-        )}
-        <ChevronDown size={17} color={colors.muted} style={open ? { transform: [{ rotate: "180deg" }] } : undefined} />
-      </Pressable>
-      {open && (
+  const details=open && (
         <View style={s.detail} testID="order-detail">
           <View style={[{ gap: 14 }, !mobile && b.columns]}>
             <View style={[{ gap: 7 }, !mobile && { flex: 1 }]}>
-              <Text selectable style={b.text}>
+              {!separate && <Text selectable style={b.text}>
                 {c.orderTitle} {row.id}
-              </Text>
+              </Text>}
               <Text style={[s.small, { marginBottom: 6 }]}>
                 {row.date}
                 {item.stripeLivemode === false && " · " + c.test}
@@ -200,7 +176,45 @@ function OrderRow({
             </View>
           )}
         </View>
-      )}
+  );
+  return (
+    <View style={(!!index || !mobile) && b.border}>
+      <Pressable
+        onPress={toggle}
+        testID="order-row"
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [s.row, { gap: mobile ? 9 : 14 }, (open || pressed) && { backgroundColor: "#1d1d23" }]}
+      >
+        {mobile ? (
+          <View style={{ flex: 1, gap: 5 }}>
+            <View style={b.row}>
+              {buyer}
+              <View style={s.amount}>
+                {amount}
+                {badge}
+              </View>
+            </View>
+            <View style={[b.row, avatar && { paddingLeft: 44 }]}>
+              <Text style={[s.small, { flex: 1 }]}>{row.kind}</Text>
+              {scan}
+            </View>
+          </View>
+        ) : (
+          <>
+            {buyer}
+            <Text style={[s.kind, { color: "white", fontSize: 14 }]}>{row.kind}</Text>
+            <View style={s.price}>{amount}</View>
+            <View style={s.scans}>{scan}</View>
+            <View style={s.status}>{badge}</View>
+          </>
+        )}
+        {separate ? <ChevronRight size={17} color={colors.muted}/> : <ChevronDown size={17} color={colors.muted} style={open ? { transform: [{ rotate: "180deg" }] } : undefined} />}
+      </Pressable>
+      {open && (separate ? <AppModal open title={c.orderTitle+" "+row.id} onClose={toggle}>
+        <View style={phonePanel}><View style={[b.split,{padding:16}]}><Text style={[b.text,{flex:1}]}>{row.name}</Text>
+          <Text style={b.sub}>{row.status} · {row.checked}</Text></View>{details}</View>
+      </AppModal> : details)}
     </View>
   );
 }
@@ -333,7 +347,7 @@ function TicketStock({
   );
 }
 
-export function EventOrders({ event, active, top, refresh, edit, invites, data, stamp, children }: Props) {
+export function EventOrders({ phone:visit, focusSearch, types, event, active, top, refresh, edit, invites, data, stamp, children }: Props) {
   const phone = !useStudioDesktop();
   const { language } = useFlowText();
   const c = orderCopy(language);
@@ -344,7 +358,21 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
     feed.getSnapshot,
     feed.getSnapshot,
   );
-  const [tab, select] = useState<"orders" | "types" | "people">("orders");
+  const [tab, select] = useState<"orders" | "types" | "people">(types?"types":"orders");
+  const words=phoneCopy(c.ro);
+  const [searching, setSearching] = useState(false);
+  const canFocus = !!focusSearch && (orderTotal != null ? orderTotal > 0 : (data?.totalTicketsSold ?? 0) > 0);
+  const showOrders = !!orderTotal || !!visit && orderTotal == null;
+  const stock=orderStock(event,data,language);
+  const [sold,,revenue]=stock.summary;
+  const searchRef=useRef<TextInputInstance>(null);
+  const requested=useRef(false);
+  React.useLayoutEffect(()=>{
+    if (!active || !focusSearch) {requested.current=false;return;}
+    if (!canFocus || requested.current || !searchRef.current) return;
+    requested.current=true;
+    searchRef.current.focus();
+  },[active,canFocus,focusSearch]);
   const [expanded, expand] = useState<string>();
   const visible = useRef(false);
   const exporting = useRef<AbortController | null>(null);
@@ -396,8 +424,22 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
   }
   return (
     <View testID="event-orders" style={b.stack} onLayout={(e) => measure(e.nativeEvent.layout.width)}>
+      {visit && !types && !searching && <>
+        <LinearGradient style={[phonePanel,{padding:18,gap:6}]} colors={["#212024","#521629"]} start={{x:0,y:0}} end={{x:1,y:1}}>
+          <Text style={b.sub}>{c.ro?"Venit din bilete":"Ticket revenue"}</Text>
+          <Text style={b.title}>{revenue?.value} <Text style={b.text}>{revenue?.suffix}</Text></Text>
+          <Text style={b.sub}>{words.fees}</Text>
+          <View style={b.split}><Text style={b.text}>{sold?.value} {sold?.suffix} {c.sold}</Text>
+            <Text style={b.sub}>{orderTotal??"—"} {c.orders.toLowerCase()}</Text></View>
+        </LinearGradient>
+        <View style={b.row}>{([
+          [Ticket,c.types,"types","order-tab-types"],[Mail,words.guests,"guests","orders-invites"],[BadgePercent,words.codes,"codes","orders-codes"]
+        ] as const).map(([Icon,label,key,id])=><MotionPressable key={key} accessibilityRole="button" testID={id}
+          style={[phonePanel,{flex:1,minHeight:84,gap:9,padding:7,alignItems:"center",justifyContent:"center"}]} onPress={()=>visit(key)}>
+          <Icon color={accent} size={22}/><Text style={[b.text,{fontSize:13,textAlign:"center"}]}>{label}</Text></MotionPressable>)}</View>
+      </>}
       <View style={b.split}>
-        <View style={{ flex: 1, gap: 3 }}>
+        {visit ? tab==="orders" && <Text style={b.h2}>{c.orders}</Text> : <View style={{ flex: 1, gap: 3 }}>
           <Text
             accessibilityRole="header"
             style={[b.title, mobile && { fontSize: width < 350 ? 22 : 24, lineHeight: 29 }]}
@@ -407,8 +449,8 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
           <Text style={b.sub}>
             {event.title} · {stamp}
           </Text>
-        </View>
-        {tab === "orders" && !!orderTotal && (
+        </View>}
+        {tab === "orders" && showOrders && (
           <MotionPressable
             accessibilityRole="button"
             accessibilityLabel={c.download}
@@ -422,7 +464,7 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
           </MotionPressable>
         )}
       </View>
-      <View style={[b.tabs, width < 350 && { gap: 12 }]} accessibilityRole="tablist">
+      {!visit && <View style={[b.tabs, width < 350 && { gap: 12 }]} accessibilityRole="tablist">
         {(["orders", "types"] as const).map((key) => {
           const current = tab === key || (tab === "people" && key === "types");
           const count = key === "orders" ? orderTotal : (event.ticketTypes?.length ?? 0);
@@ -444,7 +486,8 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
             </Pressable>
           );
         })}
-      </View>
+      </View>}
+      {visit && types && tab==="orders" && <Pressable accessibilityRole="button" style={s.link} onPress={()=>change("types")}><ChevronLeft size={17} color={accent}/><Text style={b.link}>{c.types}</Text></Pressable>}
       {tab === "people" ? (
         <>
           <Pressable accessibilityRole="button" style={s.link} onPress={() => change("types")}>
@@ -464,7 +507,7 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
         />
       ) : (
         <>
-          {(!!orderTotal || filtered) && (
+          {(showOrders || filtered) && (
             <>
               <StudioFilters
                 {...selection}
@@ -477,7 +520,7 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
                 title={c.orders}
                 query={query}
                 onQueryChange={feed.search}
-                placeholder={mobile ? c.compact : c.search}
+                searchRef={searchRef} onFocusChange={visit ? setSearching : undefined} placeholder={mobile && !visit ? c.compact : c.search}
               />
               <StudioFilterChips {...selection} wrap />
             </>
@@ -527,6 +570,7 @@ export function EventOrders({ event, active, top, refresh, edit, invites, data, 
                     key={item.orderId}
                     {...{ item, c, language, width }}
                     index={i}
+                    separate={!!visit}
                     open={expanded === item.orderId}
                     toggle={() => expand(expanded === item.orderId ? undefined : item.orderId)}
                     changed={onRefundSubmitted}

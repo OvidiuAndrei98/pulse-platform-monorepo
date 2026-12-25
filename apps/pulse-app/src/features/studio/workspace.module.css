@@ -203,3 +203,7 @@
 .eventNav nav :is(a, button)::before { content:""; position:absolute; inset:-4px 0; }
 @media (min-width:760px) { .eventNav { display:none; } }
 @media (max-height:560px) { .eventNav > div:not(.eventHeading) { display:none; } }
+
+.eventNav { position:sticky; top:0; z-index:12; padding-block: max(8px,env(safe-area-inset-top)) 10px; margin:-8px 0 6px; background:#09090bf5; backdrop-filter:blur(16px) }
+.eventNav .eventHeading button.eventBack { width:44px; padding:0; justify-content:center }
+.eventNav .eventHeading button:not(.eventBack) { min-width:0 }

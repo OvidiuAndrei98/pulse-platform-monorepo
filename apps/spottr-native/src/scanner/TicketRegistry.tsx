@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 import { Check, Ticket } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import { usePreferences } from "../usePreferences";
 import { Text } from "../ui/Text";
@@ -23,7 +24,11 @@ export function TicketRegistry({
   filters,
   onResult,
   renderRow,
+  panel,
+  revision = 0,
 }: {
+  revision?: number;
+  panel?:ViewStyle;
   renderRow?: (row: RegistryPage["tickets"][number]) => React.ReactElement;
   eventId: string;
   userId: string;
@@ -44,16 +49,22 @@ export function TicketRegistry({
   const [failure, setFailure] = useState<ReturnType<typeof registryProblem>>();
   const [cursor, setCursor] = useState<string>();
   const previousQuery = useRef(query);
+  const loaded = useRef<{revision:number; count:number; at:number; cursor?:string}>({revision, count:0, at:0});
+  const [refreshing, setRefreshing] = useState(false);
+  const matches = !!query.trim() || Object.keys(filters ?? {}).some(key=>key!=="status");
+  const ready = !renderRow || previousQuery.current === query;
   const loading = useRef(false);
 
   // The text may be a credential. It stays out of persistent query keys.
   useEffect(() => {
     if (!active) {
+      if (renderRow) return;
       setPage(undefined);
       setCursor(undefined);
       return;
     }
     if (previousQuery.current !== query) {
+      loaded.current = {revision,count:0,at:0};
       previousQuery.current = query;
       setPage(undefined);
       if (cursor) {
@@ -61,17 +72,38 @@ export function TicketRegistry({
         return;
       }
     }
+    const revisiting = cursor === loaded.current.cursor && loaded.current.at > 0;
+    const replacing = !!renderRow && (revision !== loaded.current.revision || revisiting);
+    if (renderRow && revisiting && revision === loaded.current.revision && Date.now()-loaded.current.at < 15000) return;
+    if (replacing && cursor) {
+      loaded.current.at = 0;
+      setCursor(undefined);
+      return;
+    }
+    const previousCount = loaded.current.count;
+    if (renderRow && previousCount) setRefreshing(true);
     const controller = new AbortController();
     loading.current = true;
     setFailure(undefined);
     const timer = setTimeout(
       async () => {
         try {
-          const response = await scannerApi.registry(eventId, token, query.trim(), cursor, controller.signal, 30, filters);
+          const read = (next?:string) => scannerApi.registry(eventId, token, query.trim(), next, controller.signal, 30, filters, !!renderRow);
+          let response = await read(cursor);
+          // Keep the loaded range mounted during refresh. Never append a previously read cursor twice.
+          const seen = new Set<string>();
+          while (renderRow && !cursor && response.nextCursor && response.tickets.length < previousCount) {
+            if (controller.signal.aborted) return;
+            if (seen.has(response.nextCursor)) break;
+            seen.add(response.nextCursor);
+            const next = await read(response.nextCursor);
+            response = {...next,tickets:[...response.tickets,...next.tickets]};
+          }
           if (controller.signal.aborted) return;
           const { totalScanned, totalTickets } = response;
           client.setQueryData(scannerTotalsKey(userId, eventId), { totalScanned, totalTickets });
           onTotals({ totalScanned, totalTickets });
+          loaded.current = {revision,cursor,count:(cursor ? previousCount : 0)+response.tickets.length,at:Date.now()};
           onResult?.(response);
           setPage((previous) => cursor && previous
             ? { ...response, tickets: [...previous.tickets, ...response.tickets] }
@@ -79,13 +111,14 @@ export function TicketRegistry({
         } catch (error) {
           if (!controller.signal.aborted) {
             const problem = registryProblem(error, language === "ro");
+            loaded.current = {revision,count:0,at:0};
             onResult?.(undefined);
             if (problem.denied) onTotals(null);
             setFailure(problem);
             setPage(undefined);
           }
         } finally {
-          if (!controller.signal.aborted) loading.current = false;
+          if (!controller.signal.aborted) { loading.current = false; setRefreshing(false); }
         }
       },
       query && !cursor ? 300 : 0,
@@ -94,11 +127,12 @@ export function TicketRegistry({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [client, userId, eventId, token, query, cursor, active, retry, language, onTotals, filters, onResult]);
+  }, [client, userId, eventId, token, query, cursor, active, retry, language, onTotals, filters, onResult, revision, !!renderRow]);
 
-  if (!active) return <Feedback title={copy("validation.historyOffline")} />;
+  if (!active && !renderRow) return <Feedback title={copy("validation.historyOffline")} />;
   return (
     <View style={{ flex: 1, paddingHorizontal: filters ? 0 : 20 }}>
+      {refreshing && renderRow && <ActivityIndicator style={{position:"absolute",top:5,right:7,zIndex:1}} size="small" color={colors.accent}/>}
       {failure ? (
         <Feedback
           title={failure.title}
@@ -107,7 +141,7 @@ export function TicketRegistry({
             setRetry((n) => n + 1);
           }}
         />
-      ) : !page ? (
+      ) : !page || !ready ? (
         <ActivityIndicator style={{ margin: 32 }} color={colors.accent} />
       ) : (
         <FlatList
@@ -116,10 +150,10 @@ export function TicketRegistry({
           data={page.tickets}
           keyExtractor={(row) => row.ticketId}
           testID="scanner-roster-list"
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          contentContainerStyle={panel ? [panel,{paddingBottom:page.tickets.length?6:14}] : { paddingBottom: insets.bottom + 24 }}
           ListHeaderComponent={
-            filters ? page.matchedTickets != null && page.matchedTickets !== page.totalTickets ?
-              <Text style={s.muted}>{copy("studioFlow.regTotal", {count:page.matchedTickets})}</Text> : undefined :
+            filters ? (!renderRow || matches) && page.matchedTickets != null && page.matchedTickets !== page.totalTickets ?
+              <Text style={[s.muted,!!renderRow && {paddingHorizontal:16,paddingTop:14}]}>{copy("studioFlow.regTotal", {count:page.matchedTickets})}</Text> : undefined :
             <View style={s.header}>
               <Text style={[s.title, { fontSize: 18 }]}>{labels.all}</Text>
               <Text style={s.muted}>
@@ -127,7 +161,9 @@ export function TicketRegistry({
               </Text>
             </View>
           }
-          ListEmptyComponent={<Text style={s.muted}>{page.totalTickets === 0
+          ListEmptyComponent={renderRow && page.totalTickets===0 ?
+            <View style={{padding:16,gap:6}}><Text style={s.title}>{phoneCopy(language==="ro").noTickets}</Text>
+            <Text style={s.muted}>{phoneCopy(language==="ro").noTicketsHelp}</Text></View> : <Text style={[s.muted,!!renderRow && {padding:16,lineHeight:21}]}>{page.totalTickets === 0
             ? language === "ro" ? "Niciun bilet eligibil pentru această ediție." : "No eligible tickets for this event."
             : labels.empty}</Text>}
           ListFooterComponent={

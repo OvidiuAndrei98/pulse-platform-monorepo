@@ -73,6 +73,7 @@ const continuousButton = {
 export function FlowButton({
   icon: Icon,
   label,
+  subtitle,
   light,
   onPress,
   id,
@@ -84,6 +85,7 @@ export function FlowButton({
 }: {
   icon: LucideIcon;
   label: string;
+  subtitle?: string;
   light?: boolean;
   onPress: () => void;
   id?: string;
@@ -110,7 +112,7 @@ export function FlowButton({
           minHeight: wide ? 63 : 54,
           borderRadius: 9999,
           paddingHorizontal: 9,
-          paddingVertical: 10,
+          paddingVertical: subtitle ? 7 : 10,
           gap: 8,
           opacity: disabled ? 0.55 : pressed ? 0.85 : 1,
         },
@@ -124,6 +126,7 @@ export function FlowButton({
         style={{ fontSize: compactStyle ? 14 : wide ? 16 : 15, letterSpacing: -.45, fontWeight: compactStyle ? "600" : "700", color, textAlign: "center", flexShrink: 1 }}
       >
         {label}
+        {subtitle && <Text style={{fontWeight:"500",fontSize:11,color:light?"#555560":"#ffffffcc"}}>{"\n"}{subtitle}</Text>}
       </Text>
     </Pressable>
   );

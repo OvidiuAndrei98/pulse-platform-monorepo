@@ -64,3 +64,6 @@
 .search input[type=search] { margin:0; min-width:0; padding:0; height:44px; background:none; border:none; }
 @media (max-width: 355px) { .amounts { grid-template-columns: minmax(0,1fr); } }
 @media (prefers-reduced-motion:no-preference) { .line i::before { transition:transform .16s ease; } }
+
+.form.phone { padding: 16px; gap: 18px; }
+.form.phone :is(input, .tier) { background-color: #141418; }

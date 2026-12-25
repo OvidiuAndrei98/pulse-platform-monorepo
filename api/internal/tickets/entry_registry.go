@@ -187,7 +187,10 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
 		return
 	}
 	// The same snapshot provides progress even when the search has no hits.
-	// Cursor order does not change when a ticket is scanned or transferred.
+	// Existing scanners keep UUID order. Studio opts into unused first, then
+	// newest validations. Resolve the cursor in the same authorized snapshot
+	// as the page so it cannot disclose another event's validation time.
+	admissionOrder := r.URL.Query().Get("order") == "admission"
 	// Derive filter choices only from eligible admissions. Send the aggregate
 	// once, including on an empty page, without returning the sales catalog.
 	rows, err := h.DB.Query(r.Context(), `
@@ -217,10 +220,18 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
       AND (NOT $11::boolean OR validated_by_user_id=$12)
       AND ($13::timestamptz IS NULL OR validated_at >= $13)
       AND ($14::timestamptz IS NULL OR validated_at < $14)
+  ), anchor AS (
+    SELECT coalesce(validated_at, 'infinity'::timestamptz) AS stamp
+    FROM matching WHERE $15::boolean AND id=$4::uuid
   ), page AS (
-    SELECT * FROM matching
-    WHERE $4::uuid IS NULL OR id > $4
-    ORDER BY id LIMIT $5
+    SELECT *, CASE WHEN $15 THEN validated_at END AS priority FROM matching
+    WHERE $4::uuid IS NULL OR (NOT $15 AND id > $4)
+       OR ($15 AND EXISTS (
+         SELECT 1 FROM anchor
+         WHERE coalesce(validated_at, 'infinity'::timestamptz) < stamp
+            OR (coalesce(validated_at, 'infinity'::timestamptz) = stamp AND id > $4)
+       ))
+    ORDER BY priority DESC NULLS FIRST, id LIMIT $5
   )
   SELECT counts.total, counts.scanned, (SELECT count(*) FROM matching),
          p.id, p.tier, p.holder, p.validated_at, p.tier_id, p.kind, p.source,
@@ -234,8 +245,8 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
              SELECT 1 FROM roster r WHERE r.validated_by_scanner_access_id=g.id AND r.validated_at IS NOT NULL)
          ) END
   FROM (SELECT count(*) AS total,count(validated_at) AS scanned FROM roster) counts
-  LEFT JOIN page p ON TRUE ORDER BY p.id`, event, query, normalizeEntryCode(query), after, input.Limit+1,
-		input.Status, tierID, input.Kind, input.Source, gate, input.Scope == "mine", user, input.From, input.Until)
+  LEFT JOIN page p ON TRUE ORDER BY p.priority DESC NULLS FIRST, p.id`, event, query, normalizeEntryCode(query), after, input.Limit+1,
+		input.Status, tierID, input.Kind, input.Source, gate, input.Scope == "mine", user, input.From, input.Until, admissionOrder)
 	if err != nil {
 		router.RespondWithError(w, 503, "Lista nu a putut fi incarcata")
 		return

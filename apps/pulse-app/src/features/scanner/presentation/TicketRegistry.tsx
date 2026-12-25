@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Ticket } from "lucide-react";
 import { ApiClient, type ReadableSchema } from "@packages/api-client/client";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import type {registryFilters} from "@packages/app-core/studio/registry";
 import { ActionButton } from "@/components/ui/ActionButton";
@@ -12,7 +13,8 @@ import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 
 type Page = ReadableSchema<"TicketRegistryResponse">;
 
-export function TicketRegistry({ eventId, query, filters, onResult, renderRow }: {
+export function TicketRegistry({ eventId, query, filters, onResult, renderRow, revision = 0 }: {
+  revision?: number;
   renderRow?: (row: Page["tickets"][number]) => React.ReactNode;
   eventId: string; query: string;
   filters?: ReturnType<typeof registryFilters>;
@@ -28,9 +30,14 @@ export function TicketRegistry({ eventId, query, filters, onResult, renderRow }:
   const [cursor, setCursor] = useState<string>();
   const generation = useRef(0);
   const previousQuery = useRef(query);
+  const loaded = useRef<{revision:number; count:number; at:number; cursor?:string}>({revision, count:0, at:0});
+  const [refreshing, setRefreshing] = useState(false);
+  const matches = !!query.trim() || Object.keys(filters ?? {}).some(key=>key!=="status");
+  const ready = !renderRow || previousQuery.current === query;
 
   useEffect(() => {
     if (previousQuery.current !== query) {
+      loaded.current = {revision,count:0,at:0};
       previousQuery.current = query;
       setPage(undefined);
       if (cursor) {
@@ -38,21 +45,42 @@ export function TicketRegistry({ eventId, query, filters, onResult, renderRow }:
         return;
       }
     }
+    const revisiting = cursor === loaded.current.cursor && loaded.current.at > 0;
+    const replacing = !!renderRow && (revision !== loaded.current.revision || revisiting);
+    if (renderRow && revisiting && revision === loaded.current.revision && Date.now()-loaded.current.at < 15000) return;
+    if (replacing && cursor) {
+      loaded.current.at = 0;
+      setCursor(undefined);
+      return;
+    }
+    const previousCount = loaded.current.count;
+    if (renderRow && previousCount) setRefreshing(true);
     const id = ++generation.current;
     setLoading(true);
     setFailed(false);
     const timer = window.setTimeout(
       async () => {
         try {
-          const response = await ApiClient.instance.post(
+          const read = (next?:string) => ApiClient.instance.post(
             "/dashboard/ticket-validation/events/{id}/tickets/search",
             {
-              params: { path: { id: eventId } },
-              body: { ...filters, query: query.trim(), cursor, limit: 30 },
+              params: { path: { id: eventId }, ...(renderRow && {query:{order:"admission" as const}}) },
+              body: { ...filters, query: query.trim(), cursor:next, limit: 30 },
             },
           );
+          let response = await read(cursor);
+          // Keep the loaded range mounted during refresh. Never append a previously read cursor twice.
+          const seen = new Set<string>();
+          while (renderRow && !cursor && response.nextCursor && response.tickets.length < previousCount) {
+            if (generation.current !== id) return;
+            if (seen.has(response.nextCursor)) break;
+            seen.add(response.nextCursor);
+            const next = await read(response.nextCursor);
+            response = {...next,tickets:[...response.tickets,...next.tickets]};
+          }
           if (generation.current === id) {
-            onResult?.(response);
+            loaded.current = {revision,cursor,count:(cursor ? previousCount : 0)+response.tickets.length,at:Date.now()};
+          onResult?.(response);
             setPage((previous) =>
               cursor && previous
                 ? { ...response, tickets: [...previous.tickets, ...response.tickets] }
@@ -61,12 +89,13 @@ export function TicketRegistry({ eventId, query, filters, onResult, renderRow }:
           }
         } catch {
           if (generation.current === id) {
+            loaded.current = {revision,count:0,at:0};
             onResult?.(undefined);
             setFailed(true);
             setPage(undefined);
           }
         } finally {
-          if (generation.current === id) setLoading(false);
+          if (generation.current === id) { setLoading(false); setRefreshing(false); }
         }
       },
       query && !cursor ? 300 : 0,
@@ -75,7 +104,7 @@ export function TicketRegistry({ eventId, query, filters, onResult, renderRow }:
       ++generation.current;
       window.clearTimeout(timer);
     };
-  }, [eventId, cursor, query, retry, filters, onResult]);
+  }, [eventId, cursor, query, retry, filters, onResult, revision, !!renderRow]);
 
   return (
     <section className="space-y-4">
@@ -87,10 +116,11 @@ export function TicketRegistry({ eventId, query, filters, onResult, renderRow }:
           }}
         />
       )}
-      {!page && loading && <RequestProgress />}
-      {page && (
+      {(!page || !ready) && loading && (renderRow ? <div aria-busy style={{minHeight:64,padding:16}}><RequestProgress/></div> : <RequestProgress/>)}
+      {refreshing && renderRow && <span role="progressbar" aria-label={t("studioFlow.regTickets")} style={{position:"absolute",right:10,top:4}}>…</span>}
+      {page && ready && (
         <>
-          {filters ? page.matchedTickets != null && page.matchedTickets !== page.totalTickets &&
+          {filters ? (!renderRow || matches) && page.matchedTickets != null && page.matchedTickets !== page.totalTickets &&
             <p className="text-sm text-muted-foreground">{t("studioFlow.regTotal",{count:page.matchedTickets})}</p> :
           <header className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-lg font-bold">{labels.all}</h3>
@@ -98,7 +128,10 @@ export function TicketRegistry({ eventId, query, filters, onResult, renderRow }:
               {page.totalTickets - page.totalScanned} {labels.pending}
             </span>
           </header>}
-          {!page.tickets.length && <p className="text-sm text-muted-foreground">{labels.empty}</p>}
+          {!page.tickets.length && (renderRow && page.totalTickets===0 ?
+            <p className="text-sm text-muted-foreground"><strong className="block text-base text-white">{phoneCopy(i18n.language.startsWith("ro")).noTickets}</strong>
+              {phoneCopy(i18n.language.startsWith("ro")).noTicketsHelp}</p> :
+            <p className="text-sm text-muted-foreground">{labels.empty}</p>)}
           <ul className="space-y-0">
             {page.tickets.map((ticket) => renderRow ? renderRow(ticket) : (
               <li key={ticket.ticketId} className="flex items-center gap-3">

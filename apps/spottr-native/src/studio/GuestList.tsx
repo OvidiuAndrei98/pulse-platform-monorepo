@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Switch, useWindowDimensions, View, type ViewInstance } from "react-native";
+import {phoneCopy} from "@packages/app-core/studio/phoneEvent";
+import * as Clipboard from "expo-clipboard";
+import { Alert, Platform, Pressable, StyleSheet, Switch, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { CalendarDays, Minus, Plus, SlidersHorizontal, Ticket, Trash2 } from "lucide-react-native";
 import { studioDateParts } from "@packages/app-core/studio/flow";
 import { promoIssues, stepInvitationCount, validInvitationCount } from "@packages/app-core/studio/guestForms";
@@ -49,13 +51,15 @@ export function GuestList({
   const table = phone ? phonePanel : s.table;
   const { t, language } = useFlowText(),
     { copy } = usePreferences("copy");
+  const words=phoneCopy(language==="ro");
+  const [copied,mark]=useState("");
   const path = eventPath(event.id) + (invitations ? "/invitations" : "/promo-codes");
   const guests = useDashboardQuery<Invitation[] | null>(eventPath(event.id) + "/invitations", invitations || !!workspaceTabs);
   const codes = useDashboardQuery<Promo[] | null>(eventPath(event.id) + "/promo-codes", !invitations || !!workspaceTabs);
   const current = invitations ? guests : codes;
   const action = useAction(),
     pdf = useInvitationExport();
-  const [creating, create] = useState(startInvite && invitations && !readOnly),
+  const [creating, create] = useState(startInvite && invitations),
     [label, setLabel] = useState(""),
     [quantity, qty] = useState("1");
   const [selectedTicket, type] = useState("");
@@ -105,11 +109,19 @@ export function GuestList({
     if (confirm) return ask(undefined);
     if (viewing) return setViewing(false);
     if (invitations && expanded) return expand();
-    if (creating) return embedded ? resetForm() : create(false);
+    if (creating) {
+      if(embedded) return resetForm();
+      const close=()=>{resetForm();if(startInvite) exit();};
+      if(label || code || period || limit || quantity!=="1" || percent!=="10" || selectedTicket){
+        if(Platform.OS==="web"){if(!window.confirm(words.discard))return;}
+        else return Alert.alert(words.discard,undefined,[{text:t("teamCancel"),style:"cancel"},{text:language==="ro"?"Renunță":"Discard",style:"destructive",onPress:close}]);
+      }
+      return close();
+    }
     exit();
   };
   useStudioBackStep(panel || preview || confirm || (invitations && expanded) || creating || action.busy ? back : undefined);
-  const title = t(invitations ? "mTickets" : "mPromo"),
+  const title = phone?(invitations?words.guests:words.codes):t(invitations ? "mTickets" : "mPromo"),
     button = t(invitations ? "mNewInv" : "mNewCode");
   const all = { value: "", label: t("teamEveryone") };
   const types = Array.from(
@@ -238,7 +250,7 @@ export function GuestList({
   const submitLabel = invitations
     ? copy("invitations.generate", { count: validInvitationCount(quantity) ? +quantity : 1 })
     : t("mCreateCode");
-  const form = <View style={s.form}>
+  const form = <View style={[s.form, phone && phonePanel, phone && {padding:16, gap:18}]}>
     {embedded && <View style={s.event}>
       {!!event.bannerUrl && <EventImage uri={event.bannerUrl} style={s.thumbnail} fallback="neutral" />}
       <View style={{flex:1, gap:4}}>
@@ -332,7 +344,10 @@ export function GuestList({
       void action.run(() => pdf.run(invitationTickets(event, active, copy("invitations.general")), share));
     return (
       <View key={batch.id}>
-        <GuestRow phone={phone} compact={compact} expanded={isOpen} toggle={() => expand(isOpen ? undefined : batch.id)}
+        <GuestRow phone={phone} compact={compact} expanded={isOpen} toggle={() => {
+          expand(isOpen ? undefined : batch.id);
+          if(phone && !isOpen) { if(batch.items.length===1 && active[0]) display(active[0]); else setViewing(true); }
+        }}
           name={batch.label} caption={batch.ticketType || general} color={active.length ? c.green : c.ink}
           values={[batch.items.length, used.length, active.length]}
           label={[batch.label, batch.ticketType || general, t("mIssue")+" "+batch.items.length,
@@ -459,6 +474,11 @@ export function GuestList({
                   {expanded === row.id && (
                     <View style={s.details}>
                       <Text style={s.text}>{row.code}</Text>
+                      {phone && secondary("copy-code",copied===row.id?words.copied:words.copy,()=>void action.run(async()=>{
+                        if(Platform.OS==="web") await navigator.clipboard.writeText(row.code);
+                        else if(!await Clipboard.setStringAsync(row.code)) throw new Error("COPY_FAILED");
+                        mark(row.id);
+                      }))}
                       {!!row.startsAt && (
                         <Text style={s.note}>
                           {t("gateFrom")} {new Date(row.startsAt).toLocaleString()}
@@ -496,8 +516,11 @@ export function GuestList({
         </View>
       )}
       {!confirm && !viewing && action.feedback}
+      {!embedded && creating && (readOnly || current.isPending) && <View style={{minHeight:78}}/>}
       {!embedded && !readOnly && current.isSuccess && (
         <View style={{ flexGrow: 1, justifyContent: "flex-end", paddingTop:24 }}>
+          {creating && invitations && !valid && <Text style={[s.note,{marginBottom:10}]}>{!label.trim() ? words.nameRequired :
+            !ticket ? copy("invitations.typePlaceholder") : t("mQuantityHint")}</Text>}
           {creating
             ? primary(
                 "save",

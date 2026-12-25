@@ -14,6 +14,7 @@ import { EventImage, Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
 import { usePreferences } from "../usePreferences";
 import { EditorAction, EditorCard, e, summary } from "./StudioEditorControls";
+import { phonePanel } from "./AccountSections";
 import { StudioSearch } from "./StudioFilters";
 import { orderedPerformers } from "./editorDraft";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
@@ -165,13 +166,15 @@ function ArtistSheet({ initial, remove, close, save, onBusy }: {
 
 export function StudioLineup({ value, onChange, starts, disabled, target, errors, onBusy }: Props) {
   const { copy } = usePreferences("copy");
+  const {wide}=useFlowLayout();
   const [selected, select] = useState<{ artist: Artist; index?: number }>();
   return <View style={{ gap: 20 }}>
-    {!!value.length && <View style={[e.box, { paddingHorizontal: 14 }]}>
-      {value.map((artist, index) => {
+    {!!value.length && <View style={[e.box, !wide && phonePanel, { paddingHorizontal: 14 }]}>
+      {(wide ? value : orderedPerformers([...value],starts)).map((artist,position) => {
+        const index=value.indexOf(artist);
         const problem = errors["lineup." + index];
         return <View testID={"editor-artist-" + index} ref={target?.index === index ? target.ref : undefined}
-          key={artist.id || index} style={[e.line, s.row, index > 0 && s.divider]}>
+          key={artist.id || index} style={[e.line, s.row, position > 0 && s.divider]}>
           <Pressable accessibilityRole="button" disabled={disabled} onPress={() => select({ artist, index })}
             style={[e.line, { flex: 1, gap: 12, minHeight: 54 }]}>
             <Portrait artist={artist} />

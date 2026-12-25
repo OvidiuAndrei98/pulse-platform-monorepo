@@ -668,3 +668,16 @@
     transition: none !important;
   }
 }
+
+.revenue {background:linear-gradient(115deg,#212024,#521629);padding:18px;display:grid;gap:7px}
+.revenue strong {font-size:34px;letter-spacing:-.05em}
+.actions {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.actions button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:84px;font-size:13px;font-weight:600;padding:7px}
+.actions button:active {background:#292930}
+.actions svg {color:#ff6587;width:22px}
+dialog.orderPage[open] {inset:0;max-width:none;width:100%;height:100dvh;background:#09090b;color:white;padding:max(16px,env(safe-area-inset-top)) 18px max(16px,env(safe-area-inset-bottom));overflow-y:auto}
+.orderPage header {margin-bottom:16px;font-size:20px}
+.orderPage header button {width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:#212124}
+.orderPage .detail {grid-template-columns:1fr;padding:0 16px 16px;overflow-wrap:anywhere}
+.orderPage header+div>.pair {padding:16px}
+@media(max-width:759px){.view .person .avatar {display:inline-grid;width:38px;height:38px}.view .kind{padding-left:48px}}

@@ -1,36 +1,36 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext } from "react";
 import { View } from "react-native";
-import { mobileEventActions, mobileTabs, type EditionPage, type MobileTab, type WorkspacePage, type workspaceOptions } from "@packages/app-core/studio/workspace";
+import { phoneTabs, type PhoneTab } from "@packages/app-core/studio/phoneEvent";
+import type { studioEdition } from "@packages/app-core/studio/flow";
+import { type EditionPage, type WorkspacePage, type workspaceOptions } from "@packages/app-core/studio/workspace";
 import { FlowBack, FlowBrand, useFlowText } from "./FlowControls";
 import { EventSegments } from "./EventSegments";
 import { StudioPicker } from "./StudioPicker";
-import { MobileEventMore } from "./MobileEventMore";
 import { useFlowLayout } from "./flowTheme";
 
 type EventNavigation = {
   id: string;
+  state: ReturnType<typeof studioEdition>;
   pages: WorkspacePage[];
   options: ReturnType<typeof workspaceOptions>;
   draft: boolean;
   editable: boolean;
-  open(page: WorkspacePage | "edit" | "history", id: string): void;
+  open(page: "entries" | WorkspacePage | "edit" | "history", id: string): void;
 };
 
 export const MobileEventContext = createContext<EventNavigation | null>(null);
 
-export function MobileEventNav({ page, disabled = false, horizontal = 0, readOnly, onSection, onBack }: {
+export function MobileEventNav({ page, disabled = false, horizontal = 0, phonePage, onTab, onBack }: {
+  phonePage?: PhoneTab; onTab?(value:PhoneTab):void;
   page: WorkspacePage | "more"; disabled?: boolean; horizontal?: number; readOnly?: boolean;
   onSection?(section: EditionPage): void;
   onBack?(): void;
 }) {
   const nav = useContext(MobileEventContext);
-  const { t } = useFlowText();
+  const { t,language } = useFlowText();
   const { height, wide } = useFlowLayout();
-  const [menu, setMenu] = useState<string>();
-  if (!nav || wide) return null;
-  const open = !disabled && menu === nav.id;
-  const hasActions = mobileEventActions(nav.pages, nav.editable && !readOnly).length > 0;
-  const tab = page === "team" || page === "scans" || page === "wardrobe" ? "more" : page;
+  if (!nav || wide || !phonePage) return null;
+  const tabs=phoneTabs(nav.state,language==="ro");
   return <View style={{gap:12, marginBottom:16, paddingHorizontal:horizontal}}
     pointerEvents={disabled ? "none" : "auto"} accessibilityElementsHidden={disabled} importantForAccessibility={disabled ? "no-hide-descendants" : "auto"}>
     {(height > 560 || onBack) && <View style={{flexDirection:"row", alignItems:"center", justifyContent:"space-between", gap:12}}>
@@ -40,20 +40,12 @@ export function MobileEventNav({ page, disabled = false, horizontal = 0, readOnl
         <StudioPicker eventPicker hideLabel label={t("railEvent")} placeholder={t("choose")} testID="flow-mobile-event"
           value={nav.id} options={nav.options} disabled={disabled}
           triggerStyle={{ minHeight:44, borderRadius:22, paddingVertical:6, paddingHorizontal:10, gap:7 }}
-          onChange={next => nav.open(page === "more" ? "summary" : page, next)} />
+          onChange={next => nav.open(phonePage, next)} />
       </View>
     </View>}
-    <EventSegments<MobileTab> id="studio-event-sections" value={open ? "more" : tab}
-      disabled={disabled} options={mobileTabs(nav.pages, hasActions).map(({ value, label }) => ({
-        value, label: t(label), testID: value === "more" ? "flow-edition-manageEvent" : "flow-shortcut-" + value,
-      }))}
-      onChange={value => {
-        if (value === "more") setMenu(nav.id);
-        else if (onSection) onSection(value);
-        else if (page !== value) nav.open(value, nav.id);
-      }} />
-    {open && hasActions && <MobileEventMore id={nav.id} pages={nav.pages} draft={nav.draft}
-      editable={nav.editable} readOnly={readOnly} close={() => setMenu(undefined)}
-      select={target => { if (page !== target) nav.open(target, nav.id); }} />}
+    {tabs.length > 1 && <EventSegments<PhoneTab> id="studio-event-sections" value={phonePage}
+      disabled={disabled} options={tabs.map(({ value, label }) => ({
+        value, label, testID: "flow-shortcut-" + value,
+      }))} onChange={value => onTab?.(value)} />}
   </View>;
 }

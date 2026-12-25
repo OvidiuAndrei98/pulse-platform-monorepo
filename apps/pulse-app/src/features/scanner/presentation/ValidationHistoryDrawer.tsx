@@ -1,5 +1,6 @@
 "use client";
 
+import settings from "@/components/profile/ProfileSettings.module.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiClient, ApiError, type ReadableSchema } from "@packages/api-client/client";
@@ -21,6 +22,7 @@ import styles from "./historyFilters.module.css";
 type Page = ReadableSchema<"ValidationScanHistoryResponse">;
 
 export function ValidationHistoryDrawer({
+  journal,
   eventId,
   title,
   onClose,
@@ -32,6 +34,7 @@ export function ValidationHistoryDrawer({
   desktop?: boolean;
   eventId: string;
   title: string;
+  journal?:boolean;
   onClose(): void;
   totals?: { totalScanned: number; totalTickets: number } | null;
   startTime?: string;
@@ -114,7 +117,7 @@ export function ValidationHistoryDrawer({
   const count = scope === "all" && !filterSummary ? (page?.totalScans ?? totals?.totalScanned) : totals?.totalScanned;
   const eventDate =
     startTime && Number.isFinite(Date.parse(startTime))
-      ? new Date(startTime).toLocaleDateString(i18n.language, { day: "numeric", month: "short" })
+      ? new Date(startTime).toLocaleDateString(journal ? ro ? "ro-RO":"en-GB" : i18n.language, { ...(journal&&{timeZone:"Europe/Bucharest"}),day:"numeric",month:"short"})
       : "";
   const round = "grid size-11 shrink-0 place-items-center rounded-full border border-white/10 bg-[#101012]";
   return (
@@ -128,7 +131,7 @@ export function ValidationHistoryDrawer({
             <ArrowLeft size={20} />
           </button>
           <div className="min-w-0 flex-1">
-            <h2 className="text-[26px] leading-8 font-bold tracking-tight">{labels.entries}</h2>
+            <h2 className="text-[26px] leading-8 font-bold tracking-tight">{journal ? (i18n.language.startsWith("ro") ? "Istoric intrări" : "Entry history") : labels.entries}</h2>
             <p className="truncate text-[13px] text-muted-foreground">
               {title}
               {eventDate && "  ·  " + eventDate}
@@ -140,7 +143,7 @@ export function ValidationHistoryDrawer({
             </button>
           )}
         </header>
-        <div className="mt-5 grid grid-cols-2 rounded-full border border-white/10 bg-[#101012] p-[3px]">
+        {!journal && <><div className="mt-5 grid grid-cols-2 rounded-full border border-white/10 bg-[#101012] p-[3px]">
           {[labels.scanned, labels.all].map((label, index) => {
             const current = registry === (index === 1),
               value = index ? totals?.totalTickets : count;
@@ -186,7 +189,7 @@ export function ValidationHistoryDrawer({
               setRegistry(true);
             }}
           />
-        </label>
+        </label></>}
         {registry ? (
           <TicketRegistry eventId={eventId} query={query} />
         ) : (
@@ -201,7 +204,7 @@ export function ValidationHistoryDrawer({
                   type="button"
                   key={value}
                   aria-pressed={scope === value}
-                  className="min-h-11 text-sm text-muted-foreground aria-pressed:font-semibold aria-pressed:text-white"
+                  className={"min-h-11 text-sm text-muted-foreground aria-pressed:font-semibold aria-pressed:text-white"+(journal?" grow rounded-full bg-white/5 px-2 aria-pressed:bg-white/15":"")}
                   onClick={() => { if (value !== scope) apply(changeHistoryScope(criteria, value)); }}
                 >
                   {t(value === "all" ? "validation.historyAll" : "validation.historyMine")}
@@ -248,7 +251,7 @@ export function ValidationHistoryDrawer({
             {failed && <RequestError onRetry={() => void read(retryCursor.current)} />}
             {loading && !page && <RequestProgress />}
             {!!page?.scans.length && (
-              <ul>
+              <ul className={journal ? settings.surface+" px-4" : undefined}>
                 {page.scans.map((scan) => (
                   <li key={scan.ticketId}>
                     <details>
@@ -258,7 +261,7 @@ export function ValidationHistoryDrawer({
                         </span>
                         <span className="flex min-h-[67px] min-w-0 flex-1 items-center gap-3 border-b border-white/10 py-2">
                           <span className="min-w-0 flex-1">
-                            <span className="block break-words font-semibold">{scan.ticketType}</span>
+                            <span className="block break-words font-semibold">{scan.ticketType}{journal && " · "+scan.ticketId.slice(-6).toUpperCase()}</span>
                             <span className="block break-words text-sm text-muted-foreground">
                               {t("validation.historyScannedBy", {
                                 name: scan.scannedBy.name.trim() || t("validation.historyUnknownScanner"),
@@ -267,6 +270,7 @@ export function ValidationHistoryDrawer({
                           </span>
                           <span className="text-sm tabular-nums">
                             {new Date(scan.validatedAt).toLocaleTimeString(i18n.language, {
+                              ...(journal && {timeZone:"Europe/Bucharest",hour12:false}),
                               hour: "2-digit",
                               minute: "2-digit",
                             })}

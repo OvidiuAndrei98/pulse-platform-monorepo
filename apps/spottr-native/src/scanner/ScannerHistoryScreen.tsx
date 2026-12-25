@@ -1,3 +1,4 @@
+import { phonePanel } from "../studio/phonePanel";
 import { GlassPressable } from "../ui/GlassPressable";
 import { scannerLabels } from "@packages/app-core/tickets/scanner";
 import {
@@ -9,7 +10,7 @@ import { StudioFilterButton } from "../studio/StudioFilters";
 import { StudioFilterPanel } from "../studio/StudioFilterPanel";
 import { ActionIcon } from "../ui/ActionIcon";
 import React, { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, AppState, FlatList, StyleSheet, View, type ViewInstance } from "react-native";
+import { ActivityIndicator, AppState, FlatList, StyleSheet, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ import { scannerApi } from "./runtime";
 import { isConnectivityError, scannerTotalsKey, uuid, type HistoryScan } from "./data";
 import { watchScannerConnection } from "./connection";
 
-function ScanRow({ scan }: { scan: HistoryScan }) {
+function ScanRow({ scan, journal }: { scan: HistoryScan; journal?:boolean }) {
   const { copy, language } = usePreferences();
   const actor = scan.scannedBy;
   const [expanded, setExpanded] = useState(false);
@@ -48,7 +49,7 @@ function ScanRow({ scan }: { scan: HistoryScan }) {
       <View style={{ flex: 1, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff16" }}>
         <View style={[s.row, { minHeight: 67, paddingVertical: 8 }]}>
           <View style={{ flex: 1, gap: 3 }}>
-            <Text style={s.ticketType}>{scan.ticketType}</Text>
+            <Text style={s.ticketType}>{scan.ticketType}{journal && " · "+scan.ticketId.slice(-6).toUpperCase()}</Text>
             <Text style={s.muted}>
               {copy("validation.historyScannedBy", {
                 name: actor.name.trim() || copy("validation.historyUnknownScanner"),
@@ -56,7 +57,7 @@ function ScanRow({ scan }: { scan: HistoryScan }) {
             </Text>
           </View>
           <Text style={[s.muted, { color: colors.text }]}>
-            {new Date(scan.validatedAt).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" })}
+            {new Date(scan.validatedAt).toLocaleTimeString(language, { ...(journal&&{timeZone:"Europe/Bucharest",hour12:false}),hour: "2-digit", minute: "2-digit" })}
           </Text>
         </View>
         {expanded && (
@@ -80,6 +81,8 @@ export function ScannerHistoryScreen({
   navigation,
 }: NativeStackScreenProps<RootParamList, "ScannerHistory">) {
   const { eventId, eventTitle, startTime } = route.params;
+  const { width } = useWindowDimensions();
+  const journal = !!route.params.studio && !route.params.fromCamera && route.params.initialSection === "history" && width < 760;
   const [query, setQuery] = useState("");
   const { user, controller } = useAuth("account"),
     { copy, language } = usePreferences();
@@ -143,7 +146,7 @@ export function ScannerHistoryScreen({
   const total = pages?.[0]?.totalScans;
   const eventDate =
     startTime && Number.isFinite(Date.parse(startTime))
-      ? new Date(startTime).toLocaleDateString(language, { day: "numeric", month: "short" })
+      ? new Date(startTime).toLocaleDateString(journal ? language==="ro" ? "ro-RO" : "en-GB" : language, { ...(journal&&{timeZone:"Europe/Bucharest"}),day:"numeric",month:"short"})
       : "";
   const loadMore = () => {
     if (history.hasNextPage && !history.isFetching && !history.isError && !offline && !forbidden)
@@ -179,7 +182,7 @@ export function ScannerHistoryScreen({
             </GlassPressable>
             <View style={{ flex: 1, gap: 2 }}>
               <Text accessibilityRole="header" style={s.heading}>
-                {labels.entries}
+                {journal ? (language==="ro" ? "Istoric intrări" : "Entry history") : labels.entries}
               </Text>
               <Text style={s.event} numberOfLines={1}>
                 {eventTitle || copy("validation.scansForEvent")}
@@ -202,7 +205,7 @@ export function ScannerHistoryScreen({
               </GlassPressable>
             )}
           </View>
-          {!!user && !forbidden && (
+          {!!user && !forbidden && !journal && (
             <>
               <View testID="scanner-entries-switch" style={s.switch}>
                 {(["history", "tickets"] as const).map((value) => {
@@ -291,7 +294,7 @@ export function ScannerHistoryScreen({
                   accessibilityRole="tab"
                   accessibilityState={{ selected: value === scope }}
                   onPress={() => setCriteria(changeHistoryScope(criteria, value))}
-                  style={[s.row, { gap: 5, minHeight: 44 }]}
+                  style={[s.row, { gap: 5, minHeight: 44 },journal && {flexGrow:1,justifyContent:"center",paddingHorizontal:6,borderRadius:24,backgroundColor:value===scope?"#303035":"#1d1d1f"}]}
                 >
                   <Text style={[s.muted, scope === value && { color: "white", fontWeight: "600" }]}>
                     {copy(value === "all" ? "validation.historyAll" : "validation.historyMine")}
@@ -339,10 +342,10 @@ export function ScannerHistoryScreen({
               testID="scanner-history-list"
               data={scans}
               keyExtractor={(scan) => scan.ticketId}
-              renderItem={({ item }) => <ScanRow scan={item} />}
-              style={{ flex: 1 }}
+              renderItem={({ item }) => <ScanRow scan={item} journal={journal} />}
+              style={journal ? [phonePanel,{marginHorizontal:20,flexGrow:0,flexShrink:1}] : {flex:1}}
               contentContainerStyle={{
-                paddingHorizontal: 20,
+                paddingHorizontal: journal?16:20,
                 paddingBottom: Math.max(24, page.bottom + 16),
               }}
               showsVerticalScrollIndicator={false}

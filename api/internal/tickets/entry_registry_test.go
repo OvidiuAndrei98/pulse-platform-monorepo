@@ -407,6 +407,30 @@ func TestTicketRegistryIntegration(t *testing.T) {
 	if page := search("guest", ""); page.TotalScanned != 2 || len(page.Tickets) != 1 || page.Tickets[0].ValidatedAt == "" {
 		t.Fatal("missing invitation admission")
 	}
+	t.Run("Studio orders admissions before pagination", func(t *testing.T) {
+		seen := map[string]bool{}
+		cursor, previous := "", ""
+		for i := 0; i < 4; i++ {
+			w := call(func(w http.ResponseWriter, r *http.Request) {
+				r.URL.RawQuery = "order=admission"
+				h.HandleSearchValidationTickets(w, r)
+			}, staff, event, map[string]any{"limit": 1, "cursor": cursor})
+			var page ticketRegistryResponse
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Tickets) != 1 {
+				t.Fatalf("unexpected registry page %d, status %d", i, w.Code)
+			}
+			item := page.Tickets[0]
+			if seen[item.TicketID] || (item.ValidatedAt == "") != (i < 2) ||
+				(previous != "" && item.ValidatedAt > previous) {
+				t.Fatalf("unexpected admission order on page %d", i)
+			}
+			seen[item.TicketID] = true
+			cursor, previous = page.NextCursor, item.ValidatedAt
+			if (cursor == "") != (i == 3) {
+				t.Fatalf("unexpected cursor on page %d", i)
+			}
+		}
+	})
 	t.Run("filters apply before cursor pagination and preserve event totals", func(t *testing.T) {
 		run(`INSERT INTO ticket_types(event_id,name,price_ron,capacity,tickets_sold,start_sales,end_sales) VALUES($1,'Unissued',50,10,0,now(),now()+interval '1 day')`, event)
 		for _, invalid := range []map[string]any{{"kind": "other"}, {"status": "maybe"}, {"source": "other"}, {"ticketTypeId": "invalid"}} {

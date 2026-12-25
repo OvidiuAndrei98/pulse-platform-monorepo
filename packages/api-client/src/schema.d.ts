@@ -7708,6 +7708,8 @@ export interface operations {
             query?: {
                 /** @description Return authorized event totals with an empty ticket list, without searching holders. */
                 totalsOnly?: boolean;
+                /** @description Optional Studio order. Unused admissions first, then newest validations, with ticket ID as the tie-breaker. Keep the same order while paging. */
+                order?: "admission";
             };
             header?: never;
             path: {

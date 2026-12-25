@@ -153,3 +153,12 @@
   .phoneTools { flex-wrap:wrap }
   .phoneTools button { width:100% }
 }
+
+@media(max-width:759px) {
+  .report {gap:16px;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  .report :is(.income,.rows,.sales>div,.privacy,.explain,.graph,.refusals>div,.gates) {border:none;background:#1d1d21;border-radius:21px;corner-shape:superellipse(1.5)}
+  .report .gates {padding:16px}
+  .intervals {display:flex;gap:4px;padding:4px;border-radius:24px;background:#1d1d21}
+  .intervals button {flex:1;min-height:40px;border-radius:22px}
+  .intervals [aria-pressed=true] {background:#39393f;font-weight:600}
+}

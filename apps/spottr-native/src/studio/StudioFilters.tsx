@@ -78,11 +78,12 @@ export const StudioFilterButton = React.forwardRef<ViewInstance, {
   </View>;
 });
 
-export function StudioSearch({ placeholder, query, onQueryChange, autoFocus = false, inSheet = false, testID = "studio-search", searchRef }: {
+export function StudioSearch({ placeholder, query, onQueryChange, autoFocus = false, onFocusChange, inSheet = false, testID = "studio-search", searchRef }: {
   placeholder: string;
   query: string;
   onQueryChange(next: string): void;
   autoFocus?: boolean;
+  onFocusChange?(focused:boolean):void;
   inSheet?: boolean;
   testID?: string;
   searchRef?: React.RefObject<TextInputInstance | null>;
@@ -95,7 +96,7 @@ export function StudioSearch({ placeholder, query, onQueryChange, autoFocus = fa
   const height = Math.max(width < 700 ? 49 : 46, 22 * fontScale + 20);
   return <GlassInputSurface style={[s.search, { minHeight: height }, focused && s.focus]}>
     <FormInput ref={field} testID={testID} variant="bare" focusOwner="container" inSheet={inSheet} value={query}
-      onFocus={() => setFocused(Platform.OS === "web")} onBlur={() => setFocused(false)}
+      onFocus={() => {setFocused(Platform.OS === "web"); onFocusChange?.(true);}} onBlur={() => {setFocused(false); onFocusChange?.(false);}}
       accessibilityLabel={placeholder} placeholder={placeholder} autoFocus={autoFocus}
       autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior="blurAndSubmit"
       onSubmitEditing={Keyboard.dismiss} onChangeText={onQueryChange}
@@ -131,10 +132,11 @@ export function StudioFilterChips({ values, groups, onApply, resultLabel, wrap }
       keyboardShouldPersistTaps="handled" contentContainerStyle={s.chips}>{chips}</ScrollView>;
 }
 
-export function StudioFilters({ query, onQueryChange, placeholder, buttonOnly, showLabel, autoFocus, opener, searchRef, ...panel }:
+export function StudioFilters({ query, onQueryChange, placeholder, buttonOnly, showLabel, autoFocus, opener, searchRef, onFocusChange, ...panel }:
   Selection & Pick<StudioFilterPanelProps, "title" | "count" | "resultLabel" | "onRetry" | "onPreview" | "onCancelPreview"> & {
     placeholder: string; query: string; onQueryChange(next: string): void;
     buttonOnly?: boolean; showLabel?: boolean; autoFocus?: boolean;
+    onFocusChange?(focused:boolean):void;
     opener?: React.Ref<() => void>;
     searchRef?: React.RefObject<TextInputInstance | null>;
   }) {
@@ -149,7 +151,7 @@ export function StudioFilters({ query, onQueryChange, placeholder, buttonOnly, s
     onPress={() => { Keyboard.dismiss(); setOpen(true); }} />;
   return <>
     {buttonOnly ? button : <View style={s.row}>
-      <StudioSearch {...{ placeholder, query, onQueryChange, autoFocus, searchRef }} />
+      <StudioSearch {...{ placeholder, query, onQueryChange, autoFocus, searchRef, onFocusChange }} />
       {button}
     </View>}
     {open && <StudioFilterPanel {...panel} anchor={anchor} onClose={() => {

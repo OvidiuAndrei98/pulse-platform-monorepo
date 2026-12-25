@@ -8,7 +8,7 @@
   font-weight: 500;
   letter-spacing: -.025em;
 }
-.header, .brand, .actions, .actions a, .scanLine, .scanLine a, .cloakroom > a,
+.header, .brand, .actions, .actions a, .eventActions, .eventActions button, .scanLine, .scanLine a, .cloakroom > a,
 .upcoming header, .upcoming div > a { display: flex; align-items: center; }
 .header {
   gap: 8px;
@@ -53,8 +53,13 @@
 .sales progress::-webkit-progress-value { background: linear-gradient(90deg, #ff0044, #ff426e); border-radius: 6px; }
 .sales progress::-moz-progress-bar { background: #ff0044; }
 .actions { order: 1; margin-top: 20px; gap: 10px; }
-.actions a { gap: 8px; flex: 1; font-weight: 700; min-height: 54px; text-align: center; justify-content: center; font-size: .9375rem; letter-spacing: -.03em; padding: 7px; border-radius: 99px; }
-.actions a:is(.scan, .desk) { border-radius: 9999px; corner-shape: superellipse(1.25); }
+.eventActions { gap: 10px; }
+.eventActions button { border:0; cursor:pointer; }
+.eventActions button svg { flex:none; }
+.eventActions button small { display:block; font-size:11px; font-weight:500; color:#555560; }
+.eventActions button:active { opacity:.85; }
+.actions a, .eventActions button { gap: 8px; flex: 1; font-weight: 700; min-height: 54px; text-align: center; justify-content: center; font-size: .9375rem; letter-spacing: -.03em; padding: 7px; border-radius: 99px; }
+.actions a:is(.scan, .desk), .eventActions button:is(.scan,.desk) { border-radius: 9999px; corner-shape: superellipse(1.25); }
 .scan { background: var(--studio-pink); color: white; }
 .desk { background: #fafafc; color: #101014; }
 .external { margin-top: 14px; color: var(--secondary); }
@@ -154,7 +159,8 @@
   .recent td { height: 49px; }
 }
 @media (max-width: 349px) {
-  .actions { flex-direction: column; align-items: stretch; }
+  .actions, .eventActions { flex-direction: column; align-items: stretch; }
+  .eventActions button { flex:auto; }
 }
 
 .caption p { display: flex; align-items: baseline; gap: 7px; }

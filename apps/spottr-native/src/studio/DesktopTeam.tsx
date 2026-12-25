@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, View, type ViewInstance } from "react-native";
+import { useWindowDimensions, Keyboard, Pressable, ScrollView, StyleSheet, View, type ViewInstance } from "react-native";
 import { ChevronRight, Link2, Plus, ScanLine, Shirt, SlidersHorizontal } from "lucide-react-native";
 import { desktopCopy, directoryFilters, directoryPresence, teamAvatar, teamDirectory, teamInitials, type Assignment } from "@packages/app-core/studio/desktopEvent";
 import { gateState, gateTime, type GateEntry } from "@packages/app-core/studio/gateAccess";
@@ -16,7 +16,11 @@ import { useFlowText } from "./FlowControls";
 import { flowColors as c, useFlowLayout, studioScrollProps } from "./flowTheme";
 import { useRailLock } from "./StudioRail";
 
+import { gateLabel, linkGroup, phoneCopy, phoneLinks, teamStatus } from "@packages/app-core/studio/phoneEvent";
+import { FlowBack } from "./FlowControls";
+import { phonePanel } from "./AccountSections";
 type Props = {
+  back():void;
   event: DashboardEvent;
   list(): void;
   overview(): void;
@@ -35,12 +39,14 @@ type Props = {
   children?: React.ReactNode;
 };
 
-export function DesktopTeam({ event, list, overview, rows: members, history, showHistory, links, gate, add, busy, inspect,
+export function DesktopTeam({ back,event, list, overview, rows: members, history, showHistory, links, gate, add, busy, inspect,
   feedback, children, editable, onRevoke, linkFeedback }: Props) {
   const { t, language } = useFlowText();
   const { copy } = usePreferences("copy");
   const { pad, inset, top, width, wide } = useFlowLayout();
   const compact = width < 1040;
+  const {fontScale:fontScale}=useWindowDimensions();
+  const stackAction=!wide && width / fontScale < 360;
   const edge = compact ? 12 : 18;
   const ro = language === "ro";
   const ui = desktopCopy(ro);
@@ -51,6 +57,7 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
   const [filters, setFilters] = useState<StudioFilterValues>({});
   const [index, setIndex] = useState(0);
   const [now, setNow] = useState(Date.now);
+  const status=teamStatus(members??[],links,now);
   const showLinks = history && !!gate;
   useEffect(() => {
     if (!showLinks) return;
@@ -59,9 +66,9 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
   }, [showLinks]);
   const groups = directoryFilters(showLinks, ro, t("wardrobe"));
   const caption = groups[0].options.find(option => option.value && option.value === filters.access)?.label;
-  const page = teamDirectory(members ?? [], links ?? [], showLinks, query, filters.access ?? "", index, now);
+  const page = teamDirectory(members ?? [], wide ? links ?? [] : phoneLinks(links ?? [],now), showLinks, query, filters.access ?? "", index, now);
   const count = new Set(members?.map(person => person.id)).size;
-  const name = t(showLinks ? "linksTab" : "membersTab");
+  const name = showLinks && !wide ? phoneCopy(ro).links : t(showLinks ? "linksTab" : "membersTab");
   const placeholder = showLinks ? ui.linkSearch : ui.teamSearch;
   const date = new Date(event.startTime).toLocaleDateString(ro ? "ro-RO" : "en-GB", {
     timeZone: "Europe/Bucharest", day: "numeric", month: "short",
@@ -87,10 +94,10 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
   const tab = (isLinks: boolean, value?: number) => {
     const current = isLinks === showLinks;
     return <Pressable accessibilityRole="tab" testID={isLinks ? "team-links-tab" : "team-members-tab"}
-      accessibilityState={{selected: current}} style={[s.tab, current && {borderBottomColor: c.pink}]}
+      accessibilityState={{selected: current}} style={[s.tab,!wide && {flexDirection:"column",gap:3,flex:1,minHeight:60,justifyContent:"center"}, current && {borderBottomColor: c.pink}]}
       onPress={() => switchTab(isLinks)}>
-      <Text style={current ? s.strong : s.note}>{t(isLinks ? "linksTab" : "membersTab")}</Text>
-      {value !== undefined && <Text style={[s.count, current && s.current]}>{value}</Text>}
+      <Text style={current ? s.strong : s.note}>{!wide && isLinks ? phoneCopy(ro).links : t(isLinks ? "linksTab" : "membersTab")}</Text>
+      {value !== undefined && <Text style={[s.count, current && s.current]}>{wide?value:isLinks?status.links:status.members}</Text>}
     </Pressable>;
   };
   return <ScrollView {...studioScrollProps} testID="flow-team"
@@ -105,14 +112,15 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
       <ChevronRight size={13} color={c.muted} />
       <Text style={[s.strong,{fontSize:13}]}>{t("railAccess")}</Text>
     </View>}
-    <View style={s.row}>
+    <View style={[s.row,stackAction && {flexWrap:"wrap"}]}>
+      {!wide && <FlowBack onPress={back}/>}
       <View style={{flex:1, gap:5}}>
         <Text accessibilityRole="header" style={[s.title,!wide && {fontSize:22, lineHeight:26}]}>{t("railAccess")}</Text>
         <Text style={s.small}>{event.title} · {date}</Text>
       </View>
       {action && <Pressable accessibilityRole="button" disabled={busy} testID={showLinks ? "flow-team-gate" : "flow-team-addTeammate"}
-        onPress={action} style={[s.button, {backgroundColor:"#d9003a"}]}>
-        <Plus size={18} color="white" /><Text style={s.strong}>{showLinks ? ui.newLink : ui.addMember}</Text>
+        onPress={action} style={[s.button, {backgroundColor:"#d9003a"}, !wide && {width:stackAction?"100%":138,paddingHorizontal:9,borderRadius:9999,borderCurve:"continuous"}]}>
+        <Plus size={18} color="white" /><Text style={[s.strong,!wide && {flexShrink:1,textAlign:"center"}]}>{showLinks ? ui.newLink : ui.addMember}</Text>
       </Pressable>}
     </View>
     <View style={[s.row, s.tabs]}>{tab(false, feedback ? undefined : count)}{gate && tab(true, links?.length)}</View>
@@ -130,19 +138,19 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
       count={draft => teamDirectory(members, links ?? [], showLinks, query, draft.access ?? "", 0, now).total}
       onClose={() => { filter(false); requestAnimationFrame(() => anchor.current?.focus()); }} />}
     {showLinks && !links ? linkFeedback : <>
-      <View style={s.panel} testID={showLinks ? "gate-history" : "team-directory"}>
-        <View style={[s.row, {gap, minHeight:43, paddingHorizontal:edge}]}>
+      <View style={wide?s.panel:phonePanel} testID={showLinks ? "gate-history" : "team-directory"}>
+        {wide && <View style={[s.row, {gap, minHeight:43, paddingHorizontal:edge}]}>
           {columns.map((column, i) => (wide || i === 0 || i === 3) && <Text style={[s.column,layout[i]]} key={column}>{column}</Text>)}
           <View style={{width:tail}}/>
-        </View>
-        {page.items.map(row => {
+        </View>}
+        {page.items.map((row,i) => {
           if ("assignments" in row) {
             const avatar = teamAvatar(row.id);
             const presence = directoryPresence(row.assignments);
             return <DesktopTableRow inset={edge} key={row.id} testID="team-member" disabled={busy}
               onPress={() => inspect(row.id)} style={{...s.line, gap}}>
               <View style={[s.person, s.row, {gap:compact ? 6 : 10}]}>
-                {wide && <View style={[s.avatar, {backgroundColor:avatar.backgroundColor}, compact && {width:30,height:30}]}>
+                {<View style={[s.avatar, {backgroundColor:avatar.backgroundColor}, wide && compact && {width:30,height:30}]}>
                   <Text style={[s.strong,{fontSize:12,color:avatar.color}]}>{teamInitials(row.name)}</Text>
                 </View>}
                 <View style={{flex:1,gap:3}}>
@@ -167,8 +175,29 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
             </DesktopTableRow>;
           }
           const state = gateState(row, now);
+            const group=linkGroup(row,now);
+            const previous=page.items[i-1];
+            const heading=!wide && (!previous || "assignments" in previous || linkGroup(previous,now)!==group);
+          if(!wide) return <View key={row.id} style={{paddingHorizontal:16}}>
+            {heading && <Text style={[s.strong,{paddingTop:16}]}>{phoneCopy(ro)[group]}</Text>}
+            <View style={{paddingVertical:12,gap:6,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:c.line}}>
+              <View style={[s.row,{flexWrap:"wrap"}]}>
+                <Link2 size={16} color="#ff96ad"/>
+                <Text style={[s.strong,{flexGrow:1,flexShrink:1}]}>{gateLabel(row,links)}</Text>
+                <Status label={t(state)} state={state}/>
+              </View>
+              <View style={[s.row,{flexWrap:"wrap"}]}>
+                <Text style={[s.small,{flexGrow:1,flexShrink:1}]}>{gateTime(language,row.startsAt,row.endsAt,true)}</Text>
+                {(state==="gateActive" || state==="gateScheduled") &&
+                  <Pressable accessibilityRole="button" disabled={busy} testID="flow-access" style={s.revoke}
+                    accessibilityLabel={t("memberRevoke")+" · "+gateLabel(row,links)} onPress={()=>onRevoke(row)}>
+                    <Text style={[s.small,{color:"#ff96ad"}]}>{t("memberRevoke")}</Text>
+                  </Pressable>}
+              </View>
+            </View>
+          </View>;
           return <View key={row.id} style={[s.row, s.line, {gap, paddingHorizontal:edge, borderTopColor:c.line, borderTopWidth:1}]}>
-            <View style={[s.person,s.row]}><Link2 size={16} color="#ff96ad"/><View style={{flex:1}}><Text style={s.strong}>{row.label}</Text>
+            <View style={[s.person,s.row]}><Link2 size={16} color="#ff96ad"/><View style={{flex:1}}><Text style={s.strong}>{wide?row.label:gateLabel(row,links)}</Text>
               {!wide && <Text style={s.small}>{gateTime(language, row.startsAt, row.endsAt)}</Text>}</View></View>
             {wide && <><View style={s.access}><View style={s.badge}>
               <ScanLine size={14} color="#ff96ad" /><Text style={[s.ink,{flexShrink:1,fontSize:13}]}>{ui.scanAccess}</Text>
@@ -178,7 +207,7 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
             <View style={{width:tail}}>
               {(state === "gateActive" || state === "gateScheduled") &&
                 <Pressable accessibilityRole="button" disabled={busy} testID="flow-access" style={s.revoke}
-                  accessibilityLabel={t("memberRevoke") + " · " + row.label} onPress={() => onRevoke(row)}>
+                  accessibilityLabel={t("memberRevoke") + " · " + (wide?row.label:gateLabel(row,links))} onPress={() => onRevoke(row)}>
                   <Text style={[s.small,{color:"#ff96ad"}]}>{t("memberRevoke")}</Text>
                 </Pressable>}
             </View>
@@ -186,7 +215,7 @@ export function DesktopTeam({ event, list, overview, rows: members, history, sho
         })}
         {!page.total && !feedback && <Text style={[s.note,{padding:20}]}>{ui.noResults}</Text>}
       </View>
-      {page.total > 0 && <View style={{marginTop:16}}>
+      {page.total > 0 && (wide || page.start>0 || page.end<page.total) && <View style={{marginTop:16}}>
         <GuestPager id={showLinks ? "team-links" : "team-members"} name={name} page={page} onChange={setIndex}
           summary={`${page.start + 1}–${page.end} ${ui.of} ${page.total}`} />
       </View>}

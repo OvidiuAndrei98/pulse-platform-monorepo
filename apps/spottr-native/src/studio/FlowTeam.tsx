@@ -20,7 +20,7 @@ import type { Overview, Command } from "@packages/app-core/wardrobe/model";
 import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { matchesTeamMember, teamFilterGroups, teamStatus } from "@packages/app-core/studio/scanReport";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
-import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
+import { formatToDatetimeLocal, wallTime, venueTime } from "@packages/app-core/events/dateTimeValues";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import type { DashboardEvent } from "../dashboard/data";
 import { GateAccess } from "./GateAccess";
@@ -33,6 +33,7 @@ import { FormScrollView } from "../ui/KeyboardForms";
 import { Feedback, Loading } from "../ui/common";
 import { AppModal, AppSideMenu } from "../ui/AppModal";
 import { MobileEventNav } from "./MobileEventNav";
+import { gateLabel } from "@packages/app-core/studio/phoneEvent";
 import { DesktopTeam } from "./DesktopTeam";
 
 import { EventSearchHeader } from "./EventSearchHeader";
@@ -82,8 +83,9 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     [lead, supervise] = useState(false);
   const [email, setEmail] = useState(""),
     [label, setLabel] = useState("");
-  const [start, from] = useState(formatToDatetimeLocal(event.startTime)),
-    [end, until] = useState(formatToDatetimeLocal(event.endTime));
+  const pickerTime = wide ? formatToDatetimeLocal : wallTime;
+  const [start, from] = useState(pickerTime(event.startTime)),
+    [end, until] = useState(pickerTime(event.endTime));
   const [link, setLink] = useState(""),
     [copied, mark] = useState(false);
   const [dialog, setDialog] = useState<GateLink | { role: "member"; id: string }>(),
@@ -167,8 +169,8 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     fail(false);
     setLink("");
     mark(false);
-    from(formatToDatetimeLocal(event.startTime));
-    until(formatToDatetimeLocal(event.endTime));
+    from(pickerTime(event.startTime));
+    until(pickerTime(event.endTime));
     setLabel("");
     setEmail("");
     assign([]);
@@ -248,7 +250,7 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
       },
     );
   const asDate = (date: string, original: string) =>
-    date === formatToDatetimeLocal(original) ? original : date;
+    !wide ? venueTime(date, original) : date === formatToDatetimeLocal(original) ? original : date;
   const a = asDate(start, event.startTime),
     b = asDate(end, event.endTime);
   const validTime =
@@ -400,12 +402,13 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
   );
   const confirmLink = (item: { id: string; label: string }) => {
     fail(false);
-    setDialog({ role: "link", name: item.label, id: item.id });
+    setDialog({ role: "link", name: wide?item.label:gateLabel(item,links.data??undefined), id: item.id });
   };
   const temporary = <>
     {links.isError && !link && retry}
     <GateAccess editable={editable} busy={busy} valid={validTime} disabled={!canEntry || !links.isSuccess}
-      label={label} start={start} end={end} created={!!link} copied={copied} entries={links.isSuccess ? links.data : []}
+      label={label} start={link && !wide ? a : start} end={link && !wide ? b : end} created={!!link} copied={copied}
+      entries={(wide || !list || !owner) && links.isSuccess ? links.data : []}
       onLabel={setLabel} onStart={from} onEnd={until} onCreate={make} onReset={() => go("link")}
       onCopy={() => void act(async () => {
         mark(false);
@@ -460,9 +463,9 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     };
     const failed=(!external&&entry.isError)||desk.isError;
     const feedback=failed?<Feedback title={t("loadError")} retry={()=>{if(!external)void entry.refetch();void desk.refetch();}}/>:
-      (!external&&entry.isPending)||desk.isPending?<Loading/>:null;
+      wide && ((!external&&entry.isPending)||desk.isPending)?<Loading/>:null;
     return <StudioBackBoundary enabled {...back}>
-      <DesktopTeam event={event} list={list} overview={() => open("event")} busy={busy} feedback={feedback}
+      <DesktopTeam back={exit} event={event} list={list} overview={() => open("event")} busy={busy} feedback={feedback}
         history={history} showHistory={showHistory}
         links={links.isSuccess ? links.data : undefined} onRevoke={confirmLink} editable={editable}
         linkFeedback={links.isError ? <Feedback title={t("loadError")} retry={() => void links.refetch()} /> : <Loading />}

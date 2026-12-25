@@ -25,7 +25,7 @@ export async function latestAdmissions(
 ) {
   const seen = new Set<string>();
   const entries = scans.filter(row => row.ticketId && Number.isFinite(Date.parse(row.validatedAt)))
-    .sort((a, b) => Date.parse(b.validatedAt) - Date.parse(a.validatedAt))
+    .sort((a, b) => Date.parse(b.validatedAt) - Date.parse(a.validatedAt) || a.ticketId.localeCompare(b.ticketId))
     .filter(row => {
       // The API records one successful validation per ticket or invitation.
       if (seen.has(row.ticketId)) return false;
@@ -63,10 +63,11 @@ export function liveTeam(data: StudioOperations, preview: Preview | undefined, n
   const online = fresh ? preview.online : undefined;
   const { copy } = model;
   return {
-    avatars: avatars.slice(0, 4).map(person => ({ ...person, online: fresh ? person.online : undefined })),
+    avatars: avatars.slice(0, 3).map(person => ({ ...person, online: fresh ? person.online : undefined })),
     people: members == null ? "—" : online == null ? copy.members(members)
       : online + (copy.ro ? " din " : " of ") + members + " online",
-    links: links == null ? "—" : links + (copy.ro ? links === 1 ? " activ" : " active" : " active"),
+    links: links == null ? "—" : links === 0 && fresh && preview?.linkTotal===0 ? (copy.ro?"Fără linkuri":"No links") : links + (fresh && preview.linkTotal != null && preview.linkTotal >= links
+      ? (copy.ro ? " din " : " of ") + preview.linkTotal : "") + (copy.ro ? links === 1 ? " activ" : " active" : " active"),
   };
 }
 
@@ -77,8 +78,13 @@ export function liveSummary(model: LiveModel, data: StudioOperations, frame: Ent
   const { totalScanned } = data.scans;
   return {
     ...summaryCards(model, data),
-    waiting: !totalScanned ? tr("În așteptarea primei intrări", "Waiting for first guest")
-      : !frame.available ? tr("Graficul pe intervale fixe nu este disponibil.", "Fixed intervals are unavailable.") : undefined,
+    waiting: !frame.available ? tr("Graficul pe intervale fixe nu este disponibil.", "Fixed intervals are unavailable.")
+      : totalScanned === 0 ? tr("În așteptarea primei intrări", "Waiting for first guest") : undefined,
+    quiet: tr("Nicio intrare în ultimele ", "No check-ins in the last ") + (frame.period === 60_000 ? "15 min" : tr("60 min", "hour")),
+    interval: frame.available ? count + tr(" în ", " in ") + period : "—",
+    admission: data.scans.totalTickets > 0 && totalScanned != null
+      ? Math.round(totalScanned * 100 / data.scans.totalTickets) + tr("% validate", "% checked in")
+      : data.scans.totalTickets === 0 ? tr("Fără bilete eligibile", "No eligible tickets") : "—",
     activity: count ? count + tr(" în ", " in ") + period : tr("Nicio intrare în interval", "No entries in this interval"),
   };
 }

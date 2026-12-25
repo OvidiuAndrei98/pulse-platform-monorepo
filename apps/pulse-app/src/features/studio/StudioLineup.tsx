@@ -9,6 +9,8 @@ import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { Input } from "@/components/ui/Field";
 import { TimePicker } from "@/features/events/form/DateTimePicker";
 import type { Draft } from "./editorData";
+import { useStudioDesktop } from "./useStudioDesktop";
+import settings from "@/components/profile/ProfileSettings.module.css";
 import s from "./lineup.module.css";
 import choice from "./choice.module.css";
 
@@ -27,6 +29,7 @@ export function StudioLineup({ lineup, start, change }: {
   lineup: Artist[]; start: string; change(next: Artist[]): void;
 }) {
   const { t } = useTranslation();
+  const phone=!useStudioDesktop();
   const [current, select] = useState<number>();
   function save(artist?: Artist) {
     const next = [...lineup];
@@ -35,17 +38,18 @@ export function StudioLineup({ lineup, start, change }: {
     change(orderedPerformers(next, start));
     select(undefined);
   }
-  return <section className={s.lineup}>
-    <p>{t("lineup.manageHint")}</p>
-    {orderedPerformers(lineup,start).map((artist,index) => <button key={artist.id ?? index}
+  const rows = (phone ? orderedPerformers(lineup, start) : lineup).map((artist,index) => <button key={artist.id ?? index}
       className={s.row} type="button" onClick={()=>select(lineup.indexOf(artist))} data-testid="studio-artist">
       <span className={s.photo}><Photo artist={artist}/></span>
-      <span><strong>{artist.name}</strong><small>{[artist.isHeadliner && t("lineup.headliner"),artist.stage,
+      <span><strong>{artist.name} {phone && artist.isHeadliner && <Star size={15} color="#ffca64"/>}</strong><small>{[artist.isHeadliner && t("lineup.headliner"),artist.stage,
         artist.source === "SPOTIFY" && t("lineup.spotify")].filter(Boolean).join(" · ")}</small></span>
       {artist.performanceTime && <time><Clock3 size={15}/>{artist.performanceTime}
         {start && artist.performanceTime < start.slice(11,16) && <sup>+1</sup>}</time>}
       <ChevronRight size={18}/>
-    </button>)}
+    </button>);
+  return <section className={s.lineup}>
+    <p>{t("lineup.manageHint")}</p>
+    {phone ? <div className={settings.surface+" "+s.program}>{rows}</div> : rows}
     <button className={s.add} type="button" onClick={()=>select(-1)} data-testid="studio-add-artist">
       <Plus size={19}/>{t("lineup.addArtist")}
     </button>

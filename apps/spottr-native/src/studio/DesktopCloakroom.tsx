@@ -4,11 +4,12 @@ import { ArrowUpRight, ChevronRight, History, ScanFace, Settings2, Tag } from "l
 import { StudioSearch } from "./StudioFilters";
 import { itemsText, type Overview, type Zone, type Deposit } from "@packages/app-core/wardrobe/model";
 import { cloakroomMap, matchStored, scanTime } from "@packages/app-core/studio/operations";
-import { zoneAvailability } from "@packages/app-core/wardrobe/flow";
+import { phonePanel } from "./phonePanel";
+import { wardrobeAvailability, zoneAvailability } from "@packages/app-core/wardrobe/flow";
 import { Text } from "../ui/Text";
 import { LinearGradient } from "expo-linear-gradient";
-import { useFlowText } from "./FlowControls";
-import { brief as b } from "./EventBrief";
+import { FlowBack, useFlowText } from "./FlowControls";
+import { brief as b } from "./briefStyles";
 import { Meter } from "./FlowHome";
 import { flowColors as c, useFlowLayout, studioScrollProps } from "./flowTheme";
 
@@ -24,7 +25,7 @@ export function DesktopRack({overview, zone, choose, open, current}:{
   const places=cloakroomMap(overview,zone);
   const items=overview.zones.length===1 ? overview.storedItems : undefined;
   const label=ro?"Zonă":"Zone";
-  return <View style={[s.card,{flexGrow:1}]} testID="studio-rack">
+  return <View style={[s.card,!wide && phonePanel,{flexGrow:1}]} testID="studio-rack">
     {choose && overview.zones.length>1 && <View accessibilityLabel={label} style={{flexDirection:"row",flexWrap:"wrap",padding:4,borderRadius:22,backgroundColor:"#212127"}}>
       {overview.zones.map(row=><Pressable accessibilityRole="button" accessibilityState={{selected:row.id===zone.id}}
         key={row.id} onPress={()=>choose(row.id)} style={{flexGrow:1,padding:10,borderRadius:20,alignItems:"center",backgroundColor:row.id===zone.id?"#393940":"transparent"}}>
@@ -79,6 +80,7 @@ export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start
     {wide && data.canManage && <View style={[b.row,{paddingBottom:20}]}><Text style={b.sub}>{t("events")}</Text><ChevronRight size={14} color={c.muted}/>
       <Text style={[b.sub,{flexShrink:1}]} numberOfLines={1}>{data.title}</Text><ChevronRight size={14} color={c.muted}/><Text style={b.text}>{t("wardrobe")}</Text></View>}
     <View style={[s.row,{flexWrap:"wrap",paddingBottom:20}]}>
+      {!wide && data.canManage && <FlowBack onPress={exit}/>}
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         <Text accessibilityRole="header" style={[s.head,{fontSize:stack?26:31,letterSpacing:-1.3}]}>{t("wardrobe")}</Text>
         <Text style={s.note} numberOfLines={1}>{data.title}</Text>
@@ -89,6 +91,9 @@ export function DesktopCloakroom({data,zone,chooseZone,exit,available,list,start
     </View>
     <ScrollView {...studioScrollProps} keyboardShouldPersistTaps="handled" contentContainerStyle={{
         flexGrow:1, gap:wide?20:14,paddingBottom:inset+ (wide?8:105)}}>
+      {!wide && <View style={[phonePanel,b.split,{padding:16}]}>
+        <Text style={b.text}>{ro?"Toate zonele":"All zones"}</Text><Text style={b.text}>{wardrobeAvailability(data.zones,ro).label}</Text>
+      </View>}
       <View style={{ flexDirection: "row", gap: wide?20:10 }}>
         {(["receive", "pickup"] as const).map(mode => {
           const receive = mode === "receive";

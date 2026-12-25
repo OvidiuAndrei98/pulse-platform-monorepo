@@ -11,7 +11,9 @@ import { usePreferences } from "../usePreferences";
 import { eventPath, validHttps } from "../dashboard/data";
 import { useStudioBackStep } from "../dashboard/StudioBack";
 import { useDashboardQuery, Field, useAction } from "../dashboard/common";
-import { uploadDashboardImage } from "../dashboard/media";
+import { cancellationInput, phoneCopy } from "@packages/app-core/studio/phoneEvent";
+import { phonePanel } from "./AccountSections";
+import { prepareDashboardImage, uploadDashboardImage } from "../dashboard/media";
 import { Text } from "../ui/Text";
 import { AppModal } from "../ui/AppModal";
 import { Feedback, Loading, EventImage, useOpenLink } from "../ui/common";
@@ -95,8 +97,13 @@ function Photo({
   );
 }
 export function FlowUpdates({ event, exit, busy, readOnly, embedded }: ManagementPart) {
-  const { t } = useFlowText(),
+  const { t,language } = useFlowText(),
     { copy } = usePreferences("copy");
+  const words=phoneCopy(language==="ro");
+  const [photo,choose]=useState<Awaited<ReturnType<typeof prepareDashboardImage>>>();
+  const [transfer,cache]=useState("");
+  const [uncertain,reconcile]=useState(false);
+  const [error,fail]=useState("");
   const { user } = useAuth("account"),
     client = useQueryClient();
   const query = useDashboardQuery<Update[] | null>("/events/" + event.id + "/updates");
@@ -133,26 +140,69 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
     add(false);
     setImage("");
     setCaption("");
+    choose(undefined); cache(""); fail(""); reconcile(false);
+    if(!embedded){void query.refetch();void all.refetch();}
   };
+  async function checkPublished(url: string) {
+    const [list, limit] = await Promise.all([query.refetch(), all.refetch()]);
+    if (!list.isSuccess || !limit.isSuccess) return;
+    if (list.data?.some(row => row.eventId === event.id && row.imageUrl === url)) reset();
+    else reconcile(false);
+  }
   const publish = () =>
     void action.run(
       async () => {
+        if (uncertain) {
+          await checkPublished(transfer);
+          return false;
+        }
+        fail("");
         const fresh = await all.refetch();
-        if (
-          fresh.isError ||
-          (fresh.data ?? []).filter(live).length >= 3 ||
-          Date.parse(event.endTime) <= Date.now()
-        )
-          throw new Error("SLOT_UNAVAILABLE");
-        await accountApi(eventPath(event.id) + "/updates", {
-          method: "POST",
-          body: { imageUrl: image, caption: caption.trim() || undefined },
-        });
+        const full = (fresh.data ?? []).filter(item => Date.parse(item.expiresAt) > Date.now()).length >= 3;
+        const ended = Date.parse(event.endTime) <= Date.now();
+        if (!embedded && !fresh.isError && (full || ended)) {
+          tick(Date.now());
+          if (ended && !full) fail(copy("organizerUpdates.unavailable"));
+          return false;
+        }
+        if (fresh.isError || full || ended) throw new Error("SLOT_UNAVAILABLE");
+        let url=embedded?image:transfer;
+        if(!embedded && !url) {
+          if(!photo) return false;
+          try {
+            url=await photo.upload();
+            cache(url);
+            if (error === words.upload) return false;
+          }
+          catch {fail(words.upload);return false;}
+        }
+        if(!embedded && Date.parse(event.endTime)<=Date.now()) throw new Error("EVENT_ENDED");
+        try {
+          await accountApi(eventPath(event.id) + "/updates", {
+            method:"POST",body:{imageUrl:url,caption:caption.trim()||undefined},
+          });
+        } catch(error) {
+          if (!embedded) {
+            reconcile(true);
+            await checkPublished(url);
+          }
+          throw error;
+        }
+        return true;
       },
       undefined,
-      reset,
+      ok=>{if(ok) reset();},
     );
-  const select = () =>
+  const select = () => {
+    if(!embedded) {
+      void action.run(async()=>{
+        try { return await prepareDashboardImage("organizer-update"); }
+        catch {fail(words.invalid);return null;}
+      },undefined,local=>{
+        if(local) {choose(local);setImage(local.uri);add(true);cache("");fail("");}
+      });
+      return;
+    }
     void action.run(
       () => uploadDashboardImage("organizer-update"),
       undefined,
@@ -160,6 +210,7 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
         if (url) setImage(url);
       },
     );
+  };
   const preview = !!image;
   const content = (
     <>
@@ -169,7 +220,9 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
         back={back}
       />}
       {query.isPending || all.isPending ? (
-        <Loading />
+        embedded ? <Loading /> : <View style={[phonePanel,{padding:16,minHeight:140}]} accessibilityState={{busy:true}}>
+          <Text style={s.text}>{words.global}</Text><Text style={s.note}>{t("uLimit")}</Text>
+        </View>
       ) : query.isError || all.isError ? (
         <Feedback
           title={t("loadError")}
@@ -182,12 +235,16 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
         <>
           <Pressable
             accessibilityRole="button"
-            disabled={action.busy}
-            accessibilityLabel={t("uPhoto")}
+            disabled={action.busy || uncertain}
+            accessibilityLabel={embedded?t("uPhoto"):words.replace}
             onPress={select}
           >
             {preview ? (
-              <Photo large image={image} title={event.title} subtitle={caption} />
+              embedded?<Photo large image={image} title={event.title} subtitle={caption} />:
+                <View style={[phonePanel,{padding:12,gap:12}]}>
+                  <Image source={{uri:image}} style={{width:"100%",height:280,borderRadius:16}} resizeMode="contain"/>
+                  <Text style={{color:c.pink,textAlign:"center",fontWeight:"600"}}>{words.replace}</Text>
+                </View>
             ) : (
               <LinearGradient
                 style={[s.card, { minHeight: 268, alignItems: "center", justifyContent: "center", gap: 25 }]}
@@ -205,20 +262,21 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
             testID="flow-update-caption"
             label={t("uCaption")}
             value={caption}
-            onChange={setCaption}
-            maxLength={160}
-            disabled={action.busy}
+            onChange={text=>setCaption(embedded?text:Array.from(text).slice(0,160).join(""))}
+            maxLength={embedded?160:undefined}
+            disabled={action.busy || uncertain}
           />
           <Text style={s.note}>
-            {caption.length} / 160 · {t("uDuration")}
+            {embedded ? caption.length : Array.from(caption).length} / 160 · {t("uDuration")}
           </Text>
+          {!!error && <Text accessibilityRole="alert" style={s.note}>{error}</Text>}
           {action.feedback}
           {count >= 3 && <Text style={s.note}>{t("uLimitReached")}</Text>}
           <View style={s.footer}>
             <Control
               id={preview ? "post" : "photo"}
-              label={preview ? copy("organizerUpdates.publish") : t("uPhoto")}
-              disabled={!allowed || action.busy || count >= 3}
+              label={uncertain?t("retry"):error===words.upload?words.retry:preview ? copy("organizerUpdates.publish") : t("uPhoto")}
+              disabled={!allowed || action.busy || (!uncertain && count >= 3)}
               run={preview ? publish : select}
             />
           </View>
@@ -241,8 +299,9 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
         <Text style={s.note}>{allowed ? t("uLimit") : copy("organizerUpdates.unavailable")} · {count} / 3</Text>
       </> : (
         <>
+          <View style={[phonePanel,{padding:16,gap:12}]}>
           <View style={s.row}>
-            <Text style={[s.text, { flex: 1, fontSize: 19 }]}>{t("uLive")}</Text>
+            <Text style={[s.text, { flex: 1, fontSize: 19 }]}>{words.global}</Text>
             <Text style={s.note}>{count} / 3</Text>
           </View>
           <View style={[s.row, { gap: 5 }]}>
@@ -259,6 +318,9 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
             ))}
           </View>
           <Text style={s.note}>{t("uLimit")}</Text>
+          </View>
+          <Text style={s.heading}>{words.here} · {current.length}</Text>
+          {!!error && <Text accessibilityRole="alert" style={s.note}>{error}</Text>}
           {current.map((row) => {
             const minutes = Math.ceil((Date.parse(row.expiresAt) - time) / 60000);
             return (
@@ -285,13 +347,16 @@ export function FlowUpdates({ event, exit, busy, readOnly, embedded }: Managemen
               </View>
             );
           })}
-          {!current.length && <Text style={s.note}>{copy("organizerUpdates.empty")}</Text>}
+          {!current.length && <View style={[phonePanel,{padding:16,gap:12}]}>
+            {!!event.bannerUrl && <Photo image={event.bannerUrl} title={event.title}/>}
+            <Text style={s.note}>{copy("organizerUpdates.empty")}</Text>
+          </View>}
           <View style={s.footer}>
             {allowed ? (
               <Control
                 id="new"
                 label={t(count >= 3 ? "uLimitReached" : "uNew")}
-                run={() => add(true)}
+                run={select}
                 disabled={count >= 3 || action.busy}
               />
             ) : (
@@ -346,9 +411,11 @@ export function FlowCancellation({
   const [uncertain, setUncertain] = useState(false);
   const action = useAction(),
     link = useOpenLink();
+  const words=phoneCopy(language==="ro");
+  const input=cancellationInput(reason,url);
   const prior = submitted ?? request;
   const current = again && prior?.status === "rejected" ? null : prior;
-  const valid =
+  const valid = !embedded ? input.valid :
     Array.from(reason.trim()).length >= 10 &&
     Array.from(reason.trim()).length <= 4000 &&
     (!url.trim() || validHttps(url.trim()));
@@ -375,13 +442,18 @@ export function FlowCancellation({
           });
         } catch (error) {
           setUncertain(true);
-          refresh();
+          if (embedded) { refresh(); throw error; }
+          const confirmed = await accountApi<Cancellation | null>(path);
+          setUncertain(false);
+          if (confirmed) return confirmed;
+          setReview(false);
           throw error;
         }
       },
       undefined,
       (saved) => {
         setSubmitted(saved);
+        if (!embedded) retry(false);
         setReview(false);
         refresh();
       },
@@ -396,6 +468,20 @@ export function FlowCancellation({
     timeZone: "Europe/Bucharest",
   });
   const refund = current?.status === "refunding" || current?.status === "failed";
+  const reviewReason = review && <>
+  <View style={s.row}>
+    <Text style={[s.text, { flex: 1 }]}>{copy("eventCancellation.reason")}</Text>
+    <Pressable
+      accessibilityRole="button"
+      onPress={back}
+      style={{ minHeight: 44, justifyContent: "center" }}
+    >
+      <Text style={{ color: c.pink }}>{t("changeItems")}</Text>
+    </Pressable>
+  </View>
+  <Text style={s.note}>{reason.trim()}</Text>
+  {!!url.trim() && <Text style={s.note}>{url.trim()}</Text>}
+  </>;
   const title = current
     ? t(refund ? "cRefund" : current.status === "pending" ? "cPending" : "mRequest")
     : review
@@ -403,20 +489,44 @@ export function FlowCancellation({
       : copy("eventCancellation.modalTitle");
   return (
     <>
-      {!embedded && <Header back={back} title={title} event={event.title} />}
+      {!embedded && <>
+        <Header back={back} title={current?t("mRequest"):title} event={current?event.title:words.progress(review?2:1)}/>
+        {!current && <View style={s.row} accessible={false}>{[true,review].map((filled,i)=>
+          <View key={i} style={{height:5,borderRadius:6,flex:1,backgroundColor:filled?c.pink:"#303039"}}/>)}</View>}
+        <View style={[phonePanel,s.row,{padding:14}]}>
+          <EventImage style={{width:54,height:54,borderRadius:15}} uri={event.bannerUrl ?? undefined}/>
+          <View style={{flex:1,gap:4}}><Text style={s.text}>{event.title}</Text>
+            <Text style={s.note}>{[event.locationName,date].filter(Boolean).join(" · ")}</Text>
+            {review && !current && sold!=null && <Text style={s.note}>{words.sold(sold)}</Text>}
+          </View>
+        </View>
+      </>}
       {current ? (
         <>
-          <View style={[s.card, { minHeight: 232, alignItems: "center", justifyContent: "center", gap: 18 }]}>
+          {embedded ? <View style={[s.card, { minHeight: 232, alignItems: "center", justifyContent: "center", gap: 18 }]}>
             <Clock size={34} color="#FFBC73" />
             <Text style={s.heading}>{title}</Text>
             <Text style={[s.note, { textAlign: "center" }]}>
               {copy("eventCancellation.status." + current.status)}
             </Text>
-          </View>
-          <View style={s.card}>
-            <Text style={s.text}>{copy("eventCancellation.reason")}</Text>
+          </View> : <>
+            <View style={[phonePanel,{padding:16,gap:12},current.status==="pending"&&{backgroundColor:"#30221d"}]}>
+              <View style={s.row}>
+                {current.status==="rejected"?<AlertTriangle color="#ff8299" size={18}/>:<Clock color="#ffbd76" size={18}/>}
+                <Text style={[s.text,{flex:1,color:current.status==="rejected"?"#ff8299":"#ffbd76"}]}>
+                  {current.status==="rejected"?words.declined:title}
+                </Text>
+              </View>
+              <Text style={s.note}>{copy("eventCancellation.status."+current.status)}</Text>
+            </View>
+            {!!current.adminNote && <View style={[phonePanel,{padding:16,gap:12}]}>
+              <Text style={s.text}>{words.review}</Text><Text style={s.note}>{current.adminNote}</Text>
+            </View>}
+          </>}
+          <View style={embedded?s.card:[phonePanel,{padding:16,gap:12}]}>
+            <Text style={s.text}>{embedded?copy("eventCancellation.reason"):words.reason}</Text>
             <Text style={s.note}>{current.reason}</Text>
-            {!!current.adminNote && <Text style={s.note}>{current.adminNote}</Text>}
+            {embedded && !!current.adminNote && <Text style={s.note}>{current.adminNote}</Text>}
             {!!current.evidenceUrl && (
               <Control
                 secondary
@@ -432,33 +542,24 @@ export function FlowCancellation({
             <Control id="again" label={t("cAgain")} run={() => retry(true)} />
           )}
           <View style={s.footer}>
-            <Control secondary id="exit" label={t("cBack")} run={exit} />
+            {(embedded || current.status!=="rejected" || readOnly) &&
+              <Control secondary id="exit" label={embedded?t("cBack"):words.backEvent} run={exit} />}
           </View>
         </>
       ) : (
         <>
-          <Photo
+          {embedded && <Photo
             title={event.title}
             image={event.bannerUrl}
             subtitle={
               date + "   ·   " + (review && sold != null ? sold + " " + t("tickets") : event.locationName)
             }
-          />
+          />}
           {review ? (
             <>
-              <View style={s.row}>
-                <Text style={[s.text, { flex: 1 }]}>{copy("eventCancellation.reason")}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={back}
-                  style={{ minHeight: 44, justifyContent: "center" }}
-                >
-                  <Text style={{ color: c.pink }}>{t("changeItems")}</Text>
-                </Pressable>
-              </View>
-              <Text style={s.note}>{reason.trim()}</Text>
-              {!!url.trim() && <Text style={s.note}>{url.trim()}</Text>}
-              <View style={s.card}>
+              {embedded ? reviewReason : <View style={[phonePanel,{padding:16,gap:8}]}>{reviewReason}</View>}
+              {!embedded && <Text style={s.heading}>{words.nextSteps}</Text>}
+              <View style={[s.card,!embedded && phonePanel]}>
                 {[1, 2, 3].map((n) => (
                   <View key={n} style={[s.row, { minHeight: 67 }]}>
                     <View
@@ -479,7 +580,7 @@ export function FlowCancellation({
             </>
           ) : (
             <>
-              <View style={[s.card, s.row, { backgroundColor: "#251F1A" }]}>
+              <View style={[s.card,!embedded && phonePanel, s.row, { backgroundColor: "#251F1A" }]}>
                 <AlertTriangle color="#FFBB76" size={22} />
                 <View style={{ flex: 1, gap: 6 }}>
                   <Text style={s.text}>{t("cWarning")}</Text>
@@ -492,35 +593,52 @@ export function FlowCancellation({
                 value={reason}
                 onChange={explain}
                 multiline
-                maxLength={4000}
+                maxLength={embedded?4000:undefined}
               />
+              {!embedded && <Text style={s.note}>{input.count} / 4000 {input.count<10 && " · "+words.minimum}</Text>}
               <Field label={t("cEvidence")} value={url} onChange={setUrl} placeholder="https://" />
+              {!embedded && !input.secure && <Text accessibilityRole="alert" style={s.note}>{words.linkError}</Text>}
             </>
           )}
-          {action.feedback}
-          {uncertain && (
+          {(!uncertain || embedded) && action.feedback}
+          {uncertain && !embedded && <>
+            <Text accessibilityLiveRegion="polite" style={s.note}>{action.busy ? words.verifying : t("cState")}</Text>
+            <Control id="verify" label={t("retry")} disabled={action.busy} run={()=>
+              void action.run(()=>accountApi<Cancellation|null>(path),undefined,value=>{
+                setUncertain(false);
+                setReview(false);
+                if(value) { setSubmitted(value); retry(false); refresh(); }
+              })
+            }/>
+          </>}
+          {uncertain && embedded && (
             <Feedback
-              title={t("cState")}
+              title={action.busy && !embedded ? words.verifying : t("cState")}
               retry={() =>
                 void action.run(
                   async () => await accountApi<Cancellation | null>(path),
                   undefined,
                   (value) => {
-                    if (value) setSubmitted(value);
-                    else setUncertain(false);
+                    if (value) {
+                      setSubmitted(value);
+                      if (!embedded) { setReview(false); retry(false); refresh(); }
+                    } else {
+                      setUncertain(false);
+                      if (!embedded) setReview(false);
+                    }
                   },
                 )
               }
             />
           )}
-          <View style={s.footer}>
+          {(!uncertain || embedded) && <View style={s.footer}>
             <Control
               id={review ? "send" : "review"}
               label={t(review ? "cSubmit" : "cReview")}
               disabled={!valid || readOnly || action.busy || uncertain}
               run={review ? send : () => setReview(true)}
             />
-          </View>
+          </View>}
         </>
       )}
     </>

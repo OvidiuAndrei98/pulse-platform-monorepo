@@ -34,6 +34,9 @@ import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import type { DashboardEvent } from "../dashboard/data";
 import { EventImage, Feedback, Loading } from "../ui/common";
 import { Text } from "../ui/Text";
+import { studioEdition } from "@packages/app-core/studio/flow";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
+import { PhoneAccountGroup as Group, PhoneAccountRow as Row, phonePanel } from "./AccountSections";
 import { MobileEventNav } from "./MobileEventNav";
 import { FlowBack, FlowButton, PosterTitle, RoundControl, useFlowText } from "./FlowControls";
 import { FlowChart, formatAmount } from "./FlowMetrics";
@@ -161,7 +164,7 @@ function Social({ event, data, details, setDetails, open }: Content) {
         )}
         <View testID="flow-how-counted" style={{ flex: wide ? 1 : undefined, gap: 20 }}>
           <LinearGradient
-            style={[s.panel, { gap: 20 }]}
+            style={[s.panel,!wide && phonePanel, { gap: 20 }]}
             colors={["#281D24", "#451C2E"]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
@@ -205,7 +208,7 @@ function Social({ event, data, details, setDetails, open }: Content) {
       </>
     );
   const tickets = (
-    <View style={[s.panel, { gap: 18 }, wide && { flex: 1, justifyContent: "space-between" }]}>
+    <View style={[s.panel,!wide && phonePanel, { gap: 18 }, wide && { flex: 1, justifyContent: "space-between" }]}>
       <Text style={s.heading}>{t("impactSales")}</Text>
       {count === null ? (
         <Text style={s.note}>{t("edition.external")}</Text>
@@ -223,7 +226,7 @@ function Social({ event, data, details, setDetails, open }: Content) {
   const people = (
     <View style={[{ gap: 16 }, wide && [s.panel, { flex: 0.88, justifyContent: "space-between" }]]}>
       <Text style={s.heading}>{t("connections")}</Text>
-      {wide ? list : <View style={[s.panel, { paddingVertical: 0 }]}>{list}</View>}
+      {wide ? list : <View style={[s.panel, phonePanel, { paddingVertical: 0 }]}>{list}</View>}
       {wide && method}
     </View>
   );
@@ -315,7 +318,7 @@ function Admissions({ event, data, open, history, query }: Content & { query: Sc
     </Pressable>
   );
   const refusals = (
-    <View style={[s.panel, { gap: 16 }, !wide && { gap: 12, paddingVertical: 14 }, wide && !noEntries && { flex: 1, justifyContent: "space-between" }]}>
+    <View style={[s.panel,!wide && phonePanel, { gap: 16 }, !wide && { gap: 12, paddingVertical: 14 }, wide && !noEntries && { flex: 1, justifyContent: "space-between" }]}>
       <View style={[s.row, { alignItems: "flex-start" }]}>
         {(["duplicates", "refusals"] as const).map((field, i) => (
           <View
@@ -346,7 +349,7 @@ function Admissions({ event, data, open, history, query }: Content & { query: Sc
     </View>
   );
   const all = report ? (
-    <View style={{ gap: 20 }}>
+    <View style={[{ gap: 20 }, !wide && phonePanel, !wide && {padding:16, gap:14}]}>
       <View style={[s.row, { justifyContent: "space-between", marginVertical: -10 }]}>
         <Text style={s.heading}>{t("gateBreakdown")}</Text>
         <Pressable accessibilityRole="button" onPress={() => open("team")}
@@ -354,8 +357,9 @@ function Admissions({ event, data, open, history, query }: Content & { query: Sc
           <Text style={[s.text, { color: c.pink }]}>{t("railTeam")}</Text>
         </Pressable>
       </View>
-      {gates?.length ? gates.map(gate => (
-        <View key={gate.id} testID="flow-report-gate" style={{ gap: 10 }}>
+      {gates?.length ? gates.map((gate, index) => (
+        <View key={gate.id} testID="flow-report-gate" style={[{ gap: 10 },
+          !wide && index > 0 && {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line, paddingTop:14}]}>
           <View style={s.row}>
             <Text style={[s.text, { flex: 1, fontSize: 16 }]}>{scanGateName(gate, t)}</Text>
             <Text style={s.note}>{t("reportRecent", { n: gate.recent, minutes: query.entryMinutes })}</Text>
@@ -383,7 +387,7 @@ function Admissions({ event, data, open, history, query }: Content & { query: Sc
         <View
           testID="flow-report-chart"
           style={[
-            s.panel,
+            s.panel, !wide && phonePanel,
             { gap: wide ? 10 : 4, paddingTop: 10, paddingBottom: 16 },
             wide && { flex: noEntries ? undefined : 1.9, justifyContent: "space-between", padding: 26 },
           ]}
@@ -478,7 +482,8 @@ function ReportPage(props: Omit<Content, "data">) {
   const scan = page === "scans";
   const [lookup, setLookup] = useState<"history" | "tickets">();
   const [desktopStats, setDesktopStats] = useState(false);
-  const statistics = scan && (desktop ? desktopStats : details);
+  const setup = !desktop && scan && !details && studioEdition(event, Date.now()).canPrepare;
+  const statistics = scan && (desktop ? desktopStats : !setup);
   const { language } = useFlowText();
   const live = event.status === "published" && Date.parse(event.endTime) > Date.now();
   const ops = useOperations(event.id, active, live && (scan || !details), statistics && !desktop ? query : undefined);
@@ -488,6 +493,29 @@ function ReportPage(props: Omit<Content, "data">) {
   if (desktop && scan && lookup) return <StudioBackBoundary enabled={active} {...back}>
     <DesktopScans event={event} lookup pane={lookup} change={setLookup} close={back.back}/>
   </StudioBackBoundary>;
+  if (setup) {
+    const words = summaryModel(event, Date.now(), language, ops.data).copy;
+    const phone = phoneCopy(words.ro);
+    return <StudioBackBoundary enabled={active} {...back}>
+      <ScrollView {...studioScrollProps} testID="studio-prepare" contentContainerStyle={{paddingTop:top,paddingHorizontal:pad,paddingBottom:inset+16,gap:20}}>
+        <View style={b.row}><FlowBack onPress={back.back}/><View style={{flex:1}}>
+          <Text style={s.heading}>{words.prepare}</Text><Text style={b.sub}>{event.title}</Text>
+        </View></View>
+        {ops.isError && <Feedback title={t("opsError")} retry={()=>void ops.refetch()}/>}
+        <Group>
+          <Row testID="prepare-team" first icon={UsersRound} title={phone.team} onPress={()=>open("team")}/>
+          <Row testID="prepare-links" icon={Link2} title={phone.links} detail={words.scanOnly} onPress={props.links}/>
+          {canScan && <Row testID="prepare-offline" icon={CloudDownload} title={phone.offline} onPress={()=>open("offline")}/>}
+        </Group>
+        <Group>
+          <Row testID="prepare-ticket" first icon={Ticket} title={words.search} onPress={()=>props.history("tickets")}/>
+          <Row testID="prepare-history" icon={History} title={words.history} onPress={()=>props.history("history")}/>
+          <Row testID="prepare-statistics" icon={ShieldCheck} title={phone.statistics} onPress={()=>props.setDetails(true)}/>
+        </Group>
+        {canScan && <FlowButton squircle stacked id="flow-report-scan" icon={ScanLine} label={t("scan")} onPress={()=>open("scanner")}/>}
+      </ScrollView>
+    </StudioBackBoundary>;
+  }
   if (scan && !statistics) {
     const model = summaryModel(event, Date.now(), language, ops.data);
     const words = model.copy;
@@ -544,7 +572,7 @@ function ReportPage(props: Omit<Content, "data">) {
           <FlowBack onPress={back.back} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text accessibilityRole="header" style={[s.heading, { fontSize: wide ? 31 : 24 }]}>
-              {t(details && !scan ? "method" : page)}
+              {scan && !desktop ? summaryModel(event, Date.now(), language, ops.data).copy.statistics : t(details && !scan ? "method" : page)}
             </Text>
             {!wide && (
               <Text style={s.note} numberOfLines={1}>
@@ -601,6 +629,12 @@ function ReportPage(props: Omit<Content, "data">) {
               flexDirection: wide ? "row" : "column",
             }}
           >
+            {scan && report && !desktop && <View style={[phonePanel,{padding:4,flexDirection:"row"}]}>
+              {[15,30,60].map(period=><Pressable key={period} accessibilityRole="tab" testID={"report-period-"+period}
+                accessibilityState={{selected:query.entryMinutes===period}} onPress={()=>apply({...values,entryMinutes:String(period)})}
+                style={{flex:1,minHeight:40,borderRadius:22,alignItems:"center",justifyContent:"center",backgroundColor:query.entryMinutes===period?"#39393f":"transparent"}}>
+                <Text style={s.text}>{period} min</Text></Pressable>)}
+            </View>}
             {scan ? <Admissions {...props} query={query} data={ops.data} /> : <Social {...props} data={ops.data} />}
           </ScrollView>
         ) : ops.isPending ? (

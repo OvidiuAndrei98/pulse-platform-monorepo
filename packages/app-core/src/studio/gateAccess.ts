@@ -17,17 +17,19 @@ export function gateState(entry: GateEntry, now: number) {
 }
 
 /** Use the same device-local clock as the date and time controls. */
-export function gateTime(language: string, value: string, end?: string) {
+export function gateTime(language: string, value: string, end?: string, eventClock=false) {
   const locale = language.startsWith("ro") ? "ro-RO" : "en-GB";
   const first = new Date(value);
   const last = end ? new Date(end) : null;
   const year = new Date().getFullYear();
   const showYear = first.getFullYear() !== year || (last && last.getFullYear() !== year);
   const format = (date: Date, showDay: boolean) => date.toLocaleString(locale, {
+    ...(eventClock && {timeZone:"Europe/Bucharest"}),
     ...(showDay ? { day: "numeric", month: "short" } as const : {}),
     year: showDay && showYear ? "numeric" : undefined,
     hour: "2-digit", minute: "2-digit", hour12: false,
   });
   const start = format(first, true);
-  return last ? start + " – " + format(last, first.toDateString() !== last.toDateString()) : start;
+  const day = (d:Date) => eventClock ? d.toLocaleDateString("en-GB",{timeZone:"Europe/Bucharest"}) : d.toDateString();
+  return last ? start + " – " + format(last, day(first) !== day(last)) : start;
 }

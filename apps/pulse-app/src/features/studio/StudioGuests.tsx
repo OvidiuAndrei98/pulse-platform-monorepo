@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BadgePercent, CalendarDays, ChevronRight, Download, Mail, Minus, Plus, QrCode, Search, Share2, SlidersHorizontal, Ticket, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { phoneCopy } from "@packages/app-core/studio/phoneEvent";
 import { filterInvitations, filterPromos, guestPage, invitationBatches, invitationResults, phaseLabel, promoPhase, promoResults } from "@packages/app-core/studio/guestLists";
 import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { studioDateParts } from "@packages/app-core/studio/flow";
@@ -33,6 +34,8 @@ export function StudioGuests({ workspaceTabs, invitations, startInvite = false, 
   const { t: copy } = useTranslation();
   const { user } = useStudio();
   const desktop = useStudioDesktop();
+  const words=phoneCopy(i18n.language.startsWith("ro"));
+  const [copied,mark]=useState("");
   const panel = desktop ? l.widePanel : settings.surface;
   const [tickets, setTickets] = useState<InvitationTicket[]>([]);
   const [codes, setCodes] = useState<PromoCode[]>([]);
@@ -40,7 +43,7 @@ export function StudioGuests({ workspaceTabs, invitations, startInvite = false, 
   const [loading, load] = useState(true);
   const [failed, setFailed] = useState(false);
   const [error, fail] = useState("");
-  const [creating, create] = useState(startInvite && invitations && !readOnly);
+  const [creating, create] = useState(startInvite && invitations);
   const [query, search] = useState("");
   const [filters, apply] = useState<StudioFilterValues>({});
   const [draft, choose] = useState<StudioFilterValues>();
@@ -65,7 +68,7 @@ export function StudioGuests({ workspaceTabs, invitations, startInvite = false, 
   const [period, schedule] = useState(false);
   const latch = useRef(false);
   const id = event.id;
-  const title = t(invitations ? "mTickets" : "mPromo");
+  const title = desktop ? t(invitations ? "mTickets" : "mPromo") : invitations?words.guests:words.codes;
   const heading = t(invitations ? "mNewInv" : "mNewCode");
   useEffect(() => {
     let active = true;
@@ -184,10 +187,14 @@ export function StudioGuests({ workspaceTabs, invitations, startInvite = false, 
       codes: invitations ? otherCount : loading || failed ? undefined : codes.length,
     })} workspace={creating || embedded ? undefined : "guests"} event={event} title={creating ? heading : workspaceTabs ? (i18n.language.startsWith("ro")?"Invitații și reduceri":"Invitations and discounts") : title} busy={busy} extra={extra}
     embedded={embedded} dialog={creating} dirty={!!label || !!code || period || !!limit || qty!=="1" || discount!=="10" || (!!tier && event.ticketTypes.length > 1)}
-    exit={() => { if (!creating) exit(); else if (embedded) resetForm(); else {create(false);fail("");} }} footer={action}>
+    exit={() => { if (!creating || (startInvite && !desktop)) exit(); else if (embedded) resetForm(); else {create(false);fail("");} }}
+    footer={desktop || !creating ? action : <div style={{minHeight:54,display:"grid",gap:10}}>
+      {invitations && action && !valid && <small>{!label.trim() ? words.nameRequired : !tier ? copy("invitations.typePlaceholder") : t("mQuantityHint")}</small>}
+      {action}
+    </div>}>
     {error && !confirm && !viewing && <p role="alert">{error}</p>}
     {failed ? <RequestError onRetry={() => refresh(n => n+1)} /> : loading ? <RequestProgress /> : creating ?
-      <div className={g.form}>
+      <div className={desktop ? g.form : g.form+" "+settings.surface+" "+g.phone}>
         {embedded && <div className={g.event}>
           {event.bannerUrl && <img src={event.bannerUrl} alt=""/>}
           <div><strong>{event.title}</strong><small>{[event.locationName, date.day+" "+date.month, date.time].filter(Boolean).join(" · ")}</small></div>
@@ -263,7 +270,7 @@ export function StudioGuests({ workspaceTabs, invitations, startInvite = false, 
               return <div key={key}>
                 <button type="button" className={l.entry} data-testid="studio-guest-row" aria-expanded={open}
                   aria-label={[label,ticketType || general, t("mIssue")+" "+batch.length,t("mUsed")+" "+used,t("mActive")+" "+active.length].join(", ")}
-                  onClick={() => { fail(""); expand(open ? undefined : key); }}>
+                  onClick={() => { fail(""); expand(open ? undefined : key); if(!desktop && !open){ if(batch.length===1 && active[0]) show(active[0]); else setViewing(true); } }}>
                   <span className={l.name}><i className={desktop ? l.wideTile : settings.tile}><Mail size={18}/></i><span><strong>{label}</strong>
                     <small className={l.compact}>{ticketType || general} · {copy("invitations.count",{count:batch.length})}</small>
                   </span></span>
@@ -333,6 +340,10 @@ export function StudioGuests({ workspaceTabs, invitations, startInvite = false, 
                 </button>
                 {open && <div className={l.details}>
                   <strong>{item.code}</strong>
+                  {!desktop && <button type="button" onClick={async()=>{
+                    try { await navigator.clipboard.writeText(item.code); mark(item.id); }
+                    catch {fail(t("gateClipboard"));}
+                  }}>{copied===item.id?words.copied:words.copy}</button>}
                   <p>{new Date(item.startsAt || item.createdAt).toLocaleString(i18n.language)}{item.endsAt && " – " + new Date(item.endsAt).toLocaleString(i18n.language)}</p>
                   {item.active && !readOnly && confirmation({promo:item,title:copy("promoCodes.deactivate")})}
                 </div>}
@@ -361,6 +372,10 @@ export function StudioGuests({ workspaceTabs, invitations, startInvite = false, 
     {preview && <ModalFrame open label={title} onClose={() => show(undefined)}>
       <ModalHeader title={preview.label} onClose={() => show(undefined)} />
       <div className="flex justify-center p-8"><TicketQrCode value={preview.validationHash} alt={title}/></div>
+      {!desktop && preview.status==="active" && <div className={l.exports}>
+        <button type="button" disabled={busy} onClick={()=>pdf([preview])}><Download size={17}/>{copy("invitations.downloadPdf")}</button>
+        <button type="button" disabled={busy} onClick={()=>pdf([preview],true)}><Share2 size={17}/>{copy("invitations.share")}</button>
+      </div>}
     </ModalFrame>}
     {confirm && <ModalFrame open sheet label={confirm.title} dismissible={!busy} onClose={() => ask(undefined)}>
       <ModalHeader title={confirm.title} onClose={() => ask(undefined)} disabled={busy}/>

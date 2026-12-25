@@ -36,7 +36,7 @@ export function useOperations(edition?: Event, report?: OperationsView, phase?: 
   );
   const data = operations.error || operations.refreshError ? undefined : operations.data;
   const offline = useCachedClientQuery(
-    id && !live && internal && (mode === "upcoming" || completed) ? "studio:prepared:" + key : null,
+    id && internal && (mode === "upcoming" || completed || phase === "live") ? "studio:prepared:" + key : null,
     async () => {
       const { snapshot, pendingCount } = await getOfflineValidationState(owner, id!);
       return { expires: snapshot ? Date.parse(snapshot.expiresAt) : 0, pendingCount };

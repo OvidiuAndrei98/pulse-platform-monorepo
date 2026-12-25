@@ -60,7 +60,8 @@ export type ManageProps = {
   prepared?: boolean;
   pendingScans?: number;
   initialSection?: string;
-  onSection?(section:string):void;
+  visit?(section:string):void;
+  onSection?(section:string, remember?:boolean):void;
   onHistory?():void;
   list?():void;
   onTemplate?():void;

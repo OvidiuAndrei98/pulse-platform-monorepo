@@ -30,6 +30,7 @@ type Props = {
 
 export function GateAccess(props: Props) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
+  const desktop = useStudioDesktop();
   const { busy, label, start, end, copied } = props;
 
   if (props.created) return <div className={s.content}>
@@ -37,7 +38,7 @@ export function GateAccess(props: Props) {
       <CheckCircle2 size={30} aria-hidden />
       <h3>{t("gateReady")}</h3>
       <strong>{label.trim()}</strong>
-      <p>{gateTime(i18n.language, start, end)}</p>
+      <p>{gateTime(i18n.language, start, end, !desktop)}</p>
     </div>
     <p>{t("gateOnce")}</p>
     <ActionButton size="large" data-testid={copied ? "studio-gateCopied" : "studio-gateCopy"}
@@ -69,7 +70,10 @@ export function GateAccess(props: Props) {
   </div>;
 }
 
+import { gateLabel } from "@packages/app-core/studio/phoneEvent";
+import { useStudioDesktop } from "./useStudioDesktop";
 export function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" | "onRevoke" | "busy">) {
+  const desktop=useStudioDesktop();
   const { t, i18n } = useTranslation(undefined, { keyPrefix: "studioFlow" });
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -85,14 +89,14 @@ export function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" |
         return <li key={item.id}>
           <div>
             <div className={s.title}>
-              <strong>{item.label}</strong>
+              <strong>{desktop?item.label:gateLabel(item,entries)}</strong>
               <span className={s.status} data-state={state}>{t(state)}</span>
             </div>
-            <p>{gateTime(i18n.language, item.startsAt, item.endsAt)}</p>
+            <p>{gateTime(i18n.language, item.startsAt, item.endsAt, !desktop)}</p>
           </div>
           {(state === "gateActive" || state === "gateScheduled") &&
             <ActionButton tone="ghost" className={s.remove} data-testid="studio-access" disabled={busy}
-              aria-label={t("memberRevoke") + " · " + item.label} onClick={() => onRevoke(item)}>
+              aria-label={t("memberRevoke") + " · " + (desktop?item.label:gateLabel(item,entries))} onClick={() => onRevoke(item)}>
               {t("memberRevoke")}
             </ActionButton>}
         </li>;

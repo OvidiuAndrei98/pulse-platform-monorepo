@@ -201,7 +201,9 @@ export function FlowChart({
               >
                 <LinearGradient
                   style={StyleSheet.absoluteFill}
-                  colors={selected || isLast ? ["#FF6084", c.pink] : ["#FAFAFC", "#89909F"]}
+                  colors={report && expanded && !wide
+                    ? selected || i === marker ? ["#ff6084", c.pink] : ["#cc2454", "#bc1b47"]
+                    : selected || isLast ? ["#FF6084", c.pink] : ["#FAFAFC", "#89909F"]}
                 />
               </View>
             </Pressable>

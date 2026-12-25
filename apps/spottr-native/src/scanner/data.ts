@@ -158,8 +158,8 @@ export function createScannerApi(request: ReturnType<typeof createHttp>) {
         method: 'POST', body: { limit: 1 }, token, signal,
       })));
     }),
-    registry: async (eventId: string, token: string, query = '', cursor?: string, signal?: AbortSignal, limit = 30, filters: RegistryFilters = {}) =>
-      observeOperation('scanner_events', async () => parseRegistry(await request(path(eventId) + '/tickets/search', {
+    registry: async (eventId: string, token: string, query = '', cursor?: string, signal?: AbortSignal, limit = 30, filters: RegistryFilters = {}, admissionOrder = false) =>
+      observeOperation('scanner_events', async () => parseRegistry(await request(path(eventId) + '/tickets/search' + (admissionOrder ? '?order=admission' : ''), {
         method: 'POST', body: { ...filters, query, cursor, limit }, token, signal,
       }))),
     snapshot: (eventId: string, token: string) => observeOperation('scanner_prepare', async () => parseSnapshot(await request(path(eventId) + '/offline-snapshot', { method: 'POST', token }), eventId)),
