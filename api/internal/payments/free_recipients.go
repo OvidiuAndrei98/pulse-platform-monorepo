@@ -108,10 +108,14 @@ func (h *CheckoutHandler) bookFreeRecipients(ctx context.Context, event, buyer p
 	if ticket.EventID != event || ticket.PriceRon != 0 || ticket.Capacity-ticket.TicketsSold < count {
 		return pgtype.UUID{}, recipientConflict()
 	}
+	item, err := h.quoteOffer(ctx, tx, ticket, buyer, count, false)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
 	if message := availability.Pause(ctx, tx, event, "groupBooking"); message != "" {
 		return pgtype.UUID{}, &checkoutRequestError{status: http.StatusConflict, message: message}
 	}
-	if err := validateSaleClock(ctx, tx, event, buyer, []string{common.UUIDToString(tier)}, pgtype.UUID{}); err != nil {
+	if err := validateSaleClock(ctx, tx, event, buyer, []string{common.UUIDToString(tier)}, pgtype.UUID{}, item); err != nil {
 		return pgtype.UUID{}, err
 	}
 	order, err := q.CreateFreeBookingOrder(ctx, db.CreateFreeBookingOrderParams{UserID: buyer, EventID: event, Email: email})
@@ -121,7 +125,7 @@ func (h *CheckoutHandler) bookFreeRecipients(ctx context.Context, event, buyer p
 	if err = q.IncrementTicketsSold(ctx, db.IncrementTicketsSoldParams{ID: tier, TicketsSold: count}); err != nil {
 		return pgtype.UUID{}, err
 	}
-	if err = q.CreateOrderItem(ctx, db.CreateOrderItemParams{OrderID: order.ID, TicketTypeID: tier, Quantity: count, UnitPriceRon: 0}); err != nil {
+	if err = item.save(ctx, q, tx, order.ID); err != nil {
 		return pgtype.UUID{}, err
 	}
 	if err = saveCheckoutRecipients(ctx, tx, order.ID, event, recipients); err != nil {

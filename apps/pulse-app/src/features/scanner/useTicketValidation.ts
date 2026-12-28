@@ -1,9 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { manualEntryCode } from "@packages/app-core/tickets/wallet";
-import { scannerLabels } from "@packages/app-core/tickets/scanner";
-import { confirmedOfflineCount, rememberOnlineValidation } from "@/features/tickets/offlineValidationStore";
+import type { Attempt, EntryResult } from "./useEntryAdmission";
+import { subscribeEntryTotals } from "@packages/app-core/tickets/entryStream";
+import { apiRoot } from "@/core/apiRoot";
+import {
+  completeOnlineValidation, confirmedOfflineCount, getOfflineDeviceId,
+  hasPendingOnlineValidation, reserveOnlineValidation,
+} from "@/features/tickets/offlineValidationStore";
 import { ApiClient, ApiError } from "@packages/api-client/client";
 import { sortValidationEvents } from "@packages/api-client/validation-event-selection";
 import { useDataProvider } from "@/core/DataProviderContext";
@@ -15,7 +19,7 @@ import { useOrganizerCompany } from "./useOrganizerCompany";
 import { useTranslation } from "react-i18next";
 import { clearExpiredOfflineData, clearOfflineEventData, getOfflineConflictScans, getOfflineValidationEvents, getOfflineValidationState, recordOfflineTicketScan, saveOfflineSnapshot, type OfflineTicketScan } from "@/features/tickets/offlineValidationStore";
 
-import { ScannerResult, ValidationStaff, ScannerAccess, CreatedScannerAccess, OfflineSnapshotResponse, apiHealthUrl, OfflineSyncResponse, isValidationEventActive, toDateTimeLocal } from "./useTicketValidation.contracts";
+import { OfflineSnapshotResponse, apiHealthUrl, OfflineSyncResponse, isValidationEventActive } from "./useTicketValidation.contracts";
 
 export function useTicketValidation({ selectedEventId, setSelectedEventId, studio = false }: {
   studio?: boolean;
@@ -23,7 +27,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
   setSelectedEventId: React.Dispatch<React.SetStateAction<string>>;
 }) {
 
-  const { user } = useDataProvider();
+  const { user, getToken } = useDataProvider();
   const { t, i18n } = useTranslation();
   const isOrganizer =
     user?.properties.role === "organizer" || user?.properties.role === "admin";
@@ -32,60 +36,45 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
   const [events, setEvents] = useState<ValidationEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(true);
   const [reload, setReload] = useState(0);
-  const eventHeading = useRef<HTMLHeadingElement>(null);
-  const [activeTab, setActiveTab] = useState<"scan" | "team" | "links">("scan");
-  const [validationHash, setValidationHash] = useState("");
-  const [validating, setValidating] = useState(false);
-  const [result, setResult] = useState<ScannerResult>();
-  const [staff, setStaff] = useState<ValidationStaff[]>([]);
-  const [staffLoading, setStaffLoading] = useState(false);
-  const [staffEmail, setStaffEmail] = useState("");
-  const [savingStaff, setSavingStaff] = useState(false);
-  const [scannerAccesses, setScannerAccesses] = useState<ScannerAccess[]>([]);
-  const [scannerAccessLoading, setScannerAccessLoading] = useState(false);
-  const [scannerLabel, setScannerLabel] = useState("Gate 1 Scanner");
-  const [scannerStartsAt, setScannerStartsAt] = useState("");
-  const [scannerEndsAt, setScannerEndsAt] = useState("");
-  const [creatingScannerAccess, setCreatingScannerAccess] = useState(false);
-  const [latestScannerAccess, setLatestScannerAccess] =
-    useState<CreatedScannerAccess>();
+  const [denied, setDenied] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [isOnline, setIsOnline] = useState(
     () => typeof navigator === "undefined" || navigator.onLine,
   );
   const [offlineSnapshot, setOfflineSnapshot] =
-    useState<OfflineSnapshotResponse>();
+    useState<OfflineSnapshotResponse & { invitationCount?: number }>();
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [offlineConfirmed, setOfflineConfirmed] = useState(0);
   const [offlineConflicts, setOfflineConflicts] = useState<OfflineTicketScan[]>(
     [],
   );
   const [preparingOffline, setPreparingOffline] = useState(false);
+  const [preparation, advance] = useState<"authorize" | "download" | "save" | "verify" | "assets">("authorize");
+  const preparing = useRef(false);
   const [checkingConnection, setCheckingConnection] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [totals, setTotals] = useState<{ eventId: string; userId: string; totalScanned: number; totalTickets: number }>();
   const totalsRequest = useRef(0);
+  const totalsRevision = useRef(0);
   const totalsInFlight = useRef<{ event: string; again: boolean } | null>(null);
-  const admissionBusy = useRef(false);
-  const [scanHistoryOpen, setScanHistoryOpen] = useState(false);
+  const offlineBlocked = useRef(false);
   const selectedEventIdRef = useRef(selectedEventId);
 
   const selectedEvent = useMemo(
     () => events.find((event) => event.id === selectedEventId),
     [events, selectedEventId],
   );
-  const validationTab = selectedEvent?.canManage ? activeTab : "scan";
-  const admissionsClosed = !!selectedEvent && Date.parse(selectedEvent.endTime) <= Date.now();
-  useEffect(() => {
-    eventHeading.current?.focus({ preventScroll: true });
-  }, [selectedEvent?.id, eventsLoading, profileLoading]);
-  useEffect(() => {
-    if (!selectedEvent?.canManage) setActiveTab("scan");
-  }, [selectedEvent?.canManage]);
-
+  const admissionsClosed = !!selectedEvent && Date.parse(selectedEvent.accessEndsAt ?? selectedEvent.endTime) <= Date.now();
+  const expired = () => {
+    setEvents([]);
+    setTotals(undefined);
+    setDenied(true);
+    setSelectedEventId("");
+  };
   const refreshTotals = async (eventId = selectedEventId, afterWrite = false) => {
-    if (!eventId || !user || eventId !== selectedEventIdRef.current || !navigator.onLine || document.hidden) return;
+    if (!eventId || !user || eventId !== selectedEventIdRef.current || !navigator.onLine || document.hidden || !document.hasFocus()) return;
     const current = totalsInFlight.current;
     if (current?.event === eventId) {
       // A scan committed during a read needs one fresh snapshot after it.
@@ -100,14 +89,14 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
         params: { path: { id: eventId }, query: { totalsOnly: true } }, body: { limit: 1 },
       });
       if (revision === totalsRequest.current && eventId === selectedEventIdRef.current) {
+        totalsRevision.current++;
         setTotals({ eventId, userId: user.properties.id, totalScanned, totalTickets });
       }
     } catch (reason) {
       if (revision === totalsRequest.current) {
         setTotals(undefined);
         if (studio && reason instanceof ApiError && [401, 403].includes(reason.status)) {
-          setEvents([]);
-          setSelectedEventId("");
+          expired();
           request.again = false;
         }
       }
@@ -145,18 +134,21 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
     if (!user || !eventId) {
       setOfflineSnapshot(undefined);
       setOfflinePendingCount(0);
+      setUnconfirmed(false);
       setOfflineConfirmed(0);
       setOfflineConflicts([]);
       return;
     }
-    const [state, conflicts, confirmed] = await Promise.all([
+    const [state, conflicts, confirmed, pending] = await Promise.all([
       getOfflineValidationState(user.properties.id, eventId),
       getOfflineConflictScans(user.properties.id, eventId),
       studio ? confirmedOfflineCount(user.properties.id, eventId) : 0,
+      hasPendingOnlineValidation(user.properties.id,eventId),
     ]);
     if (selectedEventIdRef.current !== eventId) return;
     setOfflineSnapshot(state.snapshot);
     setOfflinePendingCount(state.pendingCount);
+    setUnconfirmed(pending);
     setOfflineConfirmed(confirmed);
     setOfflineConflicts(conflicts);
   };
@@ -206,22 +198,48 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
     }
   };
 
-  const prepareOffline = async () => {
-    if (!user || !selectedEvent || !selectedEventId || !isOnline || preparingOffline || syncingOffline) return;
+  const prepareOffline = async (partition?: { gate: number; gates: number }) => {
+    if (!user || !selectedEvent || !selectedEventId || !isOnline || preparing.current || syncingOffline || admissionsClosed) return;
+    if (partition && (process.env.NEXT_PUBLIC_EXCLUSIVE_ENTRY !== "1" || !selectedEvent.canManage ||
+        !Number.isInteger(partition.gates) || !Number.isInteger(partition.gate) || partition.gate < 1 ||
+        partition.gates < 2 || partition.gates > 16 || partition.gate > partition.gates)) return;
+    if (offlineSnapshot?.gate && Date.parse(offlineSnapshot.expiresAt) > Date.now() &&
+        (partition?.gate !== offlineSnapshot.gate || partition?.gates !== offlineSnapshot.gates)) return;
+    preparing.current = true;
     setPreparingOffline(true);
+    advance("authorize");
     setError("");
     setNotice("");
     try {
+      const deviceId = await getOfflineDeviceId();
+      const state = await getOfflineValidationState(user.properties.id, selectedEventId);
+      if (state.pendingCount) {
+        await syncOfflineScans();
+        if ((await getOfflineValidationState(user.properties.id, selectedEventId)).pendingCount) return;
+      }
+      if (document.hidden || selectedEventIdRef.current !== selectedEventId) return;
+      advance("download");
       const snapshot = (await ApiClient.instance.post(
         "/dashboard/ticket-validation/events/{id}/offline-snapshot",
-        { params: { path: { id: selectedEventId } } },
+        { params: { path: { id: selectedEventId }, query: { version: 3, deviceId, ...partition } } },
       )) as OfflineSnapshotResponse;
+      advance("save");
       if (snapshot.eventId !== selectedEventId || !snapshot.snapshotId || snapshot.ticketCount !== snapshot.tickets.length ||
+        snapshot.formatVersion != null && snapshot.formatVersion !== 3 ||
+        snapshot.formatVersion === 3 && (snapshot.deviceId !== deviceId || snapshot.tickets.some(item =>
+          !item.windows?.length || item.windows.some(window => !(Date.parse(window.startsAt) < Date.parse(window.endsAt))))) ||
+        partition && (snapshot.formatVersion !== 3 || snapshot.gate !== partition.gate || snapshot.gates !== partition.gates) ||
         !Number.isFinite(Date.parse(snapshot.generatedAt)) || !(Date.parse(snapshot.expiresAt) > Date.now()) ||
         snapshot.tickets.some(item => !item.ticketId || !/^[a-f0-9]{64}$/i.test(item.validationHash)) ||
         new Set(snapshot.tickets.map(item => item.validationHash)).size !== snapshot.ticketCount ||
         selectedEventIdRef.current !== selectedEventId) throw new Error("INVALID_OFFLINE_SNAPSHOT");
       await saveOfflineSnapshot(user.properties.id, snapshot, selectedEvent);
+      advance("verify");
+      const saved = await getOfflineValidationState(user.properties.id, selectedEventId);
+      if (saved.snapshot?.snapshotId !== snapshot.snapshotId || saved.snapshot.ticketCount !== snapshot.ticketCount) throw new Error("OFFLINE_VERIFY");
+      offlineBlocked.current = false;
+      await refreshOfflineState();
+      advance("assets");
       // The worker is disabled in development and may be unavailable in a
       // browser. Waiting for `ready` would leave a saved package loading forever.
       const registration = "serviceWorker" in navigator
@@ -250,13 +268,17 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
           assets,
         });
       }
-      await refreshOfflineState();
       setNotice(
         t("validation.offlinePrepared", { count: snapshot.ticketCount }),
       );
-    } catch {
-      setError(t("validation.offlinePrepareFailed"));
+    } catch (reason) {
+      const cause = reason instanceof ApiError ? reason.data as { code?: string; error?: string } : undefined;
+      const incompatible = [cause?.code, cause?.error].includes("SESSION_REQUIRES_ONLINE_VALIDATION");
+      setError(incompatible ? (i18n.language.startsWith("ro") ?
+        "Biletele cu sesiuni necesită validare online." : "Session tickets require online validation.") :
+        t("validation.offlinePrepareFailed"));
     } finally {
+      preparing.current = false;
       setPreparingOffline(false);
     }
   };
@@ -272,38 +294,6 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
     }
   };
 
-  const loadStaff = async (eventId: string) => {
-    setStaffLoading(true);
-    try {
-      const response = await ApiClient.instance.get(
-        "/dashboard/ticket-validation/events/{id}/staff",
-        { params: { path: { id: eventId } } },
-      );
-      if (selectedEventIdRef.current === eventId) setStaff(response);
-    } catch {
-      if (selectedEventIdRef.current === eventId)
-        setError(t("validation.staffLoadFailed"));
-    } finally {
-      if (selectedEventIdRef.current === eventId) setStaffLoading(false);
-    }
-  };
-
-  const loadScannerAccesses = async (eventId: string) => {
-    setScannerAccessLoading(true);
-    try {
-      const response = await ApiClient.instance.get(
-        "/dashboard/ticket-validation/events/{id}/quick-access",
-        { params: { path: { id: eventId } } },
-      );
-      if (selectedEventIdRef.current === eventId) setScannerAccesses(response);
-    } catch {
-      if (selectedEventIdRef.current === eventId)
-        setError(t("validation.linksLoadFailed"));
-    } finally {
-      if (selectedEventIdRef.current === eventId) setScannerAccessLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (!user) return;
     const currentUser = user;
@@ -311,14 +301,16 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
 
     async function load() {
       setEventsLoading(true);
+      setDenied(false);
+      setError("");
       try {
         const response = await currentUser.getValidationEvents();
         if (cancelled) return;
         // A successful role check supersedes previously cached offline permissions.
-        const offlineEvents = studio ? [] : await getOfflineValidationEvents(currentUser.properties.id).catch(() => []);
+        const offlineEvents = await getOfflineValidationEvents(currentUser.properties.id).catch(() => []);
         if (cancelled) return;
         const activeEvents = sortValidationEvents([...new Map([
-          ...offlineEvents.map(event => ({ ...event, canManage: false })),
+          ...offlineEvents.filter(event => Date.parse(event.endTime) <= Date.now()).map(event => ({ ...event, canManage: false })),
           ...response.filter(isValidationEventActive),
         ].map(event => [event.id, event])).values()]);
         setEvents(activeEvents);
@@ -330,9 +322,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
       } catch (loadError) {
         if (cancelled) return;
         if (loadError instanceof ApiError && (loadError.status === 401 || loadError.status === 403)) {
-          setEvents([]);
-          setSelectedEventId("");
-          setError(t("validation.eventsLoadFailed"));
+          expired();
           return;
         }
         const offlineEvents = await getOfflineValidationEvents(
@@ -341,6 +331,7 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
         if (cancelled) return;
         const activeOfflineEvents = sortValidationEvents(offlineEvents.map(event => ({ ...event, canManage: false })));
         if (activeOfflineEvents.length) {
+          setIsOnline(false);
           setEvents(activeOfflineEvents);
           setSelectedEventId((current) =>
             activeOfflineEvents.some((event) => event.id === current)
@@ -367,35 +358,51 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
   }, [user, reload, studio]);
 
   useEffect(() => {
-    setStaff([]);
-    setStaffEmail("");
-    setScannerAccesses([]);
-    setLatestScannerAccess(undefined);
-    if (!selectedEvent?.canManage) return;
-    setScannerStartsAt(toDateTimeLocal(selectedEvent.startTime));
-    setScannerEndsAt(toDateTimeLocal(selectedEvent.endTime));
-    void loadStaff(selectedEvent.id);
-    void loadScannerAccesses(selectedEvent.id);
-  }, [selectedEvent?.canManage, selectedEvent?.id]);
-
-  useEffect(() => {
     void clearExpiredOfflineData().catch(() => setError(t("feedback.actionFailed")));
     void refreshOfflineState().catch(() => setError(t("feedback.actionFailed")));
   }, [selectedEventId, user?.properties.id]);
 
   useEffect(() => {
-    if (!selectedEvent?.id || !isOnline) return;
-    const refresh = () => { void refreshTotals(); };
-    refresh();
-    const timer = window.setInterval(refresh, 30_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
+    if (!selectedEvent?.id || !user || !isOnline) return;
+    const eventId = selectedEvent.id;
+    const userId = user.properties.id;
+    let stop: (() => void) | undefined;
+    const pause = () => {
+      stop?.();
+      stop = undefined;
       totalsRequest.current++;
       totalsInFlight.current = null;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [selectedEvent?.id, user?.properties.id, isOnline]);
+    const resume = () => {
+      if (document.hidden || !navigator.onLine || !document.hasFocus()) return pause();
+      stop ??= subscribeEntryTotals({
+        key: [userId, user.properties.role, eventId].join(":"),
+        connect: signal => {
+          const token = getToken();
+          if (!token) throw new Error("SESSION_MISSING");
+          return fetch(apiRoot + "/dashboard/ticket-validation/events/" + encodeURIComponent(eventId) + "/tickets/stream", {
+            signal, cache: "no-store", headers: { Authorization: "Bearer " + token, Accept: "text/event-stream" },
+          });
+        },
+        onTotals: counts => {
+          totalsRequest.current++;
+          totalsRevision.current++;
+          setTotals({ ...counts, userId, eventId });
+        },
+        fallback: () => void refreshTotals(eventId),
+      });
+    };
+    resume();
+    window.addEventListener("blur", pause);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      pause();
+      window.removeEventListener("blur", pause);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [selectedEvent?.id, user?.properties.id, isOnline, getToken]);
 
   useEffect(() => {
     let active = true;
@@ -418,272 +425,80 @@ export function useTicketValidation({ selectedEventId, setSelectedEventId, studi
 
 
 
-  const validateOfflineTicket = async (hash: string) => {
-    if (!user || !selectedEventId) return;
-    const offlineResult = await recordOfflineTicketScan(
-      user.properties.id,
-      selectedEventId,
-      hash,
-    );
-    switch (offlineResult.status) {
-      case "accepted":
-        setResult({
-          status: "offline_valid",
-          ticketType: offlineResult.scan.ticketType,
-          eventTitle: selectedEvent?.title,
-        });
-        break;
-      case "duplicate":
-        setResult({
-          status: "offline_duplicate",
-          ticketType: offlineResult.scan.ticketType,
-          eventTitle: selectedEvent?.title,
-        });
-        break;
-      case "unknown":
-        setResult({ status: "offline_unknown" });
-        break;
-      case "expired":
-        setResult({ status: "offline_expired" });
-        break;
-      default:
-        setResult({ status: "offline_unprepared" });
+  const validateOfflineTicket = async (value: string): Promise<EntryResult> => {
+    if (!user || !selectedEventId || offlineBlocked.current) return { status: "offline_unprepared" };
+    const local = await recordOfflineTicketScan(user.properties.id, selectedEventId, value);
+    void refreshOfflineState().catch(() => setError(t("feedback.actionFailed")));
+    switch (local.status) {
+      case "accepted": return { status: "offline_valid", ticketType: local.scan.ticketType };
+      case "duplicate": return { status: "offline_duplicate", ticketType: local.scan.ticketType, validatedAt: local.scan.scannedAt };
+      case "other_gate": return { status: "other_gate", gateLabel: (i18n.language.startsWith("ro") ? "Poarta " : "Gate ") + local.gate };
+      case "unknown": return { status: "offline_unknown" };
+      case "recheck": return { status: "recheck" };
+      case "expired": return { status: "offline_expired" };
+      default: return { status: "offline_unprepared" };
     }
-    setValidationHash("");
-    await refreshOfflineState();
   };
 
-  const submitValidationHash = async (hash: string, manual = false) => {
-    if (admissionBusy.current || !selectedEvent || Date.parse(selectedEvent.endTime) <= Date.now() || !hash.trim()) return;
-    const labels = scannerLabels(i18n.language.startsWith("ro"));
-    const code = manual && manualEntryCode(hash);
-    admissionBusy.current = true;
-    setValidating(true);
-    setError("");
-    setNotice("");
-    setResult(undefined);
+  const request = async ({ code, value, attemptId: requested }: Attempt, signal: AbortSignal): Promise<EntryResult> => {
+    if (!user || !selectedEventId) return {status:"unavailable"};
+    const owner=user.properties.id;
+    let attemptId=requested;
+    let retry=false;
     try {
-      if (!isOnline) {
-        if (code) setError(labels.onlineOnly);
-        else await validateOfflineTicket(hash);
-        return;
+      const reserved=await reserveOnlineValidation(owner,selectedEventId,code?"code:"+code:"qr:"+value.toLowerCase(),requested);
+      if (!reserved) {
+        setUnconfirmed(true);
+        return {status:"recheck"};
       }
-      if (!code && !/^[0-9a-f]{64}$/i.test(hash.trim())) {
-        setResult({ status: "invalid" });
-        return;
+      attemptId=reserved.attemptId;
+      retry=reserved.retry;
+    } catch {
+      // Private browsing may disable storage entirely. Keep online-only scanning
+      // usable, but never mix a prepared snapshot with an unjournalled request.
+      if (offlineSnapshot || unconfirmed) return {status:"unavailable"};
+      offlineBlocked.current=true;
+    }
+    const complete=async (ticketId?:string)=>{
+      try {
+        await completeOnlineValidation(owner,selectedEventId,attemptId,ticketId);
+        if (selectedEventIdRef.current===selectedEventId) setUnconfirmed(false);
+      } catch {
+        offlineBlocked.current=true;
+        if (offlineSnapshot) setError(t("feedback.actionFailed"));
       }
-      const params = { path: { id: selectedEventId } };
-      const response = code
-        ? await ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/validate-code", { params, body: { code } })
-        : await ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/validate", {
-          params, body: { validationHash: hash.trim() },
-        });
-      if (selectedEventIdRef.current !== selectedEventId) return;
-      setResult(response);
-      setValidationHash("");
-      void refreshTotals(selectedEventId, true);
-      if (user && offlineSnapshot && response.ticketId)
-        await rememberOnlineValidation(user.properties.id, selectedEventId, response.ticketId);
-    } catch (scanError) {
-      // A failed response can follow a committed scan. Never admit offline
-      // automatically after a POST that could already have consumed the QR.
-      if (scanError instanceof ApiError && scanError.status === 429) setError(labels.tooMany);
-      else if (scanError instanceof ApiError && [401, 403].includes(scanError.status)) {
-        setError(t("scanner.sessionUnavailable"));
-        setTotals(undefined);
-        if (studio) {
-          setEvents([]);
-          setSelectedEventId("");
-        }
-        setReload(value => value + 1);
-      } else if (scanError instanceof ApiError && [400, 404].includes(scanError.status)) {
-        const wrongEvent = scanError.status === 404 && typeof scanError.data === "object" && scanError.data &&
-          "code" in scanError.data && scanError.data.code === "TICKET_WRONG_EVENT";
-        setResult({ status: wrongEvent ? "wrong_event" : "invalid" });
-      } else setError(labels.uncertain);
-    } finally {
-      admissionBusy.current = false;
-      setValidating(false);
+    };
+    const before = totalsRevision.current;
+    const params = { path: { id: selectedEventId } };
+    const send = () => code
+      ? ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/validate-code", { signal, params, body: { code, attemptId } })
+      : ApiClient.instance.post("/dashboard/ticket-validation/events/{id}/tickets/validate", {
+        signal, params, body: { validationHash: value, attemptId },
+      });
+    const response=await send().catch(async error=>{
+      if (error instanceof ApiError && ([400,404,422].includes(error.status) ||
+          !retry && [401,403,409,429].includes(error.status))) await complete();
+      throw error;
+    });
+    const accepted=response.status==="valid";
+    if (response.status) await complete(accepted || response.status==="already_validated" ? response.ticketId : undefined);
+    if (signal.aborted || selectedEventIdRef.current !== selectedEventId) return response;
+    if (accepted && !response.replayed && before === totalsRevision.current) {
+      totalsRequest.current++;
+      setTotals(previous => previous?.eventId === selectedEventId
+        ? { ...previous, totalScanned: Math.min(previous.totalTickets, previous.totalScanned + 1) } : previous);
     }
-  };
-
-  const validateTicket = async (event: React.FormEvent) => {
-    event.preventDefault();
-    await submitValidationHash(validationHash, true);
-  };
-
-  const addStaff = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!selectedEvent || !staffEmail.trim()) return;
-    setSavingStaff(true);
-    setError("");
-    setNotice("");
-    try {
-      await ApiClient.instance.post(
-        "/dashboard/ticket-validation/events/{id}/staff",
-        {
-          params: { path: { id: selectedEvent.id } },
-          body: { email: staffEmail.trim() },
-        },
-      );
-      setStaffEmail("");
-      setNotice(t("validation.staffAdded"));
-      await loadStaff(selectedEvent.id);
-    } catch {
-      setError(t("validation.staffAddFailed"));
-    } finally {
-      setSavingStaff(false);
-    }
-  };
-
-  const removeStaff = async (member: ValidationStaff) => {
-    if (!selectedEvent) return;
-    setError("");
-    setNotice("");
-    try {
-      await ApiClient.instance.delete(
-        "/dashboard/ticket-validation/events/{id}/staff/{userId}",
-        {
-          params: { path: { id: selectedEvent.id, userId: member.id } },
-        },
-      );
-      setStaff((current) => current.filter((item) => item.id !== member.id));
-      setNotice(t("validation.staffRemoved"));
-    } catch {
-      setError(t("validation.staffRemoveFailed"));
-    }
-  };
-
-  const createScannerAccess = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (
-      !selectedEvent ||
-      !scannerLabel.trim() ||
-      !scannerStartsAt ||
-      !scannerEndsAt
-    )
-      return;
-    setCreatingScannerAccess(true);
-    setError("");
-    setNotice("");
-    try {
-      const response = await ApiClient.instance.post(
-        "/dashboard/ticket-validation/events/{id}/quick-access",
-        {
-          params: { path: { id: selectedEvent.id } },
-          body: {
-            label: scannerLabel.trim(),
-            startsAt: new Date(scannerStartsAt).toISOString(),
-            endsAt: new Date(scannerEndsAt).toISOString(),
-          },
-        },
-      );
-      setLatestScannerAccess(response);
-      setNotice(t("validation.linkCreated"));
-      await loadScannerAccesses(selectedEvent.id);
-    } catch {
-      setError(t("validation.linkCreateFailed"));
-    } finally {
-      setCreatingScannerAccess(false);
-    }
-  };
-
-  const copyScannerAccess = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setNotice(t("validation.linkCopied"));
-    } catch {
-      setError(t("validation.linkCopyFailed"));
-    }
-  };
-
-  const revokeScannerAccess = async (access: ScannerAccess) => {
-    if (!selectedEvent) return;
-    setError("");
-    setNotice("");
-    try {
-      await ApiClient.instance.delete(
-        "/dashboard/ticket-validation/events/{id}/quick-access/{accessId}",
-        { params: { path: { id: selectedEvent.id, accessId: access.id } } },
-      );
-      setScannerAccesses((current) =>
-        current.map((item) =>
-          item.id === access.id
-            ? { ...item, revokedAt: new Date().toISOString() }
-            : item,
-        ),
-      );
-      setNotice(t("validation.linkRevoked"));
-    } catch {
-      setError(t("validation.linkRevokeFailed"));
-    }
+    return retry ? {...response,replayed:true} : response;
   };
 
   return {
-    addStaff,
-    admissionsClosed,
-    company,
-    checkingConnection,
-    reconnect,
-    companyReady,
-    copyScannerAccess,
-    createScannerAccess,
-    creatingScannerAccess,
-    error,
-    eventHeading,
-    events,
-    eventsLoading,
-    setEventsLoading,
-    i18n,
-    isOnline,
-    isOrganizer,
-    latestScannerAccess,
-    notice,
-    offlineConflicts,
-    offlineConfirmed,
-    offlinePendingCount,
-    offlineSnapshot,
-    prepareOffline,
-    preparingOffline,
-    profile,
-    profileLoading,
-    profileReadError,
-    removeOfflineData,
-    removeStaff,
-    result,
-    revokeScannerAccess,
-    savingStaff,
-    scanHistoryOpen,
+    admissionsClosed, company, checkingConnection, reconnect, companyReady,
+    error, denied, events, eventsLoading, setEventsLoading, i18n, isOnline, isOrganizer, unconfirmed,
+    notice, offlineConflicts, offlineConfirmed, offlinePendingCount, offlineSnapshot,
+    prepareOffline, preparingOffline, preparation, profile, profileLoading, profileReadError, removeOfflineData,
     totals: totals && totals.eventId === selectedEventId && totals.userId === user?.properties.id ? totals : undefined,
-    clearResult: () => { setResult(undefined); setError(""); setValidationHash(""); },
-    scannerAccessLoading,
-    scannerAccesses,
-    scannerEndsAt,
-    scannerLabel,
-    scannerStartsAt,
-    selectedEvent,
-    selectedEventId,
-    setActiveTab,
-    setError,
-    setReload,
-    setScanHistoryOpen,
-    setScannerEndsAt,
-    setScannerLabel,
-    setScannerStartsAt,
-    setSelectedEventId,
-    setStaffEmail,
-    setValidationHash,
-    staff,
-    staffEmail,
-    staffLoading,
-    submitValidationHash,
-    syncOfflineScans,
-    syncingOffline,
-    t,
-    validateTicket,
-    validating,
-    validationHash,
-    validationTab,
+    selectedEvent, selectedEventId, setError, setReload, setSelectedEventId,
+    syncOfflineScans, syncingOffline, t, request, expired, validateOfflineTicket,
   };
 }
 export type TicketValidationWorkspaceModel = ReturnType<typeof useTicketValidation>;

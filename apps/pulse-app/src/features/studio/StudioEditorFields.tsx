@@ -20,6 +20,7 @@ import { EditorTickets } from "./StudioEditorTickets";
 import { StudioChoice } from "./StudioChoice";
 import { StudioWhen } from "./StudioWhen";
 import { StudioProgram } from "./StudioProgram";
+import { accessSummary } from "@packages/app-core/events/accessSchedule";
 import { editorValidation, steps, type Draft, type Panel } from "./editorData";
 import type { EditorProps } from "./StudioEditor";
 import s from "./editor.module.css";
@@ -203,7 +204,8 @@ export function EditorFields({initial, form, original, editing, source, template
           </div>
           <p>{t("zone")}</p>
         </>}
-        {panel === "tickets" && <EditorTickets form={form} values={values} active={active} open={switchTier}/>}
+        {panel === "tickets" && <EditorTickets form={form} values={values} active={active} open={switchTier}
+          legacy={!!original && !original.accessStartsAt}/>}
         {panel === "review" && editing && original && <>
           {poster}
           <EditorChanges event={original} initial={initial} values={values} go={go} busy={busy}/>
@@ -217,6 +219,9 @@ export function EditorFields({initial, form, original, editing, source, template
           <button className={s.card} type="button" onClick={()=>go("tickets")}><Ticket/><span>{tickets}
             <small>{internal ? price.length ? Math.min(...price)+" – "+Math.max(...price)+" RON" : copy("eventEditor.noTickets") : values.externalTicketUrl}</small>
           </span><ChevronRight size={16}/></button>
+          {(!original || values.accessStartsAt) && <button className={s.card} type="button" onClick={()=>go("tickets")}>
+            <Clock3/><span>{t("program")}<small>{accessSummary(values)} · {t("zone")}</small></span><ChevronRight size={16}/>
+          </button>}
           <AgreementNotice/>
           <h2>{t("timing")}</h2>
           <div className={s.switch}>{(["published","scheduled"] as const).map(status=>

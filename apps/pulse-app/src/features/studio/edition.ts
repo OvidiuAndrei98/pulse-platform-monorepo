@@ -1,4 +1,3 @@
-import { isNativePlatform } from "@/lib/native/platform";
 import { canGoBack } from "@/lib/navigation/state";
 
 export type EditionOrigin = "studio" | "studio-events" | "studio-account";
@@ -42,8 +41,7 @@ export function deskLink(id: string, fromEvent = false) {
 
 export function entryLink(id: string, action: "scan" | "team" | "offline", from?: "scans" | "event") {
   if (action === "team") return "/studio/team?eventId=" + encodeURIComponent(id) + (from ? "&from=" + from : "");
-  if (!isNativePlatform() || action !== "scan") return "/studio/scan?eventId=" + encodeURIComponent(id) + "&action=" + action + (from ? "&from=" + from : "");
-  return "/dashboard/ticket-validation?eventId=" + encodeURIComponent(id) + "&from=studio&action=" + action;
+  return "/studio/scan?eventId=" + encodeURIComponent(id) + "&action=" + action + (from ? "&from=" + from : "");
 }
 
 export function numberText(value: number | undefined | null, language: string) {

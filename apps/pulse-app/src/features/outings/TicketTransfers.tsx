@@ -14,7 +14,7 @@ export function TicketTransfers({model,initialTicketId}:{model:ReturnType<typeof
   const {t}=useTranslation(),actor=model.user?.properties.id;
   const tickets=useCachedClientQuery<ReadableSchema<'UserTicketResponse'>[]>(actor?'outings-tickets:'+actor:null,()=>ApiClient.instance.get('/users/me/tickets',{cache:'no-store'}),[]);
   const [selected,setSelected]=useState(initialTicketId??''),[email,setEmail]=useState(''),[confirmed,setConfirmed]=useState(false);
-  const eligible=tickets.data.filter(ticket=>canOfferTransfer(ticket)),ticket=eligible.find(ticket=>ticket.id===selected);
+  const eligible=tickets.data.filter(ticket=>!ticket.transferBlocked&&canOfferTransfer(ticket)),ticket=eligible.find(ticket=>ticket.id===selected);
   const refreshTickets=()=>tickets.retry();
   const send=async()=>{
     if(!ticket||!confirmed)return;
@@ -31,6 +31,7 @@ export function TicketTransfers({model,initialTicketId}:{model:ReturnType<typeof
     </article>)}
     {!model.transfers.length&&<p className="text-muted-foreground">{t('outings.emptyTransfers')}</p>}
     <h2 className="text-xl font-semibold">{t('outings.transferTitle')}</h2><p className="text-sm text-muted-foreground">{t('outings.transferHint')}</p><p className="text-sm text-muted-foreground">{t('outings.cutoffHint')}</p>
+    {tickets.data.some(t=>t.transferBlocked)&&<p className="text-sm text-amber-200">{t('outings.v2.offlineTransferClosed')}</p>}
     {Boolean(tickets.error)&&<ActionButton tone="secondary" onClick={tickets.retry}>{t('common.retry')}</ActionButton>}
     {eligible.map(ticket=><PlanChoice key={ticket.id} title={ticket.eventTitle+' · '+ticket.ticketTypeName} hint={ticket.id.slice(0,8)} checked={selected===ticket.id} disabled={model.working} onChange={()=>{setSelected(ticket.id);setConfirmed(false);}}/>)}
     {ticket&&<>

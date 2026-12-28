@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Keyboard, StyleSheet, View } from "react-native";
+import { AppState, Keyboard, StyleSheet, View } from "react-native";
 import { Check, CheckCircle2, Copy, Link2, ScanLine } from "lucide-react-native";
 import { gateHistoryLimit, gateNameLimit, gateState, gateTime, type GateEntry } from "@packages/app-core/studio/gateAccess";
+import QRCode from "react-native-qrcode-svg";
 import { ActionButton } from "../ui/ActionButton";
 import { FormInput } from "../ui/FormInput";
 import { Text } from "../ui/Text";
@@ -18,7 +19,10 @@ type Props = {
   label: string;
   start: string;
   end: string;
-  created: boolean;
+  link: string;
+  opening?: string;
+  closing?: string;
+  invalidClock: boolean;
   copied: boolean;
   entries: GateEntry[];
   onLabel(value: string): void;
@@ -32,17 +36,31 @@ type Props = {
 
 export function GateAccess(props: Props) {
   const { t, language } = useFlowText();
-  const desktop = useStudioDesktop();
+  const [shown, show] = useState(false);
+  useEffect(() => {
+    show(false);
+    const subscription = AppState.addEventListener("change",state=>{ if(state!=="active") show(false); });
+    return () => subscription.remove();
+  }, [props.link]);
   const { busy, label, start, end, copied } = props;
 
-  if (props.created) return <View style={s.content}>
+  if (props.link) return <View style={s.content}>
     <View accessibilityLiveRegion="polite" style={s.ready}>
       <CheckCircle2 size={30} color={c.green} />
       <Text style={s.heading}>{t("gateReady")}</Text>
       <Text style={[s.strong, { marginTop: 10 }]}>{label.trim()}</Text>
-      <Text style={s.note}>{gateTime(language, start, end, !desktop)}</Text>
+      <Text style={s.note}>{gateTime(language, start, end, true)}</Text>
     </View>
     <Text style={[s.note, { textAlign: "center" }]}>{t("gateOnce")}</Text>
+    <ActionButton tone="secondary" testID="flow-team-gateQR" accessibilityState={{ expanded: shown }}
+      title={t(shown ? "gateQRHide" : "gateQR")}
+      onPress={() => show(!shown)} />
+    {shown && <View style={{alignItems:"center",gap:12}}>
+      <Text style={s.strong}>{t("gateOnly")}</Text>
+      <View style={{backgroundColor:"white",padding:16,borderRadius:16}} accessibilityElementsHidden aria-hidden>
+        <QRCode value={props.link} size={190} ecl="M" />
+      </View>
+    </View>}
     <ActionButton size="large" testID={copied ? "flow-team-gateCopied" : "flow-team-gateCopy"}
       onPress={props.onCopy} disabled={busy} title={t(copied ? "gateCopied" : "gateCopy")}
       icon={copied ? <Check size={18} /> : <Copy size={18} />} />
@@ -57,6 +75,8 @@ export function GateAccess(props: Props) {
           value={label} editable={!busy} maxLength={gateNameLimit} onChangeText={props.onLabel}
           returnKeyType="done" onSubmitEditing={Keyboard.dismiss} />
       </View>
+      <Text style={s.note}>{t("editor.zone")}{props.opening && props.closing &&
+        " · " + t("editor.program") + " " + gateTime(language, props.opening, props.closing, true) + "\n" + t("gatePrep")}</Text>
       <View style={s.dates} pointerEvents={busy ? "none" : "auto"}>
         <View style={s.field}>
           <DateTimeField label={t("gateFrom")} variant="scanner" value={start} onChange={props.onStart} />
@@ -65,7 +85,7 @@ export function GateAccess(props: Props) {
           <DateTimeField label={t("gateUntil")} variant="scanner" value={end} onChange={props.onEnd} />
         </View>
       </View>
-      {!props.valid && <Text accessibilityLiveRegion="polite" style={[s.note,{color:colors.danger}]}>{t("gateTimeError")}</Text>}
+      {!props.valid && <Text accessibilityLiveRegion="polite" style={[s.note,{color:colors.danger}]}>{t(props.invalidClock ? "editor.dst":"gateTimeError")}</Text>}
       <View style={[s.panel, s.scope]}>
         <ScanLine color="#ff527d" size={21} />
         <View style={s.meta}><Text style={s.strong}>{t("gateSummary")}</Text><Text style={s.note}>{t("gateHint")}</Text></View>
@@ -103,7 +123,7 @@ export function GateHistory({ entries, onRevoke, busy }: Pick<Props, "entries" |
               <Text style={s.strong}>{desktop?item.label:gateLabel(item,entries)}</Text>
               <Text style={[s.status, active && s.active, scheduled && s.scheduled]}>{t(state)}</Text>
             </View>
-            <Text style={s.note}>{gateTime(language, item.startsAt, item.endsAt, !desktop)}</Text>
+            <Text style={s.note}>{gateTime(language, item.startsAt, item.endsAt, true)}</Text>
           </View>
           {(active || scheduled) && <ActionButton tone="ghost" style={s.revoke} testID="flow-access"
             disabled={busy} onPress={() => onRevoke(item)} accessibilityLabel={t("memberRevoke") + " · " + (desktop?item.label:gateLabel(item,entries))}>

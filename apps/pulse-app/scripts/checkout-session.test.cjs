@@ -20,7 +20,7 @@ class ApiError extends Error {
 }
 
 async function checkout({ purchase = async () => ({}), saveBilling = async value => value,
-  refreshEvent = async () => event } = {}) {
+  refreshEvent = async () => event, withOuting = true } = {}) {
   const host = hooks();
   const navigation = [], writes = [], billingWrites = [], notices = [], recovery = [], refreshes = [];
   const account = id => ({ properties: { id, username: id, email: `${id}@example.test` } });
@@ -60,7 +60,7 @@ async function checkout({ purchase = async () => ({}), saveBilling = async value
   }).load('features/checkout/useTicketCheckout.ts');
   const render = () => host.render(() => useTicketCheckout({
     open, event, quantities: { tier: 1 }, onQuantitiesChange() {}, onClose() {},
-    outing: { decisionRound: 1, recipientIds: ['first'] },
+    outing: withOuting ? { decisionRound: 1, recipientIds: ['first'] } : undefined,
     onOutingRecovery: issue => recovery.push(issue), onEventRefresh: value => refreshes.push(value),
   }));
   render();
@@ -99,15 +99,27 @@ test('a closed drawer does not display the prior purchase recovery', async () =>
   screen.unmount();
 });
 
-test('a conflict refresh returning after unmount does not publish its event or notice', async () => {
+test('outing conflicts return to recipient review without reloading the public sale', async () => {
+  const screen = await checkout({
+    purchase: async () => { throw new ApiError(409, 'CHECKOUT_PRICE_CHANGED'); },
+  });
+  await screen.render().handleCheckout();
+  assert.equal(screen.recovery[0]?.kind, 'review_selection');
+  assert.deepEqual(screen.refreshes, []);
+  assert.deepEqual(screen.navigation, []);
+  screen.unmount();
+});
+
+test('a direct sale conflict refresh returning after unmount does not publish its event or notice', async () => {
   const reply = deferred();
   const reading = deferred();
   const screen = await checkout({
+    withOuting: false,
     purchase: async () => { throw new ApiError(409, 'CHECKOUT_PRICE_CHANGED'); },
     refreshEvent: () => { reading.resolve(); return reply.promise; },
   });
   const pending = screen.render().handleCheckout();
-  await reading.promise;
+  await Promise.race([reading.promise, pending.then(() => assert.fail('Checkout returned without a refresh'))]);
   screen.unmount();
   reply.resolve(event);
   await pending;

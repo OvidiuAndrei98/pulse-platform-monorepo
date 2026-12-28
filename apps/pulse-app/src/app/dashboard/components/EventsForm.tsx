@@ -2,8 +2,10 @@ import * as z from "zod";
 import { eventCategories } from "@packages/app-core/events/categories";
 import { formatToDatetimeLocal } from "@packages/app-core/events/dateTimeValues";
 import { stockFloor } from "@packages/app-core/events/ticketInventory";
+import { editableOffers } from "@packages/app-core/events/ticketOffers";
 import i18n from "@/i18n";
 
+const offerLimits = z.object({startsAt:z.string(),endsAt:z.string(),limit:z.number().int(),perOrder:z.number().int()});
 export const ticketTypeSchema = z
   .object({
     id: z
@@ -28,6 +30,12 @@ export const ticketTypeSchema = z
     startSales: z.string().min(1, i18n.t("formValidation.salesStartRequired")),
     endSales: z.string().min(1, i18n.t("formValidation.salesEndRequired")),
     ticketsSold: z.number().optional(),
+    groupOffer: offerLimits.extend({size:z.number().int(),totalPriceRon:z.number().int().optional(),
+      discountPercent:z.number().int().optional(),individualSales:z.boolean()}).optional(),
+    accessPolicy:offerLimits.optional(),
+    accessCode:z.string().optional(),
+    clearGroupOffer:z.boolean().optional(),
+    clearAccessPolicy:z.boolean().optional(),
     sessionIds: z.array(z.string().uuid()).optional(),
   })
   .refine((ticket) => ticket.capacity >= stockFloor(ticket), {
@@ -56,6 +64,8 @@ export const eventFormSchema = z
     category: z.string().min(1, i18n.t("formValidation.categoryRequired")),
     startTime: z.string().min(1, i18n.t("formValidation.startRequired")),
     endTime: z.string().min(1, i18n.t("formValidation.endRequired")),
+    accessStartsAt: z.string().optional(),
+    accessEndsAt: z.string().optional(),
     locationName: z.string().min(1, i18n.t("formValidation.locationRequired")),
     city: z.string().min(1, i18n.t("formValidation.cityRequired")),
     vibe: z.string().min(1, i18n.t("formValidation.vibeRequired")),
@@ -155,6 +165,8 @@ export function getDefaultValues(
     category: values?.category || eventCategories[0] || "",
     startTime: formatTime(values?.startTime),
     endTime: formatTime(values?.endTime),
+    accessStartsAt: values?.accessStartsAt && formatTime(values.accessStartsAt),
+    accessEndsAt: values?.accessEndsAt && formatTime(values.accessEndsAt),
     locationName: values?.locationName || "",
     city: values?.city || "",
     vibe: values?.vibe || "",
@@ -176,6 +188,7 @@ export function getDefaultValues(
     removedTicketTypeIds: [],
     ticketTypes:
       values?.ticketTypes?.map((ticket) => ({
+        ...editableOffers(ticket,false,formatTime),
         id: ticket.id,
         sessionIds: ticket.sessionIds,
         name: ticket.name || "",

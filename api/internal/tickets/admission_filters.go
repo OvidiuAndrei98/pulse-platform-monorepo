@@ -79,5 +79,5 @@ const ticketSourceSQL = `CASE WHEN t.validated_at IS NULL THEN ''
 
 const invitationSourceSQL = `CASE WHEN i.validated_at IS NULL THEN ''
     WHEN ovr.validation_hash IS NOT NULL THEN 'offline'
-    WHEN i.validated_by_user_id IS NOT NULL THEN 'online'
+    WHEN i.validated_by_user_id IS NOT NULL OR i.validated_by_scanner_access_id IS NOT NULL THEN 'online'
     ELSE '' END`

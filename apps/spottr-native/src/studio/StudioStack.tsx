@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import type { StudioFlowTab } from "@packages/app-core/studio/flow";
+import type { StudioMobileTab } from "./FlowDock";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { Platform } from "react-native";
 import { getFocusedRouteNameFromRoute } from "@react-navigation/native";
@@ -31,7 +31,7 @@ type Navigation = NativeStackNavigationProp<Routes>;
 export type StudioScene = {
   detail?: Detail;
   hidden?: boolean;
-  selectTab?(tab: StudioFlowTab): void;
+  selectTab?(tab: StudioMobileTab): void;
   replace?(detail: Detail, remember?: boolean): void;
   push(next: Detail): void;
   section(next: Detail): void;
@@ -40,8 +40,8 @@ export type StudioScene = {
 };
 
 type Props = {
-  tab?: StudioFlowTab;
-  selectTab?(tab: StudioFlowTab): void;
+  tab?: StudioMobileTab;
+  selectTab?(tab: StudioMobileTab): void;
   initial?: Detail;
   render(scene: StudioScene): React.ReactElement;
 };
@@ -98,12 +98,12 @@ function Tabs({ initial, render, navigation }: Props & { navigation: Navigation 
   return render(nativeScene(navigation));
 }
 
-type WorkspaceLocation = { tab: StudioFlowTab; detail?: Detail };
+type WorkspaceLocation = { tab: StudioMobileTab; detail?: Detail };
 
 function workspacePath({tab, detail}: WorkspaceLocation) {
   const page = detail?.template ? "template" : detail?.method ? "method" :
     detail?.page === "manage" ? "event" : detail?.page ??
-      (tab === "home" ? "" : tab === "studio" ? "account" : "events");
+      (tab === "home" ? "" : tab === "studio" ? "account" : tab === "scan" ? "scanner" : "events");
   const url = new URL("/studio" + (page ? "/" + page : ""), window.location.origin);
   if (detail?.id) url.searchParams.set("eventId", detail.id);
   if (detail?.receipt && page === "promotions") url.searchParams.set("receipt", detail.receipt);

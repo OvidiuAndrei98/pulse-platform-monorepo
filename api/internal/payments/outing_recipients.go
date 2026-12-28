@@ -10,6 +10,7 @@ import (
 	"pulse-api/internal/common"
 	"pulse-api/internal/router"
 	"sort"
+	"time"
 )
 
 // This is a snapshot of an explicit checkout choice, never a group payment pot.
@@ -392,7 +393,7 @@ func saveCheckoutRecipients(ctx context.Context, tx pgx.Tx, order, event pgtype.
 
 // Transaction time is stale after waiting for inventory, sale or promo locks.
 // Check the actual clock immediately before committing to this basket.
-func validateSaleClock(ctx context.Context, tx pgx.Tx, event, buyer pgtype.UUID, tiers []string, promo pgtype.UUID) error {
+func validateSaleClock(ctx context.Context, tx pgx.Tx, event, buyer pgtype.UUID, tiers []string, promo pgtype.UUID, items ...checkoutItem) error {
 	var plan, session string
 	gift := false
 	if r, _ := ctx.Value(outingPurchaseKey{}).(*OutingRecipientsRequest); r != nil {
@@ -405,18 +406,28 @@ func validateSaleClock(ctx context.Context, tx pgx.Tx, event, buyer pgtype.UUID,
 		}
 	}
 	var saleOpen, gateOpen, canTransfer, canRedeem bool
+	var at time.Time
 	err := tx.QueryRow(ctx, `WITH checked AS MATERIALIZED(SELECT clock_timestamp() AS at)
- SELECT bool_and(tt.start_sales<=at AND tt.end_sales>at),
+ SELECT at, bool_and(tt.start_sales<=at AND tt.end_sales>at),
   bool_and(EXISTS(SELECT 1 FROM event_night_sessions(e) s
     WHERE (tt.session_ids IS NULL AND s.session_id IS NULL OR s.session_id=ANY(tt.session_ids))
-    AND ($3::text='' OR s.session_id=NULLIF($3,'')::uuid) AND LEAST(s.end_time,s.last_entry_at)>at))
+    AND ($3::text='' OR s.session_id=NULLIF($3,'')::uuid) AND LEAST(s.end_time,s.last_entry_at,e.access_ends_at)>at))
   AND ($4::text='' OR EXISTS(SELECT FROM outing_plans p WHERE p.id=NULLIF($4,'')::uuid AND p.expires_at>at AND p.closed_at IS NULL)),
   bool_and(NOT $5 OR NOT e.ticket_transfers_locked AND ticket_transfer_deadline(e.id,tt.id)>at),
   $6::uuid IS NULL OR EXISTS(SELECT FROM promo_codes c WHERE id=$6 AND (starts_at IS NULL OR starts_at<=at) AND (ends_at IS NULL OR ends_at>at))
  FROM events e JOIN ticket_types tt ON tt.event_id=e.id CROSS JOIN checked
- WHERE e.id=$1 AND tt.id=ANY($2::uuid[]) GROUP BY at`, event, tiers, session, plan, gift, promo).Scan(&saleOpen, &gateOpen, &canTransfer, &canRedeem)
+ WHERE e.id=$1 AND tt.id=ANY($2::uuid[]) GROUP BY at`, event, tiers, session, plan, gift, promo).Scan(&at, &saleOpen, &gateOpen, &canTransfer, &canRedeem)
 	if err != nil {
 		return err
+	}
+	for _, item := range items {
+		if item.terms == nil {
+			continue
+		}
+		if item.terms.AccessPolicy != nil && (!at.Before(item.grantExpiry) || !item.terms.AccessPolicy.Open(at)) ||
+			item.groups > 0 && !item.terms.GroupOffer.Open(at) {
+			return offerConflict()
+		}
 	}
 	if !saleOpen {
 		return &checkoutRequestError{http.StatusBadRequest, "Vanzarile pentru acest tip de bilet sunt inchise"}

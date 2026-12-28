@@ -25,6 +25,7 @@ type TicketDelivery struct {
 	StartTime      time.Time
 	TicketTypeName string
 	ValidationHash string
+	ManualCode     string
 }
 
 type inlineImage struct {
@@ -85,24 +86,9 @@ func (m *Mailer) SendTicketConfirmationEmail(ctx context.Context, toEmail, event
 	if len(tickets) == 0 {
 		return nil
 	}
-
-	var ticketCards strings.Builder
-	inlineImages := make([]inlineImage, 0, len(tickets))
-	for index, ticket := range tickets {
-		qrPNG, err := qrcode.Encode(ticket.ValidationHash, qrcode.Medium, 256)
-		if err != nil {
-			return fmt.Errorf("codul QR pentru bilet nu a putut fi generat: %w", err)
-		}
-		contentID := fmt.Sprintf("spottr-ticket-%d", index+1)
-		inlineImages = append(inlineImages, inlineImage{
-			contentID: contentID,
-			filename:  fmt.Sprintf("spottr-ticket-%d.png", index+1),
-			data:      qrPNG,
-		})
-		ticketCards.WriteString(`<div style="margin-top:20px">`)
-		ticketCards.WriteString(renderTicketCard(ticket, eventTitle, locationName, contentID))
-		// Keep the existing manual-entry fallback outside the visual ticket.
-		ticketCards.WriteString(fmt.Sprintf(`<div style="max-width:440px;margin:10px auto 0;color:#999;font-size:10px;line-height:1.6;word-break:break-all">Cod de acces alternativ<br>%s</div></div>`, html.EscapeString(ticket.ValidationHash)))
+	ticketCards, inlineImages, err := renderTicketCards(tickets, eventTitle, locationName)
+	if err != nil {
+		return err
 	}
 
 	buttonLabel := "Creează cont Spottr"
@@ -129,7 +115,7 @@ func (m *Mailer) SendTicketConfirmationEmail(ctx context.Context, toEmail, event
 		html.EscapeString(statusLabel),
 		html.EscapeString(eventTitle),
 		html.EscapeString(locationName),
-		ticketCards.String(),
+		ticketCards,
 		html.EscapeString(accountHint),
 		html.EscapeString(buttonURL),
 		html.EscapeString(buttonLabel),
@@ -145,6 +131,27 @@ func (m *Mailer) SendTicketConfirmationEmail(ctx context.Context, toEmail, event
 		content,
 		inlineImages...,
 	)
+}
+
+func renderTicketCards(tickets []TicketDelivery, eventTitle, locationName string) (string, []inlineImage, error) {
+	var ticketCards strings.Builder
+	inlineImages := make([]inlineImage, 0, len(tickets))
+	for index, ticket := range tickets {
+		qrPNG, err := qrcode.Encode(ticket.ValidationHash, qrcode.Medium, 256)
+		if err != nil {
+			return "", nil, fmt.Errorf("codul QR pentru bilet nu a putut fi generat: %w", err)
+		}
+		contentID := fmt.Sprintf("spottr-ticket-%d", index+1)
+		inlineImages = append(inlineImages, inlineImage{
+			contentID: contentID,
+			filename:  contentID + ".png",
+			data:      qrPNG,
+		})
+		ticketCards.WriteString(`<div style="margin-top:20px">`)
+		ticketCards.WriteString(renderTicketCard(ticket, eventTitle, locationName, contentID))
+		ticketCards.WriteString("</div>")
+	}
+	return ticketCards.String(), inlineImages, nil
 }
 
 func ticketConfirmationCopy(isFreeBooking bool) (statusLabel, preheader, invoiceNote string) {

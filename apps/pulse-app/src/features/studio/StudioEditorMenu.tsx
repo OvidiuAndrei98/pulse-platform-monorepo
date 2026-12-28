@@ -8,6 +8,7 @@ import type { Event } from "@/core/DataProvider";
 import { adminLink, numberText } from "./edition";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
+import { accessFields, accessSummary, scheduleChanged } from "@packages/app-core/events/accessSchedule";
 import { EventTool } from "./EventTool";
 import type { EditorProps } from "./StudioEditor";
 import type { Draft, Panel } from "./editorData";
@@ -18,6 +19,8 @@ type Item = {icon: LucideIcon; title:string; target:Panel; subtitle?:string; val
 
 function changes(previous:Draft, current:Draft, t:(key:string)=>string) {
   const items:Item[] = [];
+  if (accessFields.some(field=>previous[field]!==current[field]))
+    items.push({icon:CalendarDays,title:t("program"),target:"tickets",subtitle:accessSummary(current)+" · "+t("zone")});
   if (!sameEditorValues(previous.program,current.program) && current.program)
     items.push({icon:CalendarDays,title:t("program"),target:"date",subtitle:t(current.program.mode)});
   if (["title","description","category","vibe","bannerUrl"].some(key => previous[key as keyof Draft] !== current[key as keyof Draft]))
@@ -33,6 +36,8 @@ function changes(previous:Draft, current:Draft, t:(key:string)=>string) {
     const old = ticket.id && previous.ticketTypes.find(item => ticket.id === item.id);
     if (!old || !sameEditorValues(old, ticket)) {
       const differences = [];
+      if (!sameEditorValues(old && old.groupOffer,ticket.groupOffer)) differences.push(t("groupOffer"));
+      if (!sameEditorValues(old && old.accessPolicy,ticket.accessPolicy) || ticket.accessCode) differences.push(t(ticket.accessPolicy?"protectedSale":"publicSale"));
       if (old && old.name !== ticket.name) differences.push(old.name + " → " + ticket.name);
       if (old && old.priceRon !== ticket.priceRon) differences.push(old.priceRon + " → " + ticket.priceRon + " RON");
       if (old && (old.startSales !== ticket.startSales || old.endSales !== ticket.endSales)) differences.push(ticket.startSales.replace("T"," ") + " → " + ticket.endSales.replace("T"," "));
@@ -55,6 +60,10 @@ export function EditorChanges({event, initial, values, busy, go}: Pick<EditorPro
   const items = changes(initial, values, t);
   return <>
     <h2>{t("changes")}</h2>
+    {scheduleChanged(initial,values) && <>
+      <p>{t("accessImpact")}</p>
+      {!!event.preparedPackCount && <p role="alert">{t("packImpact",{total:event.preparedPackCount})}</p>}
+    </>}
     <div className={s.changeList}>
       {items.map(({ target, title, icon: Icon, subtitle, value }, i) => (
         <button key={target + i} type="button" disabled={busy} onClick={() => go(target)}

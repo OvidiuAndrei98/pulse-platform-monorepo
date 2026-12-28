@@ -25,6 +25,17 @@ test('the A4 document retains ticket identity, local QR image, payment details a
   assert.match(html, /<footer class="footer">spottr\.ro<\/footer>/);
 });
 
+test('a PDF displays the actual grouped entry code and the venue access interval separately from the ticket ID', () => {
+  const timed = {...ticket, manualCode:"1234abcd56ef", accessStartsAt:"2026-10-07T17:00:00Z", accessEndsAt:"2026-10-07T21:30:00Z"};
+  const html = renderTicketPdfHtml(timed,qr,copy,"ro");
+  assert.match(html,/1234 ABCD 56EF/);
+  assert.equal((html.match(new RegExp(ticket.id,"g"))??[]).length,1);
+  assert.match(html,/20:00.*00:30/);
+  assert.ok(!html.includes(ticket.validationHash));
+  const legacy=renderTicketPdfHtml(ticket,qr,copy,"en");
+  assert.ok(!legacy.includes("ticketPdf.ticketCode"));
+});
+
 test('untrusted ticket strings and translations cannot create HTML elements or attributes', () => {
   const hostile = '<img src=x onerror="steal()"> & \' {{qr}}';
   const value = { ...ticket, id: hostile, eventTitle: hostile, ticketTypeName: hostile, locationName: hostile };

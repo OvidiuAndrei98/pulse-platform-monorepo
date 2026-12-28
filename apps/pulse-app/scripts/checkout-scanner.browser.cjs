@@ -1,7 +1,6 @@
 // Local UI regression: real pages/IndexedDB, isolated fake API and payment provider.
 const assert = require('node:assert/strict');
 const { withBrowser } = require('../../spottr-native/tests/browser-harness.cjs');
-const { selectScannerEvent } = require('../../spottr-native/tests/helpers/scanner-event.cjs');
 const base = process.env.NAVIGATION_TEST_URL || 'http://localhost:3206';
 if (!['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw Error('LOCAL_TEST_SERVER_REQUIRED');
 const eventId = '00000000-0000-4000-8000-000000000001';
@@ -70,34 +69,36 @@ withBrowser(async ({ call, evaluate, until, click, delay, capture, errors }) => 
     };
   }.toString()})();` });
   const open = async route => { await call('Page.navigate', { url: base + route }); await until('window.__qa && document.readyState === "complete"', 60000); };
-  await open('/dashboard/ticket-validation');
-  await selectScannerEvent({evaluate,until,click},eventId,'Flow QA Night');
-  await until(`document.body.innerText.includes('Flow QA Night') && document.querySelector('[data-testid="scanner-code-input"]')`, 60000);
+  await open('/dashboard/ticket-validation?eventId='+eventId);
+  await until(`document.body.innerText.includes('Flow QA Night') && document.querySelector('[data-testid="scanner-manual-toggle"]')`, 60000);
   assert.equal(await evaluate("location.pathname"), "/studio/scan");
-  const scan = async (code, message) => {
+  const scan = async (code, status) => {
+    await click('scanner-manual-toggle');
     await until(`document.querySelector('[data-testid="scanner-code-input"]')`);
     await evaluate(`{ const input=document.querySelector('[data-testid="scanner-code-input"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(code.repeat(64))}); input.dispatchEvent(new Event('input',{bubbles:true})); }`);
-    await until(`!document.querySelector('[data-testid="scanner-code-input"]').closest('form').querySelector('button').disabled`);
+    await until(`document.querySelector('[data-testid=scanner-validate]:enabled')`);
     await evaluate(`document.querySelector('[data-testid="scanner-validate"]').click()`);
-    await until(`document.body.textContent.includes(${JSON.stringify(message)})`);
+    await until(`document.querySelector('[data-testid=scanner-result]')?.dataset.status===${JSON.stringify(status)}`);
     await until(`!document.querySelector('[data-testid="scanner-code-input"]') && document.querySelector('[data-testid="scanner-next"]:enabled')`);
     await click("scanner-next");
-    await until(`document.querySelector('[data-testid="scanner-code-input"]')`);
+    await until(`document.querySelector('[data-testid=scanner-manual-toggle]:enabled')`);
   };
-  await scan('a', 'Access granted');
-  await scan('a', 'Already scanned');
-  await scan('c', 'Code not recognized');
+  await scan('a', 'valid');
+  await scan('a', 'already_validated');
+  await scan('c', 'invalid');
   assert.equal(await evaluate('window.__qa.accepted.length'), 1);
   console.log('PASS Next scanner online validation, duplicate and invalid ticket');
-  await evaluate(`document.querySelector('[data-testid="scanner-offline"]').click()`);
+  await click('scanner-settings');
+  await click('scanner-offline');
   await until(`document.querySelector('[data-testid="studio-prepare"]')`);
   await click("studio-prepare");
   await until(`document.querySelector('[data-testid="studio-offline"][data-ready="true"]')`);
   await click("studio-offline-back");
+  await until(`document.querySelector("[data-testid=studio-entry]")`);
   await evaluate(`window.__qa.offline=true;window.dispatchEvent(new Event('offline'))`);
-  await scan('b', 'Ticket accepted offline');
-  await scan('b', 'Ticket already scanned on this device');
-  await scan('z', 'Ticket is not in the offline package');
+  await scan('b', 'offline_valid');
+  await scan('b', 'offline_duplicate');
+  await scan('f', 'offline_unknown');
   assert.equal(await evaluate('window.__qa.scans.length'), 3, 'Offline validations must stay local');
   await evaluate(`window.__qa.offline=false;window.dispatchEvent(new Event('online'))`);
   await until(`window.__qa.syncs.length>0 && !document.querySelector('[data-testid="studio-entry"][data-studio-busy="true"]')`);

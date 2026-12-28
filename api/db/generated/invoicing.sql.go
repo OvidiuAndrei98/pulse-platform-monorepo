@@ -591,6 +591,7 @@ const listBillingInvoiceItems = `-- name: ListBillingInvoiceItems :many
 SELECT items.ticket_type_id,
        ticket_types.name AS ticket_type_name,
        items.quantity,
+       items.unit_amounts_bani,
        items.unit_price_ron
 FROM order_items items
 JOIN ticket_types ON ticket_types.id = items.ticket_type_id
@@ -599,10 +600,11 @@ ORDER BY items.created_at ASC, items.ticket_type_id ASC
 `
 
 type ListBillingInvoiceItemsRow struct {
-	TicketTypeID   pgtype.UUID `json:"ticket_type_id"`
-	TicketTypeName string      `json:"ticket_type_name"`
-	Quantity       int32       `json:"quantity"`
-	UnitPriceRon   int32       `json:"unit_price_ron"`
+	TicketTypeID    pgtype.UUID `json:"ticket_type_id"`
+	TicketTypeName  string      `json:"ticket_type_name"`
+	Quantity        int32       `json:"quantity"`
+	UnitAmountsBani []int64     `json:"unit_amounts_bani"`
+	UnitPriceRon    int32       `json:"unit_price_ron"`
 }
 
 func (q *Queries) ListBillingInvoiceItems(ctx context.Context, orderID pgtype.UUID) ([]ListBillingInvoiceItemsRow, error) {
@@ -618,6 +620,7 @@ func (q *Queries) ListBillingInvoiceItems(ctx context.Context, orderID pgtype.UU
 			&i.TicketTypeID,
 			&i.TicketTypeName,
 			&i.Quantity,
+			&i.UnitAmountsBani,
 			&i.UnitPriceRon,
 		); err != nil {
 			return nil, err

@@ -10,7 +10,8 @@ export function useBackLayer(open: boolean, onBack: () => boolean | void) {
   const callback = useRef(onBack);
   callback.current = onBack;
   useEffect(() => {
-    if (!open || (!isClientRoute(location.pathname) && !isOrganizerWorkspacePath(location.pathname))) return;
+    if (!open || (!isClientRoute(location.pathname) && !isOrganizerWorkspacePath(location.pathname) &&
+      !["/scan", "/ticket-validation", "/dashboard/ticket-validation"].includes(location.pathname))) return;
     let dispose = () => {};
     // Defer registration so React Strict Mode's probe mount cannot add entries.
     const timer = window.setTimeout(() => {

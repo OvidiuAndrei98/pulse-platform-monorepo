@@ -37,12 +37,16 @@ func renderTicketCard(ticket TicketDelivery, eventTitle, locationName, contentID
 	if !ticket.StartTime.IsZero() {
 		date = ticket.StartTime.In(ticketTimezone).Format("02.01.2006 · 15:04")
 	}
+	code := ticket.ID
+	if len(ticket.ManualCode) == 12 {
+		code = ticket.ManualCode[:4] + " " + ticket.ManualCode[4:8] + " " + ticket.ManualCode[8:]
+	}
 	values := map[string]string{
 		"type": ticket.TicketTypeName, "title": eventTitle,
 		"dateLabel": "Data si ora", "date": date,
 		"locationLabel": "Locatie", "location": locationName,
 		"qr": "cid:" + contentID, "qrLabel": "Cod QR bilet",
-		"codeLabel": "Cod bilet", "id": ticket.ID,
+		"codeLabel": "Cod bilet", "id": code,
 		"hint": "Prezinta acest cod QR la intrare. Fiecare cod poate fi validat o singura data.",
 	}
 	return ticketToken.ReplaceAllStringFunc(ticketTemplate, func(token string) string {

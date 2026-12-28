@@ -253,7 +253,7 @@ func readPlan(ctx context.Context, q queryer, id, actor pgtype.UUID) (plan, erro
           COALESCE(bool_or(tt.capacity>tt.tickets_sold AND tt.start_sales<=CURRENT_TIMESTAMP AND tt.end_sales>CURRENT_TIMESTAMP),FALSE) on_sale,
           COALESCE(bool_or(tt.capacity>tt.tickets_sold AND tt.start_sales>CURRENT_TIMESTAMP AND tt.end_sales>tt.start_sales),FALSE) upcoming
           ,min(tt.start_sales) FILTER (WHERE tt.capacity>tt.tickets_sold AND tt.start_sales>CURRENT_TIMESTAMP AND tt.end_sales>tt.start_sales) AS upcoming_at
-          FROM ticket_types tt WHERE tt.event_id=e.id AND e.status='published' AND ((o.session_id IS NULL AND tt.session_ids IS NULL) OR o.session_id=ANY(tt.session_ids))) pricing
+          FROM ticket_types tt WHERE tt.event_id=e.id AND tt.access_policy IS NULL AND e.status='published' AND ((o.session_id IS NULL AND tt.session_ids IS NULL) OR o.session_id=ANY(tt.session_ids))) pricing
         WHERE o.plan_id=$1 ORDER BY o.position`, id, actor)
 	if err != nil {
 		return p, err

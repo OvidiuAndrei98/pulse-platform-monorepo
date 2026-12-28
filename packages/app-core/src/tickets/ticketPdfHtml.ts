@@ -1,9 +1,15 @@
 import { escapeTicketHtml as escapeHtml, formatTicketDate, type PrintableTicket } from './design';
+import { manualEntryCode } from './wallet';
+import { accessHours } from '../events/accessSchedule';
 
 // Shared A4 content for the browser renderer and the native print engine.
 export function renderTicketPdfHtml(ticket: PrintableTicket, qrCode: string, t: (key: string) => string, language: string) {
   if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(qrCode)) throw new Error("INVALID_TICKET_QR_IMAGE");
-    const locale = language === "ro" ? "ro-RO" : "en-GB";
+    const ro=language.startsWith("ro");
+    const locale = ro ? "ro-RO" : "en-GB";
+    const manual=ticket.manualCode && manualEntryCode(ticket.manualCode);
+    const code=manual ? [manual.slice(0,4),manual.slice(4,8),manual.slice(8)].join(" ") : ticket.id;
+    const hours=accessHours(ticket,language);
     const formatMoney = (bani: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "RON" }).format(bani / 100);
     const price = ticket.ticketPriceBani !== undefined ? formatMoney(ticket.ticketPriceBani) : ticket.priceRon === undefined
       ? "—"
@@ -44,6 +50,7 @@ export function renderTicketPdfHtml(ticket: PrintableTicket, qrCode: string, t: 
               .qr img { display: block; width: 224px; height: 224px; }
               .qr-label { margin-top: 15px; color: #777777; font-size: 9px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; }
               .qr-code { max-width: 238px; margin-top: 6px; color: #333333; font: 10px/1.45 monospace; overflow-wrap: anywhere; word-break: break-all; }
+              .entry-code { font-size: 19px; letter-spacing: 1px; font-weight: 700; }
               .payment { margin-top: 30px; width: 100%; border-collapse: collapse; font-size: 14px; }
               .payment td { padding: 10px 0; vertical-align: top; }
               .payment td:last-child { text-align: right; padding-left: 24px; font-weight: 600; white-space: nowrap; }
@@ -71,12 +78,13 @@ export function renderTicketPdfHtml(ticket: PrintableTicket, qrCode: string, t: 
                 <div class="details">
                   <h2>${escapeHtml(t("ticketPdf.eventDetails"))}</h2>
                   <div class="field"><div class="label">${escapeHtml(t("ticketPdf.dateAndTime"))}</div><div class="value">${escapeHtml(date)}</div></div>
+                  ${hours ? `<div class="field"><div class="label">${ro ? "Program de acces" : "Entry hours"}</div><div class="value">${escapeHtml(hours)}</div></div>` : ""}
                   <div class="field"><div class="label">${escapeHtml(t("ticketPdf.location"))}</div><div class="value">${escapeHtml(ticket.locationName)}</div></div>
                 </div>
                 <div class="qr">
                   <img src="${qrCode}" alt="${escapeHtml(t("ticketPdf.ticketQr"))}" />
-                  <div class="qr-label">${escapeHtml(t("ticketPdf.ticketCode"))}</div>
-                  <div class="qr-code">${escapeHtml(ticket.id)}</div>
+                  <div class="qr-label">${escapeHtml(manual ? t("ticketPdf.ticketCode") : ro ? "Referință bilet" : "Ticket reference")}</div>
+                  <div class="qr-code${manual?" entry-code":""}">${escapeHtml(code)}</div>
                 </div>
               </section>
               <table class="payment">

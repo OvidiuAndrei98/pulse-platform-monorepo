@@ -41,32 +41,55 @@
 .passTitle { margin:4px 0 0; font-size:1.5rem; line-height:1.13; letter-spacing:-.025em; font-weight:800; text-transform:uppercase; }
 .passDate,.location { font-size:.75rem; color:#bab4b7; }
 .passDate { margin-top:6px; }
-.tear { position:relative; border-top:1px dashed #49313a; margin:13px -18px; }
-.tear::before,.tear::after { position:absolute; top:-9px; width:18px; height:18px; border-radius:50%; background:var(--spottr-sheet-background); content:""; }
-.tear::before { left:-10px; }
-.tear::after { right:-10px; }
+.pass {
+  mask: radial-gradient(circle 10px at left var(--ticket-tear, 50%), transparent 95%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 10px at right var(--ticket-tear, 50%), transparent 95%, #000) right / 51% 100% no-repeat;
+}
+.banner { width:calc(100% + 36px); max-width:none; margin:-18px -18px 14px; object-fit:cover; height:clamp(54px,10dvh,100px); }
+.tear { position:relative; border-top:1px dashed #49313a; margin:13px -8px; }
 .codeSection { display:grid; gap:9px; justify-items:center; }
 .codeLabel { color:#d8d1d4; letter-spacing:.16em; text-align:center; }
 .codeValue { max-width:100%; overflow-wrap:anywhere; color:white; font-size:.625rem; line-height:1.4; font-weight:600; text-align:center; user-select:text; }
 .qr { width:min(218px,max(156px,24dvh),100%); aspect-ratio:1; background:white; border-radius:18px; overflow:hidden; padding:6px; }
-.qr img { width:100%; height:100%; object-fit:contain; }
+.qr img { width:100%; height:100%; object-fit:contain; image-rendering:pixelated; }
 .passDetails { margin-top:8px; text-align:center; }
 .location { display:flex; min-height:34px; align-items:center; justify-content:center; gap:6px; }
 .validationHint { font-size:.625rem; line-height:1.5; color:#a9a0a5; }
 .location svg,.brightness svg { color:var(--primary); flex:none; }
 .brightness { display:flex; justify-content:center; align-items:center; gap:5px; margin:0; }
 .actions { flex:none; align-self:center; width:100%; max-width:420px; padding-top:4px; display:grid; gap:6px; }
+.tools { display:flex; gap:8px; }
+.tools > * { min-width:0; flex:1; }
+.wallet { display:grid; justify-items:center; gap:6px; }
+.walletBadge { padding:8px; min-height:60px; }
+.walletBadge img { height:44px; width:auto; }
+.walletBadge:focus-visible { outline:2px solid var(--ui-focus); border-radius:var(--ui-radius-pill); }
+.walletBadge[disabled] { cursor:progress; }
+.walletHint,.wallet p { font-size:.8125rem; color:var(--ui-muted); text-align:center; }
 .download { display:flex; width:100%; min-height:44px; align-items:center; justify-content:center; gap:8px; border-radius:999px; padding:8px 14px; background:var(--primary); color:white; font-size:.875rem; font-weight:600; }
 .download:focus-visible,.transfer:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 .download:disabled { opacity:.55; cursor:wait; }
 .transfer { display:flex; align-items:center; justify-content:center; min-height:44px; padding:8px 14px; border:1px solid #ffffff24; border-radius:999px; background:#171719; color:var(--foreground); font-size:.875rem; font-weight:600; }
 .empty { display:grid; gap:8px; padding:14px; }
 @media(max-height:700px) {
-  .pass { padding-block:14px; }
-  .tear { margin-block:10px; }
-  .codeSection { gap:7px; }
+  .viewer { padding-inline:12px; }
+  .viewerHeader { min-height:44px; padding-bottom:0; }
+  .eyebrow, .validationHint, .codeLabel { display:none; }
+  .body { overflow-y:auto; overscroll-behavior:contain; }
+  .qrStage { min-height:410px; touch-action:pan-y; }
+  .pass { padding:12px; }
+  .banner { margin:-12px -12px 8px; width:calc(100% + 24px); height:42px; }
+  .logo { width:92px; float:left; margin:4px 8px 0 0; }
+  .passStatus { margin:0 0 0 auto; }
+  .passType { margin:6px 0 0; clear:both; }
+  .passTitle { margin-top:1px; font-size:1.15rem; }
+  .passDate { margin-top:3px; }
+  .tear { margin:8px -2px; }
+  .codeSection { gap:5px; }
   .passDetails { margin-top:5px; }
   .location { min-height:28px; }
+  .tools { flex-wrap:wrap; }
+  .tools > * { min-width:146px; }
 }
 @media(min-width:768px) { .drawer { left:auto; right:0; height:100dvh; width:min(450px,100vw); border-radius:24px 0 0 24px; border-left:1px solid #ffffff22; } .viewer{padding-top:16px;} }
 @media(prefers-reduced-motion:reduce) { .picker[data-visible=true] { animation:none; } }

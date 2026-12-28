@@ -136,6 +136,8 @@ export function StudioRoster({
               aria-label={t("regSearch")}
               placeholder={t("regSearch")}
               type="search"
+              maxLength={64}
+              data-dialog-initial-focus={initial === "find" ? "" : undefined}
               autoFocus={initial==="find"}
               autoComplete="off"
               value={query}

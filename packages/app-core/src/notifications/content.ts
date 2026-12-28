@@ -63,6 +63,9 @@ export function notificationText(notification: Notification, t: Copy) {
         : t("notifications.organizerEventBody", { name: notification.actorUsername || "SPOTTR" }),
     };
   }
+  if (notification.type === "staff_access_changed") {
+    return { title: t("studioFlow.editor.program"), body: t("notifications.staffAccessChanged") };
+  }
   if (notification.type === "ticket_program_changed" || notification.type === "order_program_changed") {
     return {
       title: notification.eventTitle ? t('notifications.programChangedNamedTitle',{event:notification.eventTitle}) : t('notifications.programChangedTitle'),

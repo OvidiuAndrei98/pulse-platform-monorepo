@@ -48,36 +48,37 @@ type HandlersConfig struct {
 	ResetPassword        http.HandlerFunc
 
 	// Users
-	GetMe                    http.HandlerFunc
-	UpdateMe                 http.HandlerFunc
-	DeleteMe                 http.HandlerFunc
-	UploadUserAvatar         http.HandlerFunc
-	GetUserTickets           http.HandlerFunc
-	GetUserOrders            http.HandlerFunc
-	RequestRescheduleRefund  http.HandlerFunc
-	GetSavedEvents           http.HandlerFunc
-	ListNotifications        http.HandlerFunc
-	GetNotification          http.HandlerFunc
-	PushConfig               http.HandlerFunc
-	RegisterPush             http.HandlerFunc
-	UnregisterPush           http.HandlerFunc
-	MarkAllNotificationsRead http.HandlerFunc
-	MarkNotificationRead     http.HandlerFunc
-	ListHiddenCategories     http.HandlerFunc
-	GetHomeGenres            http.HandlerFunc
-	SaveHomeGenres           http.HandlerFunc
-	HideEventCategory        http.HandlerFunc
-	ShowEventCategory        http.HandlerFunc
-	GetBillingDetails        http.HandlerFunc
-	SaveBillingDetails       http.HandlerFunc
-	DeleteBillingDetails     http.HandlerFunc
-	GetEventSafetyGroup      http.HandlerFunc
-	CreateEventSafetyGroup   http.HandlerFunc
-	InviteEventSafetyGroup   http.HandlerFunc
-	RespondEventSafetyGroup  http.HandlerFunc
-	SendSafetyGroupMessage   http.HandlerFunc
-	SendSafetyGroupHelp      http.HandlerFunc
-	ResolveSafetyGroupHelp   http.HandlerFunc
+	GetMe                                    http.HandlerFunc
+	UpdateMe                                 http.HandlerFunc
+	DeleteMe                                 http.HandlerFunc
+	UploadUserAvatar                         http.HandlerFunc
+	GetUserTickets                           http.HandlerFunc
+	WalletIssue, WalletDownload, WalletApple http.HandlerFunc
+	GetUserOrders                            http.HandlerFunc
+	RequestRescheduleRefund                  http.HandlerFunc
+	GetSavedEvents                           http.HandlerFunc
+	ListNotifications                        http.HandlerFunc
+	GetNotification                          http.HandlerFunc
+	PushConfig                               http.HandlerFunc
+	RegisterPush                             http.HandlerFunc
+	UnregisterPush                           http.HandlerFunc
+	MarkAllNotificationsRead                 http.HandlerFunc
+	MarkNotificationRead                     http.HandlerFunc
+	ListHiddenCategories                     http.HandlerFunc
+	GetHomeGenres                            http.HandlerFunc
+	SaveHomeGenres                           http.HandlerFunc
+	HideEventCategory                        http.HandlerFunc
+	ShowEventCategory                        http.HandlerFunc
+	GetBillingDetails                        http.HandlerFunc
+	SaveBillingDetails                       http.HandlerFunc
+	DeleteBillingDetails                     http.HandlerFunc
+	GetEventSafetyGroup                      http.HandlerFunc
+	CreateEventSafetyGroup                   http.HandlerFunc
+	InviteEventSafetyGroup                   http.HandlerFunc
+	RespondEventSafetyGroup                  http.HandlerFunc
+	SendSafetyGroupMessage                   http.HandlerFunc
+	SendSafetyGroupHelp                      http.HandlerFunc
+	ResolveSafetyGroupHelp                   http.HandlerFunc
 
 	// Events
 	CreateEvent                    http.HandlerFunc
@@ -184,31 +185,34 @@ type HandlersConfig struct {
 	RetryBillingInvoice         http.HandlerFunc
 
 	// Tickets
-	GetEventTicketTypes     http.HandlerFunc
-	CreateTicketType        http.HandlerFunc
-	PurchaseTickets         http.HandlerFunc
-	BookFreeTicket          http.HandlerFunc
-	ValidateTicket          http.HandlerFunc
-	ListValidationEvents    http.HandlerFunc
-	ListMyValidationScans   http.HandlerFunc
-	ListValidationScans     http.HandlerFunc
-	TouchStudioStation      http.HandlerFunc
-	SearchValidationTickets http.HandlerFunc
-	ValidateManualTicket    http.HandlerFunc
-	ListValidationStaff     http.HandlerFunc
-	AddValidationStaff      http.HandlerFunc
-	RemoveValidationStaff   http.HandlerFunc
-	CreateScannerAccess     http.HandlerFunc
-	ListScannerAccess       http.HandlerFunc
-	RevokeScannerAccess     http.HandlerFunc
-	CreateScannerSession    http.HandlerFunc
-	QuickValidateTicket     http.HandlerFunc
-	CreateInvitation        http.HandlerFunc
-	ListInvitations         http.HandlerFunc
-	RevokeInvitation        http.HandlerFunc
-	DeleteInvitation        http.HandlerFunc
-	CreateOfflineSnapshot   http.HandlerFunc
-	SyncOfflineScans        http.HandlerFunc
+	GetEventTicketTypes       http.HandlerFunc
+	CreateTicketType          http.HandlerFunc
+	PurchaseTickets           http.HandlerFunc
+	UnlockTicket              http.HandlerFunc
+	BookFreeTicket            http.HandlerFunc
+	ValidateTicket            http.HandlerFunc
+	ListValidationEvents      http.HandlerFunc
+	ListMyValidationScans     http.HandlerFunc
+	ListValidationScans       http.HandlerFunc
+	TouchStudioStation        http.HandlerFunc
+	StreamAdmissions          http.HandlerFunc
+	SearchValidationTickets   http.HandlerFunc
+	ValidateManualTicket      http.HandlerFunc
+	ListValidationStaff       http.HandlerFunc
+	AddValidationStaff        http.HandlerFunc
+	RemoveValidationStaff     http.HandlerFunc
+	CreateScannerAccess       http.HandlerFunc
+	ListScannerAccess         http.HandlerFunc
+	RevokeScannerAccess       http.HandlerFunc
+	CreateScannerSession      http.HandlerFunc
+	QuickValidateTicket       http.HandlerFunc
+	QuickValidateManualTicket http.HandlerFunc
+	CreateInvitation          http.HandlerFunc
+	ListInvitations           http.HandlerFunc
+	RevokeInvitation          http.HandlerFunc
+	DeleteInvitation          http.HandlerFunc
+	CreateOfflineSnapshot     http.HandlerFunc
+	SyncOfflineScans          http.HandlerFunc
 }
 
 func SetupRouter(cfg HandlersConfig) http.Handler {
@@ -234,7 +238,16 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 	}
 
 	r.Use(requestCorrelation)
-	r.Use(middleware.Logger)
+	r.Use(func(next http.Handler) http.Handler {
+		logged := middleware.Logger(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/wallet/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			logged.ServeHTTP(w, r)
+		})
+	})
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(cors.Handler(cors.Options{
@@ -298,8 +311,20 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.Use(cfg.ScannerAuthMiddleware)
 			}
 			r.With(identityLimit("scanner_validate", 240, time.Minute)).Post("/ticket-validation/quick-access/validate", cfg.QuickValidateTicket)
+			r.With(identityLimit("scanner_code", 30, time.Minute)).Post("/ticket-validation/quick-access/validate-code", cfg.QuickValidateManualTicket)
 		})
 
+		if cfg.WalletDownload != nil {
+			r.With(rateLimit("wallet_download", 60, time.Minute)).Get("/wallet/download", cfg.WalletDownload)
+			r.Route("/wallet/apple/v1", func(r chi.Router) {
+				r.Use(rateLimit("wallet_updates", 180, time.Minute))
+				r.Get("/passes/{type}/{serial}", cfg.WalletApple)
+				r.Get("/devices/{device}/registrations/{type}", cfg.WalletApple)
+				r.Post("/devices/{device}/registrations/{type}/{serial}", cfg.WalletApple)
+				r.Delete("/devices/{device}/registrations/{type}/{serial}", cfg.WalletApple)
+				r.Post("/log", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+			})
+		}
 		// --- AUTH (Public) ---
 		r.Route("/auth", func(r chi.Router) {
 			r.With(rateLimit("auth_login_ip", 20, 15*time.Minute)).Post("/login", cfg.Login)
@@ -340,6 +365,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 			r.Get("/{id}/updates", cfg.GetEventUpdates)
 			r.Get("/{id}/comments", cfg.GetComments)
 			r.Get("/{id}/ticket-types", cfg.GetEventTicketTypes)
+			if cfg.UnlockTicket != nil {
+				r.With(rateLimit("ticket_unlock_ip", 15, 10*time.Minute), optionalAuthMiddleware).Post("/{id}/tickets/unlock", cfg.UnlockTicket)
+			}
 			r.With(rateLimit("promo_validate_ip", 30, 10*time.Minute)).Post("/{id}/promo-code/validate", cfg.ValidatePromoCode)
 			// Shared venue networks are protected by a broad IP budget. The handler
 			// separately enforces the much smaller buyer/event and inventory caps.
@@ -355,6 +383,9 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.Use(cfg.AuthMiddleware)
 			}
 
+			if cfg.WalletIssue != nil {
+				r.With(identityLimit("wallet_issue", 20, time.Minute)).Get("/tickets/{id}/wallet", cfg.WalletIssue)
+			}
 			// --- USERS ---
 			if cfg.RecoverCheckout != nil {
 				r.With(identityLimit("checkout_recovery", 30, 10*time.Minute)).Post("/checkout/recover", cfg.RecoverCheckout)
@@ -441,6 +472,7 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				if cfg.TouchStudioStation != nil {
 					r.With(identityLimit("studio_station", 12, time.Minute)).Post("/events/{id}/presence", cfg.TouchStudioStation)
 				}
+				r.With(identityLimit("entry_stream", 12, time.Minute)).Get("/events/{id}/tickets/stream", cfg.StreamAdmissions)
 				r.With(identityLimit("ticket_registry", 60, time.Minute)).Post("/events/{id}/tickets/search", cfg.SearchValidationTickets)
 				r.With(identityLimit("ticket_code", 30, time.Minute)).Post("/events/{id}/tickets/validate-code", cfg.ValidateManualTicket)
 				r.Get("/events/{id}/staff", cfg.ListValidationStaff)

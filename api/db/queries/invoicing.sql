@@ -170,6 +170,7 @@ WHERE id = $1 AND status = 'processing';
 SELECT items.ticket_type_id,
        ticket_types.name AS ticket_type_name,
        items.quantity,
+       items.unit_amounts_bani,
        items.unit_price_ron
 FROM order_items items
 JOIN ticket_types ON ticket_types.id = items.ticket_type_id

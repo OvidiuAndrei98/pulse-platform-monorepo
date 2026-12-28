@@ -1,5 +1,3 @@
-
-
 import { ReadableSchema } from "@packages/api-client/client";
 
 import { apiRoot } from "@/core/apiRoot";
@@ -10,38 +8,14 @@ export const ORGANIZER_AGREEMENT_VERSION = "2026-12-14";
 
 export const apiHealthUrl = apiRoot.replace(/\/api\/v1\/?$/, "/health");
 
-export type ValidationStaff = ReadableSchema<"ValidationStaffResponse">;
-
 export type TicketValidation = ReadableSchema<"TicketValidationResponse">;
 
 export type ScannerAccess = ReadableSchema<"ScannerAccessResponse">;
-
-export type CreatedScannerAccess = ReadableSchema<"CreateScannerAccessResponse">;
 
 export type OfflineSnapshotResponse =
   ReadableSchema<"OfflineValidationSnapshotResponse">;
 
 export type OfflineSyncResponse = ReadableSchema<"SyncOfflineTicketScansResponse">;
-
-export type ValidationScanHistoryResponse = {
-  totalScans: number;
-  scans: Array<{ ticketId: string; ticketType: string; validatedAt: string }>;
-};
-
-export type ScannerResult =
-  | TicketValidation
-  | {
-      status:
-        | "offline_valid"
-        | "offline_duplicate"
-        | "offline_unknown"
-        | "offline_expired"
-        | "offline_unprepared"
-        | "wrong_event"
-        | "invalid";
-      ticketType?: string;
-      eventTitle?: string;
-    };
 
 export function toDateTimeLocal(value: string) {
   const date = new Date(value);

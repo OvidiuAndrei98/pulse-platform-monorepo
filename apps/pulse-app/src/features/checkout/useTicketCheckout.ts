@@ -1,5 +1,6 @@
 "use client";
 import { calculateServiceFeeRon } from "@packages/app-core/events/serviceFee";
+import { checkoutItem, hasGroups } from "@packages/app-core/checkout/offers";
 import { checkoutTotals } from "@packages/app-core/checkout/totals";
 import { checkoutRequestKey, isDefinitiveCheckoutRejection } from "@packages/app-core/checkout/requestKey";
 import {outingCheckoutRecovery,type OutingCheckoutRecovery,type TicketCheckoutSelection,type RecipientPromo} from '@packages/app-core/outings/experience';
@@ -39,8 +40,10 @@ export function useTicketCheckout({
   recipientNames,
   onOutingRecovery,
   initialPromo,
+  tokenFor,
 }: {
   event: Event;
+  tokenFor?: (id:string)=>string|undefined;
   quantities: Record<string, number>;
   onQuantitiesChange: (value: Record<string, number>) => void;
   open: boolean;
@@ -123,9 +126,13 @@ export function useTicketCheckout({
     });
   });
   const promo = useEventPromoCode(event.id,initialPromo);
+  const groupPricing=hasGroups(quantities);
+  useEffect(()=>{
+    if(groupPricing) promo.clear();
+  },[groupPricing,promo.clear]);
   const ticketTypes = event.ticketTypes ?? [];
   const {tickets:selectedTickets,count:ticketCount,subtotal:ticketSubtotal,discount:discountAmount,fee:serviceFee,total}=checkoutTotals(event,quantities,promo.applied?.discountPercent??0);
-  const selectionAvailable = isTicketSelectionAvailable(ticketTypes, quantities)&&ticketSelectionMode(ticketTypes,quantities)==='paid';
+  const selectionAvailable = selectedTickets.every(ticket=>!ticket.accessPolicy || !!tokenFor?.(ticket.id)) && isTicketSelectionAvailable(ticketTypes, quantities)&&ticketSelectionMode(ticketTypes,quantities)==='paid';
   const purchaseUnavailable =
     userId === event.organizerId ||
     new Date(event.endTime).getTime() <= Date.now();
@@ -146,11 +153,15 @@ export function useTicketCheckout({
   }, [open, swipeX, swipeBackdropOpacity]);
 
   useEffect(() => {
-    if (!open || ticketCount === 0 || selectionAvailable) return;
+    if (!open || selectionAvailable) return;
+    if (!ticketCount) {
+      if (Object.values(quantities).some(n=>n>0)) onClose();
+      return;
+    }
     onQuantitiesChange({});
     setFurthestStep(0);
     setStep("tickets");
-  }, [open, onQuantitiesChange, selectionAvailable, ticketCount]);
+  }, [open, onClose, quantities, onQuantitiesChange, selectionAvailable, ticketCount]);
 
   const resetEdgeSwipe = () => {
     edgeSwipe.current = null;
@@ -440,7 +451,8 @@ export function useTicketCheckout({
   const handleCheckout = async () => {
     if (
       !open || getToken() !== token || !ticketCount ||
-      !selectionAvailable ||
+      !selectionAvailable || !isTicketSelectionAvailable(ticketTypes,quantities) ||
+      selectedTickets.some(ticket=>ticket.accessPolicy&&!tokenFor?.(ticket.id)) ||
       purchaseUnavailable ||
       busy ||
       submittingRef.current || savingBillingRef.current ||
@@ -461,8 +473,8 @@ export function useTicketCheckout({
         expectedPlatformFeeBani: Math.round(calculateServiceFeeRon(ticketSubtotal - discountAmount, ticketCount, event) * 100),
           expectedTotalBani: Math.round(total * 100),
         email,
-        items: selectedTickets.map((ticket) => ({ticketTypeId: ticket.id, quantity: quantities[ticket.id] ?? 0})),
-        promoCode: promo.applied?.code,
+        items: selectedTickets.map(ticket=>checkoutItem(ticket,quantities,tokenFor?.(ticket.id))),
+        promoCode: groupPricing?undefined:promo.applied?.code,
         billingDetails: invoiceDetails,
       };
       checkoutIntent.current = checkoutRequestKey(checkoutIntent.current,

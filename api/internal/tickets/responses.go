@@ -4,6 +4,7 @@ import (
 	"math"
 	db "pulse-api/db/generated"
 	"pulse-api/internal/common"
+	"pulse-api/internal/offers"
 )
 
 type OrderStatus string
@@ -40,6 +41,8 @@ func MapOrder(order db.Orders) OrderResponse {
 }
 
 type TicketTypesResponse struct {
+	offers.Terms
+	GroupCount  int32    `json:"groupCount,omitempty"`
 	SessionIDs  []string `json:"sessionIds,omitempty"`
 	ID          string   `json:"id"`
 	EventID     string   `json:"eventId"`
@@ -55,12 +58,17 @@ type TicketTypesResponse struct {
 }
 
 type TicketValidationResponse struct {
-	Holder      string `json:"holder,omitempty"`
-	Status      string `json:"status"`
-	TicketID    string `json:"ticketId"`
-	TicketType  string `json:"ticketType"`
-	EventTitle  string `json:"eventTitle"`
-	ValidatedAt string `json:"validatedAt"`
+	Reason          string `json:"reason,omitempty"`
+	GateLabel       string `json:"gateLabel,omitempty"`
+	Replayed        bool   `json:"replayed,omitempty"`
+	EventID         string `json:"eventId,omitempty"`
+	InvitationLabel string `json:"invitationLabel,omitempty"`
+	Holder          string `json:"holder,omitempty"`
+	Status          string `json:"status"`
+	TicketID        string `json:"ticketId"`
+	TicketType      string `json:"ticketType"`
+	EventTitle      string `json:"eventTitle"`
+	ValidatedAt     string `json:"validatedAt"`
 }
 
 type ValidationScanHistoryItem struct {
@@ -94,6 +102,11 @@ type ValidationScanHistoryResponse struct {
 }
 
 type UserTicketResponse struct {
+	TransferBlocked        bool     `json:"transferBlocked,omitempty"`
+	BannerURL              string   `json:"bannerUrl,omitempty"`
+	WalletProviders        []string `json:"walletProviders,omitempty"`
+	AccessStartsAt         string   `json:"accessStartsAt,omitempty"`
+	AccessEndsAt           string   `json:"accessEndsAt,omitempty"`
 	AdmissionBlocked       bool     `json:"admissionBlocked,omitempty"`
 	SessionIDs             []string `json:"sessionIds,omitempty"`
 	TransferDeadline       string   `json:"transferDeadline,omitempty"`
@@ -158,14 +171,16 @@ type OrderTicketRecipient struct {
 }
 
 type ValidationEventResponse struct {
-	BannerURL    string `json:"bannerUrl,omitempty"`
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	StartTime    string `json:"startTime"`
-	EndTime      string `json:"endTime"`
-	Status       string `json:"status"`
-	LocationName string `json:"locationName"`
-	CanManage    bool   `json:"canManage"`
+	AccessStartsAt string `json:"accessStartsAt,omitempty"`
+	AccessEndsAt   string `json:"accessEndsAt,omitempty"`
+	BannerURL      string `json:"bannerUrl,omitempty"`
+	ID             string `json:"id"`
+	Title          string `json:"title"`
+	StartTime      string `json:"startTime"`
+	EndTime        string `json:"endTime"`
+	Status         string `json:"status"`
+	LocationName   string `json:"locationName"`
+	CanManage      bool   `json:"canManage"`
 }
 
 type ValidationStaffResponse struct {
@@ -178,10 +193,11 @@ type ValidationStaffResponse struct {
 
 func MapValidationEvent(event db.ListValidationEventsRow) ValidationEventResponse {
 	return ValidationEventResponse{
-		BannerURL:    event.BannerUrl,
-		ID:           common.UUIDToString(event.ID),
-		Title:        event.Title,
-		StartTime:    common.TimestampToString(event.StartTime),
+		BannerURL:      event.BannerUrl,
+		ID:             common.UUIDToString(event.ID),
+		Title:          event.Title,
+		StartTime:      common.TimestampToString(event.StartTime),
+		AccessStartsAt: common.TimestampToString(event.AccessStartsAt), AccessEndsAt: common.TimestampToString(event.AccessEndsAt),
 		EndTime:      common.TimestampToString(event.EndTime),
 		Status:       event.Status,
 		LocationName: event.LocationName,
@@ -204,11 +220,13 @@ type CreateScannerAccessResponse struct {
 }
 
 type ScannerSessionResponse struct {
-	SessionToken string `json:"sessionToken"`
-	Label        string `json:"label"`
-	EventTitle   string `json:"eventTitle"`
-	LocationName string `json:"locationName"`
-	ExpiresAt    string `json:"expiresAt"`
+	AccessStartsAt string `json:"accessStartsAt,omitempty"`
+	AccessEndsAt   string `json:"accessEndsAt,omitempty"`
+	SessionToken   string `json:"sessionToken"`
+	Label          string `json:"label"`
+	EventTitle     string `json:"eventTitle"`
+	LocationName   string `json:"locationName"`
+	ExpiresAt      string `json:"expiresAt"`
 }
 
 func MapScannerAccess(access db.ListScannerAccessRow) ScannerAccessResponse {
@@ -233,7 +251,9 @@ func MapValidationStaff(member db.ListValidationStaffRow) ValidationStaffRespons
 }
 
 func MapTicketTypesList(t db.TicketTypes) TicketTypesResponse {
+	terms, _ := offers.Decode(t.GroupOffer, t.AccessPolicy)
 	result := TicketTypesResponse{
+		Terms:       terms,
 		ID:          common.UUIDToString(t.ID),
 		EventID:     common.UUIDToString(t.EventID),
 		Name:        t.Name,
@@ -254,8 +274,8 @@ func MapTicketTypesList(t db.TicketTypes) TicketTypesResponse {
 
 func MapTicketValidationResponse(t db.GetTicketByHashRow) TicketValidationResponse {
 	return TicketValidationResponse{
-		Status:      "validated",
-		TicketID:    common.UUIDToString(t.ID),
+		Status:   "validated",
+		TicketID: common.UUIDToString(t.ID), EventID: common.UUIDToString(t.EventID),
 		TicketType:  t.TicketTypeName,
 		EventTitle:  t.EventTitle,
 		ValidatedAt: common.TimestampToString(t.ValidatedAt),
@@ -264,21 +284,24 @@ func MapTicketValidationResponse(t db.GetTicketByHashRow) TicketValidationRespon
 
 func MapUserTicket(ticket db.GetUserTicketsRow) UserTicketResponse {
 	result := UserTicketResponse{
-		AdmissionBlocked:       ticket.AdmissionBlocked,
-		TicketPriceBani:        ticket.TicketPriceBani,
-		TicketingFeeBani:       ticket.TicketFeeBani,
-		PaidTotalBani:          ticket.TicketPriceBani + ticket.TicketFeeBani,
-		ID:                     common.UUIDToString(ticket.ID),
-		OrderID:                common.UUIDToString(ticket.OrderID),
-		EventID:                common.UUIDToString(ticket.EventID),
-		ValidationHash:         ticket.ValidationHash,
-		ManualCode:             ticket.ManualCode,
-		IsValidated:            ticket.IsValidated,
-		ValidatedAt:            common.TimestampToString(ticket.ValidatedAt),
-		TicketTypeName:         ticket.TicketTypeName,
-		EventTitle:             ticket.EventTitle,
-		LocationName:           ticket.LocationName,
-		StartTime:              common.TimestampToString(ticket.StartTime),
+		TransferBlocked:  ticket.OfflineCredentialExposed,
+		BannerURL:        ticket.BannerUrl,
+		AdmissionBlocked: ticket.AdmissionBlocked,
+		TicketPriceBani:  ticket.TicketPriceBani,
+		TicketingFeeBani: ticket.TicketFeeBani,
+		PaidTotalBani:    ticket.TicketPriceBani + ticket.TicketFeeBani,
+		ID:               common.UUIDToString(ticket.ID),
+		OrderID:          common.UUIDToString(ticket.OrderID),
+		EventID:          common.UUIDToString(ticket.EventID),
+		ValidationHash:   ticket.ValidationHash,
+		ManualCode:       ticket.ManualCode,
+		IsValidated:      ticket.IsValidated,
+		ValidatedAt:      common.TimestampToString(ticket.ValidatedAt),
+		TicketTypeName:   ticket.TicketTypeName,
+		EventTitle:       ticket.EventTitle,
+		LocationName:     ticket.LocationName,
+		StartTime:        common.TimestampToString(ticket.StartTime),
+		AccessStartsAt:   common.TimestampToString(ticket.AccessStartsAt), AccessEndsAt: common.TimestampToString(ticket.AccessEndsAt),
 		EndTime:                common.TimestampToString(ticket.EndTime),
 		PriceRon:               ticket.UnitPriceRon,
 		OrganizerCompanyName:   ticket.OrganizerCompanyName,

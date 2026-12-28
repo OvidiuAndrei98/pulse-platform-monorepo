@@ -80,7 +80,7 @@ func (h *Handler) HandleEventFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.DB.Query(r.Context(), `SELECT e.id::text,e.organizer_id::text,e.title,e.category,e.city,e.location_name,
       LEFT(COALESCE(e.description,''),320),COALESCE(e.banner_url,''),e.start_time,e.end_time,
-      (SELECT min(tt.price_ron)::float8 FROM ticket_types tt WHERE tt.event_id=e.id AND tt.capacity>tt.tickets_sold AND tt.end_sales>CURRENT_TIMESTAMP),
+      (SELECT min(tt.price_ron)::float8 FROM ticket_types tt WHERE tt.event_id=e.id AND tt.access_policy IS NULL AND tt.capacity>tt.tickets_sold AND tt.end_sales>CURRENT_TIMESTAMP),
       e.external_ticket_url IS NOT NULL,
       (SELECT count(*) FROM event_likes l JOIN users u ON u.id=l.user_id AND u.is_active WHERE l.event_id=e.id),
       EXISTS(SELECT 1 FROM event_likes l WHERE l.event_id=e.id AND l.user_id=$1)

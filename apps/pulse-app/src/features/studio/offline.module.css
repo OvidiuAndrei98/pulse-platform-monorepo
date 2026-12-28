@@ -36,7 +36,10 @@
 .rows span { margin-left: auto; text-align: right; font-size: .875rem; color: var(--studio-muted); }
 .work footer { margin-top: auto; display: grid; gap: 8px; }
 .work footer p { font-size: .8125rem; }
-.work footer button { background: var(--studio-pink); min-height: 55px; }
+.work footer button { background: var(--ui-action); min-height: 55px; }
+.partition label { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.partition input { width: 20px; height: 20px; accent-color: var(--ui-action); }
+.partition select { margin-left: auto; min-height: 44px; border-radius: 12px; background: var(--ui-raised); padding: 8px; }
 .page[data-ready=true]:not([data-warning=true]) footer button { background: #29292f; }
 .work footer button + button { font-size: .8125rem; min-height: 44px; background: transparent !important; color: #bdbdcb; border: 0; }
 @media (min-width: 760px) {

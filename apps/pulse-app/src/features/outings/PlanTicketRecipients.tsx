@@ -8,6 +8,10 @@ import {recipientReview,type RecipientMode,selectTicketRecipients,recipientStatu
 import styles from './recipients.module.css';
 import {Check,ChevronRight,Clock,Ticket} from 'lucide-react';
 import {getRemainingTicketCapacity,groupTicketOfferReason} from '@packages/app-core/checkout/ticketAvailability';
+import {TicketOptions,GroupPromoNotice} from "@/features/checkout/TicketOptions";
+import {useTicketAccess} from "@/features/checkout/useTicketAccess";
+import {groupKey,checkoutItem} from "@packages/app-core/checkout/offers";
+import {isTicketSelectionAvailable} from "@packages/app-core/checkout/ticketAvailability";
 import {checkoutTotals} from '@packages/app-core/checkout/totals';
 import {formatRon} from '@packages/app-core/events/serviceFee';
 import type {Event} from '@/core/DataProvider';
@@ -28,7 +32,8 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  useEffect(()=>setReviewedPlan(undefined),[sourcePlan?.id,sourcePlan?.revision,sourcePlan?.decisionRound]);
  const query=useCachedClientQuery<Event|null>(open?'plan-purchase:'+actor+':'+id:null,()=>ApiClient.instance.get('/events/{id}',{params:{path:{id}},cache:'no-store'}),null);
  const people=useCachedClientQuery<PlanFriend[]>(plan||!open?null:'gift-friends:'+actor,()=>ApiClient.instance.get('/friends',{cache:'no-store'}),[]);
- const event=query.data,friends:OutingPlan['members']=people.data.map(friend=>({userId:friend.id,username:friend.username,avatarUrl:friend.avatarUrl,status:'accepted'}));
+ const access=useTicketAccess(open?query.data:null);
+ const event=query.data?access.withOffers(query.data):null,friends:OutingPlan['members']=people.data.map(friend=>({userId:friend.id,username:friend.username,avatarUrl:friend.avatarUrl,status:'accepted'}));
  const [chosen,setChosen]=useState<string[]|undefined>(friendsOnly&&purchaseTarget?[purchaseTarget]:undefined),[tier,setTier]=useState(''),[checkout,setCheckout]=useState(false),[extra,setExtra]=useState<string>(),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [review,setReview]=useState(false),[promo,setPromo]=useState<RecipientPromo>();
  const [choosingType,setChoosingType]=useState(false),[checkingPlan,setCheckingPlan]=useState(!!sourcePlan),[planError,setPlanError]=useState(false);
@@ -64,7 +69,10 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  const confirmation=supplement&&JSON.stringify([actor,id,plan?.sessionId,tier,unit?.total,supplement]);
  const selfOnly=extraOnly||!!confirmation&&confirmation===extra;
  const ids=selfOnly?[actor]:cart.selected;
- const quantities=selected?{[selected.id]:ids.length}:{};
+ const [packs,setPacks]=useState<{key:string;count:number}>();
+ const packKey=JSON.stringify([id,tier,ids,selected?.groupOffer]);
+ const groups=packs?.key===packKey?packs.count:0;
+ const quantities=selected?{[selected.id]:ids.length,...(groups>0&&{[groupKey(tier)]:groups})}:{};
  const totals=event&&selected&&ids.length?checkoutTotals(event,quantities,promo?.discountPercent):undefined;
  const reviewTerms=recipientReview(plan,ids,selectionMode,typeIdentity,totals?.total);
  const declinedApproved=declinedApproval===reviewTerms.signature;
@@ -83,7 +91,7 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  const offerReason=event?groupTicketOfferReason({...event,ticketTypes:offers},actor):undefined;
  const contextChanged=purchaseScopeChanged(sourcePlan,plan);
  const lowStock=!!selected&&getRemainingTicketCapacity(selected)<ids.length;
- const stillValid=!!selected&&ids.length>0&&ids.length<=8&&!lowStock&&(!plan||!!plan.decisionRound)&&!contextChanged&&!chooseExplicitly&&(!selfOnly||!!confirmation);
+ const stillValid=!!selected&&isTicketSelectionAvailable(types,quantities,now)&&ids.length>0&&ids.length<=8&&!lowStock&&(!plan||!!plan.decisionRound)&&!contextChanged&&!chooseExplicitly&&(!selfOnly||!!confirmation);
  const canChooseType=!inlineTypes&&(types.length>1||!selected&&types.length>0);
  const hasFriend=ids.some(userId=>userId!==actor);
  const choose=(ids:string[],mode:RecipientMode='explicit')=>{
@@ -132,7 +140,12 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
     if(!alive.current||current.current.getToken()!==token||current.current.user?.properties.id!==actor)return;
     const verified=parsePlans([raw])[0]!;
     const before=currentTicketReview(event,plan,actor,ids,tier,promo?.discountPercent,selfOnly,now);
-    const after=currentTicketReview(fresh,verified,actor,ids,tier,promo?.discountPercent,selfOnly,Date.now());
+    const updated=access.withOffers(fresh);
+    const updatedSelection=updated.ticketTypes?.find(t=>t.id===tier);
+    const samePricing=updatedSelection && isTicketSelectionAvailable(updated.ticketTypes??[],quantities)
+      && checkoutTotals(updated,quantities,promo?.discountPercent).total===totals?.total
+      && JSON.stringify(updatedSelection.groupOffer)===JSON.stringify(selected.groupOffer);
+    const after=samePricing&&currentTicketReview(updated,verified,actor,ids,tier,promo?.discountPercent,selfOnly,Date.now());
     if(!before||before!==after||purchaseScopeChanged(plan,verified)||purchaseScopeChanged(plan,planSource.current)){
      setReviewedPlan(verified);query.setData(()=>fresh);
      setDeclinedApproval('');setReview(true);setError('groups.selectionChanged');setConfirmedTier('');return;
@@ -141,7 +154,7 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
    finally{submitting.current=false;if(alive.current)setBusy(false)}
   }
   if(selected.priceRon>0){confirmed.current=basket;setCheckout(true);return}
-  submitting.current=true;setBusy(true);setError('');const token=auth.getToken(),body={items:[{ticketTypeId:selected.id,quantity:ids.length}],outing:selection},fingerprint=JSON.stringify(body);
+  submitting.current=true;setBusy(true);setError('');const token=auth.getToken(),body={items:[checkoutItem(selected,quantities,access.tokenFor(selected.id))],outing:selection},fingerprint=JSON.stringify(body);
   if(request.current?.fingerprint!==fingerprint)request.current={fingerprint,key:crypto.randomUUID()};
   try{await ApiClient.instance.post('/events/{id}/tickets/book',{params:{path:{id}},body,idempotencyKey:request.current.key});if(!alive.current||current.current.getToken()!==token||current.current.user?.properties.id!==actor)return;onClose();router.push(ids.every(person=>person!==actor)?'/ticket-transfers':'/users/me/tickets')}
   catch(cause){if(alive.current){const issue=outingCheckoutRecovery(cause);setRecovery(issue);setError(issue?.messageKey??'outings.v2.recipientChanged')}}finally{submitting.current=false;if(alive.current)setBusy(false)}
@@ -183,9 +196,17 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  {summaryContent&&<section className={styles.summary} data-testid="group-ticket-type-summary">{summaryContent}
   {!blocked&&!selfOnly&&canChooseType&&<button type="button" className={styles.choose} data-testid="group-ticket-type-open" aria-label={t('groups.selectTicketType')+' '+selected?.name} onClick={()=>{bodyScroll.current=body.current?.scrollTop??0;setChoosingType(true)}}><ChevronRight size={18}/></button>}
  </section>}
+ {access.field(busy||checkout||!!recovery||checking)}
+ {!blocked&&selected?.groupOffer&&!selfOnly&&<div className="space-y-3">
+   <TicketOptions ticket={selected} tickets={types} nowMs={now} prefix="outing" recipients={ids.length}
+     quantities={quantities} disabled={busy} onChange={update=>{
+       setPacks({key:packKey,count:update(quantities)[groupKey(tier)]??0});setPromo(undefined);
+     }}/>
+   {groups>0&&<GroupPromoNotice/>}
+ </div>}
  {blocked?<section className={gs.ticketUnavailable} data-testid="outing-ticket-status">
    {recovery?.kind==='existing_payment'&&recovery.orderId?<CheckoutReservationRecovery orderId={recovery.orderId} eventId={id} sessionId={plan?.myPendingPayment?.sessionId??plan?.myCheckoutReservation?.sessionId} attempted={!!plan?.myPendingPayment} onResolved={reviewSelection}/>:<>
-    <p role={recovery||unavailable==='groups.ticketCheckFailed'?'alert':'status'}>{t(error||recovery?.messageKey||unavailable!)}</p>
+    {!(event?.hasLockedTickets&&!recovery&&['groups.ticketNotListed','groups.ticketSoldOut'].includes(unavailable??''))&&<p role={recovery||unavailable==='groups.ticketCheckFailed'?'alert':'status'}>{t(error||recovery?.messageKey||unavailable!)}</p>}
     {(recovery||unavailable==='groups.ticketCheckFailed'||contextChanged)&&<ActionButton data-testid={recovery?'group-review-selection':'outing-ticket-retry'} tone="secondary" size="compact" busy={busy} onClick={()=>void reviewSelection()}>{t(recovery?.actionKey??'common.retry')}</ActionButton>}
    </>}
  </section>:!selfOnly&&<>
@@ -228,6 +249,6 @@ export function PlanTicketRecipients({plan:sourcePlan,eventId,actor,onClose,purc
  {!blocked&&!!tier&&!selected&&<p role="alert" className={s.muted}>{t('groups.ticketSelectionUnavailable')}</p>}
  </>}
  </GroupSheet>
- {open&&checkout&&confirmed.current===basket&&event&&<TicketCheckoutDrawer event={event} quantities={quantities} onQuantitiesChange={keepQuantities} open onClose={closeCheckout} historyBack={false} outing={selection} recipientNames={ids.map(id=>eligible.find(member=>member.userId===id)?.username??'')} initialPromo={promo} onOutingRecovery={(issue,discount)=>{setCheckout(false);setPromo(discount);setRecovery(issue)}}/>}
+ {open&&checkout&&confirmed.current===basket&&event&&<TicketCheckoutDrawer event={event} tokenFor={access.tokenFor} quantities={quantities} onQuantitiesChange={keepQuantities} open onClose={closeCheckout} historyBack={false} outing={selection} recipientNames={ids.map(id=>eligible.find(member=>member.userId===id)?.username??'')} initialPromo={promo} onOutingRecovery={(issue,discount)=>{setCheckout(false);setPromo(discount);setRecovery(issue)}}/>}
  </>;
 }

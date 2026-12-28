@@ -1,10 +1,11 @@
 // Exercises the exported app with isolated, simulated accounts and API only.
 const assert = require('node:assert/strict');
 const { withBrowser } = require('./browser-harness.cjs');
-const { selectScannerEvent } = require('./helpers/scanner-event.cjs');
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, errors }) => {
+  await call("Network.enable");
+  await call("Network.setBlockedURLs",{urls:["https://*","http://localhost:8080/*","http://127.0.0.1:8080/*"]});
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = window.fetch.bind(window), id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
     const query = new URL(location.href).searchParams, role = query.get('role') || 'user';
@@ -18,7 +19,16 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
     const execCommand = document.execCommand.bind(document);
     document.execCommand = (command, ...args) => command === 'copy' ? false : execCommand(command, ...args);
     const event = { id: id(1), organizerId: id(2), title: 'QA Night', description: 'A simulated event for regression checks.', category: 'TECHNO', city: 'Bucuresti', locationName: 'QA Club', startTime: '2026-01-01T20:00:00Z', endTime: '2035-10-11T04:00:00Z', status: 'published', latitude: 44.43, longitude: 26.1, ticketTypes: [], lineup: [], canManage: role !== 'user' };
+    if(query.has("planning")){
+      event.startTime=new Date(Date.now()+3600000).toISOString();
+      event.endTime=new Date(Date.now()+7*3600000).toISOString();
+      event.accessStartsAt=event.startTime;
+      event.accessEndsAt=event.endTime;
+    }
     if (query.has('ended')) {
+      // A distinct event prevents a newer encrypted record from intentionally
+      // taking precedence over the legacy migration fixture.
+      event.id=id(77);
       event.startTime = '2020-01-01T12:00:00Z'; event.endTime = '2020-01-01T20:00:00Z';
       const snapshot = { snapshotId: id(80), eventId: event.id, eventTitle: event.title, generatedAt: '2020-01-01T10:00:00Z', expiresAt: event.endTime, ticketCount: 1, tickets: [{ ticketId: id(90), ticketType: 'General', validationHash: 'b'.repeat(64) }] };
       const scan = { ...snapshot.tickets[0], clientScanId: id(81), snapshotId: snapshot.snapshotId, deviceId: id(82), scannedAt: '2020-01-01T18:00:00Z', status: 'pending' };
@@ -41,6 +51,12 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       if (route === '/events/' + id(1)) return reply(event);
       if (route.endsWith('/social')) return reply({ goingCount: 0, interestedCount: 0 });
       if (route === '/outings/groups') return reply([]);
+      if(route==="/admin/access") return reply({state:"verified",environment:"test",permissions:["verifications","overview"],expires:"2099-01-02T00:00:00Z"});
+      if(route==="/wardrobe/events")return reply([]);
+      if(route==="/wardrobe/events/"+id(1))return reply({eventId:id(1),canManage:true,staff:[]});
+      if(route.endsWith("/tickets/stream"))return reply({},503);
+      if(route.endsWith("/presence"))return reply({});
+      if(route.endsWith("/operations"))return reply({eventId:id(1),asOf:new Date().toISOString(),scans:{totalTickets:2,totalScanned:0,byType:[],minutes:[],invitations:{issued:0,used:0}},cloakroom:{},social:{}});
       if (route === '/admin/organizers') return reply([qa.organizer]);
       if (route.endsWith('/verification')) { qa.organizer.verificationStatus = body.status; await new Promise(resolve => setTimeout(resolve, 150)); return reply(qa.organizer); }
       if (route.startsWith('/admin/')) return reply([]);
@@ -56,7 +72,7 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
       if (route === '/dashboard/ticket-validation/events/' + id(1) + '/quick-access') {
         if (method === 'POST') {
           qa.createdAccess = { id: id(40), ...body };
-          return reply({ url: 'https://spottr.ro/scan?token=' + 'q'.repeat(64) });
+          return reply({ url: 'https://spottr.ro/scan#token=' + 'q'.repeat(64) });
         }
         return reply([{ id: id(41), label: 'Revoked gate', startsAt: event.startTime, endsAt: event.endTime, revokedAt: '2026-10-10T20:00:00Z' }, ...(qa.createdAccess ? [qa.createdAccess] : [])]);
       }
@@ -87,116 +103,78 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   assert.deepEqual(await evaluate('window.__qa.unexpected'), []);
   console.log('PASS admin role gate and confirmation duplicate-tap protection');
 
-  await open('/dashboard/events?role=organizer'); await until(`document.querySelector('[data-testid="organizer-dashboard"]') && document.body.innerText.includes('QA Night')`);
+  const el=id=>'document.querySelector(\'[data-testid="'+id+'"]\')';
+  const text=value=>until("document.body.innerText.includes("+JSON.stringify(value)+")");
+  const submit=async()=>{
+    await until(el("flow-manual-code"));
+    await delay(400);
+    await input("flow-manual-code","a".repeat(64));await delay(250);
+    await click("flow-verify");
+  };
+  await open('/dashboard/events?role=organizer');
+  await until(el("studio-flow"));await text("QA Night");
   await capture('organizer-dashboard-operations');
-  assert.deepEqual(await evaluate('window.__qa.unexpected'), []);
-  console.log('PASS organizer dashboard route, account and event loading');
+  console.log("PASS organizer dashboard URL opens Studio with its events");
 
-  await open('/ticket-validation');await until('document.body.innerText.includes("QA Night")');
-  assert.equal(await evaluate('!!document.querySelector("[data-testid=\\"scanner-panel\\"]")'),false,'An event must be chosen explicitly');
-  await selectScannerEvent({evaluate,until,click},'00000000-0000-4000-8000-000000000001','QA Night');
-  await until('document.querySelector("[data-testid=\\"scanner-panel\\"]")');
-  const managementLinks = '[data-testid="scanner-tab-team"], [data-testid="scanner-tab-links"]';
-  assert.equal(await evaluate(`!!document.querySelector('${managementLinks}')`), false, 'Scan-only staff cannot access the team or temporary-link screens');
-  assert.equal(await evaluate('window.__qa.requests.filter(v=>v.route.endsWith("/staff")||v.route.endsWith("/quick-access")).length'),0,'Staff cannot load management data');
-  const backToEvents='document.querySelector(\'[aria-label^="Change event"]\')';
-  await until(backToEvents);await evaluate(backToEvents+'.click()');await until('document.querySelector("[data-testid=\\"validation-event-list\\"]")');
-  assert.equal(await evaluate('!!document.querySelector("[aria-modal=\\"true\\"]")'),false,'The event picker is a page, not a blocking dropdown');
-  await selectScannerEvent({evaluate,until,click},'00000000-0000-4000-8000-000000000001','QA Night');await until('document.querySelector("[data-testid=\\"scanner-panel\\"]")');
-  const submitCode = async () => {
-    await click('scanner-manual-toggle'); await until(`document.querySelector('[data-testid="scanner-code-input"]')`);
-    await delay(350); // Wait for the scanner modal to reach the viewport.
-    await input('scanner-code-input', 'a'.repeat(64));
-    await until(`document.querySelector('[data-testid="scanner-validate"]').getAttribute('aria-disabled') !== 'true'`);
-    await click('scanner-validate');
-  };
-  const returnToScan = async () => {
-    await evaluate(`document.querySelector('[aria-label="Back"]').click()`);
-    await until(`document.querySelector('[data-testid="scanner-manual-toggle"]')`);
-  };
-  await submitCode(); await until(`window.__qa.scanCount===1`);
-  await until(`document.querySelector('[data-testid="scanner-result"]')?.textContent.includes('Access granted')`);
-  await until(`document.querySelector('[data-testid="scanner-next"]').getAttribute('aria-disabled') !== 'true'`);
-  await returnToScan();
-  await submitCode(); await until(`window.__qa.scanCount===2`);
-  await until(`document.querySelector('[data-testid="scanner-result"]')?.textContent.includes('Already scanned')`);
-  await capture('scanner-operations');
-  assert.deepEqual(await evaluate('window.__qa.unexpected'), []);
-  console.log('PASS staff scanner loads without organizer role and submits ticket validation');
-  for (const width of [390, 1024]) {
-    await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 768 }); await delay(150);
-    await click('scanner-open-history'); await until(`document.querySelector('[data-testid="scanner-history-screen"]')`);
-    await until(`document.querySelector('[data-testid="scanner-history-total"]')?.textContent==='1'`);
-    const panel = await evaluate(`{const r=document.querySelector('[data-testid="scanner-history-screen"]').getBoundingClientRect();({x:r.x,width:r.width,height:r.height})}`);
-    assert.ok(Math.abs(panel.width - width) < 1, 'Scan history is a full screen route');
-    assert.ok(Math.abs(panel.height - 844) < 1, 'Scan history fills the viewport height');
-    await capture('scanner-history-parity-' + width);
-    await click('scanner-history-back');
-    await until(`!document.querySelector('[data-testid="scanner-history-screen"]')`);
-  }
-  await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  console.log('PASS scanner selector, collapsed manual entry and responsive history page');
-  await open('/ticket-validation?role=organizer');
-  await selectScannerEvent({ evaluate, until, click }, '00000000-0000-4000-8000-000000000001', 'QA Night');
-  await click('scanner-tab-team');
-  await until(`document.querySelector('[data-testid="scanner-staff-list"]').textContent.includes('Gate staff')`);
-  await returnToScan();
-  await click('scanner-tab-links');
-  await until(`document.querySelector('[role="button"][aria-label="Active from"]')`);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="scanner-management"]')`), true);
-  await evaluate(`document.querySelector('[role="button"][aria-label="Active from"]').click()`); await until(`document.querySelector('[data-testid="editor-date-popover"]')`);
-  await click('editor-date-done'); await until(`!document.querySelector('[data-testid="editor-date-popover"]')`);
-  assert.equal(await evaluate(`document.body.innerText.includes('YYYY-MM-DDTHH:mm')`), false);
-  console.log('PASS scanner management uses the shared calendar popover for access intervals');
-  await until(`document.querySelector('[data-testid="scanner-staff-list"]').textContent.includes('Gate staff') && document.querySelector('[data-testid="scanner-access-list"]').textContent.includes('Revoked gate')`);
-  await pressText('Create link'); await until(textButton('Copy'));
-  assert.equal(await evaluate(`window.__qa.writes.filter(v=>v.route.endsWith('/quick-access')).length`), 1);
-  await pressText('Copy'); await until(`document.body.innerText.includes('The link could not be copied automatically.')`);
-  assert.equal(await evaluate(`document.body.innerText.includes('The quick-access link was copied.')`), false, 'Failed clipboard writes must not claim success');
-  assert.deepEqual(await evaluate('window.__qa.copied'), []);
-  await evaluate('window.__qa.clipboardFails=false'); await pressText('Copy');
-  await until(`document.body.innerText.includes('The quick-access link was copied.')`);
-  assert.equal(await evaluate(`document.body.innerText.includes('The link could not be copied automatically.')`), false, 'Retry clears the stale clipboard error');
-  assert.deepEqual(await evaluate('window.__qa.copied'), ['https://spottr.ro/scan?token=' + 'q'.repeat(64)]);
-  await capture('scanner-management-operations');
-  assert.deepEqual(await evaluate('window.__qa.unexpected'), []);
-  console.log('PASS scanner staff/access rows, link creation and clipboard denied/fallback/retry feedback');
-  await open('/ticket-validation?role=organizer&mixedAccess=true');
-  await selectScannerEvent({ evaluate, until, click }, id(1), 'QA Night');
-  await click('scanner-tab-team'); await until(`document.querySelector('[data-testid="scanner-management"]')`);
-  await evaluate(backToEvents+'.click()');
-  await selectScannerEvent({ evaluate, until, click }, id(9), 'Assigned gate');
-  await until(`document.querySelector('[data-testid="scanner-panel"]') && document.body.innerText.includes('Assigned gate')`);
-  assert.equal(await evaluate(`!!document.querySelector('${managementLinks}')`), false, 'Organizer role does not imply management access to an assigned event');
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="scanner-management"]')`), false);
-  assert.equal(await evaluate(`window.__qa.requests.filter(v=>v.route.includes('${id(9)}') && (v.route.endsWith('/staff') || v.route.endsWith('/quick-access'))).length`), 0);
-  await evaluate(backToEvents+'.click()');
-  await selectScannerEvent({ evaluate, until, click }, id(1), 'QA Night');
-  await until(`document.querySelector('[data-testid="scanner-tab-team"]') && document.body.innerText.includes('QA Night')`);
-  await click('scanner-tab-team'); await until(`document.querySelector('[data-testid="scanner-management"]')`);
-  await evaluate(`window.__qa.validationEvents[0].canManage=false`);
-  await until(`!document.querySelector('${managementLinks}') && document.querySelector('[data-testid="scanner-panel"]')`, 20000);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="scanner-management"]')`), false, 'Losing management permission during refetch returns to scanning');
-  assert.deepEqual(await evaluate('window.__qa.unexpected'), []);
-  console.log('PASS scanner management follows event permissions, including mixed access and permission changes');
+  await open("/ticket-validation?mixedAccess=true");
+  const selected="flow-shift-scanner-"+id(1);
+  await until(el(selected));await delay(600);await click(selected);
+  await until(el("flow-camera-page"));
+  const management='[data-testid="flow-team-gate"],[data-testid="flow-gate-link"],[data-testid="team-grant"]';
+  assert.equal(await evaluate('!!document.querySelector(\''+management+'\')'),false);
+  assert.equal(await evaluate('window.__qa.requests.filter(v=>v.route.endsWith("/staff")||v.route.endsWith("/quick-access")).length'),0);
+  await click("flow-camera-back");await until(el(selected));
+  await click(selected); await submit();await text("Access granted");
+  await click("flow-camera-next");await submit();await text("Already used");
+  await capture("scanner-operations");
+  await click("flow-camera-next");await click("flow-camera-count");await until(el("scanner-history-screen")); await until(el("scanner-history-total")+'.textContent==="1"');
+  await capture("scanner-history-parity-390");
+  await click("scanner-history-back");await until(el("flow-camera-page"));
+  await call("Emulation.setDeviceMetricsOverride",{width:1024,height:844,deviceScaleFactor:1,mobile:false});
+  await delay(600);await click("flow-camera-find");await until(el("studio-admission-lookup"));
+  await capture("scanner-history-parity-1024");await click("studio-lookup-close");
+  await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  console.log("PASS assigned staff selection, manual submission, duplicate and responsive registry");
+
+  await open("/studio/team?role=organizer&planning&eventId="+id(1));
+  await text("Gate staff"); await click("team-links-tab"); await text("Revoked gate");
+  await click("flow-team-gate"); await until(el("flow-gate-name")); await delay(750);
+  await input("flow-gate-name","Main entrance");await delay(450);await click("flow-team-gateMake");
+  await until(el("flow-team-gateQR"));await click("flow-team-gateQR");
+  assert.equal(await evaluate('window.__qa.writes.filter(v=>v.route.endsWith("/quick-access")).length'),1);
+  await capture("scanner-management-operations");
+  await click("flow-team-gateCopy");await delay(600);
+  assert.equal(await evaluate("!!"+el("flow-team-gateCopied")),false);
+  assert.deepEqual(await evaluate('window.__qa.copied'),[]);
+  await evaluate("window.__qa.clipboardFails=false");await click("flow-team-gateCopy");
+  await until(el("flow-team-gateCopied"));
+  assert.deepEqual(await evaluate("window.__qa.copied"),["https://spottr.ro/scan#token="+"q".repeat(64)]);
+  console.log("PASS Studio team grant QR, denied clipboard, retry and exact link");
+
+  await open("/studio/scanner?role=organizer&mixedAccess");
+  await until(el("gate-event-"+id(9)));await delay(700);await click("gate-event-"+id(9));
+  await until(el("flow-camera-page"));await text("Assigned gate");
+  assert.equal(await evaluate('!!document.querySelector(\''+management+'\')'),false);
+  assert.equal(await evaluate('window.__qa.requests.filter(r=>r.route.includes("'+id(9)+'")&&(r.route.endsWith("/staff")||r.route.endsWith("/quick-access"))).length'),0);
+  await evaluate("window.__qa.validationEvents.pop()");
+  await until("!"+el("flow-manual-code"),20000);
+  console.log("PASS event authority checked independently of organizer role and after permission loss");
+
   await open('/ticket-validation?ended=true');
-  await selectScannerEvent({ evaluate, until, click }, id(1), 'QA Night');
-  await until(`window.__qa.writes.some(v=>v.route.endsWith('/offline-sync'))`);
-  await until(`JSON.parse(localStorage.getItem('spottr-native:scanner:v1:${id(2)}:${id(1)}')).scans[0].status==='synced'`);
-  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('spottr-native:scanner:v1:${id(2)}:${id(1)}')).revoked`), false);
-  console.log('PASS ended event missing from live API still synchronizes its offline admissions');
-  await open('/scan?token=' + 'a'.repeat(64)); await until(`document.querySelector('[data-testid="scanner-manual-toggle"]') && document.body.innerText.includes('QUICK A')`);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="scanner-open-history"], ${managementLinks}')`), false, 'Temporary access has no registry or team controls');
-  await submitCode(); await until(`window.__qa.writes.some(v=>v.route.endsWith('/quick-access/validate'))`);
-  await evaluate(`history.pushState({}, '', '/scan?token=${'b'.repeat(64)}');window.dispatchEvent(new PopStateEvent('popstate', {state:{}}))`);
-  await until(`document.body.innerText.includes('QUICK B')`);
-  await click('scanner-manual-toggle');
-  await until(`document.querySelector('[data-testid="scanner-code-input"]') && !document.querySelector('[data-testid="scanner-code-input"]').readOnly`);
-  await delay(2700);
-  assert.equal(await evaluate(`!!document.querySelector('[data-testid="scanner-result"]')`), false, 'Previous quick link response cannot consume the new session UI');
-  console.log('PASS switching quick links while validating releases old busy state and discards the old result');
-  await open('/register?role=organizer'); await until(`document.querySelector('[data-testid="organizer-dashboard"]')`);
-  await open('/register?role=admin'); await until(textButton('Verifications')); await pressText('Verifications'); await until(textButton('Approve'));
+  await until(el("flow-shift-pending-"+id(77)));await click("flow-shift-pending-"+id(77));
+  await until('window.__qa.writes.some(v=>v.route.endsWith("/offline-sync"))');
+  await until('!localStorage.getItem("spottr-native:scanner:v1:'+id(2)+':'+id(77)+'")');
+  console.log('PASS ended event pending scans synced and legacy credential storage cleared');
+
+  await open("/scan#token="+"a".repeat(64));await text("Quick a");await submit();
+  await until('window.__qa.writes.some(v=>v.route.endsWith("/quick-access/validate"))');
+  await evaluate('location.hash="token="+"b".repeat(64)');
+  await text("Quick b");await delay(2700);
+  assert.equal(await evaluate("!!"+el("scanner-result")),false);
+  assert.equal(await evaluate("!!"+el("flow-camera-find")),false);
+  console.log("PASS switching grants discards the previous response");
+  await open('/register?role=organizer'); await until(el("studio-flow"));
+  await open('/register?role=admin'); await pressText('More'); await pressText('Verifications'); await until(textButton('Approve'));
   await open('/register?role=user'); await until(`document.querySelector('[data-testid="tab-Profile"][aria-selected="true"]') && document.body.innerText.includes('Operations QA')`);
   assert.equal(await evaluate(`!!document.querySelector('[data-testid="auth-screen"]')`), false);
   console.log('PASS authenticated registration returns organizers, admins and users to their correct destination');

@@ -1,6 +1,7 @@
 package tickets
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +114,86 @@ func TestTicketRegistryIntegration(t *testing.T) {
 		handler(w, r.WithContext(context.WithValue(requestCtx, chi.RouteCtxKey, route)))
 		return w
 	}
+	t.Run("committed snapshots reach other instances and revocation ends the stream", func(t *testing.T) {
+		id := makeEvent()
+		defer pool.Exec(ctx, "DELETE FROM events WHERE id=$1", id)
+		run("INSERT INTO event_validation_staff(event_id,user_id,added_by) VALUES($1,$2,$3)", id, staff, owner)
+		kind := one("INSERT INTO ticket_types(event_id,name,price_ron,capacity,tickets_sold,start_sales,end_sales) VALUES($1,'General',0,100,100,now(),now()+interval '1 day') RETURNING id::text", id)
+		purchase := one("INSERT INTO orders(user_id,event_id,email,status,total_amount) VALUES($1,$2,'test@example.invalid','completed',0) RETURNING id::text", holder, id)
+		defer pool.Exec(ctx, "DELETE FROM orders WHERE id=$1", purchase)
+		run(`INSERT INTO tickets(order_id,ticket_type_id,user_id,validation_hash)
+		SELECT $1,$2,$3,md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text) FROM generate_series(1,100)`, purchase, kind, holder)
+		observer := NewHandler(db.New(pool), pool, "https://example.invalid")
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			route := chi.NewRouteContext()
+			route.URLParams.Add("id", id)
+			ctx := context.WithValue(r.Context(), auth.UserIDKey, staff)
+			observer.HandleStreamAdmissions(w, r.WithContext(context.WithValue(ctx, chi.RouteCtxKey, route)))
+		}))
+		defer server.Close()
+		client := server.Client()
+		client.Timeout = 12 * time.Second
+		res, err := client.Get(server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		stream := bufio.NewScanner(res.Body)
+		next := func() int {
+			t.Helper()
+			for stream.Scan() {
+				if stream.Text() == "" {
+					continue
+				}
+				var totals struct{ TotalTickets, TotalScanned int }
+				if json.Unmarshal([]byte(strings.TrimPrefix(stream.Text(), "data: ")), &totals) != nil || totals.TotalTickets != 100 {
+					t.Fatal("invalid SSE payload")
+				}
+				return totals.TotalScanned
+			}
+			t.Fatalf("premature end of stream: %v", stream.Err())
+			return -1
+		}
+		if next() != 0 {
+			t.Fatal("wrong initial snapshot")
+		}
+		var eventUUID pgtype.UUID
+		if err := eventUUID.Scan(id); err != nil {
+			t.Fatal(err)
+		}
+		elapsed := make([]time.Duration, 0, 100)
+		propagation := make([]time.Duration, 0, 5)
+		for i := 1; i <= 100; i++ {
+			credential := one("SELECT validation_hash FROM tickets WHERE order_id=$1 AND NOT is_validated LIMIT 1", purchase)
+			attempt := one("SELECT gen_random_uuid()::text")
+			start := time.Now()
+			w := call(h.HandleValidateTicket, owner, id, map[string]any{"validationHash": credential, "attemptId": attempt})
+			elapsed = append(elapsed, time.Since(start))
+			var receipt TicketValidationResponse
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &receipt) != nil || receipt.Status != "valid" {
+				t.Fatalf("scan %d: %d %s", i, w.Code, receipt.Status)
+			}
+			if i%20 == 0 {
+				at := time.Now()
+				for next() < i {
+				}
+				propagation = append(propagation, time.Since(at))
+			}
+		}
+		run("DELETE FROM event_validation_staff WHERE event_id=$1", id)
+		h.publishAdmission(ctx, eventUUID)
+		for stream.Scan() {
+			if stream.Text() != "" {
+				t.Fatal("data after revocation")
+			}
+		}
+		if stream.Err() != nil {
+			t.Fatalf("expected clean close on revocation: %v", stream.Err())
+		}
+		sort.Slice(elapsed, func(i, j int) bool { return elapsed[i] < elapsed[j] })
+		sort.Slice(propagation, func(i, j int) bool { return propagation[i] < propagation[j] })
+		t.Logf("handler through commit + notify n=100 p50=%s p95=%s; last response to remote count n=5 p50=%s p95=%s", elapsed[49], elapsed[94], propagation[2], propagation[4])
+	})
 	totals := func(actor string, status, tickets, scanned int) {
 		t.Helper()
 		w := call(func(w http.ResponseWriter, r *http.Request) {
@@ -160,12 +242,16 @@ func TestTicketRegistryIntegration(t *testing.T) {
 		issue(owner, start, end.Add(time.Second), 400)
 		link := issue(owner, start, end, 201)
 		parsed, err := url.Parse(link.URL)
-		if err != nil || parsed.Query().Get("token") == "" {
+		if err != nil || parsed.RawQuery != "" {
+			t.Fatal("sensitive temporary link query")
+		}
+		fragment, err := url.ParseQuery(parsed.Fragment)
+		if err != nil || fragment.Get("token") == "" {
 			t.Fatal("missing temporary link")
 		}
 		open := func(want int) ScannerSessionResponse {
 			t.Helper()
-			w := call(h.HandleCreateScannerSession, "", target, map[string]any{"token": parsed.Query().Get("token")})
+			w := call(h.HandleCreateScannerSession, "", target, map[string]any{"token": fragment.Get("token")})
 			var data ScannerSessionResponse
 			if w.Code != want || (want == 200 && (json.Unmarshal(w.Body.Bytes(), &data) != nil || w.Header().Get("Cache-Control") != "no-store")) {
 				t.Fatalf("temporary session got %d want %d", w.Code, want)
@@ -187,6 +273,36 @@ func TestTicketRegistryIntegration(t *testing.T) {
 			}
 		}
 		validate(404) // Authorized session, unknown QR.
+		t.Run("a temporary scanner admits invitations and recovers only its own attempt", func(t *testing.T) {
+			invite := one(`INSERT INTO invitation_tickets(event_id,created_by,label,validation_hash)
+			 VALUES($1,$2,'Private Guest',md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text)) RETURNING validation_hash`, target, owner)
+			scan := func(id, hash string) *httptest.ResponseRecorder {
+				return call(func(w http.ResponseWriter, r *http.Request) {
+					r.Header.Set("Authorization", "Bearer "+session.SessionToken)
+					auth.ScannerAuthMiddleware(http.HandlerFunc(h.HandleQuickValidateTicket)).ServeHTTP(w, r)
+				}, "", target, map[string]any{"validationHash": hash, "attemptId": id})
+			}
+			attempt := one("SELECT gen_random_uuid()::text")
+			for i, want := range []string{"valid", "valid", "already_validated"} {
+				if i == 2 {
+					attempt = one("SELECT gen_random_uuid()::text")
+				}
+				w := scan(attempt, invite)
+				var data struct {
+					Status   string
+					Replayed bool
+				}
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil || data.Status != want || data.Replayed != (i == 1) || strings.Contains(w.Body.String(), "Private Guest") {
+					t.Fatalf("scan %d returned HTTP %d status %q replay %t", i, w.Code, data.Status, data.Replayed)
+				}
+			}
+			if scan(attempt, strings.Repeat("0", 64)).Code != 409 {
+				t.Fatal("attempt ID must not authorize a different document")
+			}
+			if one("SELECT validated_by_scanner_access_id::text FROM invitation_tickets WHERE validation_hash=$1", invite) != link.ID {
+				t.Fatal("wrong temporary actor")
+			}
+		})
 		setHours(now.Add(time.Minute), end)
 		open(403)
 		validate(403)
@@ -211,6 +327,64 @@ func TestTicketRegistryIntegration(t *testing.T) {
 		}
 		open(403)
 		validate(403)
+	})
+	t.Run("partition is exclusive across offline and central gates", func(t *testing.T) {
+		t.Setenv("SPOTTR_EXCLUSIVE_ENTRY", "1")
+		target := makeEvent()
+		defer pool.Exec(ctx, "DELETE FROM events WHERE id=$1", target)
+		hash := one("INSERT INTO invitation_tickets(event_id,created_by,label,validation_hash) VALUES($1,$2,'Guest',md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text)) RETURNING validation_hash", target, owner)
+		device := one("SELECT gen_random_uuid()::text")
+		gate := one("SELECT (1+get_byte(sha256(convert_to($1,'UTF8')),0)%2)::text", hash)
+		pack := func(g, d string, want int) OfflineValidationSnapshotResponse {
+			w := call(func(w http.ResponseWriter, r *http.Request) {
+				r.URL.RawQuery = "version=3&gate=" + g + "&gates=2&deviceId=" + d
+				h.HandleCreateOfflineSnapshot(w, r)
+			}, owner, target, nil)
+			if w.Code != want {
+				t.Fatalf("pack %d want %d", w.Code, want)
+			}
+			var result OfflineValidationSnapshotResponse
+			if want == 200 && json.Unmarshal(w.Body.Bytes(), &result) != nil {
+				t.Fatal("bad pack")
+			}
+			return result
+		}
+		a := pack(gate, device, 200)
+		if again := pack(gate, device, 200); again.SnapshotID != a.SnapshotID || again.ExpiresAt != a.ExpiresAt {
+			t.Fatal("lost response created another authority")
+		}
+		if len(a.Tickets) != 1 || a.Tickets[0].ValidationHash == hash || len(a.Tickets[0].Windows) != 1 {
+			t.Fatal("missing protected invitation")
+		}
+		pack(gate, one("SELECT gen_random_uuid()::text"), 409)
+		other := "1"
+		if gate == "1" {
+			other = "2"
+		}
+		if len(pack(other, one("SELECT gen_random_uuid()::text"), 200).Tickets) != 0 {
+			t.Fatal("ticket assigned twice")
+		}
+		w := call(h.HandleValidateTicket, owner, target, map[string]any{"validationHash": hash})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "other_gate") {
+			t.Fatal("central writer must yield to exclusive device")
+		}
+		request := SyncOfflineTicketScansRequest{SnapshotID: a.SnapshotID, DeviceID: device, Scans: []OfflineTicketScanPayload{{ClientScanID: one("SELECT gen_random_uuid()::text"), ValidationHash: a.Tickets[0].ValidationHash, ScannedAt: time.Now().UTC().Format(time.RFC3339Nano)}}}
+		for range 2 {
+			w = call(h.HandleSyncOfflineScans, owner, target, map[string]any{"deviceId": device, "snapshotId": a.SnapshotID, "scans": request.Scans})
+			if w.Code != 200 || !strings.Contains(w.Body.String(), "accepted") {
+				t.Fatalf("expected offline acceptance on delivery and retry, got %d", w.Code)
+			}
+		}
+		request.Scans[0].ScannedAt = time.Now().Add(20 * time.Millisecond).UTC().Format(time.RFC3339Nano)
+		w = call(h.HandleSyncOfflineScans, owner, target, map[string]any{"deviceId": device, "snapshotId": a.SnapshotID, "scans": request.Scans})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "attempt_mismatch") {
+			t.Fatal("mismatched replay accepted")
+		}
+		late := one("INSERT INTO invitation_tickets(event_id,created_by,label,validation_hash) VALUES($1,$2,'Late',md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text)) RETURNING validation_hash", target, owner)
+		w = call(h.HandleValidateTicket, owner, target, map[string]any{"validationHash": late})
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"status":"valid"`) {
+			t.Fatalf("unassigned sale must remain online only: %d", w.Code)
+		}
 	})
 	t.Run("invitation batch boundaries and revocation", func(t *testing.T) {
 		target := makeEvent()
@@ -372,11 +546,20 @@ func TestTicketRegistryIntegration(t *testing.T) {
 	if codeFor(b) == old || manual(owner, event, old).Code != 404 {
 		t.Fatal("transfer did not revoke old credential")
 	}
-	results := make(chan *httptest.ResponseRecorder, 2)
-	go func() { results <- manual(staff, event, code) }()
-	go func() { results <- call(h.HandleValidateTicket, owner, event, map[string]any{"validationHash": hash}) }()
+	const competitors = 20
+	results := make(chan *httptest.ResponseRecorder, competitors)
+	for i := range competitors {
+		attempt := one("SELECT gen_random_uuid()::text")
+		go func() {
+			if i%2 == 0 {
+				results <- call(h.HandleValidateManualTicket, staff, event, map[string]any{"code": code, "attemptId": attempt})
+			} else {
+				results <- call(h.HandleValidateTicket, owner, event, map[string]any{"validationHash": hash, "attemptId": attempt})
+			}
+		}()
+	}
 	counts := map[string]int{}
-	for range 2 {
+	for range competitors {
 		w := <-results
 		var result TicketValidationResponse
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
@@ -384,7 +567,7 @@ func TestTicketRegistryIntegration(t *testing.T) {
 		}
 		counts[result.Status]++
 	}
-	if counts["valid"] != 1 || counts["already_validated"] != 1 || search("", "").TotalScanned != 1 {
+	if counts["valid"] != 1 || counts["already_validated"] != competitors-1 || search("", "").TotalScanned != 1 {
 		t.Fatal("admission was not atomic")
 	}
 	checkRejections := func(edition string, duplicates, refusals int) {
@@ -395,7 +578,7 @@ func TestTicketRegistryIntegration(t *testing.T) {
 			t.Fatalf("rejected scans for edition: duplicates %d, refusals %d, error %v", gotDuplicates, gotRefusals, err)
 		}
 	}
-	checkRejections(event, 1, 1)
+	checkRejections(event, competitors-1, 1)
 	checkRejections(other, 0, 1)
 	invite := one(`INSERT INTO invitation_tickets(event_id,created_by,label,validation_hash)
 	 VALUES($1,$2,'Guest QA',md5(gen_random_uuid()::text)||md5(gen_random_uuid()::text)) RETURNING validation_hash`, event, owner)
@@ -480,13 +663,13 @@ func TestTicketRegistryIntegration(t *testing.T) {
 	if w := call(h.HandleValidateTicket, staff, event, map[string]any{"validationHash": invite}); w.Code != http.StatusOK {
 		t.Fatal("repeated invitation request failed")
 	}
-	checkRejections(event, 2, 1)
+	checkRejections(event, competitors, 1)
 	run(`DELETE FROM event_validation_staff WHERE event_id=$1 AND user_id=$2`, event, staff)
 	totals(staff, 403, 0, 0)
 	if manual(staff, event, refund).Code != 403 || call(h.HandleSearchValidationTickets, staff, event, map[string]any{}).Code != 403 {
 		t.Fatal("access retained after removal")
 	}
-	checkRejections(event, 2, 1)
+	checkRejections(event, competitors, 1)
 	run(`UPDATE orders SET stripe_refund_needs_attention=true WHERE id=$1`, order)
 	totals(owner, 200, 1, 1)
 	if manual(owner, event, refund).Code != 404 {

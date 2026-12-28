@@ -11,6 +11,8 @@ import { useEventClock } from "../data/useEventClock";
 import { StudioBackBoundary, useStudioBack } from "../dashboard/StudioBack";
 import { useDashboardPolling } from "../dashboard/useDashboardPolling";
 import { scannerApi, offlineScanner } from "../scanner/runtime";
+import { colors } from "../ui/theme";
+import { StudioSearch } from "./StudioFilters";
 import { isConnectivityError } from "../scanner/data";
 import { Loading, Feedback, EventImage } from "../ui/common";
 import { Text } from "../ui/Text";
@@ -40,8 +42,9 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
   const { user, controller } = useAuth("account"),
     token = controller.getToken();
   const focused = useIsFocused(),
-    { t } = useFlowText(),
+    { t,language } = useFlowText(),
     { top, inset, pad, width, wide } = useFlowLayout();
+  const [search, setSearch]=useState("");
   useFonts({ Anton: require("../../assets/Anton-Regular.ttf") });
   const query = useQuery({
     queryKey: ["studio-stations", user?.id, user?.role],
@@ -49,7 +52,7 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
     networkMode: "always",
     enabled: focused && !!token,
     queryFn: async ({ signal }) => {
-      const [entry, desk] = await Promise.allSettled([
+      const [entry, desk, local] = await Promise.allSettled([
         scannerApi.events(token!, signal).then(scan => ({ scan, offline: false })).catch(async error => {
           if (!isConnectivityError(error) || signal.aborted) throw error;
           const scan = await offlineScanner.events(user!.id);
@@ -57,9 +60,11 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
           return { scan, offline: true };
         }),
         accountApi<components["schemas"]["WardrobeEvent"][]>("/wardrobe/events", { signal }),
+        offlineScanner.events(user!.id).catch(()=>[]),
       ]);
       if (entry.status === "rejected" && desk.status === "rejected") throw entry.reason;
       return {
+        pending: local.status==="fulfilled" ? local.value.filter(item=>Date.parse(item.accessEndsAt ?? item.endTime)<=Date.now()) : [],
         scan: entry.status === "fulfilled" ? entry.value.scan : [],
         desk: desk.status === "fulfilled" ? desk.value ?? [] : [],
         offline: entry.status === "fulfilled" && entry.value.offline,
@@ -70,13 +75,21 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
   useDashboardPolling(query.refetch, focused, 30000);
   const now = useEventClock();
   const data = !query.isError ? query.data : undefined;
-  const stations = data ? studioOperatorStations(data.scan, data.desk, now) : [];
+  const stations = data ? studioOperatorStations(data.scan.map(event=>({...event,
+    startTime:event.accessStartsAt ?? event.startTime,endTime:event.accessEndsAt ?? event.endTime,
+  })), data.desk, now).sort((a,b)=>(a.startTime??"").localeCompare(b.startTime??"")) : [];
+  const matches = (item:StudioOperatorStation) => [item.title,item.locationName,stationSchedule(item,language,now).date]
+    .join(" ").toLowerCase().includes(search.trim().toLowerCase());
+  const live=stations.filter(item=>matches(item) && (!item.scan || stationSchedule(item,language,now).live));
+  const upcoming=stations.filter(item=>matches(item) && item.scan && !stationSchedule(item,language,now).live);
+  const pending=data?.pending??[];
+  const ro=language==="ro";
   const single = initialEventId
     ? stations.find((e) => e.id === initialEventId)
     : stations.length === 1
       ? stations[0]
       : undefined;
-  const direct = automatic && single && single.scan !== single.desk && !query.isFetching && !data?.offline && !data?.partial;
+  const direct = automatic && !pending.length && single && (initialEventId || !single.scan || stationSchedule(single,language,now).live) && single.scan !== single.desk && !query.isFetching && !data?.offline && !data?.partial;
   const select = (value: Destination) => {
     push({ page: value.page === "desk" ? "wardrobe" : value.page, id: value.id });
   };
@@ -104,7 +117,7 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
           <Loading />
         ) : query.isError || (data?.partial && !stations.length) ? (
           <Feedback title={t("loadError")} retry={() => void query.refetch()} />
-        ) : !stations.length ? (
+        ) : !stations.length && !pending.length ? (
           <View testID="flow-no-stations" style={{ paddingHorizontal: pad, paddingBottom: pad, gap: 12 }}>
             <Text style={s.title}>{t("noShift")}</Text>
             <Feedback title={t("contactOwner")} retry={() => void query.refetch()} />
@@ -113,11 +126,24 @@ function Stations({ exit, initialEventId, push, automatic }: StaffProps & Pick<S
           <ScrollView {...studioScrollProps} contentContainerStyle={[frame, { paddingBottom: inset + 14, gap: 16 }]}>
             {data?.offline ? <Text style={s.note}>{t("offlineShift")}</Text>
               : data?.partial && <Feedback compact title={t("shiftPartial")} retry={() => void query.refetch()} />}
-            <View style={columns ? s.columns : { gap: 16 }}>
-              {stations.map(event => (
-                <StationCard key={event.id} event={event} now={now} column={columns} select={select} />
-              ))}
-            </View>
+            {(stations.length>1 || !!search) && <StudioSearch query={search} onQueryChange={setSearch}
+              placeholder={ro?"Caută o seară":"Search events"} testID="flow-shift-search"/>}
+            {([live,upcoming] as const).map((rows,index)=>!!rows.length && <View key={index} style={{gap:10}}>
+              <Text style={s.event}>{index ? ro?"În curând":"Coming up" : rows.every(item=>item.scan) ?
+                 ro?"Acces deschis":"Doors open" : t("stations")}</Text>
+              <View style={columns ? s.columns : { gap: 16 }}>
+                {rows.map(event => (
+                  <StationCard key={event.id} event={event} now={now} column={columns} select={select} />
+                ))}
+              </View>
+            </View>)}
+            {!!search && !live.length && !upcoming.length && <Pressable style={s.action} accessibilityRole="button"
+              onPress={()=>setSearch("")}><Text style={s.actionText}>{t("filter.noResults")} · {ro?"Resetează":"Reset"}</Text></Pressable>}
+            {!!pending.length && <Text style={s.event}>{ro?"De sincronizat":"Pending sync"}</Text>}
+            {pending.map(item=><Pressable key={item.id} testID={"flow-shift-pending-"+item.id}
+              onPress={()=>select({page:"offline",id:item.id})} accessibilityRole="button" style={s.card}>
+              <Text style={s.event}>{item.title}</Text><Text style={s.note}>{t("offline")}</Text>
+            </Pressable>)}
           </ScrollView>
         )}
       </View>
@@ -141,11 +167,11 @@ function StationCard({ event, now, column, select }: {
           <View style={[s.row, { marginBottom: 2 }]}>
             <Text accessibilityRole="header" style={s.event}>{event.title}</Text>
             {live && <View style={s.live}>
-              <View style={s.dot} /><Text style={s.liveText}>{t("liveShort")}</Text>
+              <View style={s.dot} /><Text style={s.liveText}>{event.scan ? language==="ro"?"Deschis":"Open" : t("liveShort")}</Text>
             </View>}
           </View>
           {!!date && <View style={s.row}>
-            <CalendarDays size={14} color={c.muted} /><Text style={s.note}>{date}</Text>
+            <CalendarDays size={14} color={c.muted} /><Text style={s.note}>{event.scan ? (language==="ro"?"Porți · ":"Doors · ")+date : date}</Text>
           </View>}
           {!!event.locationName && <View style={s.row}>
             <MapPin size={14} color={c.muted} /><Text style={s.note}>{event.locationName}</Text>
@@ -186,6 +212,6 @@ const s = StyleSheet.create({
   live: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 4, paddingHorizontal: 8, backgroundColor: "#63e6b414", borderRadius: 20 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.green },
   liveText: { color: c.green, fontWeight: "600", fontSize: 12 },
-  action: { flexDirection: "row", gap: 8, minHeight: 46, backgroundColor: c.pink, borderRadius: 24, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, paddingVertical: 9 },
+  action: { flexDirection: "row", gap: 8, minHeight: 46, backgroundColor: colors.action, borderRadius: 24, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, paddingVertical: 9 },
   actionText: { fontSize: 14, fontWeight: "600", color: "#fff", flexShrink: 1, textAlign: "center" },
 });

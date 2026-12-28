@@ -17,7 +17,7 @@ export function useWallet(owner?:string) {
     if(opening.current&&opening.current.owner!==owner){opening.current=null;setSelection(null);}
   },[owner]);
   const [now,setNow]=useState(()=>Date.now());
-  const query=useCachedClientQuery<UserTicket[]>(owner?'wallet:'+owner:null,async()=>(await ApiClient.instance.get('/users/me/tickets'))??empty,empty);
+  const query=useCachedClientQuery<UserTicket[]>(owner?'wallet:'+owner:null,async()=>(await ApiClient.instance.get('/users/me/tickets',{cache:"no-store"}))??empty,empty);
   useEffect(()=>{
     const update=()=>setNow(Date.now());
     const clock=window.setInterval(update,60_000);

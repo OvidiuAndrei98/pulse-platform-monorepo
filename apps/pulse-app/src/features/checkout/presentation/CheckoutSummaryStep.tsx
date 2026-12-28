@@ -2,6 +2,7 @@
 
 import { type ReactNode } from "react";
 
+import {linePriceRon} from "@packages/app-core/checkout/offers";
 import { formatRon } from "@packages/app-core/events/serviceFee";
 
 
@@ -24,7 +25,7 @@ export function CheckoutSummaryStep({model, prices}: {model: Pick<TicketCheckout
                   key={ticket.id}
                   label={quantities[ticket.id] + " \u00d7 " + ticket.name}
                   value={formatRon(
-                    (quantities[ticket.id] ?? 0) * ticket.priceRon,
+                    linePriceRon(ticket, quantities),
                   )}
                 />
               ))}

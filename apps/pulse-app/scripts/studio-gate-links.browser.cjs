@@ -19,7 +19,7 @@ function install(seed, lang, id) {
     gate(32, "Personal", -4, -2), {...gate(33, "Invitați", -2, 6), revokedAt: time(-1)}];
   window.qa = { creates: [], deletes: [], validations: [], copies: 0 };
   const sessionToken = "temporary-fixture-session";
-  const url = location.origin + "/scan?token=" + "a".repeat(64);
+  const url = location.origin + "/scan#token=" + "a".repeat(64);
   Object.defineProperty(navigator, "clipboard", {value: {writeText: async value => {
     if (value !== url || window.qa.deny) throw Error("Clipboard unavailable");
     window.qa.copies++;
@@ -77,7 +77,7 @@ withBrowser(async ({call, evaluate, until, capture, delay, errors, click, input}
         assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth+1"), "horizontal overflow");
       };
       await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<600});
-      await call("Page.navigate",{url:base+"/studio/team?eventId="+id+"&qaRole=organizer&width="+width});
+      await call("Page.navigate",{url:base+"/studio/team?eventId="+id+"&qaRole=organizer&tab=links&width="+width});
       const open = expo && width<760 ? "flow-gate-link" : prefix+"gate";
       await until("location.search.includes('width="+width+"') && "+el(open),45000);
       await delay(460);
@@ -96,7 +96,13 @@ withBrowser(async ({call, evaluate, until, capture, delay, errors, click, input}
       assert.equal(await evaluate("qa.creates.length"),1,"One press should create a link");
       await until(el(prefix+"gateCopy"));
       await check("created");
-      assert.ok(!await evaluate("document.body.innerText.includes('?token=')"));
+      assert.ok(!await evaluate("document.body.innerText.includes('token=')"));
+      if(!expo){
+        await click("studio-gateQR");
+        await until(el("studio-gateQR")+".getAttribute('aria-expanded')==='true'");
+        await check("temporary-qr");
+        await click("studio-gateQR");
+      }
       assert.equal(await evaluate("qa.creates[0].label"),"Nord");
       assert.equal(await evaluate("qa.creates.length"),1);
       if (width === 390) {
@@ -111,6 +117,11 @@ withBrowser(async ({call, evaluate, until, capture, delay, errors, click, input}
       await until(el(prefix+"gateCopied"));
       await click("gate-new");
       await until(el(make));
+      if(!expo) {
+        await delay(350);
+        for(const type of ["keyDown","keyUp"]) await call("Input.dispatchKeyEvent",{type,key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+        await until("!"+el(make));
+      }
       await until(el("gate-history"));
       assert.ok(await evaluate(el("gate-history")+".scrollWidth <= "+el("gate-history")+".clientWidth+1"));
       await evaluate(el("gate-history")+".scrollIntoView({block:'center'})");
@@ -124,19 +135,18 @@ withBrowser(async ({call, evaluate, until, capture, delay, errors, click, input}
       await click(prefix+"memberRemove");
       await until("document.querySelectorAll('[data-testid="+revoke+"]').length===2");
       assert.deepEqual(await evaluate("qa.deletes"),["Nord"]);
-      await call("Page.navigate",{url:base+"/scan?token="+"a".repeat(64)});
+      await call("Page.navigate",{url:base+(expo?"/scan?token=":"/scan#token=")+"a".repeat(64)});
       await until("location.pathname==='/scan' && document.body.innerText.includes('Intrare VIP') && "+el("scanner-manual-toggle"),45000);
       await check("staff");
-      assert.ok(!await evaluate("location.search.includes('token=')"));
+      assert.ok(!await evaluate("(location.search+location.hash).includes('token=')"));
       if (!expo && width === 820) {
-        await evaluate("document.querySelector('main button').click()");
         await until("document.querySelector('main video')?.readyState >= 2",20000);
         await check("camera");
-        await evaluate("document.querySelector('main video').closest('.fixed').querySelector('button').click()");
-        await until("!document.querySelector('main video')");
+
         assert.deepEqual(await evaluate("qa.validations"),[]);
       }
       const validate = async () => {
+        if (!expo && await evaluate("!!"+el("scanner-next"))) await click("scanner-next");
         await click("scanner-manual-toggle");
         await delay(400);
         await input("scanner-code-input","b".repeat(64));
@@ -149,7 +159,7 @@ withBrowser(async ({call, evaluate, until, capture, delay, errors, click, input}
       if (width === 390) {
         await delay(1600);
         await validate();
-        await until("/Deja validat|Already scanned/.test("+el("scanner-result")+"?.innerText)");
+        await until("/Deja validat|Already scanned|Deja folosit|Already used/.test("+el("scanner-result")+"?.innerText)");
         await evaluate("qa.revoke=true");
         await delay(1600);
         await validate();

@@ -7,7 +7,7 @@ const {hooks,modules,find,settle,deferred}=require('../../pulse-app/scripts/help
 function recipients(os:string,review?:'friend'|'sold-out'){
  const h=hooks(),actions:any[]=[],navigated:any[]=[],requests:any[]=[],invalidated:any[]=[],reply=deferred();let closed=0,fail=false,waiting=false,token='isolated-token',failure:unknown=Error('failed'),reviews=0;
  const navigation={navigate:(...args:any[])=>navigated.push(args),dispatch:(action:any)=>actions.push(action)};
- const members=[{userId:'me',username:'Buyer',status:'accepted',hasTicket:false,ticketState:'none'},{userId:'friend',username:'Friend',status:'accepted',hasTicket:false,ticketState:'none'}],plan={id:'outing',chosenEventId:'event',decisionRound:3,members,status:'accepted',options:[],expiresAt:'2099-12-02T03:00:00Z'};
+ const members=[{userId:'me',membershipId:'member-1',username:'Buyer',status:'accepted',hasTicket:false,ticketState:'none'},{userId:'friend',membershipId:'member-2',username:'Friend',status:'accepted',hasTicket:false,ticketState:'none'}],plan={id:'outing',membershipId:'member-1',revision:1,chosenEventId:'event',decisionRound:3,members,status:'accepted',options:[{eventId:"event",sessionId:review==="sold-out"?"B":undefined,available:true,title:"Fixture",startTime:"2099-12-01T22:00:00Z"}],expiresAt:'2099-12-02T03:00:00Z'};
  const event={id:'event',organizerId:'org',status:'published',startTime:'2099-12-01T22:00:00Z',endTime:plan.expiresAt,
   ticketTypes:[{id:'free',name:'Free',priceRon:0,capacity:10,ticketsSold:0,startSales:'2020-01-01T00:00:00Z',endSales:'2099-12-01T21:59:00Z'}]};
  if(review==='sold-out'){

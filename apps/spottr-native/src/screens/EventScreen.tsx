@@ -43,6 +43,11 @@ import { EventSocial } from "../ui/EventSocial";
 import { checkoutTotals, validSelection, parseBooking, type Quantities } from "../checkout/data";
 import { changeTicketQuantity, retainAvailableTickets,ticketSelectionMode } from '@packages/app-core/checkout/ticketAvailability';
 import { publicProgram } from '@packages/app-core/events/program';
+import { accessHours } from '@packages/app-core/events/accessSchedule';
+import { randomUUID } from "expo-crypto";
+import { changeGroups, checkoutItem, groupKey } from "@packages/app-core/checkout/offers";
+import { beginHandoff, grantFor, withUnlocks, type Grant } from "../checkout/privateTickets";
+import { UnlockTickets } from "../checkout/UnlockTickets";
 import { EventTicketPicker } from '../checkout/EventTicketPicker';
 import { OrganizerUpdates } from '../profiles/OrganizerUpdates';
 import { EventAttendees } from '../social/EventAttendees';
@@ -66,9 +71,12 @@ export function EventScreen({
   const [storyOpen, setStoryOpen] = useState(false);
   const [friendPurchase,setFriendPurchase]=useState(false);
   const friendRecipientDraft=useRef<RecipientTaskDraft|null>(null);
+  const [unlocked,setUnlocked]=useState<Grant[]>([]);
+  useEffect(()=>setUnlocked([]),[route.params.id,user?.id]);
   const query = useEvent(route.params.id),
-    event = query.data,
-    now = useEventClock(event),
+    now = useEventClock(query.data,Math.min(...unlocked.map(row=>row.expires))),
+    ownerToken=controller.getToken(),
+    event=React.useMemo(()=>withUnlocks(query.data,unlocked,ownerToken,now),[query.data,unlocked,ownerToken,now]),
     { height } = useWindowDimensions();
   const organizer = useQuery({
     queryKey: ["profile", event?.organizerId],
@@ -82,7 +90,7 @@ export function EventScreen({
   useEffect(() => {
     if(!event)return;
     const owner=event.id+':'+(user?.id??'guest');
-    if(selectionOwner.current!==owner){selectionOwner.current=owner;const first=availableTickets(event,now)[0];setQuantities(first?{[first.id]:1}:{});return;}
+    if(selectionOwner.current!==owner){selectionOwner.current=owner;const first=availableTickets(event,now).find(t=>t.groupOffer?.individualSales!==false);setQuantities(first?{[first.id]:1}:{});return;}
     setQuantities(current=>retainAvailableTickets(event.ticketTypes,current,now));
   }, [event,now,user?.id]);
   const totals=event?checkoutTotals(event,quantities):null;
@@ -104,18 +112,25 @@ export function EventScreen({
     const version = revision.current, token = controller.getToken();
     let verified = false;
     try {
-      const fresh = await eventsApi.event(event.id);
+      const publicEvent = await eventsApi.event(event.id);
       if (version !== revision.current || controller.getToken() !== token) return;
-      queryClient.setQueryData(["event", event.id], fresh);
+      queryClient.setQueryData(["event", event.id], publicEvent);
+      const fresh=withUnlocks(publicEvent,unlocked,token);
       verified = true;
       if (!validSelection(fresh, selectionSnapshot, user?.id)) { setPurchaseError("checkout.selectionUnavailable"); return; }
       const freshTotals=checkoutTotals(fresh,selectionSnapshot);
       const mode=ticketSelectionMode(fresh.ticketTypes,selectionSnapshot);
-      if (mode==='paid') { navigation.navigate("Checkout", { eventId: event.id, quantities: selectionSnapshot }); return; }
+      if (mode==="paid") {
+        const offers=unlocked.filter(row=>selectionSnapshot[row.ticket.id] && row.owner===token && row.eventId===event.id);
+        const offerRef=offers.length ? randomUUID() : undefined;
+        if (offerRef) beginHandoff(offerRef,offers);
+        navigation.navigate("Checkout", {eventId:event.id,quantities:selectionSnapshot,...(offerRef && {offerRef})});
+        return;
+      }
       if(mode!=='free'){setQuantities({});setPurchaseError('checkout.selectionUnavailable');return;}
       const freshTicket=freshTotals.tickets[0]!;
       if (!user) { signIn(); return; }
-      parseBooking(await accountApi('/events/' + event.id + '/tickets/book', { token, method: 'POST', body: { items: [{ ticketTypeId: freshTicket.id, quantity: 1 }] } }));
+      parseBooking(await accountApi('/events/' + event.id + '/tickets/book', { token, method: 'POST', body: { items: [checkoutItem(freshTicket,selectionSnapshot,grantFor(unlocked,event.id,freshTicket.id,token))] } }));
       if (version !== revision.current || controller.getToken() !== token) return;
       for (const key of ['tickets', 'orders', 'event', 'event-social', 'event-friends', 'social-feed']) void queryClient.invalidateQueries({ queryKey: [key] });
       openAccountPage(navigation, 'Tickets', true);
@@ -156,7 +171,7 @@ export function EventScreen({
             ? "eventSheet.removeFavorite"
             : "eventSheet.addFavorite",
         )}
-        onPress={() => user ? toggleSaved(event) : signIn()}
+        onPress={() => user ? toggleSaved(query.data!) : signIn()}
         style={s.icon}
       >
         <AnimatedBookmark
@@ -242,6 +257,7 @@ export function EventScreen({
         <>
           <ContentScroll
             {...(nativeSheet ? { enableFooterMarginAdjustment: true } : {})}
+            keyboardShouldPersistTaps="handled"
             testID="event-content"
             style={{ flex: 1 }}
             contentContainerStyle={{ paddingBottom: 32 }}
@@ -400,6 +416,11 @@ export function EventScreen({
                   ))}
                 </View>
               )}
+              {!!event.accessStartsAt && !!event.accessEndsAt && <View style={{gap:6}}>
+                <Text style={s.heading}>{copy("studioFlow.editor.program")}</Text>
+                <Text style={{color:colors.text,fontSize:15}}>{accessHours(event,language)} · {copy("studioFlow.editor.zone")}</Text>
+                {!!event.program?.sessions.length && <Text style={{color:colors.muted}}>{copy("studioFlow.editor.sessionLimits")}</Text>}
+              </View>}
               {!!event.program?.sessions.length && (
                 <View testID="event-program" style={{gap:12}}>
                   <Text style={s.heading}>{copy("eventProgram.title")}</Text>
@@ -411,12 +432,17 @@ export function EventScreen({
                   {event.ticketTypes.some(tier=>tier.sessionIds?.length)&&<Text style={{color:colors.muted,fontSize:14}}>{copy("eventProgram.passes")}</Text>}
                 </View>
               )}
-              {!external && !!event.ticketTypes.length && (
+              {!external && (!!event.ticketTypes.length || !!event.hasLockedTickets) && (
                 <View style={{ gap: 10 }}>
                   <Text style={[s.heading, { marginBottom: 2 }]}>
                     {copy("eventSheet.tickets")}
                   </Text>
-                  <EventTicketPicker event={event} quantities={quantities} now={now} disabled={buying||ownEvent} onStep={(id,delta)=>{if(!pending.current){haptic('selection');setQuantities(current=>changeTicketQuantity(event.ticketTypes,current,id,(current[id]??0)+delta,now));}}}/>
+                  <EventTicketPicker event={event} quantities={quantities} now={now} disabled={buying||ownEvent}
+                    onGroups={(id,delta)=>{if(!pending.current)setQuantities(current=>changeGroups(event.ticketTypes,current,id,(current[groupKey(id)]??0)+delta,now));}}
+                    onStep={(id,delta)=>{if(!pending.current){haptic('selection');setQuantities(current=>changeTicketQuantity(event.ticketTypes,current,id,(current[id]??0)+delta,now));}}}/>
+                  {event.hasLockedTickets && !ownEvent && !ended && !buying && query.data &&
+                    <UnlockTickets key={event.id+":"+user?.id} event={query.data} sheet={nativeSheet}
+                      onUnlock={grant=>setUnlocked(current=>[...current.filter(row=>row.ticket.id!==grant.ticket.id && row.expires>Date.now()),grant])}/>}
                 </View>
               )}
               {purchaseError && <Feedback compact title={copy(purchaseError)} />}
@@ -443,7 +469,7 @@ export function EventScreen({
     </AppSheet>
   ) : (
     content
-  )}<ToastHost bottom={92} />{storyOpen && event && <EventStory key={event.id} event={event} onClose={() => setStoryOpen(false)} />}{friendPurchase&&event&&user&&<PlanTicketRecipients eventId={event.id} friendsOnly actor={user.id} draftRef={friendRecipientDraft} onClose={()=>setFriendPurchase(false)}/>}<PurchaseSuccessHost eventId={route.params.id} /></View>;
+  )}<ToastHost bottom={92} />{storyOpen && query.data && <EventStory key={query.data.id} event={query.data} onClose={() => setStoryOpen(false)} />}{friendPurchase&&event&&user&&<PlanTicketRecipients eventId={event.id} friendsOnly actor={user.id} draftRef={friendRecipientDraft} onClose={()=>setFriendPurchase(false)}/>}<PurchaseSuccessHost eventId={route.params.id} /></View>;
 }
 const s = StyleSheet.create({
   page: { borderTopLeftRadius:0,borderTopRightRadius:0,width:'100%',maxWidth:760,alignSelf:'center' },

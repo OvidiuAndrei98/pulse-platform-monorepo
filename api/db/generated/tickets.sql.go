@@ -715,9 +715,9 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (Tic
 	return i, err
 }
 
-const createTicketType = `-- name: CreateTicketType :exec
+const createTicketType = `-- name: CreateTicketType :one
 INSERT INTO ticket_types (event_id, name, description, price_ron, capacity, start_sales, end_sales, session_ids)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid[])
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::uuid[]) RETURNING id
 `
 
 type CreateTicketTypeParams struct {
@@ -731,8 +731,8 @@ type CreateTicketTypeParams struct {
 	SessionIds  []pgtype.UUID      `json:"session_ids"`
 }
 
-func (q *Queries) CreateTicketType(ctx context.Context, arg CreateTicketTypeParams) error {
-	_, err := q.db.Exec(ctx, createTicketType,
+func (q *Queries) CreateTicketType(ctx context.Context, arg CreateTicketTypeParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, createTicketType,
 		arg.EventID,
 		arg.Name,
 		arg.Description,
@@ -742,7 +742,9 @@ func (q *Queries) CreateTicketType(ctx context.Context, arg CreateTicketTypePara
 		arg.EndSales,
 		arg.SessionIds,
 	)
-	return err
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const decrementPromoCodeRedemption = `-- name: DecrementPromoCodeRedemption :exec
@@ -864,7 +866,7 @@ func (q *Queries) GetEventStatusForCheckoutUpdate(ctx context.Context, id pgtype
 
 const getInvitationForValidation = `-- name: GetInvitationForValidation :one
 SELECT i.id, i.label, COALESCE(tt.name, '') AS ticket_type,
-       i.validated_at, i.revoked_at, e.status AS event_status,e.end_time, e.title AS event_title
+       i.validated_at, i.revoked_at, i.ticket_type_id, i.validated_by_scanner_access_id, e.status AS event_status,e.end_time, e.title AS event_title
 FROM invitation_tickets i
 JOIN events e ON e.id=i.event_id
 LEFT JOIN ticket_types tt ON tt.id = i.ticket_type_id AND tt.event_id = i.event_id
@@ -877,14 +879,16 @@ type GetInvitationForValidationParams struct {
 }
 
 type GetInvitationForValidationRow struct {
-	ID          pgtype.UUID        `json:"id"`
-	Label       string             `json:"label"`
-	TicketType  string             `json:"ticket_type"`
-	ValidatedAt pgtype.Timestamptz `json:"validated_at"`
-	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
-	EventStatus string             `json:"event_status"`
-	EndTime     pgtype.Timestamptz `json:"end_time"`
-	EventTitle  string             `json:"event_title"`
+	ID                         pgtype.UUID        `json:"id"`
+	Label                      string             `json:"label"`
+	TicketType                 string             `json:"ticket_type"`
+	ValidatedAt                pgtype.Timestamptz `json:"validated_at"`
+	RevokedAt                  pgtype.Timestamptz `json:"revoked_at"`
+	TicketTypeID               pgtype.UUID        `json:"ticket_type_id"`
+	ValidatedByScannerAccessID pgtype.UUID        `json:"validated_by_scanner_access_id"`
+	EventStatus                string             `json:"event_status"`
+	EndTime                    pgtype.Timestamptz `json:"end_time"`
+	EventTitle                 string             `json:"event_title"`
 }
 
 func (q *Queries) GetInvitationForValidation(ctx context.Context, arg GetInvitationForValidationParams) (GetInvitationForValidationRow, error) {
@@ -896,6 +900,8 @@ func (q *Queries) GetInvitationForValidation(ctx context.Context, arg GetInvitat
 		&i.TicketType,
 		&i.ValidatedAt,
 		&i.RevokedAt,
+		&i.TicketTypeID,
+		&i.ValidatedByScannerAccessID,
 		&i.EventStatus,
 		&i.EndTime,
 		&i.EventTitle,
@@ -922,13 +928,14 @@ func (q *Queries) GetInvitationTicketType(ctx context.Context, arg GetInvitation
 }
 
 const getOfflineTicketValidationByClientScanID = `-- name: GetOfflineTicketValidationByClientScanID :one
-SELECT o.client_scan_id, o.result, o.server_validated_at,
-       COALESCE(t.id, '00000000-0000-0000-0000-000000000000'::uuid) AS ticket_id,
+SELECT o.client_scan_id, o.result, o.server_validated_at, o.snapshot_id, o.device_id, o.validation_hash, o.scanned_at,
+       COALESCE(t.id, i.id, '00000000-0000-0000-0000-000000000000'::uuid) AS ticket_id,
        COALESCE(tt.name, '') AS ticket_type,
        COALESCE(e.title, '') AS event_title
 FROM offline_ticket_validations o
 LEFT JOIN tickets t ON t.id = o.ticket_id
-LEFT JOIN ticket_types tt ON tt.id = t.ticket_type_id
+LEFT JOIN invitation_tickets i ON o.ticket_id IS NULL AND i.event_id=o.event_id AND i.validation_hash=o.validation_hash
+LEFT JOIN ticket_types tt ON tt.id = COALESCE(t.ticket_type_id,i.ticket_type_id)
 LEFT JOIN events e ON e.id = o.event_id
 WHERE o.client_scan_id = $1
   AND o.event_id = $2
@@ -945,6 +952,10 @@ type GetOfflineTicketValidationByClientScanIDRow struct {
 	ClientScanID      pgtype.UUID        `json:"client_scan_id"`
 	Result            string             `json:"result"`
 	ServerValidatedAt pgtype.Timestamptz `json:"server_validated_at"`
+	SnapshotID        pgtype.UUID        `json:"snapshot_id"`
+	DeviceID          string             `json:"device_id"`
+	ValidationHash    string             `json:"validation_hash"`
+	ScannedAt         pgtype.Timestamptz `json:"scanned_at"`
 	TicketID          pgtype.UUID        `json:"ticket_id"`
 	TicketType        string             `json:"ticket_type"`
 	EventTitle        string             `json:"event_title"`
@@ -957,6 +968,10 @@ func (q *Queries) GetOfflineTicketValidationByClientScanID(ctx context.Context, 
 		&i.ClientScanID,
 		&i.Result,
 		&i.ServerValidatedAt,
+		&i.SnapshotID,
+		&i.DeviceID,
+		&i.ValidationHash,
+		&i.ScannedAt,
 		&i.TicketID,
 		&i.TicketType,
 		&i.EventTitle,
@@ -1367,7 +1382,7 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, id pgtype.UUID) (Orders
 }
 
 const getOrderItems = `-- name: GetOrderItems :many
-SELECT id, order_id, ticket_type_id, quantity, unit_price_ron, created_at FROM order_items
+SELECT id, order_id, ticket_type_id, quantity, unit_price_ron, created_at, group_count, offer_terms, unit_amounts_bani FROM order_items
 WHERE order_id = $1
 ORDER BY created_at ASC
 `
@@ -1388,6 +1403,9 @@ func (q *Queries) GetOrderItems(ctx context.Context, orderID pgtype.UUID) ([]Ord
 			&i.Quantity,
 			&i.UnitPriceRon,
 			&i.CreatedAt,
+			&i.GroupCount,
+			&i.OfferTerms,
+			&i.UnitAmountsBani,
 		); err != nil {
 			return nil, err
 		}
@@ -1400,7 +1418,7 @@ func (q *Queries) GetOrderItems(ctx context.Context, orderID pgtype.UUID) ([]Ord
 }
 
 const getScannerAccessByID = `-- name: GetScannerAccessByID :one
-SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+SELECT a.id, a.event_id, a.label, e.access_starts_at, e.access_ends_at, GREATEST(a.starts_at,COALESCE(e.access_starts_at - interval '24 hours',e.start_time))::timestamptz AS starts_at,
        LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at,
        (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
 FROM event_scanner_access a
@@ -1409,13 +1427,15 @@ WHERE a.id = $1
 `
 
 type GetScannerAccessByIDRow struct {
-	ID        pgtype.UUID        `json:"id"`
-	EventID   pgtype.UUID        `json:"event_id"`
-	Label     string             `json:"label"`
-	StartsAt  pgtype.Timestamptz `json:"starts_at"`
-	EndsAt    pgtype.Timestamptz `json:"ends_at"`
-	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
-	Eligible  bool               `json:"eligible"`
+	ID             pgtype.UUID        `json:"id"`
+	EventID        pgtype.UUID        `json:"event_id"`
+	Label          string             `json:"label"`
+	AccessStartsAt pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt   pgtype.Timestamptz `json:"access_ends_at"`
+	StartsAt       pgtype.Timestamptz `json:"starts_at"`
+	EndsAt         pgtype.Timestamptz `json:"ends_at"`
+	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
+	Eligible       bool               `json:"eligible"`
 }
 
 func (q *Queries) GetScannerAccessByID(ctx context.Context, id pgtype.UUID) (GetScannerAccessByIDRow, error) {
@@ -1425,6 +1445,8 @@ func (q *Queries) GetScannerAccessByID(ctx context.Context, id pgtype.UUID) (Get
 		&i.ID,
 		&i.EventID,
 		&i.Label,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 		&i.StartsAt,
 		&i.EndsAt,
 		&i.RevokedAt,
@@ -1434,7 +1456,7 @@ func (q *Queries) GetScannerAccessByID(ctx context.Context, id pgtype.UUID) (Get
 }
 
 const getScannerAccessByTokenHash = `-- name: GetScannerAccessByTokenHash :one
-SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+SELECT a.id, a.event_id, a.label, e.access_starts_at, e.access_ends_at, GREATEST(a.starts_at,COALESCE(e.access_starts_at - interval '24 hours',e.start_time))::timestamptz AS starts_at,
        LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at, e.title AS event_title, e.location_name,
        (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
 FROM event_scanner_access a
@@ -1443,15 +1465,17 @@ WHERE a.token_hash = $1
 `
 
 type GetScannerAccessByTokenHashRow struct {
-	ID           pgtype.UUID        `json:"id"`
-	EventID      pgtype.UUID        `json:"event_id"`
-	Label        string             `json:"label"`
-	StartsAt     pgtype.Timestamptz `json:"starts_at"`
-	EndsAt       pgtype.Timestamptz `json:"ends_at"`
-	RevokedAt    pgtype.Timestamptz `json:"revoked_at"`
-	EventTitle   string             `json:"event_title"`
-	LocationName string             `json:"location_name"`
-	Eligible     bool               `json:"eligible"`
+	ID             pgtype.UUID        `json:"id"`
+	EventID        pgtype.UUID        `json:"event_id"`
+	Label          string             `json:"label"`
+	AccessStartsAt pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt   pgtype.Timestamptz `json:"access_ends_at"`
+	StartsAt       pgtype.Timestamptz `json:"starts_at"`
+	EndsAt         pgtype.Timestamptz `json:"ends_at"`
+	RevokedAt      pgtype.Timestamptz `json:"revoked_at"`
+	EventTitle     string             `json:"event_title"`
+	LocationName   string             `json:"location_name"`
+	Eligible       bool               `json:"eligible"`
 }
 
 func (q *Queries) GetScannerAccessByTokenHash(ctx context.Context, tokenHash string) (GetScannerAccessByTokenHashRow, error) {
@@ -1461,6 +1485,8 @@ func (q *Queries) GetScannerAccessByTokenHash(ctx context.Context, tokenHash str
 		&i.ID,
 		&i.EventID,
 		&i.Label,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 		&i.StartsAt,
 		&i.EndsAt,
 		&i.RevokedAt,
@@ -1545,7 +1571,7 @@ func (q *Queries) GetTicketByHash(ctx context.Context, validationHash string) (G
 }
 
 const getTicketTypeForUpdate = `-- name: GetTicketTypeForUpdate :one
-SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description, session_ids FROM ticket_types
+SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description, session_ids, group_offer, access_policy FROM ticket_types
 WHERE id = $1 
 FOR UPDATE
 `
@@ -1566,13 +1592,15 @@ func (q *Queries) GetTicketTypeForUpdate(ctx context.Context, id pgtype.UUID) (T
 		&i.UpdatedAt,
 		&i.Description,
 		&i.SessionIds,
+		&i.GroupOffer,
+		&i.AccessPolicy,
 	)
 	return i, err
 }
 
 const getTicketTypesForEvent = `-- name: GetTicketTypesForEvent :many
-SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description, session_ids FROM ticket_types
-WHERE event_id = $1 
+SELECT id, event_id, name, price_ron, capacity, tickets_sold, start_sales, end_sales, created_at, updated_at, description, session_ids, group_offer, access_policy FROM ticket_types
+WHERE event_id = $1 AND access_policy IS NULL
 ORDER BY created_at ASC
 `
 
@@ -1598,6 +1626,8 @@ func (q *Queries) GetTicketTypesForEvent(ctx context.Context, eventID pgtype.UUI
 			&i.UpdatedAt,
 			&i.Description,
 			&i.SessionIds,
+			&i.GroupOffer,
+			&i.AccessPolicy,
 		); err != nil {
 			return nil, err
 		}
@@ -1610,17 +1640,22 @@ func (q *Queries) GetTicketTypesForEvent(ctx context.Context, eventID pgtype.UUI
 }
 
 const getUserTickets = `-- name: GetUserTickets :many
-WITH amounts AS (
+WITH unit_weights AS (
     SELECT t.id,
-           SUM(COALESCE(oi.unit_price_ron, tt.price_ron)::BIGINT) OVER (PARTITION BY t.order_id) AS weight_total,
-           SUM(COALESCE(oi.unit_price_ron, tt.price_ron)::BIGINT) OVER (PARTITION BY t.order_id ORDER BY t.id) AS weight_end,
-           COALESCE(oi.unit_price_ron, tt.price_ron)::BIGINT AS weight
+           t.order_id,
+           COALESCE(oi.unit_amounts_bani[(row_number() OVER (PARTITION BY t.order_id,t.ticket_type_id ORDER BY t.id))::int],
+                    COALESCE(oi.unit_price_ron, tt.price_ron)::bigint * 100) AS weight
     FROM tickets t
     JOIN ticket_types tt ON tt.id = t.ticket_type_id
     LEFT JOIN order_items oi ON oi.order_id = t.order_id AND oi.ticket_type_id = t.ticket_type_id
     WHERE t.order_id IN (SELECT own.order_id FROM tickets own WHERE own.user_id = $1)
+), amounts AS (
+    SELECT id,weight,
+           SUM(weight) OVER (PARTITION BY order_id) AS weight_total,
+           SUM(weight) OVER (PARTITION BY order_id ORDER BY id) AS weight_end
+    FROM unit_weights
 )
-SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_validated, t.validated_at, t.created_at, t.validated_by_user_id, t.validated_by_scanner_access_id, t.validation_generation, t.offline_credential_exposed, tt.name AS ticket_type_name, tt.session_ids,
+SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_validated, t.validated_at, t.created_at, t.validated_by_user_id, t.validated_by_scanner_access_id, t.validation_generation, t.offline_credential_exposed, tt.name AS ticket_type_name, tt.session_ids, e.access_starts_at, e.access_ends_at, COALESCE(e.banner_url,'') AS banner_url,
        (e.status NOT IN ('published','scheduled') OR o.stripe_refund_status<>'none'
         OR (tt.session_ids IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)
@@ -1670,6 +1705,9 @@ type GetUserTicketsRow struct {
 	OfflineCredentialExposed   bool               `json:"offline_credential_exposed"`
 	TicketTypeName             string             `json:"ticket_type_name"`
 	SessionIds                 []pgtype.UUID      `json:"session_ids"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
+	BannerUrl                  string             `json:"banner_url"`
 	AdmissionBlocked           bool               `json:"admission_blocked"`
 	TransferDeadline           pgtype.Timestamptz `json:"transfer_deadline"`
 	EventID                    pgtype.UUID        `json:"event_id"`
@@ -1711,6 +1749,9 @@ func (q *Queries) GetUserTickets(ctx context.Context, userID pgtype.UUID) ([]Get
 			&i.OfflineCredentialExposed,
 			&i.TicketTypeName,
 			&i.SessionIds,
+			&i.AccessStartsAt,
+			&i.AccessEndsAt,
+			&i.BannerUrl,
 			&i.AdmissionBlocked,
 			&i.TransferDeadline,
 			&i.EventID,
@@ -1911,6 +1952,7 @@ func (q *Queries) ListOfflineValidationTickets(ctx context.Context, eventID pgty
 const listOrderTicketEmailDetails = `-- name: ListOrderTicketEmailDetails :many
 SELECT o.email, o.user_id, o.ticket_email_sent_at, e.title AS event_title,
        e.location_name, tt.name AS ticket_type_name, t.validation_hash,
+       COALESCE((SELECT c.code FROM ticket_entry_codes c WHERE c.ticket_id=t.id),'')::text AS manual_code,
        t.id AS ticket_id, e.start_time, o.total_amount
 FROM orders o
 JOIN events e ON e.id = o.event_id
@@ -1929,6 +1971,7 @@ type ListOrderTicketEmailDetailsRow struct {
 	LocationName      string             `json:"location_name"`
 	TicketTypeName    string             `json:"ticket_type_name"`
 	ValidationHash    string             `json:"validation_hash"`
+	ManualCode        string             `json:"manual_code"`
 	TicketID          pgtype.UUID        `json:"ticket_id"`
 	StartTime         pgtype.Timestamptz `json:"start_time"`
 	TotalAmount       int32              `json:"total_amount"`
@@ -1951,6 +1994,7 @@ func (q *Queries) ListOrderTicketEmailDetails(ctx context.Context, id pgtype.UUI
 			&i.LocationName,
 			&i.TicketTypeName,
 			&i.ValidationHash,
+			&i.ManualCode,
 			&i.TicketID,
 			&i.StartTime,
 			&i.TotalAmount,
@@ -2469,7 +2513,7 @@ func (q *Queries) ListUserOrders(ctx context.Context, userID pgtype.UUID) ([]Lis
 }
 
 const listValidationEvents = `-- name: ListValidationEvents :many
-SELECT e.id, e.title, e.start_time, e.end_time, e.status, e.location_name,
+SELECT e.id, e.title, e.start_time, e.end_time, e.access_starts_at, e.access_ends_at, e.status, e.location_name,
        COALESCE(e.banner_url, '') AS banner_url,
        (e.organizer_id = $1) AS can_manage
 FROM events e
@@ -2483,14 +2527,16 @@ ORDER BY e.start_time DESC
 `
 
 type ListValidationEventsRow struct {
-	ID           pgtype.UUID        `json:"id"`
-	Title        string             `json:"title"`
-	StartTime    pgtype.Timestamptz `json:"start_time"`
-	EndTime      pgtype.Timestamptz `json:"end_time"`
-	Status       string             `json:"status"`
-	LocationName string             `json:"location_name"`
-	BannerUrl    string             `json:"banner_url"`
-	CanManage    bool               `json:"can_manage"`
+	ID             pgtype.UUID        `json:"id"`
+	Title          string             `json:"title"`
+	StartTime      pgtype.Timestamptz `json:"start_time"`
+	EndTime        pgtype.Timestamptz `json:"end_time"`
+	AccessStartsAt pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt   pgtype.Timestamptz `json:"access_ends_at"`
+	Status         string             `json:"status"`
+	LocationName   string             `json:"location_name"`
+	BannerUrl      string             `json:"banner_url"`
+	CanManage      bool               `json:"can_manage"`
 }
 
 func (q *Queries) ListValidationEvents(ctx context.Context, organizerID pgtype.UUID) ([]ListValidationEventsRow, error) {
@@ -2507,6 +2553,8 @@ func (q *Queries) ListValidationEvents(ctx context.Context, organizerID pgtype.U
 			&i.Title,
 			&i.StartTime,
 			&i.EndTime,
+			&i.AccessStartsAt,
+			&i.AccessEndsAt,
 			&i.Status,
 			&i.LocationName,
 			&i.BannerUrl,
@@ -2598,21 +2646,28 @@ func (q *Queries) MarkCheckoutReservationForReview(ctx context.Context, arg Mark
 
 const markInvitationValidated = `-- name: MarkInvitationValidated :one
 UPDATE invitation_tickets
-SET validated_at = CURRENT_TIMESTAMP, validated_by_user_id = $2
+SET validated_at = $2::timestamptz, validated_by_user_id = $3,
+    validated_by_scanner_access_id = $4
 WHERE invitation_tickets.id = $1 AND validated_at IS NULL AND revoked_at IS NULL
-  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>$3
-    AND ticket_session_open(e.id, invitation_tickets.ticket_type_id, $3))
+  AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>$2
+    AND ticket_session_open(e.id, invitation_tickets.ticket_type_id, $2))
 RETURNING invitation_tickets.validated_at
 `
 
 type MarkInvitationValidatedParams struct {
-	ID                pgtype.UUID        `json:"id"`
-	ValidatedByUserID pgtype.UUID        `json:"validated_by_user_id"`
-	AdmissionAt       pgtype.Timestamptz `json:"admission_at"`
+	ID                         pgtype.UUID        `json:"id"`
+	AdmissionAt                pgtype.Timestamptz `json:"admission_at"`
+	ValidatedByUserID          pgtype.UUID        `json:"validated_by_user_id"`
+	ValidatedByScannerAccessID pgtype.UUID        `json:"validated_by_scanner_access_id"`
 }
 
 func (q *Queries) MarkInvitationValidated(ctx context.Context, arg MarkInvitationValidatedParams) (pgtype.Timestamptz, error) {
-	row := q.db.QueryRow(ctx, markInvitationValidated, arg.ID, arg.ValidatedByUserID, arg.AdmissionAt)
+	row := q.db.QueryRow(ctx, markInvitationValidated,
+		arg.ID,
+		arg.AdmissionAt,
+		arg.ValidatedByUserID,
+		arg.ValidatedByScannerAccessID,
+	)
 	var validated_at pgtype.Timestamptz
 	err := row.Scan(&validated_at)
 	return validated_at, err

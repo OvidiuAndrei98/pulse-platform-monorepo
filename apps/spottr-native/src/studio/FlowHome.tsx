@@ -8,6 +8,7 @@ import {
   Settings2,
   ChevronDown,
   ChevronRight,
+  ScanLine,
   CloudDownload,
   UsersRound,
   CalendarDays,
@@ -229,7 +230,10 @@ export const FlowHome = React.memo(function FlowHome(props: Props) {
       [FileText, CalendarDays, Ticket].map((Icon, index) => <View key={index} style={[s.line, { gap: 14, minHeight: 44 }]}>
         <Icon size={20} color={c.pink} /><Text style={s.medium}>{t(["details", "venue", "access"][index]!)}</Text>
       </View>)}
-    {upcoming && !event?.externalTicketUrl && <Text style={s.muted}>{t("offlineNote")}</Text>}
+    {upcoming && !event?.externalTicketUrl && <>
+      <Text style={s.muted}>{t("offlineNote")}</Text>
+      <FlowButton id="flow-scan" squircle stacked label={t("scan")} icon={ScanLine} onPress={()=>open("scanner")}/>
+    </>}
     {(!wide || !event) && primary}
     {empty && history && <Pressable accessibilityRole="button" onPress={() => open("history")} style={{ padding: 14 }}>
       <Text style={s.medium}>{t("archive")}</Text>

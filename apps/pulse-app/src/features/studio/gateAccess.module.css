@@ -6,6 +6,8 @@
   overflow-wrap: anywhere;
 }
 .content { gap: 22px; }
+.staffCode { display: grid; justify-items: center; gap: 12px; text-align: center; }
+.staffCode img { max-width: 100%; height: auto; border: 16px solid white; border-radius: var(--ui-radius-surface); }
 .content h3 { font-weight: 650; font-size: 1.0625rem; letter-spacing: -.025em; }
 .content strong { font-size: .9375rem; font-weight: 600; }
 .content p { font-size: .8125rem; line-height: 1.45; color: var(--ui-muted); }

@@ -17,7 +17,7 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { editionPage, studioWorkspace, workspaceOptions, type WorkspacePage } from "@packages/app-core/studio/workspace";
-import { studioEdition, studioHome, type StudioFlowTab } from "@packages/app-core/studio/flow";
+import { studioEdition, studioHome } from "@packages/app-core/studio/flow";
 import { invoiceCollection } from "@packages/app-core/studio/documents";
 import { useOperations, accessLost } from "./useOperations";
 import { useAuth } from "../auth/AuthProvider";
@@ -32,7 +32,8 @@ import { AppModal } from "../ui/AppModal";
 import { FlowScanner } from "./FlowScanner";
 import { FlowEvents } from "./FlowEvents";
 import { useFlowText } from "./FlowControls";
-import { FlowDock } from "./FlowDock";
+import { GateSelector } from "./GateSelector";
+import { FlowDock, type StudioMobileTab } from "./FlowDock";
 import { StudioTabPane } from "./StudioTabPane";
 import { FlowHome, EditionPicker, type FlowTarget } from "./FlowHome";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
@@ -56,13 +57,14 @@ type FlowProps = {
 };
 type Destination = Detail["page"];
 
-function entry(section: FlowProps["initialSection"], id?: string): { tab: StudioFlowTab; detail?: Detail } {
+function entry(section: FlowProps["initialSection"], id?: string): { tab: StudioMobileTab; detail?: Detail } {
   if (!section || section === "overview") return { tab: "home" };
   if (section === "profile") return { tab: "studio" };
   if (section === "events" || section === "studio") return { tab: section };
   if (section === "template") return { tab: "events", detail: { page: "new", id, template: true } };
   if (section === "method") return id ? { tab: "events", detail: { page: "social", id, method: true } } : { tab: "events" };
-  if (!id && ["scanner", "offline", "wardrobe", "team", "event", "manage", "edit", "social", "scans"].includes(section))
+  if (!id && section === "scanner") return { tab:"scan" };
+  if (!id && [ "offline", "wardrobe", "team", "event", "manage", "edit", "social", "scans"].includes(section))
     return { tab: "events" };
   const eventPage = section === "event" || section === "edit" || section === "new";
   return { tab: eventPage ? "events" : "studio", detail: { page: section, id: section === "new" ? undefined : id } };
@@ -94,34 +96,37 @@ export function StudioFlow(props: FlowProps) {
     }
     return route;
   });
-  const [tab, selectTab] = useState<StudioFlowTab>(start.tab);
+  const [tab, selectTab] = useState<StudioMobileTab>(start.tab);
   const [hubVisited, rememberHub] = useState(start.tab === "studio");
-  const setTab = React.useCallback((next: StudioFlowTab) => {
+  const setTab = React.useCallback((next: StudioMobileTab) => {
     if (next === "studio") rememberHub(true);
     selectTab(next);
   }, []);
+  const [scanVisited, visitScan] = useState(start.tab === "scan");
+  useEffect(() => { if (tab === "scan") visitScan(true); }, [tab]);
   const [picked, pick] = useState(props.initialEventId);
   const [loaded, fontError] = useFonts({ Anton: require("../../assets/Anton-Regular.ttf") });
   if (!loaded && !fontError) return <Loading />;
   return (
     <SettingsBackHost>
       <StudioStack initial={start.detail} tab={tab} selectTab={setTab} render={scene => (
-        <StudioPane {...props} {...scene} tab={tab} hubVisited={hubVisited} setTab={scene.selectTab ?? setTab} picked={picked} pick={pick} />
+        <StudioPane {...props} {...scene} tab={tab} hubVisited={hubVisited} scanVisited={scanVisited} setTab={scene.selectTab ?? setTab} picked={picked} pick={pick} />
       )} />
     </SettingsBackHost>
   );
 }
 
 type PaneProps = FlowProps & StudioScene & {
-  tab: StudioFlowTab;
+  tab: StudioMobileTab;
   hubVisited: boolean;
-  setTab(tab: StudioFlowTab): void;
+  scanVisited: boolean;
+  setTab(tab: StudioMobileTab): void;
   picked?: string;
   pick(id: string): void;
 };
 
 function StudioPane({
-  initialFilter, close, admin, detail, hidden, push: show, section, pop, root, replace, tab, hubVisited, setTab, picked, pick, campaignId, returning,
+  initialFilter, close, admin, detail, hidden, push: show, section, pop, root, replace, tab, hubVisited, scanVisited, setTab, picked, pick, campaignId, returning,
 }: PaneProps) {
   const { user } = useAuth("account");
   const { t, language } = useFlowText();
@@ -233,7 +238,7 @@ function StudioPane({
   const retry = () => void events.refetch();
   const page = detail?.page;
   const phoneInvoices = !desktop && detail?.page === "finance" && detail.section === "invoices";
-  const railTab: RailTarget = !page ? tab :
+  const railTab: RailTarget = !page ? tab === "scan" ? "scans" : tab :
     page === "invoicing" ? "invoicing" :
     desktop && page === "purchases" ? "finance" :
     desktop && (page === "scanner" || page === "offline") ? "scans" :
@@ -303,9 +308,9 @@ function StudioPane({
               />
             </StudioTabPane>
           )}
-          {tab !== "studio" && events.isPending ? (
+          {tab !== "studio" && tab !== "scan" && events.isPending ? (
             <Loading />
-          ) : tab !== "studio" && events.isError && !visible ? (
+          ) : tab !== "studio" && tab !== "scan" && events.isError && !visible ? (
             <Pressable onPress={retry} accessibilityRole="button" testID="flow-retry" style={s.center}>
               <Text style={s.ink}>
                 {t("loadError")} · {t("retry")}
@@ -343,6 +348,11 @@ function StudioPane({
               />
             </StudioTabPane>
           )}
+          {(tab==="scan" || scanVisited) && <StudioTabPane visible={tab==="scan"} active={active}>
+            <GateSelector active={active && tab==="scan"} archive={owned}
+              open={(id,offline)=>show({page:offline?"offline":"scanner",id})}
+              history={showEvents}/>
+          </StudioTabPane>}
           {!wide && !keyboard && <FlowDock enabled={focused && !picker} tab={tab} select={setTab} />}
           </>}
         {picker && (

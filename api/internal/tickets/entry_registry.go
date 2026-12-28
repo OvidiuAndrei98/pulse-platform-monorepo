@@ -81,39 +81,7 @@ func (h *Handler) HandleValidateManualTicket(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	var input struct {
-		Code string `json:"code"`
-	}
-	if !router.DecodeJSON(w, r, &input, 4096) {
-		return
-	}
-	code := normalizeEntryCode(input.Code)
-	if code == "" || len(input.Code) > 24 {
-		router.RespondWithError(w, 400, "Codul biletului este invalid")
-		return
-	}
-	var hash string
-	err := h.DB.QueryRow(r.Context(), `SELECT t.validation_hash FROM ticket_entry_codes c
- JOIN tickets t ON t.id=c.ticket_id JOIN ticket_types tt ON tt.id=t.ticket_type_id
- WHERE c.code=$1 AND tt.event_id=$2`, code, event).Scan(&hash)
-	if errors.Is(err, pgx.ErrNoRows) {
-		h.recordOnlineRejection(r.Context(), event, pgtype.UUID{}, "invalid", http.StatusNotFound)
-		router.RespondWithError(w, 404, "Biletul nu este valid pentru acest eveniment")
-		return
-	}
-	if err != nil {
-		router.RespondWithError(w, 503, "Validarea este temporar indisponibila")
-		return
-	}
-	// QR and short code compete for the same conditional update. A transfer
-	// rotates both credentials and also invalidates a previously resolved hash.
-	result, status, message := h.validateTicketForEvent(r.Context(), event, hash, user, pgtype.UUID{})
-	h.recordOnlineRejection(r.Context(), event, pgtype.UUID{}, result.Status, status)
-	if status != http.StatusOK {
-		router.RespondWithError(w, status, message)
-		return
-	}
-	router.RespondWithJSON(w, status, result)
+	h.serveAdmission(w, r, event, user, pgtype.UUID{}, true)
 }
 
 func registryHolder(name string) string {
@@ -205,7 +173,7 @@ func (h *Handler) HandleSearchValidationTickets(w http.ResponseWriter, r *http.R
     WHERE tt.event_id=$1 AND o.event_id=$1 AND o.status='completed'
       AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
     UNION ALL
-    SELECT i.id, COALESCE(tt.name, 'Invitație'), i.label, i.validated_at, i.validated_by_user_id, NULL::uuid, false, tt.id,
+    SELECT i.id, COALESCE(tt.name, 'Invitație'), i.label, i.validated_at, i.validated_by_user_id, i.validated_by_scanner_access_id, false, tt.id,
            'invitation', `+invitationSourceSQL+`
     FROM invitation_tickets i LEFT JOIN ticket_types tt ON tt.id=i.ticket_type_id AND tt.event_id=i.event_id
     LEFT JOIN offline ovr ON ovr.validation_hash=i.validation_hash

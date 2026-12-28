@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import React from "react";
-import { studioFlowTabs, type StudioFlowTab } from "@packages/app-core/studio/flow";
+import { studioMobileTabs, type StudioFlowTab } from "@packages/app-core/studio/flow";
 import * as mainTabs from "@packages/app-core/navigation/mainTabs";
 import * as tabQueue from "../src/navigation/tabSelectionQueue";
 
@@ -23,7 +23,7 @@ function mount() {
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ bottom: 34 }) },
     "@react-navigation/native": {},
     "@packages/app-core/navigation/mainTabs": mainTabs,
-    "@packages/app-core/studio/flow": { studioFlowTabs },
+    "@packages/app-core/studio/flow": { studioMobileTabs },
     "./tabSelectionQueue": tabQueue,
     "./tabCapsuleSpring": { withTabTravel: (target: number) => { springs.push(target); return target; } },
     "./profileStackRouter": {}, "./useNavbarScroll": {},
@@ -41,13 +41,14 @@ function mount() {
 test("Studio acknowledges the last iOS touch without restarting the capsule when the page arrives", async () => {
   const dock = mount();
   const initial = dock.render("home");
+  assert.deepEqual(initial.state.routes.map((route:{name:string})=>route.name), ["home","events","scan","studio"]);
   assert.ok(initial.indicatorMotion?.gestureCommand, "The Studio dock must track UI-thread trips");
   initial.indicatorMotion.measure(100);
   const { indicatorMotion: motion, onSelectTab } = dock.render("home");
   const command = motion.gestureCommand;
-  for (const [id, index] of [[1, 1], [2, 2]] as const) {
+  for (const [id, index] of [[1, 1], [2, 3]] as const) {
     command.value = { ...command.value, id, index, pending: true };
-    onSelectTab(studioFlowTabs[index], id);
+    onSelectTab(studioMobileTabs[index], id);
   }
   await Promise.resolve();
   assert.deepEqual(dock.selections, ["studio"]);

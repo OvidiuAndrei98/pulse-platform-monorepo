@@ -10,6 +10,18 @@ export type GateEntry = {
 export const gateNameLimit = 80;
 export const gateHistoryLimit = 5;
 
+/** Shift authorization includes time for device preparation and end-of-night review. */
+export function validGrantHours(
+  event: { startTime: string; endTime: string; accessStartsAt?: string },
+  startsAt: string, endsAt: string,
+) {
+  const earliest = event.accessStartsAt
+    ? Date.parse(event.accessStartsAt) - 24 * 60 * 60 * 1000
+    : Date.parse(event.startTime);
+  const first = Date.parse(startsAt), last = Date.parse(endsAt);
+  return first >= earliest && first < last && last <= Date.parse(event.endTime);
+}
+
 export function gateState(entry: GateEntry, now: number) {
   if (entry.revokedAt) return "gateRevoked";
   if (Date.parse(entry.endsAt) <= now) return "gatePast";

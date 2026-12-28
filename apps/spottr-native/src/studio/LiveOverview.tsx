@@ -176,7 +176,7 @@ export function LiveOverview(props: LiveProps) {
       contentContainerStyle={{ paddingHorizontal: pad, paddingTop: top, paddingBottom: bottom }}>
       <EventSummary event={event} data={data} open={open} header={<><FlowBrand />{switcher}</>} />
       <View style={{ marginTop: 20, flexDirection: narrow ? "column" : "row", gap: 10 }}>
-        {internal && <FlowButton squircle id="flow-scan" stacked={narrow} icon={ScanLine} label={t("scan")} onPress={() => open("scanner")} />}
+        {internal && Date.now()<Date.parse(event.accessEndsAt ?? event.endTime) && <FlowButton squircle id="flow-scan" stacked={narrow} icon={ScanLine} label={t("scan")} onPress={() => open("scanner")} />}
         <FlowButton squircle id="flow-cloakroom" stacked={narrow} light icon={Shirt} label={t("wardrobe")} onPress={() => open("wardrobe")} />
       </View>
       {error && <Pressable accessibilityRole="button" style={{ paddingVertical: 12 }} onPress={retry}>

@@ -411,6 +411,16 @@ type AdminSessions struct {
 	VerifiedAt  pgtype.Timestamptz `json:"verified_at"`
 }
 
+type AdmissionAttempts struct {
+	EventID     pgtype.UUID        `json:"event_id"`
+	ActorKind   string             `json:"actor_kind"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	AttemptID   pgtype.UUID        `json:"attempt_id"`
+	Fingerprint []byte             `json:"fingerprint"`
+	Response    []byte             `json:"response"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type AvailableRescheduleRefunds struct {
 	OrderID     pgtype.UUID        `json:"order_id"`
 	RequestedAt pgtype.Timestamptz `json:"requested_at"`
@@ -722,6 +732,8 @@ type Events struct {
 	ExternalTicketUrl          pgtype.Text        `json:"external_ticket_url"`
 	TicketTransfersLocked      bool               `json:"ticket_transfers_locked"`
 	Program                    []byte             `json:"program"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
 }
 
 type FriendGroupMembers struct {
@@ -772,18 +784,19 @@ type Friendships struct {
 }
 
 type InvitationTickets struct {
-	ID                pgtype.UUID        `json:"id"`
-	EventID           pgtype.UUID        `json:"event_id"`
-	TicketTypeID      pgtype.UUID        `json:"ticket_type_id"`
-	CreatedBy         pgtype.UUID        `json:"created_by"`
-	Label             string             `json:"label"`
-	ValidationHash    string             `json:"validation_hash"`
-	ValidatedAt       pgtype.Timestamptz `json:"validated_at"`
-	RevokedAt         pgtype.Timestamptz `json:"revoked_at"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	BatchID           pgtype.UUID        `json:"batch_id"`
-	BatchIndex        int32              `json:"batch_index"`
-	ValidatedByUserID pgtype.UUID        `json:"validated_by_user_id"`
+	ID                         pgtype.UUID        `json:"id"`
+	EventID                    pgtype.UUID        `json:"event_id"`
+	TicketTypeID               pgtype.UUID        `json:"ticket_type_id"`
+	CreatedBy                  pgtype.UUID        `json:"created_by"`
+	Label                      string             `json:"label"`
+	ValidationHash             string             `json:"validation_hash"`
+	ValidatedAt                pgtype.Timestamptz `json:"validated_at"`
+	RevokedAt                  pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
+	BatchID                    pgtype.UUID        `json:"batch_id"`
+	BatchIndex                 int32              `json:"batch_index"`
+	ValidatedByUserID          pgtype.UUID        `json:"validated_by_user_id"`
+	ValidatedByScannerAccessID pgtype.UUID        `json:"validated_by_scanner_access_id"`
 }
 
 type InvoiceServiceUsage struct {
@@ -905,25 +918,33 @@ type OfflineValidationSnapshotEntries struct {
 	ValidationHash string      `json:"validation_hash"`
 	TicketType     string      `json:"ticket_type"`
 	Kind           string      `json:"kind"`
+	Fingerprint    pgtype.Text `json:"fingerprint"`
 }
 
 type OfflineValidationSnapshots struct {
-	ID              pgtype.UUID        `json:"id"`
-	EventID         pgtype.UUID        `json:"event_id"`
-	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
-	TicketCount     int32              `json:"ticket_count"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	FormatVersion   int16              `json:"format_version"`
+	ID                pgtype.UUID        `json:"id"`
+	EventID           pgtype.UUID        `json:"event_id"`
+	CreatedByUserID   pgtype.UUID        `json:"created_by_user_id"`
+	TicketCount       int32              `json:"ticket_count"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	FormatVersion     int16              `json:"format_version"`
+	ScheduleChangedAt pgtype.Timestamptz `json:"schedule_changed_at"`
+	DeviceID          pgtype.UUID        `json:"device_id"`
+	Gate              pgtype.Int2        `json:"gate"`
+	Gates             pgtype.Int2        `json:"gates"`
 }
 
 type OrderItems struct {
-	ID           pgtype.UUID        `json:"id"`
-	OrderID      pgtype.UUID        `json:"order_id"`
-	TicketTypeID pgtype.UUID        `json:"ticket_type_id"`
-	Quantity     int32              `json:"quantity"`
-	UnitPriceRon int32              `json:"unit_price_ron"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID              pgtype.UUID        `json:"id"`
+	OrderID         pgtype.UUID        `json:"order_id"`
+	TicketTypeID    pgtype.UUID        `json:"ticket_type_id"`
+	Quantity        int32              `json:"quantity"`
+	UnitPriceRon    int32              `json:"unit_price_ron"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	GroupCount      int32              `json:"group_count"`
+	OfferTerms      []byte             `json:"offer_terms"`
+	UnitAmountsBani []int64            `json:"unit_amounts_bani"`
 }
 
 type OrderRefundOperations struct {
@@ -1489,6 +1510,13 @@ type TicketEntryCodes struct {
 	Code     string      `json:"code"`
 }
 
+type TicketOfferCodes struct {
+	TicketTypeID pgtype.UUID `json:"ticket_type_id"`
+	EventID      pgtype.UUID `json:"event_id"`
+	CodeDigest   []byte      `json:"code_digest"`
+	Generation   pgtype.UUID `json:"generation"`
+}
+
 type TicketTransfers struct {
 	ID             pgtype.UUID        `json:"id"`
 	TicketID       pgtype.UUID        `json:"ticket_id"`
@@ -1504,18 +1532,30 @@ type TicketTransfers struct {
 }
 
 type TicketTypes struct {
-	ID          pgtype.UUID        `json:"id"`
-	EventID     pgtype.UUID        `json:"event_id"`
-	Name        string             `json:"name"`
-	PriceRon    int32              `json:"price_ron"`
-	Capacity    int32              `json:"capacity"`
-	TicketsSold int32              `json:"tickets_sold"`
-	StartSales  pgtype.Timestamptz `json:"start_sales"`
-	EndSales    pgtype.Timestamptz `json:"end_sales"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	Description pgtype.Text        `json:"description"`
-	SessionIds  []pgtype.UUID      `json:"session_ids"`
+	ID           pgtype.UUID        `json:"id"`
+	EventID      pgtype.UUID        `json:"event_id"`
+	Name         string             `json:"name"`
+	PriceRon     int32              `json:"price_ron"`
+	Capacity     int32              `json:"capacity"`
+	TicketsSold  int32              `json:"tickets_sold"`
+	StartSales   pgtype.Timestamptz `json:"start_sales"`
+	EndSales     pgtype.Timestamptz `json:"end_sales"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	Description  pgtype.Text        `json:"description"`
+	SessionIds   []pgtype.UUID      `json:"session_ids"`
+	GroupOffer   []byte             `json:"group_offer"`
+	AccessPolicy []byte             `json:"access_policy"`
+}
+
+type TicketWalletPasses struct {
+	Serial      pgtype.UUID        `json:"serial"`
+	Provider    string             `json:"provider"`
+	TicketID    pgtype.UUID        `json:"ticket_id"`
+	Credential  []byte             `json:"credential"`
+	Revision    int64              `json:"revision"`
+	Attempts    int32              `json:"attempts"`
+	NextAttempt pgtype.Timestamptz `json:"next_attempt"`
 }
 
 type Tickets struct {
@@ -1596,6 +1636,12 @@ type Users struct {
 	GoogleID               pgtype.Text        `json:"google_id"`
 	PreferredLanguage      string             `json:"preferred_language"`
 	ShowAttendancePublicly bool               `json:"show_attendance_publicly"`
+}
+
+type WalletDevices struct {
+	Device    string      `json:"device"`
+	Serial    pgtype.UUID `json:"serial"`
+	PushToken string      `json:"push_token"`
 }
 
 type WardrobeAudit struct {

@@ -10,6 +10,7 @@ import { validCheckoutSession } from '@packages/app-core/checkout/nativeReturn';
 import { useDataProvider } from '@/core/DataProviderContext';
 import { ModalFrame } from '@/components/ui/ModalFrame';
 import { TicketPreview } from '@/components/tickets/TicketPreview';
+import { WalletAction } from '@/components/tickets/WalletAction';
 import { PaymentSuccessCheck } from '@/features/checkout/CheckoutSuccessTicket';
 import { resultPresentation } from '@/features/checkout/resultPresentation';
 import styles from '@/features/checkout/checkoutResult.module.css';
@@ -92,7 +93,7 @@ function CheckoutResult() {
     router.replace(purchase?'/events/'+purchase.eventId:'/events');
   };
   if(loading||status==='guarding'||scope!==accountId+':'+token+':'+search)return null;
-  if(viewer&&user&&tickets[0])return <TicketPreview owner={user.properties.id} initialId={tickets[0].id} initialMode={tickets.length===1?'qr':'picker'} event={tickets[0]} tickets={tickets} now={Date.now()} onClose={close}/>;
+  if(viewer&&user&&tickets[0])return <TicketPreview owner={user.properties.id} initialId={tickets[0].id} event={tickets[0]} tickets={tickets} now={Date.now()} onClose={close}/>;
   const preparing=status==='completed'&&!final,checking=status==='checking';
   const title=final?'checkoutResult.completedTitle':preparing?'checkoutResult.preparingTitle':'checkoutResult.'+status+'Title';
   const hint=final?(user?(tickets.length===1?'checkoutResult.sheetSuccessHint':'checkoutResult.sheetSuccessHintPlural'):'checkoutResult.guestDelivery'):preparing?'checkoutResult.preparingHint':'checkoutResult.'+status+'Hint';
@@ -104,7 +105,8 @@ function CheckoutResult() {
       <div className={styles.actions}>
         {final?<button data-testid="checkout-view-tickets" className={styles.primary} onClick={()=>user?setViewer(true):router.push('/register')}><Ticket size={18}/>{t(!user?'auth.createAccount':tickets.length===1?'checkoutResult.viewPurchasedTicket':'checkoutResult.viewPurchasedTickets')}</button>:
           (status==='pending'||status==='unavailable')?<button data-testid="checkout-recheck" className={styles.primary} onClick={()=>setAttempt(value=>value+1)}>{t('feedback.checkAgain')}</button>:<div className={styles.actionSpace}/>}
-        {!checking&&!final&&<a href={user?'/users/me/invoices':'mailto:contact@code-lab.ro'} className={styles.back}>{t(user?'checkoutResult.checkTickets':'checkoutResult.contactSupport')}</a>}
+        {final&&user&&tickets.length===1&&<WalletAction ticket={tickets[0]} />}
+        {!checking&&!final&&<a href={user?'/users/me/tickets':'mailto:contact@code-lab.ro'} className={styles.back}>{t(user?'checkoutResult.checkTickets':'checkoutResult.contactSupport')}</a>}
         <button data-testid="checkout-success-dismiss" className={styles.back} onClick={close}>{t('checkoutResult.backToEvent')}</button>
       </div>
     </ModalFrame>

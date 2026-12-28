@@ -1,5 +1,5 @@
 -- name: GetEventForValidation :one
-SELECT id, organizer_id, title, start_time, end_time, external_ticket_url, status
+SELECT id, organizer_id, title, start_time, end_time, access_starts_at, access_ends_at, external_ticket_url, status
 FROM events WHERE id = $1;
 
 -- name: GetEventForCheckout :one
@@ -19,7 +19,8 @@ SELECT
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
-    e.end_time, e.is_live, e.created_at, e.program,
+    EXISTS(SELECT FROM ticket_types locked WHERE locked.event_id=e.id AND locked.access_policy IS NOT NULL) AS has_locked_tickets,
+    e.end_time, e.access_starts_at, e.access_ends_at, e.is_live, e.created_at, e.program,
     
     (
         SELECT COUNT(*) 
@@ -46,6 +47,9 @@ SELECT
                 json_build_object(
                     'id', tt.id,
                     'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,
@@ -56,7 +60,7 @@ SELECT
                 )
             )
             FROM ticket_types tt
-            WHERE tt.event_id = e.id
+            WHERE tt.event_id = e.id AND tt.access_policy IS NULL
         ), 
         '[]'::json
     ) AS ticket_types,
@@ -127,6 +131,7 @@ LIMIT sqlc.arg(req_limit) OFFSET sqlc.arg(req_offset);
 
 -- name: ListEventsWithStats :many
 SELECT
+    (SELECT count(*) FROM offline_validation_snapshots s WHERE s.event_id=e.id AND s.expires_at>now() AND s.schedule_changed_at IS NULL)::bigint AS prepared_pack_count,
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
@@ -141,7 +146,7 @@ SELECT
     issued.sold::bigint AS total_tickets_sold,
     issued.scanned::bigint AS total_tickets_scanned,
     COALESCE((
-        SELECT SUM(oi.quantity::bigint * oi.unit_price_ron::bigint)
+        SELECT SUM(COALESCE((SELECT sum(price) / 100 FROM unnest(oi.unit_amounts_bani) price)::bigint, oi.quantity::bigint * oi.unit_price_ron::bigint))
         FROM order_items oi
         JOIN orders o ON o.id = oi.order_id
         WHERE o.event_id = e.id AND o.status = 'completed'
@@ -160,6 +165,9 @@ SELECT
             jsonb_build_object(
                 'id', tt.id,
                 'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                 'name', tt.name,
                 'price_ron', tt.price_ron,
                 'capacity', tt.capacity,
@@ -208,13 +216,15 @@ GROUP BY e.id, issued.sold, issued.scanned, issued.holders
 ORDER BY e.start_time DESC;
 
 -- name: CreateEvent :one
-INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(mark_published)::BOOLEAN, sqlc.narg(vat_percentage)::NUMERIC, sqlc.narg(external_ticket_url)::TEXT, sqlc.narg(program)::jsonb)
+INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program, access_starts_at, access_ends_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(mark_published)::BOOLEAN, sqlc.narg(vat_percentage)::NUMERIC, sqlc.narg(external_ticket_url)::TEXT, sqlc.narg(program)::jsonb, sqlc.arg(access_starts_at)::timestamptz, sqlc.arg(access_ends_at)::timestamptz)
 RETURNING *; 
 
 -- name: EditEvent :one
 UPDATE events
 SET title = $2,
+    access_starts_at = sqlc.narg(access_starts_at)::timestamptz,
+    access_ends_at = sqlc.narg(access_ends_at)::timestamptz,
     program = COALESCE(sqlc.narg(program)::jsonb, events.program),
     vat_percentage = sqlc.narg(vat_percentage)::NUMERIC,
     external_ticket_url = sqlc.narg(external_ticket_url)::TEXT,
@@ -271,7 +281,8 @@ SELECT
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
-    e.end_time, e.is_live, e.created_at, e.program,
+    EXISTS(SELECT FROM ticket_types locked WHERE locked.event_id=e.id AND locked.access_policy IS NOT NULL) AS has_locked_tickets,
+    e.end_time, e.access_starts_at, e.access_ends_at, e.is_live, e.created_at, e.program,
     
     -- Numărul total de check-ins (vizibil public)
     (
@@ -302,6 +313,9 @@ SELECT
                 json_build_object(
                     'id', tt.id,
                     'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,
@@ -312,7 +326,7 @@ SELECT
                 )
             )
             FROM ticket_types tt
-            WHERE tt.event_id = e.id
+            WHERE tt.event_id = e.id AND tt.access_policy IS NULL
         ), 
         '[]'::json
     ) AS ticket_types,
@@ -340,6 +354,7 @@ WHERE e.id = $2 LIMIT 1;
 
 -- name: GetEventWithStats :one
 SELECT
+    (SELECT count(*) FROM offline_validation_snapshots s WHERE s.event_id=e.id AND s.expires_at>now() AND s.schedule_changed_at IS NULL)::bigint AS prepared_pack_count,
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
@@ -366,7 +381,7 @@ SELECT
     
     COALESCE(
         (
-            SELECT SUM(oi.quantity::bigint * oi.unit_price_ron::bigint)
+            SELECT SUM(COALESCE((SELECT sum(price) / 100 FROM unnest(oi.unit_amounts_bani) price)::bigint, oi.quantity::bigint * oi.unit_price_ron::bigint))
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
             WHERE o.event_id = e.id AND o.status = 'completed'
@@ -391,6 +406,9 @@ SELECT
                 json_build_object(
                     'id', tt.id,
                     'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,

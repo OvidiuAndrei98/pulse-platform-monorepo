@@ -49,9 +49,9 @@ func (q *Queries) CountEventOrders(ctx context.Context, eventID pgtype.UUID) (in
 }
 
 const createEvent = `-- name: CreateEvent :one
-INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::BOOLEAN, $18::NUMERIC, $19::TEXT, $20::jsonb)
-RETURNING id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program
+INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program, access_starts_at, access_ends_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::BOOLEAN, $18::NUMERIC, $19::TEXT, $20::jsonb, $21::timestamptz, $22::timestamptz)
+RETURNING id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program, access_starts_at, access_ends_at
 `
 
 type CreateEventParams struct {
@@ -75,6 +75,8 @@ type CreateEventParams struct {
 	VatPercentage              pgtype.Numeric     `json:"vat_percentage"`
 	ExternalTicketUrl          pgtype.Text        `json:"external_ticket_url"`
 	Program                    []byte             `json:"program"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
 }
 
 func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Events, error) {
@@ -99,6 +101,8 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event
 		arg.VatPercentage,
 		arg.ExternalTicketUrl,
 		arg.Program,
+		arg.AccessStartsAt,
+		arg.AccessEndsAt,
 	)
 	var i Events
 	err := row.Scan(
@@ -127,6 +131,8 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event
 		&i.ExternalTicketUrl,
 		&i.TicketTransfersLocked,
 		&i.Program,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 	)
 	return i, err
 }
@@ -187,9 +193,11 @@ func (q *Queries) DeleteEventArtists(ctx context.Context, eventID pgtype.UUID) e
 const editEvent = `-- name: EditEvent :one
 UPDATE events
 SET title = $2,
-    program = COALESCE($17::jsonb, events.program),
-    vat_percentage = $18::NUMERIC,
-    external_ticket_url = $19::TEXT,
+    access_starts_at = $17::timestamptz,
+    access_ends_at = $18::timestamptz,
+    program = COALESCE($19::jsonb, events.program),
+    vat_percentage = $20::NUMERIC,
+    external_ticket_url = $21::TEXT,
     description = $3,
     category = $4,
     status = $5,
@@ -204,9 +212,9 @@ SET title = $2,
     start_time = $14,
     end_time = $15,
     publish_at = $16,
-    was_published = events.was_published OR $20::BOOLEAN
+    was_published = events.was_published OR $22::BOOLEAN
 WHERE id = $1
-RETURNING id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program
+RETURNING id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program, access_starts_at, access_ends_at
 `
 
 type EditEventParams struct {
@@ -226,6 +234,8 @@ type EditEventParams struct {
 	StartTime                  pgtype.Timestamptz `json:"start_time"`
 	EndTime                    pgtype.Timestamptz `json:"end_time"`
 	PublishAt                  pgtype.Timestamptz `json:"publish_at"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
 	Program                    []byte             `json:"program"`
 	VatPercentage              pgtype.Numeric     `json:"vat_percentage"`
 	ExternalTicketUrl          pgtype.Text        `json:"external_ticket_url"`
@@ -250,6 +260,8 @@ func (q *Queries) EditEvent(ctx context.Context, arg EditEventParams) (Events, e
 		arg.StartTime,
 		arg.EndTime,
 		arg.PublishAt,
+		arg.AccessStartsAt,
+		arg.AccessEndsAt,
 		arg.Program,
 		arg.VatPercentage,
 		arg.ExternalTicketUrl,
@@ -282,6 +294,8 @@ func (q *Queries) EditEvent(ctx context.Context, arg EditEventParams) (Events, e
 		&i.ExternalTicketUrl,
 		&i.TicketTransfersLocked,
 		&i.Program,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 	)
 	return i, err
 }
@@ -342,7 +356,8 @@ SELECT
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
-    e.end_time, e.is_live, e.created_at, e.program,
+    EXISTS(SELECT FROM ticket_types locked WHERE locked.event_id=e.id AND locked.access_policy IS NOT NULL) AS has_locked_tickets,
+    e.end_time, e.access_starts_at, e.access_ends_at, e.is_live, e.created_at, e.program,
     
     -- Numărul total de check-ins (vizibil public)
     (
@@ -373,6 +388,9 @@ SELECT
                 json_build_object(
                     'id', tt.id,
                     'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,
@@ -383,7 +401,7 @@ SELECT
                 )
             )
             FROM ticket_types tt
-            WHERE tt.event_id = e.id
+            WHERE tt.event_id = e.id AND tt.access_policy IS NULL
         ), 
         '[]'::json
     ) AS ticket_types,
@@ -436,7 +454,10 @@ type GetEventByIDRow struct {
 	Latitude                   float64            `json:"latitude"`
 	Longitude                  float64            `json:"longitude"`
 	StartTime                  pgtype.Timestamptz `json:"start_time"`
+	HasLockedTickets           bool               `json:"has_locked_tickets"`
 	EndTime                    pgtype.Timestamptz `json:"end_time"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
 	IsLive                     pgtype.Bool        `json:"is_live"`
 	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
 	Program                    []byte             `json:"program"`
@@ -471,7 +492,10 @@ func (q *Queries) GetEventByID(ctx context.Context, arg GetEventByIDParams) (Get
 		&i.Latitude,
 		&i.Longitude,
 		&i.StartTime,
+		&i.HasLockedTickets,
 		&i.EndTime,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 		&i.IsLive,
 		&i.CreatedAt,
 		&i.Program,
@@ -485,7 +509,7 @@ func (q *Queries) GetEventByID(ctx context.Context, arg GetEventByIDParams) (Get
 }
 
 const getEventForCheckout = `-- name: GetEventForCheckout :one
-SELECT id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program FROM events WHERE id = $1
+SELECT id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program, access_starts_at, access_ends_at FROM events WHERE id = $1
 `
 
 func (q *Queries) GetEventForCheckout(ctx context.Context, id pgtype.UUID) (Events, error) {
@@ -517,12 +541,14 @@ func (q *Queries) GetEventForCheckout(ctx context.Context, id pgtype.UUID) (Even
 		&i.ExternalTicketUrl,
 		&i.TicketTransfersLocked,
 		&i.Program,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 	)
 	return i, err
 }
 
 const getEventForValidation = `-- name: GetEventForValidation :one
-SELECT id, organizer_id, title, start_time, end_time, external_ticket_url, status
+SELECT id, organizer_id, title, start_time, end_time, access_starts_at, access_ends_at, external_ticket_url, status
 FROM events WHERE id = $1
 `
 
@@ -532,6 +558,8 @@ type GetEventForValidationRow struct {
 	Title             string             `json:"title"`
 	StartTime         pgtype.Timestamptz `json:"start_time"`
 	EndTime           pgtype.Timestamptz `json:"end_time"`
+	AccessStartsAt    pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt      pgtype.Timestamptz `json:"access_ends_at"`
 	ExternalTicketUrl pgtype.Text        `json:"external_ticket_url"`
 	Status            string             `json:"status"`
 }
@@ -545,6 +573,8 @@ func (q *Queries) GetEventForValidation(ctx context.Context, id pgtype.UUID) (Ge
 		&i.Title,
 		&i.StartTime,
 		&i.EndTime,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 		&i.ExternalTicketUrl,
 		&i.Status,
 	)
@@ -553,11 +583,12 @@ func (q *Queries) GetEventForValidation(ctx context.Context, id pgtype.UUID) (Ge
 
 const getEventWithStats = `-- name: GetEventWithStats :one
 SELECT
+    (SELECT count(*) FROM offline_validation_snapshots s WHERE s.event_id=e.id AND s.expires_at>now() AND s.schedule_changed_at IS NULL)::bigint AS prepared_pack_count,
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
-    e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked, e.program,
+    e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked, e.program, e.access_starts_at, e.access_ends_at,
     
     (
         SELECT COUNT(*) 
@@ -579,7 +610,7 @@ SELECT
     
     COALESCE(
         (
-            SELECT SUM(oi.quantity::bigint * oi.unit_price_ron::bigint)
+            SELECT SUM(COALESCE((SELECT sum(price) / 100 FROM unnest(oi.unit_amounts_bani) price)::bigint, oi.quantity::bigint * oi.unit_price_ron::bigint))
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
             WHERE o.event_id = e.id AND o.status = 'completed'
@@ -604,6 +635,9 @@ SELECT
                 json_build_object(
                     'id', tt.id,
                     'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,
@@ -642,6 +676,7 @@ WHERE e.id = $1 LIMIT 1
 `
 
 type GetEventWithStatsRow struct {
+	PreparedPackCount          int64              `json:"prepared_pack_count"`
 	EditorSavedAt              pgtype.Timestamptz `json:"editor_saved_at"`
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
@@ -671,6 +706,8 @@ type GetEventWithStatsRow struct {
 	ExternalTicketUrl          pgtype.Text        `json:"external_ticket_url"`
 	TicketTransfersLocked      bool               `json:"ticket_transfers_locked"`
 	Program                    []byte             `json:"program"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
 	TotalCheckIns              int64              `json:"total_check_ins"`
 	TotalTicketsSold           int64              `json:"total_tickets_sold"`
 	TotalTicketsScanned        int64              `json:"total_tickets_scanned"`
@@ -686,6 +723,7 @@ func (q *Queries) GetEventWithStats(ctx context.Context, id pgtype.UUID) (GetEve
 	row := q.db.QueryRow(ctx, getEventWithStats, id)
 	var i GetEventWithStatsRow
 	err := row.Scan(
+		&i.PreparedPackCount,
 		&i.EditorSavedAt,
 		&i.CommissionRateBps,
 		&i.CommissionPerTicketBani,
@@ -715,6 +753,8 @@ func (q *Queries) GetEventWithStats(ctx context.Context, id pgtype.UUID) (GetEve
 		&i.ExternalTicketUrl,
 		&i.TicketTransfersLocked,
 		&i.Program,
+		&i.AccessStartsAt,
+		&i.AccessEndsAt,
 		&i.TotalCheckIns,
 		&i.TotalTicketsSold,
 		&i.TotalTicketsScanned,
@@ -857,7 +897,8 @@ SELECT
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
     e.id, e.organizer_id, e.title, e.description, e.category, e.status,
     e.banner_url, e.google_place_id, e.location_name, e.city, e.vibe, e.organizer_absorbs_service_fee, e.vat_percentage, e.external_ticket_url, e.latitude, e.longitude, e.start_time,
-    e.end_time, e.is_live, e.created_at, e.program,
+    EXISTS(SELECT FROM ticket_types locked WHERE locked.event_id=e.id AND locked.access_policy IS NOT NULL) AS has_locked_tickets,
+    e.end_time, e.access_starts_at, e.access_ends_at, e.is_live, e.created_at, e.program,
     
     (
         SELECT COUNT(*) 
@@ -884,6 +925,9 @@ SELECT
                 json_build_object(
                     'id', tt.id,
                     'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                     'name', tt.name,
                     'price_ron', tt.price_ron,
                     'capacity', tt.capacity,
@@ -894,7 +938,7 @@ SELECT
                 )
             )
             FROM ticket_types tt
-            WHERE tt.event_id = e.id
+            WHERE tt.event_id = e.id AND tt.access_policy IS NULL
         ), 
         '[]'::json
     ) AS ticket_types,
@@ -1006,7 +1050,10 @@ type ListEventsRow struct {
 	Latitude                   float64            `json:"latitude"`
 	Longitude                  float64            `json:"longitude"`
 	StartTime                  pgtype.Timestamptz `json:"start_time"`
+	HasLockedTickets           bool               `json:"has_locked_tickets"`
 	EndTime                    pgtype.Timestamptz `json:"end_time"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
 	IsLive                     pgtype.Bool        `json:"is_live"`
 	CreatedAt                  pgtype.Timestamptz `json:"created_at"`
 	Program                    []byte             `json:"program"`
@@ -1068,7 +1115,10 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 			&i.Latitude,
 			&i.Longitude,
 			&i.StartTime,
+			&i.HasLockedTickets,
 			&i.EndTime,
+			&i.AccessStartsAt,
+			&i.AccessEndsAt,
 			&i.IsLive,
 			&i.CreatedAt,
 			&i.Program,
@@ -1090,11 +1140,12 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 
 const listEventsWithStats = `-- name: ListEventsWithStats :many
 SELECT
+    (SELECT count(*) FROM offline_validation_snapshots s WHERE s.event_id=e.id AND s.expires_at>now() AND s.schedule_changed_at IS NULL)::bigint AS prepared_pack_count,
     (SELECT saved_at FROM event_editor_saves s WHERE s.event_id = e.id) AS editor_saved_at,
     COALESCE((SELECT rate_bps FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT rate_bps FROM platform_commission_settings))::integer AS commission_rate_bps,
     COALESCE((SELECT per_ticket_bani FROM effective_organizer_commissions c WHERE c.organizer_id = e.organizer_id), (SELECT per_ticket_bani FROM platform_commission_settings))::integer AS commission_per_ticket_bani,
     (SELECT per_order_bani FROM effective_organizer_commissions c WHERE c.organizer_id=e.organizer_id) AS commission_per_order_bani,
-    e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked, e.program,
+    e.id, e.organizer_id, e.title, e.description, e.category, e.banner_url, e.location_address, e.location_name, e.city, e.vibe, e.latitude, e.longitude, e.start_time, e.end_time, e.is_live, e.created_at, e.google_place_id, e.status, e.organizer_absorbs_service_fee, e.publish_at, e.was_published, e.vat_percentage, e.external_ticket_url, e.ticket_transfers_locked, e.program, e.access_starts_at, e.access_ends_at,
     (
         SELECT COUNT(*)::bigint 
         FROM check_ins 
@@ -1104,7 +1155,7 @@ SELECT
     issued.sold::bigint AS total_tickets_sold,
     issued.scanned::bigint AS total_tickets_scanned,
     COALESCE((
-        SELECT SUM(oi.quantity::bigint * oi.unit_price_ron::bigint)
+        SELECT SUM(COALESCE((SELECT sum(price) / 100 FROM unnest(oi.unit_amounts_bani) price)::bigint, oi.quantity::bigint * oi.unit_price_ron::bigint))
         FROM order_items oi
         JOIN orders o ON o.id = oi.order_id
         WHERE o.event_id = e.id AND o.status = 'completed'
@@ -1123,6 +1174,9 @@ SELECT
             jsonb_build_object(
                 'id', tt.id,
                 'session_ids', tt.session_ids,
+                    'group_offer', tt.group_offer,
+                    'group_count', CASE WHEN tt.group_offer IS NOT NULL THEN ticket_groups_reserved(tt.id) END,
+                    'access_policy', tt.access_policy,
                 'name', tt.name,
                 'price_ron', tt.price_ron,
                 'capacity', tt.capacity,
@@ -1170,6 +1224,7 @@ ORDER BY e.start_time DESC
 `
 
 type ListEventsWithStatsRow struct {
+	PreparedPackCount          int64              `json:"prepared_pack_count"`
 	EditorSavedAt              pgtype.Timestamptz `json:"editor_saved_at"`
 	CommissionRateBps          int32              `json:"commission_rate_bps"`
 	CommissionPerTicketBani    int32              `json:"commission_per_ticket_bani"`
@@ -1199,6 +1254,8 @@ type ListEventsWithStatsRow struct {
 	ExternalTicketUrl          pgtype.Text        `json:"external_ticket_url"`
 	TicketTransfersLocked      bool               `json:"ticket_transfers_locked"`
 	Program                    []byte             `json:"program"`
+	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
+	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
 	TotalCheckIns              int64              `json:"total_check_ins"`
 	TotalTicketsSold           int64              `json:"total_tickets_sold"`
 	TotalTicketsScanned        int64              `json:"total_tickets_scanned"`
@@ -1222,6 +1279,7 @@ func (q *Queries) ListEventsWithStats(ctx context.Context, organizerID pgtype.UU
 	for rows.Next() {
 		var i ListEventsWithStatsRow
 		if err := rows.Scan(
+			&i.PreparedPackCount,
 			&i.EditorSavedAt,
 			&i.CommissionRateBps,
 			&i.CommissionPerTicketBani,
@@ -1251,6 +1309,8 @@ func (q *Queries) ListEventsWithStats(ctx context.Context, organizerID pgtype.UU
 			&i.ExternalTicketUrl,
 			&i.TicketTransfersLocked,
 			&i.Program,
+			&i.AccessStartsAt,
+			&i.AccessEndsAt,
 			&i.TotalCheckIns,
 			&i.TotalTicketsSold,
 			&i.TotalTicketsScanned,

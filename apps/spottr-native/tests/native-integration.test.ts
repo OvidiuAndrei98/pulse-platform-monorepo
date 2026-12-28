@@ -46,6 +46,7 @@ test('original email, dashboard and event links preserve typed parameters', () =
   assert.equal(nativePath('/dashboard/events/edit?eventId=abc'), 'dashboard/edit?eventId=abc');
   assert.equal(nativePath('/events/abc/group'), 'events/abc/group');
   assert.equal(nativePath('/scan?token=a_b'), 'scan?token=a_b');
+  assert.equal(nativePath('/scan#token=' + 'a'.repeat(64)), 'scan?token=' + 'a'.repeat(64));
   assert.equal(nativePath('/organizers/agreement'), 'dashboard/agreement');
   assert.equal(nativePath('/organizers/stripe-connect'), 'dashboard/stripe-info');
   assert.equal(nativePath('/dashboard/events/mobile?dashboardEventId=abc'), 'dashboard/event?dashboardEventId=abc&eventId=abc');

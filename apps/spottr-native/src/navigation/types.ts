@@ -60,7 +60,7 @@ export type RootParamList = {
   Wardrobe: { staff?: boolean } | undefined;
   Admin: { section?: string; organizerId?: string; id?: string } | undefined;
   QuickScanner: { token?: string } | undefined;
-  Checkout: { eventId: string; ticketTypeId?: string; quantities?: Record<string,number>; outing?: import('@packages/app-core/outings/experience').TicketCheckoutSelection; recipientNames?:string[]; recipientPromo?:import('@packages/app-core/outings/experience').RecipientPromo; recipientActor?:string };
+  Checkout: { eventId: string; offerRef?: string; ticketTypeId?: string; quantities?: Record<string,number>; outing?: import('@packages/app-core/outings/experience').TicketCheckoutSelection; recipientNames?:string[]; recipientPromo?:import('@packages/app-core/outings/experience').RecipientPromo; recipientActor?:string };
   CheckoutReturn: { eventId: string; sessionId?: string; nativeOrderId?: string; cancelled?: string };
   Auth:
     | {

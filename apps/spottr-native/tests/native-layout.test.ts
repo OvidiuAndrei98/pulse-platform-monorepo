@@ -238,6 +238,8 @@ test('long native event sheets expose fixed actions and reserve scroll space for
   const dependencies = {
     '../data/queries': { useEvent: () => ({ data: event }) },
     '../checkout/data': {checkoutTotals,validSelection:()=>false},
+    '../auth/AuthProvider': {useAuth:()=>({user:{id:"viewer"},controller:{getToken:()=>null}})},
+    '../checkout/privateTickets': {withUnlocks:(event:unknown)=>event},
     '../data/api': { ApiError: class extends Error {} },
     '../data/useEventClock': { useEventClock: () => 0 },
     '../data/events': { availableTickets: () => [], isLive: () => false, formatDate: () => 'Date' },

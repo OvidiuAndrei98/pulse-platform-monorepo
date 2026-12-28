@@ -2,7 +2,10 @@ import React from "react";
 import { Pressable, Switch, View, type TextInputInstance } from "react-native";
 import { BadgePercent, CalendarDays, ChevronRight, ExternalLink, Minus, Plus, Ticket, Trash2 } from "lucide-react-native";
 import { canRemoveTicket, stockFloor } from "@packages/app-core/events/ticketInventory";
+import { offerSummary } from "@packages/app-core/events/ticketOffers";
+import { TierOffers } from "./StudioTierOffers";
 import { sessionLabels, toggleSession } from "@packages/app-core/events/program";
+import { accessFields, accessPicker, accessValue } from "@packages/app-core/events/accessSchedule";
 import type { EventDraft } from "../dashboard/data";
 import { validHttps } from "../dashboard/data";
 import { DateTimeField } from "../dashboard/DateTimeField";
@@ -16,16 +19,42 @@ import { flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Tier = NonNullable<EventDraft["ticketTypes"]>[number];
 
-export function TicketStep({ draft, update, error, external, setExternal, edit, add, fees }: StepProps & {
+export function TicketStep({ draft, update, error, external, setExternal, edit, add, fees, legacy }: StepProps & {
+  legacy: boolean;
   external: boolean; setExternal(value: boolean): void; edit(index: number): void; add(): void; fees(): void;
 }) {
-  const { t, copy } = useEditorText();
+  const { t, copy, language } = useEditorText();
   const { desktop, wide } = useFlowLayout();
   const link = useOpenLink();
   const types = draft.ticketTypes ?? [];
   const locked = types.some(item => !!item.id) || !!draft.removedTicketTypeIds?.length;
   const [notice, warn] = React.useState(false);
   return <View style={{ gap: desktop ? 33 : 26 }}>
+    <View style={{gap:12}}>
+      <View style={[e.line,{gap:8,flexWrap:"wrap",justifyContent:"space-between"}]}>
+        <Text style={e.section}>{t("program")}</Text><Text style={e.label}>{t("zone")}</Text>
+      </View>
+      {legacy && draft.accessStartsAt == null && draft.accessEndsAt == null ? <>
+        <Text style={e.label}>{t("legacyAccess")}</Text>
+        <EditorAction id="flow-set-access" small secondary icon={CalendarDays} label={t("setAccess")}
+          onPress={()=>update({accessStartsAt:draft.startTime,accessEndsAt:draft.endTime})}/>
+      </> : <>
+        {accessFields.map(key=>{
+          const label = t(key === "accessStartsAt" ? "doors" : "lastEntry");
+          const value = accessValue(draft,key);
+          const {local, choices, skipped} = accessPicker(value);
+          return <EditorTarget key={key} field={key} style={{gap:8}}>
+            <DateTimeField label={label} value={local} onChange={next=>update({[key]:next})}/>
+            {!!choices.length && <StudioFilterTabs variant="editor" value={value}
+              options={choices.map(choice=>({label:choice.label,value:choice.instant}))} onChange={next=>update({[key]:next})}/>}
+            {(skipped || !!error(key)) && <Text style={e.error}>{skipped ? t("skipped") : error(key)}</Text>}
+          </EditorTarget>;
+        })}
+        {!!draft.program?.sessions.length && <Text style={e.label}>{t("sessionLimits")}</Text>}
+        {legacy && <EditorAction id="flow-reset-access" small secondary icon={CalendarDays} label={t("accessReset")}
+          onPress={()=>update({accessStartsAt:undefined,accessEndsAt:undefined})}/>}
+      </>}
+    </View>
     <Text style={[e.section, !wide && { marginTop: 4 }]}>{t("access")}</Text>
     <StudioFilterTabs variant="editor" options={[{ value: "spottr", label: t("internal") }, { value: "external", label: t("external") }]}
       value={external ? "external" : "spottr"} onChange={next => {
@@ -54,7 +83,7 @@ export function TicketStep({ draft, update, error, external, setExternal, edit, 
       </View>
       {!!types.length && <View style={{ gap: 11, marginTop: -3, marginBottom: wide ? -3 : 3 }}>
         {types.map((item, index) => <EditorCard key={item.id ?? index} icon={Ticket} id={"flow-tier-" + index}
-          label={item.name || t("tier")} hint={t("count", { count: item.capacity || 0 })}
+          label={item.name || t("tier")} hint={offerSummary(item,language)}
           value={Number.isFinite(item.priceRon) ? item.priceRon + " RON" : "—"} style={{ minHeight: 63 }} onPress={() => edit(index)} />)}
       </View>}
       <EditorAction id="flow-add-tier" onPress={add} label={copy("ticketForm.addTypeTitle")} small icon={Plus} secondary />
@@ -143,6 +172,7 @@ export function TierStep({ draft, error, update, index, remove }: StepProps & { 
       {(issue("startSales") || issue("endSales")) && <Text accessibilityLiveRegion="polite" style={[e.error, { marginTop: -3, marginBottom: 6 }]}>{!item.startSales || !item.endSales ? t("setDates") :
         issue("startSales") || issue("endSales")}</Text>}
     </EditorTarget>
+    <TierOffers ticket={item} update={change} issue={issue}/>
     <EditorField id="tier-description" maxLength={1000} value={item.description} label={t("optional")}
       onChange={description => change({ description })} error={issue("description")} />
     {remove && canRemoveTicket(item, draft.ticketTypesRevision) && <EditorAction id="flow-remove-tier" secondary small icon={Trash2}

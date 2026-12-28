@@ -84,7 +84,7 @@ type Querier interface {
 	CreateScannerAccess(ctx context.Context, arg CreateScannerAccessParams) (CreateScannerAccessRow, error)
 	CreateTicket(ctx context.Context, arg CreateTicketParams) (Tickets, error)
 	CreateTicketPurchaseNotification(ctx context.Context, id pgtype.UUID) error
-	CreateTicketType(ctx context.Context, arg CreateTicketTypeParams) error
+	CreateTicketType(ctx context.Context, arg CreateTicketTypeParams) (pgtype.UUID, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (Users, error)
 	DecrementPromoCodeRedemption(ctx context.Context, id pgtype.UUID) error
 	DecrementTicketsSold(ctx context.Context, arg DecrementTicketsSoldParams) error

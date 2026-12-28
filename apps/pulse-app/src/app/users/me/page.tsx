@@ -355,7 +355,7 @@ export default function MePage() {
         </div>
       </div>
 
-      {viewer&&<TicketPreview key={viewer.owner+':'+viewer.event.eventId} owner={viewer.owner} initialId={viewer.id} initialMode={viewer.mode}
+      {viewer&&<TicketPreview stale={!!ticketsQuery.refreshError} key={viewer.owner+':'+viewer.event.eventId} owner={viewer.owner} initialId={viewer.id} initialMode={viewer.mode}
         event={viewer.event} tickets={tickets.filter(ticket=>ticket.eventId===viewer.event.eventId)} now={ticketsQuery.now} onClose={ticketsQuery.close}/>}
       {!isOrganizer && (
         <HiddenEventCategories

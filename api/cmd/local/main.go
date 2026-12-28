@@ -28,6 +28,7 @@ func main() {
 	coreApp.StartEventExpiryWorker(workerCtx)
 	coreApp.StartPromotionReservationExpiryWorker(workerCtx)
 	coreApp.StartInvoicingWorker(workerCtx)
+	coreApp.StartWalletWorker(workerCtx)
 	coreApp.StartRefundWorker(workerCtx)
 	coreApp.StartCheckoutReconciliationWorker(workerCtx)
 	coreApp.StartAbuseProtectionWorker(workerCtx)

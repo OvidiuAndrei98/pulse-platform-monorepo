@@ -22,6 +22,7 @@ import { FlowBack } from "./FlowControls";
 import { StudioEditorWorkspace } from "./StudioEditorWorkspace";
 import { flowColors as c, useFlowLayout } from "./flowTheme";
 import { studioDraftPrefix } from "./editorDraftKey";
+import { redactOfferCode } from "@packages/app-core/events/ticketOffers";
 import { editionPayload, editorDraft, editorKeyboard, orderedIssues, restoreDraft, stepForError, templateSources, validateEdition } from "./editorDraft";
 import { displayDate, e, EditorAction, EditorFocus, EditorPoster, summary, useEditorText, type FocusRequest } from "./StudioEditorControls";
 import { DetailsStep, PublishTime, ReviewStep, VenueStep } from "./StudioEditorSteps";
@@ -222,7 +223,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     if (busy || locked) return;
     show(undefined);
     void action.run(async () => {
-      const data = JSON.stringify({ draft, external, updatedAt: original?.updatedAt });
+      const data = JSON.stringify({ draft, external, updatedAt: original?.updatedAt },redactOfferCode);
       await AsyncStorage.setItem(identity, data);
     }, undefined, () => show("saved"));
   };
@@ -344,7 +345,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     typeof panel === "number" ? <TierStep {...shared} index={panel} remove={panel === pendingTier ? undefined : () => show("remove")} /> :
     step === 0 ? <DetailsStep {...shared} source={source} cover={photo()} lineup={() => go(0, "lineup")} /> :
     step === 1 ? <VenueStep {...shared} /> :
-    step === 2 ? <TicketStep {...shared} external={external} edit={i => go(2, i)} add={add} fees={() => go(2, "fees")}
+    step === 2 ? <TicketStep {...shared} legacy={!!original && !original.accessStartsAt} external={external} edit={i => go(2, i)} add={add} fees={() => go(2, "fees")}
       setExternal={value => { setExternal(value); clear(); }} /> :
     <ReviewStep {...shared} external={external} navigate={go} cover={photo()} />;
   const workspace = wide && locked && original ? <StudioEditorWorkspace compact={compact} event={original}

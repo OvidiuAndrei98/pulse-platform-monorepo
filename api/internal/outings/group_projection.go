@@ -76,7 +76,7 @@ func loadPermanentPlanDetails(ctx context.Context, q queryer, id, actor pgtype.U
     (tt.bani*COALESCE(c.rate_bps,s.rate_bps)+9999)/10000+COALESCE(c.per_order_bani,c.per_ticket_bani,s.per_order_bani,s.per_ticket_bani) END)::float8/100
   FROM outing_plan_options option JOIN events e ON e.id=option.event_id CROSS JOIN platform_commission_settings s
   LEFT JOIN effective_organizer_commissions c ON c.organizer_id=e.organizer_id
-  LEFT JOIN LATERAL(SELECT price_ron,round(price_ron*100)::bigint bani FROM ticket_types WHERE event_id=e.id AND e.status='published' AND ((option.session_id IS NULL AND session_ids IS NULL) OR option.session_id=ANY(session_ids)) AND capacity>tickets_sold AND end_sales>CURRENT_TIMESTAMP ORDER BY (start_sales<=CURRENT_TIMESTAMP) DESC,price_ron LIMIT 1) tt ON TRUE
+  LEFT JOIN LATERAL(SELECT price_ron,round(price_ron*100)::bigint bani FROM ticket_types WHERE event_id=e.id AND access_policy IS NULL AND e.status='published' AND ((option.session_id IS NULL AND session_ids IS NULL) OR option.session_id=ANY(session_ids)) AND capacity>tickets_sold AND end_sales>CURRENT_TIMESTAMP ORDER BY (start_sales<=CURRENT_TIMESTAMP) DESC,price_ron LIMIT 1) tt ON TRUE
   WHERE option.plan_id=$1`, id)
 	if err != nil {
 		return err

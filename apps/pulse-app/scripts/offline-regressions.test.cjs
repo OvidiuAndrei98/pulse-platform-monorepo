@@ -4,16 +4,20 @@ const { modules, hooks, deferred, settle } = require('./helpers/qaHarness.cjs');
 
 // Small IndexedDB adapter to exercise the real repository, including index queries.
 function repository() {
-  const tables = { snapshots: new Map(), scans: new Map(), meta: new Map() };
-  const keyOf = (table, value) => table === 'snapshots' ? value.cacheKey : value.clientScanId;
+  const tables = { snapshots: new Map(), entries: new Map(), scans: new Map(), meta: new Map() };
+  const keyOf = (table, value) => table === 'entries' ? JSON.stringify([value.cacheKey, value.validationHash])
+    : table === 'snapshots' ? value.cacheKey : value.clientScanId;
   const matches = (index, value, key) => JSON.stringify(index === 'by-cache-key' ? value.cacheKey :
     index === 'by-cache-hash' ? [value.cacheKey, value.validationHash] : [value.cacheKey, value.syncStatus]) === JSON.stringify(key);
   const store = table => ({
-    get: async key => tables[table].get(key),
+    get: async key => tables[table].get(Array.isArray(key) ? JSON.stringify(key) : key),
     getAllKeys: async () => [...tables[table].keys()],
     put: async (value, key) => tables[table].set(key ?? keyOf(table, value), structuredClone(value)),
     add: async value => tables[table].set(keyOf(table, value), structuredClone(value)),
-    delete: async key => tables[table].delete(key),
+    delete: async key => {
+      if (table !== 'entries') return tables[table].delete(key);
+      for (const [id, row] of tables.entries) if (row.cacheKey === key.scope) tables.entries.delete(id);
+    },
     clear: async () => tables[table].clear(),
     index: name => ({
       get: async key => [...tables[table].values()].find(value => matches(name, value, key)),
@@ -22,13 +26,15 @@ function repository() {
     }),
   });
   const db = {
+    countFromIndex: async (table, name, key) => [...tables[table].values()].filter(v => v.cacheKey === key).length,
     get: (table, key) => store(table).get(key), put: (table, value, key) => store(table).put(value, key), add: (table, value) => store(table).add(value),
     getAll: async table => [...tables[table].values()].map(value => structuredClone(value)),
     getAllFromIndex: async (table, name, key) => [...tables[table].values()].filter(value => matches(name, value, key)).map(value => structuredClone(value)),
     getFromIndex: async (table, name, key) => [...tables[table].values()].find(value => matches(name, value, key)),
     transaction: table => ({ store: store(table), objectStore: store, done: Promise.resolve() }),
   };
-  const loader = modules({ idb: { openDB: async () => db } }, { IDBKeyRange: { only: value => value }, crypto: require('node:crypto').webcrypto });
+  const loader = modules({ idb: { openDB: async () => db } }, { TextEncoder,
+    IDBKeyRange: { only: value => value, bound: ([scope]) => ({scope}) }, crypto: require('node:crypto').webcrypto });
   return { tables, api: loader.load('features/tickets/offlineValidationStore'), sync: loader.load('features/tickets/syncOfflineScans').syncPendingScans };
 }
 
@@ -65,6 +71,36 @@ test('offline admissions reject unknown, duplicate, expired and unprepared ticke
   assert.equal((await api.recordOfflineTicketScan('user', 'event', 'hash')).status, 'duplicate');
   tables.snapshots.get('user:event').expiresAt = 'invalid';
   assert.equal((await api.recordOfflineTicketScan('user', 'event', 'hash')).status, 'expired');
+});
+
+test('a lost online response blocks all local admissions across snapshot replacement until the matching attempt resolves',async()=>{
+  const {api,tables}=repository();
+  for (const version of [1,3]) {
+    const user='staff-'+version;
+    const qr='a'.repeat(64), manual='123456789012';
+    const validationHash=version===3?require('node:crypto').createHash('sha256').update(qr).digest('hex'):qr;
+    const prepared={...manifest(),tickets:[{ticketId:'ticket',ticketType:'General',validationHash,
+      windows:[{startsAt:'2020-01-01',endsAt:'2099-01-01'}]}]};
+    if(version===3)Object.assign(prepared,{formatVersion:3, deviceId:await api.getOfflineDeviceId()});
+    await api.saveOfflineSnapshot(user,prepared);
+    const first=await api.reserveOnlineValidation(user,'event',manual,'first');
+    assert.equal(first.attemptId,'first');
+    assert.ok(!JSON.stringify([...tables.meta]).includes(manual));
+    assert.equal((await api.recordOfflineTicketScan(user,'event',qr)).status,'recheck');
+    assert.equal(await api.reserveOnlineValidation(user,'event',qr,'second'),undefined);
+    await api.saveOfflineSnapshot(user,{...prepared,snapshotId:'newer'});
+    await api.completeOnlineValidation(user,'event','second');
+    assert.equal((await api.recordOfflineTicketScan(user,'event',qr)).status,'recheck');
+    const replay=await api.reserveOnlineValidation(user,'event',manual,'retry');
+    assert.equal(replay.attemptId,'first');
+    assert.equal(replay.retry,true);
+    await api.completeOnlineValidation(user,'event','first','ticket');
+    assert.equal((await api.recordOfflineTicketScan(user,'event',qr)).status,'unknown');
+    assert.equal((await api.getPendingOfflineScans(user,'event')).length,0);
+    const next=await api.reserveOnlineValidation(user,'event',qr,'next');
+    assert.equal(next.attemptId,'next');
+    await api.completeOnlineValidation(user,'event','next');
+  }
 });
 
 async function pendingScans(count) {

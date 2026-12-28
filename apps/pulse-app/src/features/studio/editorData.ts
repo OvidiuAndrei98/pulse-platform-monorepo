@@ -2,6 +2,8 @@ import type { FieldPath } from "react-hook-form";
 import { orderedPerformers, venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
 import { basicsFields, scheduleFields } from "@packages/app-core/events/editorSections";
 import { validateProgram } from "@packages/app-core/events/program";
+import { resolveAccess } from "@packages/app-core/events/accessSchedule";
+import { editableOffers, resolveOffers } from "@packages/app-core/events/ticketOffers";
 import { eventFormSchema, eventSubmission, getDefaultValues, type EventFormValues } from "@/app/dashboard/components/EventsForm";
 import type { Event, UpdateEventPayload } from "@/core/DataProvider";
 import i18n from "@/i18n";
@@ -18,9 +20,12 @@ export function draftValues(original?: Event, template?: Event) {
   if (!template) return values;
   return {
     ...values, startTime:"", endTime:"", publishAt:"", ticketTypesRevision:undefined, program:undefined,
+    accessStartsAt:undefined, accessEndsAt:undefined,
     ticketingMode:"spottr" as const, externalTicketUrl:"",
     lineup:values.lineup.map(({ id, ...artist }) => artist),
-    ticketTypes:values.ticketTypes.map(({ id, ticketsSold, sessionIds, ...ticket }) => ({...ticket,startSales:"",endSales:""})),
+    ticketTypes:values.ticketTypes.map(({ id, ticketsSold, sessionIds, accessCode, ...ticket }) => ({
+      ...ticket,...editableOffers(ticket,true),startSales:"",endSales:"",
+    })),
   };
 }
 
@@ -48,13 +53,18 @@ export function editorValidation(values: Draft, original?: Event) {
     publishAt:values.status === "scheduled" ? resolve("publishAt",values.publishAt ?? "",original?.publishAt) : undefined,
     ticketTypes:values.ticketingMode === "external" ? [] : values.ticketTypes.map((ticket,index) => {
       const current = ticket.id ? original?.ticketTypes?.find(item => item.id === ticket.id) : undefined;
-      return {...ticket,name:ticket.name.trim(),
+      const options=resolveOffers(ticket,current);
+      for (const [field,key] of Object.entries(options.errors)) errors.set(`ticketTypes.${index}.${field}` as FieldPath<Draft>,i18n.t(key));
+      return {...ticket,...options.result,name:ticket.name.trim(),
         startSales:resolve(`ticketTypes.${index}.startSales`,ticket.startSales,current?.startSales),
         endSales:resolve(`ticketTypes.${index}.endSales`,ticket.endSales,current?.endSales)};
     }),
   };
   const checked = validateProgram(normalized, original?.program);
   normalized.program = checked.program;
+  const access = resolveAccess(values, normalized, original);
+  Object.assign(normalized, access.limits);
+  for (const [field, key] of Object.entries(access.errors)) errors.set(field as FieldPath<Draft>,i18n.t(key));
   for (const [field, key] of Object.entries(checked.errors)) errors.set(field as FieldPath<Draft>,i18n.t(key));
   if (!normalized.googlePlaceId.trim()) errors.set("locationName",i18n.t("formValidation.locationRequired"));
   if (!Number.isFinite(normalized.latitude) || Math.abs(normalized.latitude)>90) errors.set("latitude",i18n.t("formValidation.latitudeRequired"));
@@ -85,6 +95,7 @@ export function readEditorDraft(key:string, original?:Event) {
     const saved = JSON.parse(raw);
     const values:Draft = saved.values;
     if (!values || saved.updatedAt !== original?.updatedAt || values.ticketTypesRevision !== original?.ticketTypesRevision ||
+      [values.accessStartsAt,values.accessEndsAt].some(value => value != null && typeof value !== "string") ||
       !["title","locationName","description","category","city","vibe","googlePlaceId","startTime","endTime","externalTicketUrl"].every(field =>
         typeof values[field as keyof Draft] === "string") ||
       !["draft","published","scheduled"].includes(values.status) ||

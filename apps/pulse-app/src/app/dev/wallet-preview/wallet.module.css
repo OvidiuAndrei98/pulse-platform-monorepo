@@ -1,0 +1,27 @@
+.stage {
+  min-height: 100dvh;
+  padding: max(24px, env(safe-area-inset-top)) 16px calc(92px + env(safe-area-inset-bottom));
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 20px;
+  color: #fff;
+  background: #09090b;
+}
+.ticket {
+  width: min(358px, 100%);
+  padding: 22px;
+  border-radius: 26px;
+  background: linear-gradient(150deg, #45122a, #1c1c1e 40%);
+}
+.ticket header, .ticket dl { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ticket header { align-items: center; }
+.ticket header span { font-size: 13px; font-weight: 600; color: #ff91b4; }
+.ticket h1 { font-size: 32px; letter-spacing: -.04em; margin: 24px 0 0; }
+.ticket p, .ticket dt, .stage > p { color: #c8c8d0; font-size: 14px; }
+.ticket dl { margin: 22px 0; }
+.ticket dd { margin: 0; font-size: 18px; font-weight: 600; }
+.code { border-radius: 16px; background: white; color: #09090b; padding: 14px; text-align: center; }
+.code img { display: block; width: min(230px,100%); margin: 0 auto; image-rendering: pixelated; }
+.ticket button { display: block; margin: 20px auto 0; background: black; color: white; border-radius: 10px; height: 48px; width: min(100%,180px); }
+.stage > p { text-align: center; max-width: 310px; }

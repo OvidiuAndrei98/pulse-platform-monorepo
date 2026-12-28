@@ -14,9 +14,11 @@ import (
 	"time"
 
 	db "pulse-api/db/generated"
+	"pulse-api/internal/abuse"
 	"pulse-api/internal/auth"
 	"pulse-api/internal/cache"
 	"pulse-api/internal/common"
+	"pulse-api/internal/offers"
 	"pulse-api/internal/organizer"
 	"pulse-api/internal/router"
 
@@ -26,6 +28,7 @@ import (
 )
 
 type Handler struct {
+	Abuse         *abuse.Protection
 	Queries       *db.Queries
 	DB            *pgxpool.Pool
 	lists         *cache.TTL[[]db.ListEventsRow]
@@ -215,6 +218,11 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, errInvalidProgram.Error())
 		return
 	}
+	opens, closes, validAccess := admissionWindow(req.AccessStartsAt, req.AccessEndsAt, startTime, endTime, nil, req.Program)
+	if !validAccess {
+		router.RespondWithError(w, http.StatusBadRequest, "INVALID_ACCESS_WINDOW")
+		return
+	}
 	if apiKey := os.Getenv("GOOGLE_MAPS_API_KEY"); apiKey != "" {
 		if err := validateGooglePlaceID(ctx, req.GooglePlaceId, apiKey); err != nil {
 			router.RespondWithError(w, http.StatusBadRequest, "Locația nu a putut fi verificată")
@@ -241,6 +249,8 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	newEvent, err := qtx.CreateEvent(ctx, db.CreateEventParams{
+		AccessStartsAt:             opens,
+		AccessEndsAt:               closes,
 		Program:                    program,
 		VatPercentage:              vat,
 		ExternalTicketUrl:          externalURL,
@@ -283,7 +293,7 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 			router.RespondWithError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		err = qtx.CreateTicketType(ctx, db.CreateTicketTypeParams{
+		tierID, err := qtx.CreateTicketType(ctx, db.CreateTicketTypeParams{
 			SessionIds:  sessions,
 			EventID:     newEvent.ID,
 			Name:        t.Name,
@@ -295,6 +305,10 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			router.RespondWithError(w, http.StatusInternalServerError, "Eroare la generarea biletelor")
+			return
+		}
+		if err := offers.Save(ctx, tx, h.Abuse, newEvent.ID, tierID, t.Input); err != nil {
+			router.RespondWithError(w, http.StatusBadRequest, offers.ErrInvalid.Error())
 			return
 		}
 	}
@@ -513,6 +527,15 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, errInvalidProgram.Error())
 		return
 	}
+	if (req.AccessStartsAt != nil || req.AccessEndsAt != nil) && req.ExpectedUpdatedAt == nil {
+		respondTicketConflict(w, "EVENT_CONFIGURATION_CHANGED", "Redeschide ediția înainte de a salva programul de acces.")
+		return
+	}
+	opens, closes, validAccess := admissionWindow(req.AccessStartsAt, req.AccessEndsAt, startTime, endTime, &currentEvent, req.Program)
+	if !validAccess {
+		router.RespondWithError(w, http.StatusBadRequest, "INVALID_ACCESS_WINDOW")
+		return
+	}
 	if !prepareTicketEdit(w, r.Context(), tx, currentEvent, req) {
 		return
 	}
@@ -541,6 +564,8 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 
 	// 4. Update Eveniment
 	event, err := qtx.EditEvent(r.Context(), db.EditEventParams{
+		AccessStartsAt:             opens,
+		AccessEndsAt:               closes,
 		Program:                    program,
 		VatPercentage:              vat,
 		ExternalTicketUrl:          externalURL,
@@ -611,7 +636,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			err = qtx.CreateTicketType(r.Context(), db.CreateTicketTypeParams{
+			ticketUUID, err = qtx.CreateTicketType(r.Context(), db.CreateTicketTypeParams{
 				SessionIds:  sessions,
 				EventID:     eventUUID,
 				Name:        t.Name,
@@ -625,6 +650,10 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			router.RespondWithError(w, http.StatusInternalServerError, "Eroare la salvarea biletului: "+err.Error())
+			return
+		}
+		if err := offers.Save(r.Context(), tx, h.Abuse, eventUUID, ticketUUID, t.Input); err != nil {
+			router.RespondWithError(w, http.StatusBadRequest, offers.ErrInvalid.Error())
 			return
 		}
 	}
@@ -1051,7 +1080,7 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 	if h.DB != nil {
 		var gifts bool
 		if err := h.DB.QueryRow(r.Context(), `SELECT e.status='published' AND NOT e.ticket_transfers_locked AND e.external_ticket_url IS NULL
-			AND EXISTS (SELECT FROM ticket_types tt WHERE tt.event_id=e.id AND tt.tickets_sold<tt.capacity
+			AND EXISTS (SELECT FROM ticket_types tt WHERE tt.event_id=e.id AND tt.access_policy IS NULL AND tt.tickets_sold<tt.capacity
 				AND ticket_transfer_deadline(e.id,tt.id)>CURRENT_TIMESTAMP)
 			FROM events e WHERE e.id=$1`, eventUUID).Scan(&gifts); err != nil {
 			router.RespondWithError(w, 503, "EVENT_ACCESS_UNAVAILABLE")

@@ -11,6 +11,9 @@ export type Ticket = Pick<
   | "startSales"
   | "endSales"
   | "ticketsSold"
+  | "groupCount"
+  | "groupOffer"
+  | "accessPolicy"
   | "sessionIds"
   | "description"
 >;
@@ -30,8 +33,11 @@ export type Event = Pick<
   | "bannerUrl"
   | "startTime"
   | "endTime"
+  | "accessStartsAt"
+  | "accessEndsAt"
   | "program"
   | "checkProgram"
+  | "hasLockedTickets"
   | "organizerId"
   | "organizerAbsorbsServiceFee"
   | "commissionRateBps"
@@ -106,6 +112,21 @@ export function httpUrl(value: unknown): string | undefined {
   }
 }
 
+const positive = (value:unknown):value is number => typeof value==="number" && Number.isSafeInteger(value) && value>0;
+function offerWindow(value:unknown) {
+  const item=record(value);
+  const startsAt=string(item.startsAt),endsAt=string(item.endsAt);
+  if (!(Date.parse(startsAt)<Date.parse(endsAt)) || !positive(item.limit) || !positive(item.perOrder)) return;
+  return {startsAt,endsAt,limit:item.limit,perOrder:item.perOrder};
+}
+function groupTerms(value:unknown): Ticket["groupOffer"] {
+  const item=record(value), window=offerWindow(value);
+  if (!window || !positive(item.size) || item.size<2 || item.size>8 || typeof item.individualSales!=="boolean") return;
+  const terms={...window,size:item.size,individualSales:item.individualSales};
+  if (positive(item.totalPriceRon) && item.discountPercent===undefined) return {...terms,totalPriceRon:item.totalPriceRon};
+  if (positive(item.discountPercent) && item.discountPercent<100 && item.totalPriceRon===undefined) return {...terms,discountPercent:item.discountPercent};
+}
+
 export function normalizeEvent(value: unknown): Event | null {
   return normalizeCatalogEvent(value, false);
 }
@@ -123,6 +144,9 @@ export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean)
   const ticketTypes = tickets.flatMap((value) => {
     const t = record(value), price = finite(t.priceRon), capacity = finite(t.capacity);
     if (!string(t.id) || price === null || price < 0 || capacity === null || capacity < 0) return [];
+    const groupOffer=groupTerms(t.groupOffer), accessPolicy=offerWindow(t.accessPolicy), groups=finite(t.groupCount);
+    if ((t.groupOffer!==undefined&&!groupOffer) || (t.accessPolicy!==undefined&&!accessPolicy) ||
+      (t.groupCount!==undefined&&(groups===null||groups<0||!Number.isSafeInteger(groups)))) return [];
     const sold = finite(t.ticketsSold);
     if (t.ticketsSold != null && (sold === null || sold < 0)) return [];
     if (t.sessionIds !== undefined && (!Array.isArray(t.sessionIds) || !t.sessionIds.every(isEventId))) return [];
@@ -131,12 +155,15 @@ export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean)
     return [{
       id: string(t.id), name: string(t.name), description: string(t.description),
       ...(t.sessionIds && {sessionIds:t.sessionIds}),
+      ...(groupOffer && {groupOffer}), ...(accessPolicy && {accessPolicy}),
+      ...(groups!==null && {groupCount:groups}),
       priceRon: price, capacity, ticketsSold: sold ?? undefined,
       startSales: string(t.startSales), endSales: string(t.endSales),
     }];
   });
   return {
     id: data.id.toLowerCase(),
+    ...(data.hasLockedTickets===true && {hasLockedTickets:true}),
     ...(program && {program}), ...(data.checkProgram === true && {checkProgram:true}),
     status: string(data.status),
     ...(includeHomeStats && data.stats ? { stats: {
@@ -157,6 +184,9 @@ export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean)
     ...(typeof data.giftPurchasesAvailable==='boolean'?{giftPurchasesAvailable:data.giftPurchasesAvailable}:{}),
     startTime: string(data.startTime),
     endTime: string(data.endTime),
+    ...(Number.isFinite(Date.parse(string(data.accessStartsAt))) && Number.isFinite(Date.parse(string(data.accessEndsAt))) && {
+      accessStartsAt: string(data.accessStartsAt), accessEndsAt: string(data.accessEndsAt),
+    }),
     organizerAbsorbsServiceFee: data.organizerAbsorbsServiceFee === true,
     commissionRateBps: finite(data.commissionRateBps) ?? undefined,
     commissionPerOrderBani: finite(data.commissionPerOrderBani) ?? undefined,

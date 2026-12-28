@@ -500,6 +500,7 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
     if(process.env.STUDIO_MANUAL){
       const codeInput = rn ? "flow-manual-code" : "scanner-code-input";
       const checkFocus = async (suffix) => {
+        if(!rn) await click("scanner-manual-toggle");
         await input(codeInput,"012345678901");
         await delay(350);
         await capture("operations-"+client+"-manual-focus"+suffix);
@@ -523,14 +524,24 @@ withBrowser(async ({call,evaluate,until,click,input,delay,capture,errors})=>{
       await size(390,844);
       await checkFocus("-phone");
       await evaluate("document.activeElement?.blur()");
+      if(!rn){await evaluate("history.back()");await until("!"+el(codeInput));}
       assert.equal(await evaluate("__desk.requests.filter(x=>x.endsWith('/tickets/validate-code')).length"),1);
       await size(1320,766);
       console.log("PASS",client,"manual ticket rejection");
     }
-    await click(find);await until(el("studio-admission-lookup"));
+    await click(find);await until(el(rn?"studio-admission-lookup":"studio-roster"));
     const before=await evaluate("__desk.camera");
-    await press("Entry history");await until(el("studio-entry-table"));
-    await press("Find a ticket");await until("!"+el("studio-entry-table"));
+    if(rn) {
+      await press("Entry history");await until(el("studio-entry-table"));
+      await press("Find a ticket");await until("!"+el("studio-entry-table"));
+    } else {
+      await click("studio-reg-history");
+      await until(el("scanner-history-refresh"));
+      await evaluate("history.back()");
+      await until("!"+el("scanner-history-refresh"));
+      await until(el("studio-roster"));
+      await click("studio-lookup-close");
+    }
     assert.equal(await evaluate("__desk.camera"),before);
     await rail(nav("team"));
     await delay(450);

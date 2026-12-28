@@ -153,7 +153,9 @@ export function TicketRegistry({
           contentContainerStyle={panel ? [panel,{paddingBottom:page.tickets.length?6:14}] : { paddingBottom: insets.bottom + 24 }}
           ListHeaderComponent={
             filters ? (!renderRow || matches) && page.matchedTickets != null && page.matchedTickets !== page.totalTickets ?
-              <Text style={[s.muted,!!renderRow && {paddingHorizontal:16,paddingTop:14}]}>{copy("studioFlow.regTotal", {count:page.matchedTickets})}</Text> : undefined :
+              <Text style={[s.muted,!!renderRow && {paddingHorizontal:16,paddingTop:14}]}>{page.matchedTickets === 1 ?
+                language === "ro" ? "1 rezultat" : "1 match" :
+                copy("studioFlow.regTotal", {count:page.matchedTickets})}</Text> : undefined :
             <View style={s.header}>
               <Text style={[s.title, { fontSize: 18 }]}>{labels.all}</Text>
               <Text style={s.muted}>

@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ApiError } from "@packages/api-client/client";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
+import { redactOfferCode } from "@packages/app-core/events/ticketOffers";
 import { isEditionSection } from "@packages/app-core/studio/editionSummary";
 import { eventSections } from "@packages/app-core/studio/desktopEvent";
 import { inventoryErrorKey } from "@packages/app-core/events/ticketInventory";
@@ -105,7 +106,7 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
   }
   function saveLocally(destination?:string) {
     try {
-      sessionStorage.setItem(identity,JSON.stringify({values:form.getValues(),updatedAt:original?.updatedAt}));
+      sessionStorage.setItem(identity,JSON.stringify({values:form.getValues(),updatedAt:original?.updatedAt},redactOfferCode));
       toast.success(t("savedHere"));
       if (destination) {
         window.dispatchEvent(new window.Event("spottr:layer-navigation"));

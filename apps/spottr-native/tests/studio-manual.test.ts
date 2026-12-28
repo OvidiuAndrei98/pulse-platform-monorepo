@@ -28,6 +28,7 @@ function fixture(page: "FlowScanner" | "DeskOperation", mode = "receive") {
     zones: ["A", "B"].map((id) => ({ id, name: id, enabled: true, kind: "any", capacity: 10, occupied: 0 })),
   };
   const controller = {
+    reading:true,
     event: { id: "test", title: overview.title, endTime: "2099-01-01" },
     events: {},
     focused: true,
@@ -72,7 +73,14 @@ function fixture(page: "FlowScanner" | "DeskOperation", mode = "receive") {
     },
     "../screens/useSearchKeyboardEvents": { useSearchKeyboardEvents() {} },
     "react-native-keyboard-controller": { KeyboardGestureArea: "KeyboardGestureArea" },
-    "@react-navigation/native": { usePreventRemove() {} },
+    "@react-navigation/native": { usePreventRemove() {}, useNavigation:()=>({addListener:()=>()=>{}}) },
+    "../data/useEventClock": { useEventClock:()=>Date.now() },
+    "./GateFeedback": { GateFeedback:"GateFeedback" },
+    "./GateActivity": { GateActivity:"GateActivity" },
+    "./FlowRoster": {},
+    "../ui/theme": {colors:{}},
+    "react-native-qrcode-svg": {},
+    "expo-clipboard": {},
     "@tanstack/react-query": { useQuery: () => ({}), useQueryClient: () => ({}) },
     "expo-camera": {
       CameraView: "Camera",
@@ -117,12 +125,13 @@ function fixture(page: "FlowScanner" | "DeskOperation", mode = "receive") {
       useFlowLayout: () => ({ width: 390, height: 844, inset: 34, top: 54, pad: 20 }),
     },
   });
-  const render = load(path.resolve(__dirname, "../src/studio/" + page + ".tsx"))[page];
+  const render = load(path.resolve(__dirname, "../src/studio/" + page + ".tsx"))[page==="FlowScanner"?"GateCamera":page];
   const draw = () =>
     h.render(() =>
       render({
         id: "test",
         active: screen.active,
+        gate:controller, account:{id:"test"}, present:screen.active, authorized:true, online:true,
         state: { overview, search: "" },
         mode,
         store: { reserve: submit, command: submit },
@@ -144,13 +153,15 @@ test("camera preview stays fixed and the glass ticket lookup stays inside a sing
   const preview = named(page, "flow-camera-preview");
   assert.ok(kind(preview, "Frame"));
   assert.ok(!kind(preview, "ScrollView"));
-  assert.equal(named(page, "flow-camera-event").props.interactive, false);
-  const lookup = Object.assign({}, ...named(preview, "flow-camera-find").props.style);
-  assert.equal(lookup.height, 46);
-  assert.equal(lookup.flexGrow, 0);
-  assert.ok(!find(page, (n: any) => n.props.accessibilityRole === "switch"));
+  assert.ok(named(page, "flow-camera-event"));
+  const lookup = Object.assign({}, ...named(page, "flow-camera-find").props.style);
+  assert.equal(lookup.minHeight, 52);
+  assert.equal(lookup.flex, 1);
+  assert.equal(find(page, (n: any) => n.props.accessibilityRole === "switch")?.props.accessibilityLabel,"flash");
   named(page, "flow-camera-settings").props.onPress();
   const options = draw();
+  assert.ok(named(options,"flow-camera"),"Settings preserve the preview");
+  assert.equal(named(options,"flow-camera").props.onBarcodeScanned, undefined);
   for (const key of ["sound", "vibration"]) {
     assert.ok(find(options, (n: any) => n.type === "Switch" && n.props.accessibilityLabel === key));
   }
@@ -201,11 +212,12 @@ test("scanner retains partial input until explicit resume, and rapid Verify taps
   assert.equal(kind(draw(), "Frame").props.active, true);
   input().onFocus();
   emit("keyboardDidShow");
-  input().onChangeText(" scan-123 ");
+  input().onChangeText("123456789012");
+  assert.equal(input().value,"1234 5678 9012");
   const verify = named(draw(), "flow-verify");
+  input().onSubmitEditing();
   verify.props.onPress();
-  verify.props.onPress();
-  assert.deepEqual(calls, [["scan-123", "manual"]]);
+  assert.deepEqual(calls, [["1234 5678 9012", "manual"]]);
 });
 
 test("the installed sticky footer keeps Verify above a simulated opening, cancelled drag and full hide", () => {
@@ -240,8 +252,8 @@ test("the installed sticky footer keeps Verify above a simulated opening, cancel
     assert.ok(find(tree, (n: any) => n.props.keyboardDismissMode === "interactive"));
     assert.equal(area.props.textInputNativeID, field.props.nativeID);
     assert.equal(area.props.offset, 0);
-    // Fixture has a 34pt safe inset. The ticket scanner also has a 44pt status row.
-    const closedGap = desk ? 34 : 34 + 6 + 44 + 18;
+    // Each manual footer is now the last row, with only the 34pt inset below.
+    const closedGap = 34;
     for (const progress of [0, 0.4, 0.9, 1, 0.88, 0.7, 0.94, 1, 0.6, 0.21, 0]) {
       keyboard.height.value = -340 * progress;
       keyboard.progress.value = progress;

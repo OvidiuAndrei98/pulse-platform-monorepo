@@ -74,6 +74,19 @@ test("venue time is independent of device offset and rejects missing or ambiguou
   assert.equal(venueTime("2026-10-25T03:30", "2026-10-25T01:30:00Z"), "2026-10-25T01:30:00Z");
 });
 
+test("doors can open before showtime and close the next day without silently changing old editions", () => {
+  const legacy = editorDraft(source);
+  assert.equal(editionPayload(legacy, false, source, now).accessStartsAt, undefined);
+  const draft = { ...legacy, accessStartsAt: "2027-01-21T22:00", accessEndsAt: "2027-01-22T03:00" };
+  const payload = editionPayload(draft, false, source, now);
+  assert.equal(payload.accessStartsAt, "2027-01-21T20:00:00.000Z");
+  assert.equal(payload.accessEndsAt, "2027-01-22T01:00:00.000Z");
+  assert.equal(payload.startTime, "2027-01-21T21:00:00.000Z");
+  for (const accessEndsAt of ["2027-01-21T22:00", "2027-01-22T06:01", "2027-01-21T21:59"]) {
+    assert.ok(validateEdition({ ...draft, accessEndsAt }, false, source, now).errors.accessEndsAt);
+  }
+});
+
 test("templates contain no inventory identity, sales dates, edition dates, stats, external link or artist IDs", () => {
   const draft = editorDraft({ ...source, externalTicketUrl: "https://example.test/tickets" }, true);
   assert.equal(draft.startTime, "");

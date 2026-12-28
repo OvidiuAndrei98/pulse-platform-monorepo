@@ -1220,6 +1220,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboard/ticket-validation/events/{id}/tickets/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Authenticated, bounded event stream with full entry counts and a per-stream cursor. */
+        get: operations["TicketValidationOperations_streamAdmissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboard/ticket-validation/events/{id}/tickets/validate": {
         parameters: {
             query?: never;
@@ -1610,6 +1627,22 @@ export interface paths {
         put?: never;
         /** Creeaza o sesiune Stripe Checkout pentru biletele selectate */
         post: operations["EventOperations_createCheckoutSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events/{id}/tickets/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["EventOperations_unlockTicket"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2361,6 +2394,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ticket-validation/quick-access/validate-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["QuickScannerOperations_validateManualTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TicketWallet_issueWalletPass"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/me": {
         parameters: {
             query?: never;
@@ -2816,8 +2881,14 @@ export interface components {
         };
         CheckoutTicketItemPayload: {
             ticketTypeId: string;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Number of people including all group members, max 8 per tier.
+             */
             quantity: number;
+            /** Format: int32 */
+            groupCount?: number;
+            unlockToken?: string;
         };
         Comment: {
             id: string;
@@ -2878,6 +2949,13 @@ export interface components {
             evidenceUrl?: string;
         };
         CreateEventPayload: {
+            /**
+             * Format: date-time
+             * @description Send both limits or neither. New editions default to show start and end.
+             */
+            accessStartsAt?: string;
+            /** Format: date-time */
+            accessEndsAt?: string;
             program?: components["schemas"]["EventProgram"];
             title: string;
             description?: string;
@@ -2998,6 +3076,12 @@ export interface components {
             requestId: string;
         };
         CreateTicketTypePayload: {
+            groupOffer?: components["schemas"]["TicketGroupOffer"];
+            accessPolicy?: components["schemas"]["TicketAccessPolicy"];
+            /** @description Write only. Omit to keep the current secret on edit. */
+            accessCode?: string;
+            clearGroupOffer?: boolean;
+            clearAccessPolicy?: boolean;
             sessionIds?: string[];
             name: string;
             /** Format: int32 */
@@ -3104,6 +3188,22 @@ export interface components {
             sessions: components["schemas"]["EventSession"][];
         };
         EventResponse: {
+            hasLockedTickets?: boolean;
+            /**
+             * Format: date-time
+             * @description Inclusive door opening. Omitted on legacy editions with no explicit admission window.
+             */
+            accessStartsAt?: string;
+            /**
+             * Format: date-time
+             * @description Exclusive last entry, in addition to the ticket's session restrictions.
+             */
+            accessEndsAt?: string;
+            /**
+             * Format: int64
+             * @description Organizer views only. Unexpired offline lists prepared with the current schedule.
+             */
+            preparedPackCount?: number;
             program?: components["schemas"]["EventProgram"];
             /** @description Legacy overlap shown for information only. No confirmed access session on the requested night. */
             checkProgram?: boolean;
@@ -3579,6 +3679,16 @@ export interface components {
             scannedAt: string;
         };
         OfflineTicketSnapshot: {
+            /** @enum {string} */
+            kind?: "ticket" | "invitation";
+            windows?: {
+                /** Format: date-time */
+                startsAt: string;
+                /** Format: date-time */
+                endsAt: string;
+            }[];
+            /** Format: int32 */
+            gate?: number;
             ticketId: string;
             validationHash: string;
             ticketType: string;
@@ -3591,7 +3701,7 @@ export interface components {
              * @description Revoked invitations retain the invalid status for older offline journals.
              * @enum {string}
              */
-            reason?: "revoked";
+            reason?: "revoked" | "attempt_mismatch";
             ticketId?: string;
             ticketType?: string;
             eventTitle?: string;
@@ -3599,6 +3709,13 @@ export interface components {
             validatedAt?: string;
         };
         OfflineValidationSnapshotResponse: {
+            /** Format: int32 */
+            formatVersion?: number;
+            deviceId?: string;
+            /** Format: int32 */
+            gate?: number;
+            /** Format: int32 */
+            gates?: number;
             snapshotId: string;
             eventId: string;
             eventTitle: string;
@@ -4486,6 +4603,10 @@ export interface components {
             createdAt: string;
         };
         ScannerSessionResponse: {
+            /** Format: date-time */
+            accessStartsAt?: string;
+            /** Format: date-time */
+            accessEndsAt?: string;
             sessionToken: string;
             label: string;
             eventTitle: string;
@@ -4889,6 +5010,50 @@ export interface components {
         SyncOfflineTicketScansResponse: {
             results: components["schemas"]["OfflineTicketSyncResult"][];
         };
+        TicketAccessPolicy: {
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            /**
+             * Format: int32
+             * @description Number of tickets, including every member of a group.
+             */
+            limit: number;
+            /** Format: int32 */
+            perOrder: number;
+        };
+        TicketGroupOffer: {
+            /** Format: int32 */
+            size: number;
+            /**
+             * Format: int32
+             * @description Choose a fixed total or a percentage, never both. Whole RON per group.
+             */
+            totalPriceRon?: number;
+            /** Format: int32 */
+            discountPercent?: number;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date-time */
+            endsAt: string;
+            /**
+             * Format: int32
+             * @description Number of groups, independent of the shared stock in people.
+             */
+            limit: number;
+            /** Format: int32 */
+            perOrder: number;
+            individualSales: boolean;
+        };
+        TicketOfferInput: {
+            groupOffer?: components["schemas"]["TicketGroupOffer"];
+            accessPolicy?: components["schemas"]["TicketAccessPolicy"];
+            /** @description Write only. Omit to keep the current secret on edit. */
+            accessCode?: string;
+            clearGroupOffer?: boolean;
+            clearAccessPolicy?: boolean;
+        };
         TicketRegistryItem: {
             ticketId: string;
             ticketType: string;
@@ -4960,6 +5125,13 @@ export interface components {
             expiresAt: string;
         };
         TicketTypeResponse: {
+            groupOffer?: components["schemas"]["TicketGroupOffer"];
+            /**
+             * Format: int32
+             * @description Groups reserved or sold from this type.
+             */
+            groupCount?: number;
+            accessPolicy?: components["schemas"]["TicketAccessPolicy"];
             /** @description Access windows for this edition. One ticket grants a single admission in any assigned session. */
             sessionIds?: string[];
             id: string;
@@ -4976,6 +5148,12 @@ export interface components {
             /** Format: int32 */
             ticketsSold?: number;
         };
+        TicketUnlockResponse: {
+            ticket: components["schemas"]["TicketTypeResponse"];
+            unlockToken: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         TicketValidationError: {
             error: string;
             /**
@@ -4985,6 +5163,9 @@ export interface components {
             code?: "TICKET_WRONG_EVENT";
         };
         TicketValidationResponse: {
+            reason?: string;
+            gateLabel?: string;
+            replayed?: boolean;
             /**
              * @description Only valid confirms a new admission. Invitations can also be revoked or invalid.
              * @enum {string}
@@ -5005,6 +5186,13 @@ export interface components {
             viewerKey: string;
         };
         UpdateEventPayload: {
+            /**
+             * Format: date-time
+             * @description Omission preserves the saved schedule, including legacy access. Send both limits and expectedUpdatedAt when changing it.
+             */
+            accessStartsAt?: string;
+            /** Format: date-time */
+            accessEndsAt?: string;
             /** @description Omitting preserves the saved program. Send single with no sessions to explicitly choose one party. */
             program?: components["schemas"]["EventProgram"];
             id?: string;
@@ -5061,6 +5249,12 @@ export interface components {
             confirmImpact?: boolean;
         };
         UpdateTicketTypePayload: {
+            groupOffer?: components["schemas"]["TicketGroupOffer"];
+            accessPolicy?: components["schemas"]["TicketAccessPolicy"];
+            /** @description Write only. Omit to keep the current secret on edit. */
+            accessCode?: string;
+            clearGroupOffer?: boolean;
+            clearAccessPolicy?: boolean;
             sessionIds?: string[];
             /** @description Existing ID for edits. Omit only when adding a new type. */
             id?: string;
@@ -5157,8 +5351,15 @@ export interface components {
             cui?: string;
         };
         UserTicketResponse: {
+            bannerUrl?: string;
+            walletProviders?: ("apple" | "google")[];
+            /** Format: date-time */
+            accessStartsAt?: string;
+            /** Format: date-time */
+            accessEndsAt?: string;
             admissionBlocked?: boolean;
             sessionIds?: string[];
+            transferBlocked?: boolean;
             /** Format: date-time */
             transferDeadline?: string;
             assignedRecipientId?: string;
@@ -5199,6 +5400,10 @@ export interface components {
             code: string;
         };
         ValidationEventResponse: {
+            /** Format: date-time */
+            accessStartsAt?: string;
+            /** Format: date-time */
+            accessEndsAt?: string;
             id: string;
             bannerUrl?: string;
             title: string;
@@ -7333,7 +7538,12 @@ export interface operations {
     };
     TicketValidationOperations_createOfflineSnapshot: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: number;
+                deviceId?: string;
+                gate?: number;
+                gates?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -7797,6 +8007,73 @@ export interface operations {
             };
         };
     };
+    TicketValidationOperations_streamAdmissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     TicketValidationOperations_validateTicket: {
         parameters: {
             query?: never;
@@ -7810,6 +8087,7 @@ export interface operations {
             content: {
                 "application/json": {
                     validationHash: string;
+                    attemptId?: string;
                 };
             };
         };
@@ -7852,6 +8130,15 @@ export interface operations {
             };
             /** @description The server cannot find the requested resource. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7901,6 +8188,7 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
+                    attemptId?: string;
                 };
             };
         };
@@ -7943,6 +8231,15 @@ export interface operations {
             };
             /** @description The server cannot find the requested resource. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8654,6 +8951,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckoutConflictResponse"];
+                };
+            };
+        };
+    };
+    EventOperations_unlockTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketUnlockResponse"];
                 };
             };
         };
@@ -10005,6 +10330,7 @@ export interface operations {
             content: {
                 "application/json": {
                     validationHash: string;
+                    attemptId?: string;
                 };
             };
         };
@@ -10054,6 +10380,15 @@ export interface operations {
                     "application/json": components["schemas"]["TicketValidationError"];
                 };
             };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
             /** @description Client error */
             429: {
                 headers: {
@@ -10079,6 +10414,194 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketValidationError"];
+                };
+            };
+        };
+    };
+    QuickScannerOperations_validateManualTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    attemptId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketValidationResponse"];
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    TicketWallet_issueWalletPass: {
+        parameters: {
+            query: {
+                provider: "apple" | "google";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
+                };
+            };
+            /** @description The server could not understand the request due to invalid syntax. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is unauthorized. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Access is forbidden. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The server cannot find the requested resource. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The request conflicts with the current state of the server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Client error */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Service unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

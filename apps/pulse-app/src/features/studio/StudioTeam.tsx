@@ -11,7 +11,8 @@ import type { Event } from "@/core/DataProvider";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { wallTime, venueTime } from "@packages/app-core/events/dateTimeValues";
-import { toDateTimeLocal, type ScannerAccess } from "@/features/scanner/useTicketValidation.contracts";
+import type { ScannerAccess } from "@/features/scanner/useTicketValidation.contracts";
+import { validGrantHours } from "@packages/app-core/studio/gateAccess";
 import { editionParent, entryLink, reportLink, returnToEdition } from "./edition";
 import { EventTool, OwnedEvent } from "./EventTool";
 import { gateLabel } from "@packages/app-core/studio/phoneEvent";
@@ -60,9 +61,10 @@ function Team({ event }: {event: Event}) {
   const [lead, supervise] = useState(false);
   const [email, contact] = useState("");
   const [label, name] = useState("");
-  const pickerTime = desktop ? toDateTimeLocal : wallTime;
-  const [start, setStart] = useState(pickerTime(event.startTime));
-  const [end, setEnd] = useState(pickerTime(event.endTime));
+  const opening = event.accessStartsAt ?? event.startTime;
+  const closing = event.accessEndsAt ?? event.endTime;
+  const [start, setStart] = useState(wallTime(opening));
+  const [end, setEnd] = useState(wallTime(closing));
   const [link, reveal] = useState("");
   const [copied, mark] = useState(false);
   const [dialog, setDialog] = useState<Gate | { role: "member"; id: string }>();
@@ -73,14 +75,9 @@ function Team({ event }: {event: Event}) {
   const mounted = useRef(false);
   const roles: Role[] = external ? ["desk"] : ["entry", "desk"];
   const title = t(panel === "team" ? "edition.team" : panel === "member" ? "addTeammate" : "gateTemporary");
-  const wireDate = (value: string, original: string) => {
-    if (!desktop) return venueTime(value, original);
-    return value === toDateTimeLocal(original) ? original : new Date(value).toJSON();
-  };
-  const startsAt = wireDate(start, event.startTime);
-  const endsAt = wireDate(end, event.endTime);
-  const valid = !!startsAt && !!endsAt && Date.parse(startsAt) >= Date.parse(event.startTime) &&
-    Date.parse(endsAt) <= Date.parse(event.endTime) && Date.parse(startsAt) < Date.parse(endsAt) && Date.parse(endsAt) > Date.now();
+  const startsAt = venueTime(start, opening);
+  const endsAt = venueTime(end, closing);
+  const valid = validGrantHours(event, startsAt, endsAt) && Date.parse(endsAt)>Date.now();
   const [history, showHistory] = useState(params.get("tab") === "links" || section === "temporary");
   const watchTeam = !desktop && panel === "team" && Date.parse(event.endTime) > Date.now();
   useEffect(() => {
@@ -138,8 +135,8 @@ function Team({ event }: {event: Event}) {
     assign([]);
     supervise(false);
     contact(""); name(""); reveal(""); mark(false); fail(false);
-    setStart(pickerTime(event.startTime));
-    setEnd(pickerTime(event.endTime));
+    setStart(wallTime(opening));
+    setEnd(wallTime(closing));
   }
   function exit() {
     if (busy) return;
@@ -256,8 +253,9 @@ function Team({ event }: {event: Event}) {
           data-testid={value ? "studio-lead" : "studio-operator"}>{t(value ? "deskLead" : "deskRole")}</button>)}</div><p>{t("roleHint")}</p></>}
     </> : <GateAccess editable={editable} busy={busy} valid={valid}
       disabled={!members || !access || failed.entry || failed.gate} label={label}
-      start={link && !desktop ? startsAt : start} end={link && !desktop ? endsAt : end}
-      created={!!link} copied={copied} entries={desktop || section==="temporary" ? access ?? [] : []}
+      start={link ? startsAt : start} end={link ? endsAt : end}
+      opening={event.accessStartsAt} closing={event.accessEndsAt} invalidClock={!startsAt || !endsAt}
+      link={link} copied={copied} entries={desktop || section==="temporary" ? access ?? [] : []}
       onLabel={name} onStart={setStart} onEnd={setEnd} onCreate={create} onCopy={copyLink}
       onReset={() => go("gate")} onRevoke={confirmLink} />}
     {confirmation}

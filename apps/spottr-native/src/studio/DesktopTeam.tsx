@@ -198,11 +198,11 @@ export function DesktopTeam({ back,event, list, overview, rows: members, history
           </View>;
           return <View key={row.id} style={[s.row, s.line, {gap, paddingHorizontal:edge, borderTopColor:c.line, borderTopWidth:1}]}>
             <View style={[s.person,s.row]}><Link2 size={16} color="#ff96ad"/><View style={{flex:1}}><Text style={s.strong}>{wide?row.label:gateLabel(row,links)}</Text>
-              {!wide && <Text style={s.small}>{gateTime(language, row.startsAt, row.endsAt)}</Text>}</View></View>
+              {!wide && <Text style={s.small}>{gateTime(language, row.startsAt, row.endsAt,true)}</Text>}</View></View>
             {wide && <><View style={s.access}><View style={s.badge}>
               <ScanLine size={14} color="#ff96ad" /><Text style={[s.ink,{flexShrink:1,fontSize:13}]}>{ui.scanAccess}</Text>
             </View></View>
-            <Text style={[s.event,s.ink]}>{gateTime(language, row.startsAt, row.endsAt)}</Text></>}
+            <Text style={[s.event,s.ink]}>{gateTime(language, row.startsAt, row.endsAt,true)}</Text></>}
             <View style={layout[3]}><Status label={t(state)} state={state} /></View>
             <View style={{width:tail}}>
               {(state === "gateActive" || state === "gateScheduled") &&

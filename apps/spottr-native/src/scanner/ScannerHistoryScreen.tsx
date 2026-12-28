@@ -16,7 +16,6 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { usePageInsets } from '../ui/usePageInsets';
 import { FormInput } from "../ui/FormInput";
-import { hasCameraReturn, requestCameraReturn } from "./scannerCameraReturn";
 import { Check, History, RefreshCw, ScanLine, Search, SlidersHorizontal, WifiOff } from "lucide-react-native";
 import { useAuth } from "../auth/AuthProvider";
 import { usePreferences } from "../usePreferences";
@@ -161,7 +160,7 @@ export function ScannerHistoryScreen({
   };
   if(route.params.studio && section === "tickets" && user && token && uuid.test(eventId)) {
     return <FlowRoster key={user.id + ":" + eventId} userId={user.id} token={token} eventId={eventId}
-      active={active && connected !== false} title={eventTitle} exit={back}
+      active={active && connected !== false} initial={route.params.fromCamera?"find":undefined} title={eventTitle} exit={back}
       startTime={startTime} locationName={route.params.locationName} bannerUrl={route.params.bannerUrl}
       history={() => setSection("history")} scan={route.params.fromCamera ? back : undefined} onTotals={setRosterTotals}/>;
   }
@@ -189,7 +188,7 @@ export function ScannerHistoryScreen({
                 {eventDate && "  ·  " + eventDate}
               </Text>
             </View>
-            {!!user && !forbidden && hasCameraReturn(eventId) && (
+            {!!user && !forbidden && route.params.fromCamera && (
               <GlassPressable
                 fallback={Pressable}
                 testID="scanner-history-camera"
@@ -197,7 +196,6 @@ export function ScannerHistoryScreen({
                 accessibilityLabel={labels.scan}
                 style={s.back}
                 onPress={() => {
-                  requestCameraReturn(eventId);
                   back();
                 }}
               >

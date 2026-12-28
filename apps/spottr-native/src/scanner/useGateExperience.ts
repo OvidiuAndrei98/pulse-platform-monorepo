@@ -10,7 +10,7 @@ import { holdScannerAwake } from './keepAwake';
 const key = 'spottr-native.scanner-feedback.v1';
 let writes = Promise.resolve();
 export function useGateExperience({ visible, active, result, error, busy }: { visible: boolean; active: boolean; result?: Admission; error: string; busy: boolean }) {
-  const [settings, setSettings] = useState({ sound: true, vibration: true });
+  const [settings, setSettings] = useState({ sound: true, vibration: true, continuous: true });
   const [awake, setAwake] = useState(false), [soundAvailable, setSoundAvailable] = useState(true);
   const cues = useRef<ReturnType<typeof createScannerCues> | null>(null), touched = useRef(false);
   const settingsRef = useRef(settings); settingsRef.current = settings;
@@ -21,7 +21,9 @@ export function useGateExperience({ visible, active, result, error, busy }: { vi
     void AsyncStorage.getItem(key).then(value => {
       if (!live || touched.current || !value) return;
       const saved = JSON.parse(value);
-      if (typeof saved?.sound === 'boolean' && typeof saved?.vibration === 'boolean') setSettings(saved);
+      if (typeof saved?.sound === 'boolean' && typeof saved?.vibration === 'boolean') setSettings({
+        sound: saved.sound, vibration: saved.vibration, continuous: saved.continuous !== false,
+      });
     }).catch(() => {});
     return () => { live = false; player.dispose(); cues.current = null; };
   }, []);

@@ -489,7 +489,7 @@ function ReportPage(props: Omit<Content, "data">) {
   const ops = useOperations(event.id, active, live && (scan || !details), statistics && !desktop ? query : undefined);
   const report = ops.data?.scans.report;
   const back = useStudioBack(active, () => panel ? show(undefined) : lookup ? setLookup(undefined) : desktopStats ? setDesktopStats(false) : exit(), !!panel || !!lookup || desktopStats);
-  const canScan = scan && live && !event.externalTicketUrl && !ops.denied && !ops.missing;
+  const canScan = scan && live && Date.now()<Date.parse(event.accessEndsAt ?? event.endTime) && !event.externalTicketUrl && !ops.denied && !ops.missing;
   if (desktop && scan && lookup) return <StudioBackBoundary enabled={active} {...back}>
     <DesktopScans event={event} lookup pane={lookup} change={setLookup} close={back.back}/>
   </StudioBackBoundary>;

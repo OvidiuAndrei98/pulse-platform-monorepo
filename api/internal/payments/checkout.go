@@ -20,6 +20,7 @@ import (
 	"pulse-api/internal/common"
 	"pulse-api/internal/email"
 	"pulse-api/internal/invoicing"
+	"pulse-api/internal/offers"
 	"pulse-api/internal/organizer"
 	"pulse-api/internal/router"
 
@@ -67,6 +68,8 @@ type CheckoutHandler struct {
 }
 
 type CheckoutItemRequest struct {
+	GroupCount   int32  `json:"groupCount,omitempty"`
+	UnlockToken  string `json:"unlockToken,omitempty"`
 	TicketTypeID string `json:"ticketTypeId"`
 	Quantity     int32  `json:"quantity"`
 }
@@ -131,9 +134,13 @@ type ReconcileCheckoutResponse struct {
 }
 
 type checkoutItem struct {
-	ticketType db.TicketTypes
-	quantity   int32
-	unitPrice  int32
+	grantExpiry time.Time
+	groups      int32
+	terms       *offers.Terms
+	amounts     []int64
+	ticketType  db.TicketTypes
+	quantity    int32
+	unitPrice   int32
 }
 
 func NewCheckoutHandler(queries *db.Queries, pool *pgxpool.Pool, stripeSecret, appURL string, mailer *email.Mailer, invoicingService *invoicing.Service, abuseProtection *abuse.Protection) *CheckoutHandler {
@@ -258,6 +265,7 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 		return
 	}
 	r, requestID, proceed := h.beginCheckoutRequest(w, r, eventID, userID, req)
+	r = r.WithContext(context.WithValue(r.Context(), offerContextKey{}, req.Items))
 	if !proceed {
 		return
 	}
@@ -319,16 +327,18 @@ func (h *CheckoutHandler) HandleCreateCheckout(w http.ResponseWriter, r *http.Re
 	params.SetStripeAccount(organizerStripeAccount)
 
 	for _, item := range checkoutItems {
-		params.LineItems = append(params.LineItems, &stripe.CheckoutSessionCreateLineItemParams{
-			Quantity: stripe.Int64(int64(item.quantity)),
-			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
-				Currency:   stripe.String("ron"),
-				UnitAmount: stripe.Int64(int64(item.unitPrice) * 100),
-				ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{
-					Name: stripe.String(fmt.Sprintf("%s - %s", eventTitle, item.ticketType.Name)),
+		for _, line := range item.lines() {
+			params.LineItems = append(params.LineItems, &stripe.CheckoutSessionCreateLineItemParams{
+				Quantity: stripe.Int64(int64(line.quantity)),
+				PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
+					Currency:   stripe.String("ron"),
+					UnitAmount: stripe.Int64(line.amount),
+					ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{
+						Name: stripe.String(fmt.Sprintf("%s - %s", eventTitle, item.ticketType.Name)),
+					},
 				},
-			},
-		})
+			})
+		}
 	}
 	if !organizerAbsorbsServiceFee && order.CustomerTicketingFeeBani > 0 {
 		params.LineItems = append(params.LineItems, &stripe.CheckoutSessionCreateLineItemParams{
@@ -444,6 +454,7 @@ func (h *CheckoutHandler) HandleBookFreeTicket(w http.ResponseWriter, r *http.Re
 		return
 	}
 	requested, totalTicketCount, ok := parseCheckoutItems(w, req.Items)
+	r = r.WithContext(context.WithValue(r.Context(), offerContextKey{}, req.Items))
 	if !ok {
 		return
 	}
@@ -575,13 +586,17 @@ LIMIT 1`, eventID, userID, ticketTypeID).Scan(&existingOrderID)
 	if err != nil || ticketType.EventID != eventID {
 		return pgtype.UUID{}, false, &checkoutRequestError{status: http.StatusNotFound, message: "Tipul de bilet nu apartine evenimentului"}
 	}
+	item, err := h.quoteOffer(ctx, tx, ticketType, userID, 1, false)
+	if err != nil {
+		return pgtype.UUID{}, false, err
+	}
 	if ticketType.PriceRon != 0 {
 		return pgtype.UUID{}, false, &checkoutRequestError{status: http.StatusBadRequest, message: "Acest tip de bilet necesita plata"}
 	}
 	if ticketType.TicketsSold >= ticketType.Capacity {
 		return pgtype.UUID{}, false, &checkoutRequestError{status: http.StatusConflict, message: "Nu mai exista bilete gratuite disponibile"}
 	}
-	if err := validateSaleClock(ctx, tx, eventID, userID, []string{common.UUIDToString(ticketTypeID)}, pgtype.UUID{}); err != nil {
+	if err := validateSaleClock(ctx, tx, eventID, userID, []string{common.UUIDToString(ticketTypeID)}, pgtype.UUID{}, item); err != nil {
 		return pgtype.UUID{}, false, err
 	}
 	if err := qtx.IncrementTicketsSold(ctx, db.IncrementTicketsSoldParams{ID: ticketType.ID, TicketsSold: 1}); err != nil {
@@ -596,9 +611,7 @@ LIMIT 1`, eventID, userID, ticketTypeID).Scan(&existingOrderID)
 	if err != nil {
 		return pgtype.UUID{}, false, err
 	}
-	if err := qtx.CreateOrderItem(ctx, db.CreateOrderItemParams{
-		OrderID: order.ID, TicketTypeID: ticketType.ID, Quantity: 1, UnitPriceRon: 0,
-	}); err != nil {
+	if err := item.save(ctx, qtx, tx, order.ID); err != nil {
 		return pgtype.UUID{}, false, err
 	}
 	validationHash, err := generateValidationHash()
@@ -822,16 +835,20 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		if err != nil || ticketType.EventID != eventID {
 			return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusNotFound, message: "Tipul de bilet nu apartine evenimentului"}
 		}
+		quantity := requested[id]
+		item, err := h.quoteOffer(ctx, tx, ticketType, userID, quantity, strings.TrimSpace(rawPromoCode) != "")
+		if err != nil {
+			return db.Orders{}, nil, "", "", "", false, err
+		}
 		if ticketType.PriceRon <= 0 {
 			return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Biletele gratuite se rezerva direct, fara checkout de plata"}
 		}
-		quantity := requested[id]
 		if int64(ticketType.TicketsSold)+int64(quantity) > int64(ticketType.Capacity) {
 			return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusConflict, message: "Nu mai exista suficiente bilete disponibile"}
 		}
 
 		originalAmount += int64(ticketType.PriceRon) * int64(quantity)
-		items = append(items, checkoutItem{ticketType: ticketType, quantity: quantity, unitPrice: ticketType.PriceRon})
+		items = append(items, item)
 	}
 
 	promoCode := strings.ToUpper(strings.TrimSpace(rawPromoCode))
@@ -857,7 +874,14 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 		if discountPercent > 0 {
 			items[index].unitPrice = int32(max(1, (int64(items[index].ticketType.PriceRon)*int64(100-discountPercent)+50)/100))
 		}
-		totalAmount += int64(items[index].unitPrice) * int64(items[index].quantity)
+		var lineBani int64
+		for _, line := range items[index].lines() {
+			lineBani += line.amount * int64(line.quantity)
+		}
+		if lineBani%100 != 0 {
+			return db.Orders{}, nil, "", "", "", false, offerConflict()
+		}
+		totalAmount += lineBani / 100
 	}
 
 	if totalAmount <= 0 || originalAmount > 2147483647 || totalAmount > 2147483647/100 {
@@ -899,7 +923,7 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	if platformFeeBani > int64(^uint32(0)>>1) || totalAmount*100+customerTicketingFeeBani > int64(^uint32(0)>>1) {
 		return db.Orders{}, nil, "", "", "", false, &checkoutRequestError{status: http.StatusBadRequest, message: "Valoarea totala a comenzii este invalida"}
 	}
-	if err := validateSaleClock(ctx, tx, eventID, userID, keys, promoCodeID); err != nil {
+	if err := validateSaleClock(ctx, tx, eventID, userID, keys, promoCodeID, items...); err != nil {
 		return db.Orders{}, nil, "", "", "", false, err
 	}
 	for _, item := range items {
@@ -968,12 +992,7 @@ func (h *CheckoutHandler) reserveOrder(ctx context.Context, eventID, userID pgty
 	}
 
 	for _, item := range items {
-		if err := qtx.CreateOrderItem(ctx, db.CreateOrderItemParams{
-			OrderID:      order.ID,
-			TicketTypeID: item.ticketType.ID,
-			Quantity:     item.quantity,
-			UnitPriceRon: item.unitPrice,
-		}); err != nil {
+		if err := item.save(ctx, qtx, tx, order.ID); err != nil {
 			return db.Orders{}, nil, "", "", "", false, err
 		}
 	}
@@ -1254,6 +1273,13 @@ func (h *CheckoutHandler) fulfillPaidOrder(ctx context.Context, sessionID, payme
 			if restored != 1 {
 				return markForRefundReview()
 			}
+			allowed, err := restoreOffer(ctx, restoreTx, item)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return markForRefundReview()
+			}
 		}
 		if order.PromoCodeID.Valid {
 			restored, err := restoreQueries.RestoreReleasedPromoCodeRedemption(ctx, order.PromoCodeID)
@@ -1366,7 +1392,7 @@ func (h *CheckoutHandler) deliverTicketConfirmation(orderID pgtype.UUID) error {
 			ID:             common.UUIDToString(row.TicketID),
 			StartTime:      row.StartTime.Time,
 			TicketTypeName: row.TicketTypeName,
-			ValidationHash: row.ValidationHash,
+			ValidationHash: row.ValidationHash, ManualCode: row.ManualCode,
 		})
 	}
 
@@ -2020,6 +2046,10 @@ func parseCheckoutItems(w http.ResponseWriter, requested []CheckoutItemRequest) 
 	items := make(map[string]int32, len(requested))
 	var total int32
 	for _, item := range requested {
+		if item.GroupCount < 0 || item.GroupCount > item.Quantity/2 || len(item.UnlockToken) > 1024 {
+			router.RespondWithError(w, http.StatusBadRequest, "INVALID_TICKET_OFFER")
+			return nil, 0, false
+		}
 		if item.Quantity <= 0 || item.Quantity > 8 {
 			router.RespondWithError(w, http.StatusBadRequest, "Cantitatea pentru fiecare tip de bilet trebuie sa fie intre 1 si 8")
 			return nil, 0, false
@@ -2029,8 +2059,9 @@ func parseCheckoutItems(w http.ResponseWriter, requested []CheckoutItemRequest) 
 			router.RespondWithError(w, http.StatusBadRequest, "ID-ul tipului de bilet este invalid")
 			return nil, 0, false
 		}
-		items[item.TicketTypeID] += item.Quantity
-		if items[item.TicketTypeID] > 8 {
+		id := ticketTypeID.String()
+		items[id] += item.Quantity
+		if items[id] > 8 {
 			router.RespondWithError(w, http.StatusBadRequest, "Nu poti cumpara mai mult de 8 bilete din acelasi tip")
 			return nil, 0, false
 		}
@@ -2182,7 +2213,7 @@ func (h *CheckoutHandler) ResendExistingTickets(ctx context.Context, tx pgx.Tx, 
 	}
 	tickets := make([]email.TicketDelivery, 0, len(rows))
 	for _, r := range rows {
-		tickets = append(tickets, email.TicketDelivery{ID: common.UUIDToString(r.TicketID), StartTime: r.StartTime.Time, TicketTypeName: r.TicketTypeName, ValidationHash: r.ValidationHash})
+		tickets = append(tickets, email.TicketDelivery{ID: common.UUIDToString(r.TicketID), StartTime: r.StartTime.Time, TicketTypeName: r.TicketTypeName, ValidationHash: r.ValidationHash, ManualCode: r.ManualCode})
 	}
 	return h.mailer.SendTicketConfirmationEmail(ctx, rows[0].Email, rows[0].EventTitle, rows[0].LocationName, true, rows[0].TotalAmount == 0, tickets)
 }

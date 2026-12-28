@@ -31,7 +31,7 @@ test('preparation syncs pending admissions before replacing the package and read
   assert.deepEqual(await prepareScanner(f.options), { tickets: 1, conflicts: 0 });
   assert.deepEqual(f.calls, ['camera', 'events', 'sync', 'snapshot', 'save']);
   const stored = await f.options.read(); assert.equal(stored.scans[0]?.status, 'synced'); assert.equal(stored.snapshot?.snapshotId, id(10));
-  assert.deepEqual(f.progress.filter(value => value.status === 'done').map(value => value.step), ['camera', 'access', 'sync', 'package']);
+  assert.deepEqual(f.progress.filter(value => value.status === 'done').map(value => value.step), ['camera', 'access', 'sync', 'download', 'package', 'verify']);
   assert.equal((await f.store.scan(id(1), event.id, hash)).status, 'duplicate');
 });
 test('camera denial and offline checks stop before server access or package replacement', async () => {
@@ -103,6 +103,7 @@ test('only accepted results use the success cue; duplicates and failures sound d
   assert.equal(scannerCue({ status: 'accepted', ticketId: id(1), ticketType: 'General' }), 'success');
   assert.equal(scannerCue({ status: 'duplicate', ticketId: id(1), ticketType: 'General' }), 'duplicate');
   for (const status of ['uncertain', 'expired', 'unprepared', 'revoked', 'unknown'] as const) assert.equal(scannerCue({ status }), 'error');
+  assert.equal(scannerCue({ status: "valid", ticketId:id(2), ticketType:"VIP", eventTitle:"Synthetic", validatedAt:event.startTime, replayed:true }),undefined);
   assert.equal(scannerCue(undefined, 'Network failed'), 'error'); assert.equal(scannerCue(), undefined);
 });
 test('muting and leaving the scanner cancel pending audio; audio failures remain harmless', async () => {

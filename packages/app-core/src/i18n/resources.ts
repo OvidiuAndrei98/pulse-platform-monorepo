@@ -1347,6 +1347,7 @@ export const resources = {
         programChangedTitle: "Event update",
         programChangedNamedTitle: "Changes to {{event}}",
         programChangedTicketBody: "Check your ticket for the latest event details.",
+        staffAccessChanged: "Review door times and refresh your offline list after syncing pending scans.",
         programChangedOrderBody: "Check your order history for details.",
         ticketPurchasedTitle: "Your tickets are confirmed",
         ticketPurchasedNamedTitle: "Your tickets for {{event}} are confirmed",
@@ -1715,7 +1716,7 @@ export const resources = {
         backToEvents: "Back to events",
       },
       checkoutResult: {
-        preparingTitle: "Preparing your tickets", preparingHint: "Your payment succeeded. We are preparing the tickets for this order.", sheetSuccessHintPlural: "Your tickets are ready. Show their QR codes at the entrance.", viewPurchasedTickets: "View tickets",
+        preparingTitle: "Payment confirmed · Preparing your tickets", preparingHint: "Your tickets will appear in your account as soon as they’re ready.", sheetSuccessHintPlural: "Your tickets are ready. Show their QR codes at the entrance.", viewPurchasedTickets: "View tickets",
         sheetSuccessHint: "Your ticket is ready. Show the QR code at the entrance.",
         ticketUnavailableTitle: "Ticket unavailable",
         ticketUnavailableHint: "This ticket is no longer available here. Open My tickets to check its current status.",
@@ -2496,7 +2497,7 @@ export const resources = {
         offlinePending_other: "{{count}} scans pending",
         offlineHint:
           "Prepare this signed-in device before the event. Offline scans sync when the connection returns.",
-        offlinePrepared: "Offline package ready with {{count}} tickets.",
+        offlinePrepared: "Offline list saved on this device.",
         offlinePrepareFailed: "The offline package could not be prepared.",
         offlineRemoved: "Offline data was removed from this device.",
         offlineRemove: "Remove data",
@@ -3308,6 +3309,7 @@ export const resources = {
         programChangedTitle: "Schimbare la eveniment",
         programChangedNamedTitle: "Modificări la {{event}}",
         programChangedTicketBody: "Verifică biletul pentru detaliile actualizate.",
+        staffAccessChanged: "Verifică orele de acces și actualizează lista offline după sincronizarea scanărilor.",
         programChangedOrderBody: "Verifică detaliile în istoricul comenzilor.",
         ticketPurchasedTitle: "Biletele tale sunt confirmate",
         ticketPurchasedNamedTitle: "Biletele tale pentru {{event}} sunt confirmate",
@@ -3679,7 +3681,7 @@ export const resources = {
         backToEvents: "Inapoi la evenimente",
       },
       checkoutResult: {
-        preparingTitle: "Preg?tim biletele", preparingHint: "Plata a reu?it. Preg?tim biletele acestei comenzi.", sheetSuccessHintPlural: "Biletele tale sunt preg?tite. Arat? codurile QR la intrare.", viewPurchasedTickets: "Vezi biletele",
+        preparingTitle: "Plată confirmată · Pregătim biletele", preparingHint: "Biletele vor apărea în cont imediat ce sunt gata.", sheetSuccessHintPlural: "Biletele tale sunt pregătite. Arată codurile QR la intrare.", viewPurchasedTickets: "Vezi biletele",
         sheetSuccessHint: "Biletul tău este pregătit. Arată codul QR la intrare.",
         ticketUnavailableTitle: "Bilet indisponibil",
         ticketUnavailableHint: "Acest bilet nu mai este disponibil aici. Deschide Biletele mele pentru a verifica starea actuală.",
@@ -4484,7 +4486,7 @@ export const resources = {
         offlinePending_other: "{{count}} scanari in asteptare",
         offlineHint:
           "Pregateste acest dispozitiv conectat inainte de eveniment. Scanarile offline se sincronizeaza cand revine conexiunea.",
-        offlinePrepared: "Pachet offline pregatit cu {{count}} bilete.",
+        offlinePrepared: "Lista offline a fost salvată pe acest dispozitiv.",
         offlinePrepareFailed: "Pachetul offline nu a putut fi pregatit.",
         offlineRemoved: "Datele offline au fost sterse de pe acest dispozitiv.",
         offlineRemove: "Sterge datele",

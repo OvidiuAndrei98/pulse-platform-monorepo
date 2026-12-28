@@ -1,6 +1,8 @@
 import { orderedPerformers, venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { editableProgram, validateProgram } from "@packages/app-core/events/program";
+import { resolveAccess } from "@packages/app-core/events/accessSchedule";
+import { editableOffers, resolveOffers } from "@packages/app-core/events/ticketOffers";
 import { translate } from "@packages/app-core/i18n/translate";
 import { editorErrors } from "../dashboard/editorModel";
 import { emptyEvent, eventPayload, type DashboardEvent, type EventDraft } from "../dashboard/data";
@@ -47,6 +49,9 @@ export function editorDraft(event?: DashboardEvent, template = false): EventDraf
     bannerUrl: event.bannerUrl, city: event.city, googlePlaceId: event.googlePlaceId,
     locationName: event.locationName, latitude: event.latitude, longitude: event.longitude,
     status: template ? "draft" : event.status, startTime: template ? "" : wallTime(event.startTime),
+    ...(!template && event.accessStartsAt && event.accessEndsAt && {
+      accessStartsAt:wallTime(event.accessStartsAt), accessEndsAt:wallTime(event.accessEndsAt),
+    }),
     endTime: template ? "" : wallTime(event.endTime), publishAt: template ? "" : wallTime(event.publishAt),
     organizerAbsorbsServiceFee: event.organizerAbsorbsServiceFee,
     vatPercentage: event.vatPercentage === 0 || event.vatPercentage === 11 || event.vatPercentage === 21
@@ -54,6 +59,7 @@ export function editorDraft(event?: DashboardEvent, template = false): EventDraf
     externalTicketUrl: template ? "" : event.externalTicketUrl,
     ...(!template && { ticketTypesRevision: event.ticketTypesRevision, removedTicketTypeIds: [], program:editableProgram(event.program) }),
     ticketTypes: (event.ticketTypes ?? []).map(ticket => ({
+      ...editableOffers(ticket,template),
       ...(!template && { id: ticket.id, ticketsSold: ticket.ticketsSold, sessionIds:ticket.sessionIds }),
       name: ticket.name, description: ticket.description, capacity: ticket.capacity, priceRon: ticket.priceRon,
       startSales: template ? "" : wallTime(ticket.startSales), endSales: template ? "" : wallTime(ticket.endSales),
@@ -79,8 +85,11 @@ export function validateEdition(draft: EventDraft, external: boolean, original?:
     ticketTypes: (draft.ticketTypes ?? []).map((ticket, i) => {
       if (external) return ticket;
       const source = ticket.id ? original?.ticketTypes.find(type => type.id === ticket.id) : undefined;
+      const options=resolveOffers(ticket,source);
+      for (const [field,key] of Object.entries(options.errors)) invalid["ticketTypes."+i+"."+field]=key;
       return {
         ...ticket,
+        ...options.result,
         startSales: resolve("ticketTypes." + i + ".startSales", ticket.startSales, source?.startSales),
         endSales: resolve("ticketTypes." + i + ".endSales", ticket.endSales, source?.endSales),
       };
@@ -89,6 +98,9 @@ export function validateEdition(draft: EventDraft, external: boolean, original?:
   const errors = editorErrors(event, external, now);
   const checked = validateProgram({ ...event, ticketTypes:external ? [] : event.ticketTypes }, original?.program);
   event.program = checked.program;
+  const access = resolveAccess(draft, event, original);
+  Object.assign(event, access.limits);
+  Object.assign(errors, access.errors);
   Object.assign(errors, checked.errors);
   if (event.status !== "draft" && Date.parse(event.endTime) <= now) errors.endTime = "studioFlow.editor.finished";
   if (event.status === "scheduled" && event.publishAt && Date.parse(event.publishAt) >= Date.parse(event.endTime))
@@ -107,13 +119,13 @@ export function editionPayload(draft: EventDraft, external: boolean, original?: 
 export function stepForError(key: string) {
   if (key === "status" || key === "publishAt") return 3;
   if (["city", "locationName", "latitude", "longitude", "startTime", "endTime", "program"].includes(key)) return 1;
-  if (key.startsWith("ticketTypes") || key === "vatPercentage" || key === "externalTicketUrl") return 2;
+  if (key.startsWith("access") || key.startsWith("ticketTypes") || key === "vatPercentage" || key === "externalTicketUrl") return 2;
   return 0;
 }
 
 const fieldOrder = ["bannerUrl", "title", "category", "vibe", "description", "lineup", "startTime", "endTime",
-  "program","city", "locationName", "latitude", "longitude", "externalTicketUrl", "ticketTypes", "vatPercentage", "status", "publishAt"];
-const tierOrder = ["name", "priceRon", "capacity", "sessionIds", "startSales", "endSales", "description"];
+  "program","city", "locationName", "latitude", "longitude", "accessStartsAt", "accessEndsAt", "externalTicketUrl", "ticketTypes", "vatPercentage", "status", "publishAt"];
+const tierOrder = ["name", "priceRon", "capacity", "sessionIds", "startSales", "endSales", "groupOffer", "accessCode", "accessPolicy", "description"];
 
 /** Match the rendered order even when validation returns errors from several sections. */
 export function orderedIssues(errors: Record<string, string>) {
@@ -133,6 +145,7 @@ export function restoreDraft(text: string | null, event?: DashboardEvent) {
     const { draft, external, updatedAt } = JSON.parse(text);
     if (!draft || typeof external !== "boolean" || updatedAt !== event?.updatedAt ||
       draft.ticketTypesRevision !== event?.ticketTypesRevision ||
+      ["accessStartsAt", "accessEndsAt"].some(key => draft[key] != null && typeof draft[key] !== "string") ||
       !["title", "category", "locationName", "city", "vibe", "googlePlaceId", "startTime", "endTime"]
         .every(key => typeof draft[key] === "string") ||
       !Array.isArray(draft.ticketTypes) || !Array.isArray(draft.lineup) ||

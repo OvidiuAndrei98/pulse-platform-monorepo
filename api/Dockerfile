@@ -13,7 +13,7 @@ RUN mkdir -p /out \
 
 FROM alpine:3.22
 
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates openssl \
     && adduser -D -H appuser \
     && wget -q -O /etc/ssl/certs/aws-rds-global-bundle.pem \
         https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \

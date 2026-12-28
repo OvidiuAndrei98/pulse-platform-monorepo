@@ -110,7 +110,7 @@ export function WideOverview({ event, upcoming, onEvent, onEvents, data, switche
         </View>
       </Pressable>
       {preparation ? preparation.action : <View style={[s.line, { gap: 12 }]}>
-        {internal && <FlowButton squircle compactStyle={button} id="flow-scan" icon={ScanLine} label={t("scan")} onPress={() => open("scanner")} />}
+        {internal && Date.now()<Date.parse(event.accessEndsAt ?? event.endTime) && <FlowButton squircle compactStyle={button} id="flow-scan" icon={ScanLine} label={t("scan")} onPress={() => open("scanner")} />}
         <FlowButton squircle compactStyle={button} light id="flow-cloakroom" icon={Shirt} label={t("wardrobe")} onPress={() => open("wardrobe")} />
         {!studio && <Pressable accessibilityRole="button" accessibilityLabel={t("manageEvent")} testID="flow-manage" onPress={() => open("event")}
           style={[s.button, { backgroundColor: "#25252B", height: 44, width: 44 }]}><Ellipsis size={22} color={c.ink} /></Pressable>}

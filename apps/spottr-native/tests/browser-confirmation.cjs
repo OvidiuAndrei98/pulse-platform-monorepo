@@ -6,6 +6,9 @@ const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors }) => {
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = fetch.bind(window), params = new URL(location.href).searchParams;
+    // Each navigation represents a distinct isolated purchase. Reusing the
+    // same fixture order must not trigger the consumed-result guard.
+    localStorage.clear();
     const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
     const user = { id: id(100), username: 'QA', role: 'user', email: 'qa@example.test', hasPassword: true, preferredLanguage: params.get('lang') || 'en', createdAt: '2026-01-01T00:00:00Z' };
     if (params.has('guest')) localStorage.removeItem('spottr-native.session.v1');
@@ -35,7 +38,9 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
     };
     (function sample() {
       const sheet = document.querySelector('[data-testid="purchase-success-sheet"] [data-testid="sheet-content-viewport"]'), check = document.querySelector('[data-testid="checkout-success-check"] path');
-      if (sheet && check) qa.frames.push({ top: sheet.getBoundingClientRect().top, dash: Number(check.getAttribute('stroke-dashoffset')) });
+      // Validation can complete after the sheet has opened. Observe the sheet
+      // from its first frame and the success check only once it appears.
+      if (sheet) qa.frames.push({ top: sheet.getBoundingClientRect().top, dash: check && Number(check.getAttribute('stroke-dashoffset')) });
       if (qa.sample) requestAnimationFrame(sample);
     })();
   }.toString()})();` });
@@ -72,7 +77,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   assert.ok(await evaluate(`${el('ticket-preview')}.textContent.includes('JUST PURCHASED')`));
   assert.equal(await evaluate(`${el('ticket-preview')}.textContent.includes('OLD TICKET')`), false);
   assert.ok(await evaluate(`${el('ticket-preview')}.textContent.includes('1 of 2')`), 'Only this order forms the QR group');
-  await evaluate(`${el('ticket-preview')}.querySelector('[data-testid="sheet-handle"]').click()`);
+  await click('ticket-viewer-close');
   await until(`!${el('ticket-preview')} && !${el('purchase-success-sheet')}`);
   assert.ok(await evaluate(`!!${el('event-sheet')}`));
   console.log('PASS one manual check, double taps, delayed payment on focus, success animation and real ticket navigation');
@@ -80,16 +85,19 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await navigate('completed', '&lang=ro'); await until(el('purchase-success-sheet')); await delay(800); await capture('confirmation-success-mobile-ro');
   assert.ok(await evaluate(`document.body.innerText.includes('Ne vedem la eveniment.')`));
+  // Pending and failed outcomes use the same mounted sheet as success.
+  // Assert that no usable ticket, completion check or purchase action is exposed.
+  const successContent = ['checkout-success-check','checkout-view-tickets','ticket-qr'].map(id=>'!!'+el(id)).join('||');
   await navigate('pending', '&lang=ro'); await until(el('checkout-recheck')); await capture('confirmation-pending-mobile-ro');
   await evaluate(`window.__qa.status='offline'`); await click('checkout-recheck');
   await until(`document.body.innerText.includes('Serviciul de plăți este încă indisponibil')`);
-  assert.equal(await evaluate(`!!${el('checkout-recheck')} || !!${el('checkout-return-to-event')} || !!${el('purchase-success-sheet')}`), false);
+  assert.equal(await evaluate(`!!${el('checkout-recheck')} || !!${el('checkout-return-to-event')} || ${successContent}`), false);
   console.log('PASS offline manual check stays unresolved and has a clear next step');
 
   for (const [outcome, title, restart] of [['missing', "We couldn't find this payment", false], ['refunded', 'This payment was refunded', true], ['failed', "The order wasn't completed", true], ['malformed', "We couldn't check your payment", false]]) {
     await navigate(outcome); await until(`document.body.innerText.includes(${JSON.stringify(title)})`);
     assert.equal(await evaluate(`!!${el('checkout-return-to-event')}`), restart);
-    assert.equal(await evaluate(`!!${el('purchase-success-sheet')}`), false);
+    assert.equal(await evaluate(successContent), false);
     if (outcome === 'missing') assert.equal(await count(), 1);
   }
   await call('Page.navigate', { url: base + '/checkout/return?eventId=' + id(1) + '&sessionId=bad' });
@@ -102,7 +110,7 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
 
   await call('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
   await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  await navigate('completed', '&guest=1&eventFail=1'); await until(el('purchase-success-sheet')); await delay(200);
+  await navigate('completed', '&guest=1&eventFail=1'); await until(el('checkout-success-check')); await delay(200);
   assert.equal(await evaluate(`Number(${el('checkout-success-check')}.querySelector('path').getAttribute('stroke-dashoffset'))`), 0);
   assert.ok(await evaluate(`${el('purchase-success-sheet')}.textContent.includes('See you at the event.')`), 'Event detail failure cannot hide a confirmed purchase');
   assert.ok(await evaluate(`${el('checkout-view-tickets')}.textContent.includes('Create account')`));

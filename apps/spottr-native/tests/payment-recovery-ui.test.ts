@@ -135,6 +135,8 @@ function mountSuccess(f: Awaited<ReturnType<typeof fixture>>, receipt: any, data
     '@react-navigation/native': { useNavigation: () => f.navigation },
     'react-native': { ...f.deps['react-native'], useWindowDimensions: () => ({ height: 844, fontScale: 1 }), StyleSheet: { create: (v: any) => v, absoluteFill: {} } },
     '../data/useTickets': { useTickets: () => ({ data: data.tickets, refetch: async () => ({ data: { tickets: [{ id: 'ticket', eventId, orderId }], source: 'server' } }) }) },
+    '../profile/WalletButton': { WalletButton:'WalletButton' },
+    '@packages/app-core/tickets/wallet': { walletStatus:()=> 'active' },
     '../profile/TicketSheet': { TicketSheet: 'TicketSheet' }, '../ui/AppSheet': { AppSheet: 'AppSheet' },
     '../ui/AppSheetScrollView': { AppSheetScrollView: 'ScrollView' },
     './CheckoutSuccess': { PaymentSuccessCheck: 'SuccessCheck' },

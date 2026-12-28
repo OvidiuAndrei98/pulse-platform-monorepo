@@ -1,8 +1,12 @@
 "use client";
-import { scannerLabels } from "@packages/app-core/tickets/scanner";
+import { subscribeEntryTotals } from "@packages/app-core/tickets/entryStream";
+import { fetch as expoFetch } from "expo/fetch";
+import { API_URL } from "../config";
+import { useAdmissions } from "./useAdmissions";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, useWindowDimensions } from "react-native";
+import { AppState, Platform, useWindowDimensions } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,13 +17,17 @@ import { ApiError } from "../data/http";
 
 import type { OrganizerProfile } from "../dashboard/data";
 
-import { AdmissionGate, admitTicket, isWrongEdition, type Admission, type ScanSource } from "./admission";
+import { admitTicket } from "./admission";
 import { getScannerConnection, watchScannerConnection } from './connection';
 import { isConnectivityError, mergeValidationEvents, scannerTotalsKey, uuid, type ValidationEvent } from "./data";
 import { scannerApi, offlineScanner } from "./runtime";
 import type { OfflineState } from "./offline";
 
 import { prepareScanner, PreparationError, type PrepareScanner } from './preparation';
+
+// A local list cannot safely resume after an unjournalled online admission.
+// Only a successfully refreshed and verified package clears this marker.
+const requireFreshList = new Set<string>();
 
 export function useScannerController({
   route,
@@ -53,17 +61,17 @@ export function useScannerController({
   };
   const [offlineState, setOfflineState] = useState<OfflineState>(),
     [offlineError, setOfflineError] = useState(""),
-    [busy, setBusy] = useState(false),
     [work, setWork] = useState(false),
     [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
-    [result, setResult] = useState<Admission>();
-  const gate = useRef(new AdmissionGate()),
-    revision = useRef(0),
+    [notice, setNotice] = useState("");
+  const revision = useRef(0),
     workLock = useRef(false);
   const ro = language === "ro",
     token = controller.getToken(),
     userId = user?.id;
+  const marker = "spottr-native:scanner:online-only:" + userId + ":" + selected;
+  const [refreshRequired, setRefreshRequired] = useState(false);
+  const onlineOnly = !!offlineError || refreshRequired;
   useEffect(() => {
     setSelected(eventId ?? route?.params?.eventId ?? "");
   }, [userId, eventId, route?.params?.eventId]);
@@ -81,14 +89,13 @@ export function useScannerController({
   }, []);
   useEffect(() => {
     revision.current++;
-    setResult(undefined);
     setError("");
     setNotice("");
     setOfflineState(undefined);
-    setBusy(false);
+    setOfflineError("");
+    setRefreshRequired(false);
     setWork(false);
     workLock.current = false;
-    gate.current = new AdmissionGate();
     return () => {
       revision.current++;
     };
@@ -103,12 +110,12 @@ export function useScannerController({
     networkMode: 'always', // The query itself reads the durable local fallback.
     queryFn: async ({ signal }) => {
       const localEvents = async () => {
-        const prepared = await offlineScanner.events(userId!);
+        const prepared = await offlineScanner.events(userId!).catch(() => []);
         const cached = queryClient.getQueryData<{ events: ValidationEvent[] }>(['scanner-events', userId]);
         // Keep the selected camera alive even if its package was not prepared.
         // Cached event metadata never authorizes entry: store.scan requires a
         // valid, durable snapshot and otherwise returns "unprepared".
-        return { events: mergeValidationEvents((cached?.events ?? []).map(event => ({ ...event, canManage: false })), prepared), offline: true };
+        return { events: mergeValidationEvents((cached?.events ?? []).map(event => ({ ...event, canManage: false })), prepared), pending: prepared.map(event=>event.id), offline: true };
       };
       if (await getScannerConnection() === false) {
         return localEvents();
@@ -121,6 +128,7 @@ export function useScannerController({
         // The sync/validation endpoints remain authoritative for authorization.
         return {
           events: mergeValidationEvents(remote, prepared),
+          pending: prepared.filter(item=>!remote.some(other=>other.id===item.id)).map(event=>event.id),
           offline: false,
         };
       } catch (error) {
@@ -136,14 +144,15 @@ export function useScannerController({
     // The enabled query performs the initial connection check itself.
     if (userId && token && focused && foreground && connected !== null &&
         previous !== connected && (previous !== null || connected === false || events.data?.offline)) {
-      void events.refetch({ cancelRefetch: false });
+      // A delayed local read must not overwrite a newer successful reconnect.
+      void events.refetch({ cancelRefetch: true });
     }
   }, [connected, focused, foreground, userId, token]);
   useEffect(() => {
-    if (!events.data) return;
+    if (!events.data || eventId) return;
     if (!events.data.events.some((event) => event.id === selected))
       setSelected("");
-  }, [events.data, selected]);
+  }, [events.data, selected, eventId]);
   const event = events.data?.events.find((event) => event.id === selected),
     offline = connected === false || events.data?.offline === true;
   const canManage = event?.canManage === true && !events.isError;
@@ -162,8 +171,13 @@ export function useScannerController({
     if (!userId || !selected || !uuid.test(selected)) return;
     const version = revision.current;
     try {
-      const state = await offlineScanner.state(userId, selected);
+      if (Platform.OS === "web" && !globalThis.crypto?.subtle) throw new Error("OFFLINE_SECURE_STORAGE");
+      const [state, stale] = await Promise.all([
+        offlineScanner.state(userId, selected),
+        AsyncStorage.getItem(marker),
+      ]);
       if (version === revision.current) {
+        setRefreshRequired(!!stale || requireFreshList.has(marker));
         setOfflineState(state);
         setOfflineError("");
       }
@@ -171,11 +185,11 @@ export function useScannerController({
       if (version === revision.current)
         setOfflineError(
           ro
-            ? "Datele locale nu pot fi citite în siguranță. Nu valida offline."
-            : "Local data cannot be read safely. Do not validate offline.",
+            ? "Stocarea sigură nu este disponibilă. Validarea necesită internet."
+            : "Secure storage is unavailable. Checking tickets requires internet.",
         );
     }
-  }, [userId, selected, ro]);
+  }, [userId, selected, ro, marker]);
   useEffect(() => {
     void refreshLocal();
   }, [refreshLocal]);
@@ -183,13 +197,30 @@ export function useScannerController({
     queryKey: scannerTotalsKey(userId, selected),
     staleTime: 5000,
     refetchOnWindowFocus: false,
-    refetchInterval: focused && foreground ? 30000 : false,
+    refetchInterval: false,
     enabled: !!token && !!event && !offline && !events.isError && focused && foreground,
     retry: false,
     queryFn: async ({signal}) => {
       return scannerApi.totals(selected, token!, signal);
     },
   });
+  const latestTotals = useRef(0);
+  useEffect(() => {
+    if (!token || !event || offline || events.isError || !focused || !foreground) return;
+    const key = scannerTotalsKey(userId, selected);
+    return subscribeEntryTotals({
+      key: userId + ":" + selected,
+      connect: signal => expoFetch(API_URL+"/dashboard/ticket-validation/events/"+selected+"/tickets/stream",{
+        headers:{Authorization:"Bearer "+token,Accept:"text/event-stream"}, signal,
+      }),
+      onTotals(counts) {
+        latestTotals.current++;
+        void queryClient.cancelQueries({queryKey:key,exact:true});
+        queryClient.setQueryData(key,counts);
+      },
+      fallback() { void queryClient.invalidateQueries({queryKey:key,exact:true}); },
+    });
+  }, [event?.id, userId, token, selected, focused, foreground, offline, events.isError, queryClient]);
   const synchronize = useCallback(async () => {
     if (!userId || !token || !selected) return [];
     return offlineScanner.sync(userId, selected, (body) =>
@@ -203,6 +234,74 @@ export function useScannerController({
     await queryClient.cancelQueries(filter);
     await queryClient.invalidateQueries(filter);
   }, [queryClient, selected, userId]);
+  const [denied, setDenied] = useState(false);
+  useEffect(() => {
+    if (event && !events.isError && !offline && !events.isFetching) setDenied(false);
+  }, [event, events.dataUpdatedAt, offline]);
+  const beforePost = useRef(0);
+  const admissions = useAdmissions({
+    scope: userId + ":" + selected,
+    enabled: !!(event && userId && token && focused && foreground && !work && !events.isError &&
+      !denied && (!onlineOnly || !offline) && !offlineState?.revoked),
+    online: !offline,
+    ro,
+    current: () => controller.getToken() === token,
+    async validate({value, id, source}, reconcile, sending) {
+      if (!event || !userId || !token || workLock.current) throw new Error("STALE_CONTEXT");
+      if (!reconcile && (Date.now() < Date.parse(event.accessStartsAt ?? event.startTime) ||
+          Date.now() >= Date.parse(event.accessEndsAt ?? event.endTime))) {
+        return { status:"invalid", reason:"OUTSIDE_ACCESS_WINDOW" };
+      }
+      setNotice("");
+      if (onlineOnly) {
+        if (!offlineError && offlineState?.scans.some(scan => scan.status === "pending")) await synchronize();
+        requireFreshList.add(marker);
+        await AsyncStorage.setItem(marker, "1").catch(() => {});
+      }
+      return admitTicket({
+        userId, eventId: selected, hash: value, offline, reconcile, attemptId:id, onlineOnly,
+        onStorageFailure: () => { requireFreshList.add(marker); setRefreshRequired(true); },
+        isOffline: async () => await getScannerConnection() === false,
+        store: offlineScanner,
+        sync: synchronize,
+        validate: (hash, operation) => {
+          beforePost.current = latestTotals.current;
+          sending();
+          return scannerApi.validate(selected, hash, token, operation);
+        },
+        validateManual: source !== "manual" ? undefined : (code, operation) => {
+          beforePost.current = latestTotals.current;
+          sending();
+          return scannerApi.validateManual(selected, code, token, operation);
+        },
+      });
+    },
+    settled(result) {
+      if (result.status !== "valid" && result.status !== "already_validated") {
+        void refreshLocal();
+        return;
+      }
+      if (result.status === "valid" && !result.replayed && beforePost.current === latestTotals.current) {
+        const key = scannerTotalsKey(userId, selected);
+        void queryClient.cancelQueries({ queryKey:key, exact:true });
+        queryClient.setQueryData<{totalScanned:number;totalTickets:number}>(key, previous => previous && ({
+          ...previous, totalScanned: Math.min(previous.totalTickets, previous.totalScanned + 1),
+        }));
+      }
+      // Mark background reports stale. A burst of scans must not refetch
+      // full operations, history and registry pages after every admission.
+      for (const key of [["studio-operations", userId, user?.role, selected], ["studio-last-scans", userId, selected],
+         ["scanner-history", userId, selected]]) {
+        void queryClient.invalidateQueries({queryKey:key, refetchType:"none"});
+      }
+    },
+    denied() {
+      setDenied(true);
+      void events.refetch();
+      void refreshLocal();
+    },
+  });
+  const { busy } = admissions;
   const action = useCallback(
     async (task: () => Promise<void>) => {
       if (workLock.current || busy) return;
@@ -267,102 +366,26 @@ export function useScannerController({
             .catch(() => {});
       });
   }, [events.dataUpdatedAt, event?.id, offline, token]);
-  const submit = (hash: string, source: ScanSource = 'manual') => {
-    if (
-      !event ||
-      !userId ||
-      !token ||
-      workLock.current ||
-      events.isError ||
-      offlineError ||
-      offlineState?.revoked ||
-      Date.parse(event.endTime) <= Date.now()
-    )
-      return;
-    const version = revision.current;
-    void gate.current
-      .run(hash, async () => {
-        setBusy(true);
-        setResult(undefined);
-        setError("");
-        setNotice("");
-        try {
-          return await admitTicket({
-            userId,
-            eventId: selected,
-            hash,
-            offline,
-            isOffline: async () => await getScannerConnection() === false,
-            store: offlineScanner,
-            sync: synchronize,
-            validate: (value) => scannerApi.validate(selected, value, token),
-            validateManual: source === "manual" ? (code) => scannerApi.validateManual(selected, code, token) : undefined,
-          });
-        } finally {
-          if (version === revision.current) setBusy(false);
-        }
-      }, source)
-      .then((result) => {
-        if (
-          version === revision.current &&
-          result &&
-          controller.getToken() === token
-        ) {
-          setResult(result);
-          void refreshLocal();
-          if (result.status === 'valid' || result.status === 'already_validated') {
-
-            void refreshAdmissions();
-          }
-        }
-      })
-      .catch((cause) => {
-        if (version !== revision.current || controller.getToken() !== token)
-          return;
-        if ((cause instanceof Error && cause.message === "INVALID_TICKET_CODE") ||
-            (cause instanceof ApiError && (cause.status === 400 || cause.status === 404))) {
-          setResult(isWrongEdition(cause) ? { status: "wrong_event" } : { status: "invalid" });
-          return;
-        }
-        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
-          void events.refetch();
-        }
-        setError(
-          cause instanceof Error && cause.message === "MANUAL_ONLINE_ONLY"
-            ? scannerLabels(ro).onlineOnly
-            : cause instanceof ApiError && cause.status === 429
-            ? scannerLabels(ro).tooMany
-            :
-          cause instanceof ApiError &&
-            (cause.status === 401 || cause.status === 403)
-            ? copy("scanner.sessionUnavailable")
-            : isConnectivityError(cause)
-              ? ro
-                ? "Rezultatul nu este confirmat. Nu permite accesul până nu verifici din nou online."
-                : "Result unconfirmed. Verify again online before admitting."
-              : scannerLabels(ro).uncertain,
-        );
-        void refreshLocal();
-        if (isConnectivityError(cause)) void events.refetch();
-      });
-  };
-  const prepare: PrepareScanner = async (camera, progress) => {
+  const prepare: PrepareScanner = async (camera, progress, partition) => {
     if (!event || !userId || !token) throw new PreparationError('access');
     if (workLock.current || busy) throw new PreparationError('busy');
     const version = revision.current;
     const isCurrent = () => version === revision.current && controller.getToken() === token;
-    workLock.current = true; setWork(true); setError(''); setResult(undefined); setNotice('');
+    workLock.current = true; setWork(true); setError(''); setNotice('');
     try {
-      return await prepareScanner({
+      const prepared = await prepareScanner({
         eventId: selected, camera, progress, isCurrent,
         online: async () => await getScannerConnection() !== false,
         events: () => scannerApi.events(token),
         sync: synchronize,
-        snapshot: () => scannerApi.snapshot(selected, token),
+        snapshot: async () => scannerApi.snapshot(selected, token, await offlineScanner.deviceId(), partition),
         save: (snapshot, event) => offlineScanner.save(userId, snapshot, event),
         read: () => offlineScanner.state(userId, selected),
         revoke: () => offlineScanner.revoke(userId, selected),
       });
+      await AsyncStorage.removeItem(marker);
+      requireFreshList.delete(marker);
+      return prepared;
     } finally {
       if (isCurrent()) { workLock.current = false; setWork(false); await refreshLocal(); }
     }
@@ -390,6 +413,8 @@ export function useScannerController({
 const removeOfflinePackage = () => { void action(async () => { if(await offlineScanner.remove(userId!,selected))setNotice(copy("validation.offlineRemoved")); }); };
 const syncOfflinePackage = () => { void action(async () => {const results=await synchronize(),count=results.filter(row=>row.status!=="accepted").length;setNotice(copy(count?"validation.offlineSyncConflicts":"validation.offlineSyncComplete",{count}));void refreshAdmissions();});};
   return {
+    ...admissions,
+    denied,
     removeOfflinePackage,
     reconnect,
     syncOfflinePackage,
@@ -398,7 +423,7 @@ const syncOfflinePackage = () => { void action(async () => {const results=await 
     canManage,
     copy,
     embedded,
-    error,
+    error: admissions.error || error,
     event,
     events,
     focused,
@@ -408,25 +433,24 @@ const syncOfflinePackage = () => { void action(async () => {const results=await 
     navigation,
     notice,
     offline,
+    onlineOnly,
     offlineError,
     offlineState,
     organizer,
     prepare,
     profile,
     rememberEvent,
-    result,
     ro,
     selected,
     setAgreementOpen,
     setNotice,
     setSelected,
     setTab,
-    submit,
     tab,
     authenticated: !!user && !!token,
     scannerKey: selected + ':' + userId,
     totals,
-    clearResult: () => { setResult(undefined); setError(""); },
+    clearResult: (same?: boolean) => { admissions.clearResult(same); setError(""); },
     visibleTab,
     width,
     work,

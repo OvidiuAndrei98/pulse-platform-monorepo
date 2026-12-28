@@ -63,7 +63,41 @@ model SavedBillingDetailsResponse {
 
 // --- MODELELE UNIFICATE (ALINIATE CU GO / POSTGRESQL) ---
 
+model TicketGroupOffer {
+  @minValue(2) @maxValue(8) size: int32;
+  @doc("Choose a fixed total or a percentage, never both. Whole RON per group.")
+  totalPriceRon?: int32;
+  discountPercent?: int32;
+  startsAt: utcDateTime;
+  endsAt: utcDateTime;
+  @doc("Number of groups, independent of the shared stock in people.")
+  limit: int32;
+  perOrder: int32;
+  individualSales: boolean;
+}
+
+model TicketAccessPolicy {
+  startsAt: utcDateTime;
+  endsAt: utcDateTime;
+  @doc("Number of tickets, including every member of a group.")
+  limit: int32;
+  perOrder: int32;
+}
+
+model TicketOfferInput {
+  groupOffer?: TicketGroupOffer;
+  accessPolicy?: TicketAccessPolicy;
+  @doc("Write only. Omit to keep the current secret on edit.")
+  accessCode?: string;
+  clearGroupOffer?: boolean;
+  clearAccessPolicy?: boolean;
+}
+
 model TicketTypeResponse {
+  groupOffer?: TicketGroupOffer;
+  @doc("Groups reserved or sold from this type.")
+  groupCount?: int32;
+  accessPolicy?: TicketAccessPolicy;
   @doc("Access windows for this edition. One ticket grants a single admission in any assigned session.")
   sessionIds?: string[];
   id: string;
@@ -332,6 +366,13 @@ model EventProgram {
 }
 
 model EventResponse {
+  hasLockedTickets?: boolean;
+  @doc("Inclusive door opening. Omitted on legacy editions with no explicit admission window.")
+  accessStartsAt?: utcDateTime;
+  @doc("Exclusive last entry, in addition to the ticket's session restrictions.")
+  accessEndsAt?: utcDateTime;
+  @doc("Organizer views only. Unexpired offline lists prepared with the current schedule.")
+  preparedPackCount?: int64;
   program?: EventProgram;
   @doc("Legacy overlap shown for information only. No confirmed access session on the requested night.")
   checkProgram?: boolean;
@@ -413,8 +454,13 @@ model StripeAccountLinkResponse {
 }
 
 model UserTicketResponse {
+  bannerUrl?: string;
+  walletProviders?: ("apple" | "google")[];
+  accessStartsAt?: utcDateTime;
+  accessEndsAt?: utcDateTime;
   admissionBlocked?:boolean;
   sessionIds?: string[];
+  transferBlocked?: boolean;
   transferDeadline?: utcDateTime;
   assignedRecipientId?: string;
   ticketPriceBani: int64;
@@ -522,6 +568,9 @@ model UserLoginPayload {
 }
 
 model CreateEventPayload {
+  @doc("Send both limits or neither. New editions default to show start and end.")
+  accessStartsAt?: utcDateTime;
+  accessEndsAt?: utcDateTime;
   program?: EventProgram;
   title: string;
   description?: string;
@@ -545,6 +594,9 @@ model CreateEventPayload {
 }
 
 model UpdateEventPayload {
+  @doc("Omission preserves the saved schedule, including legacy access. Send both limits and expectedUpdatedAt when changing it.")
+  accessStartsAt?: utcDateTime;
+  accessEndsAt?: utcDateTime;
   @doc("Omitting preserves the saved program. Send single with no sessions to explicitly choose one party.")
   program?: EventProgram;
   id?: string;
@@ -745,6 +797,7 @@ model AcceptOrganizerAgreementPayload {
 }
 
 model CreateTicketTypePayload {
+  ...TicketOfferInput;
   sessionIds?: string[];
   name: string;
   priceRon: int32;
@@ -756,6 +809,7 @@ model CreateTicketTypePayload {
 }
 
 model UpdateTicketTypePayload {
+  ...TicketOfferInput;
   sessionIds?: string[];
   @doc("Existing ID for edits. Omit only when adding a new type.")
   id?: string;
@@ -805,7 +859,16 @@ model OrderTicketRecipient { ticketId?: string; name: string; status: "self" | "
 
 model CheckoutTicketItemPayload {
   ticketTypeId: string;
+  @doc("Number of people including all group members, max 8 per tier.")
   quantity: int32;
+  groupCount?: int32;
+  unlockToken?: string;
+}
+
+model TicketUnlockResponse {
+  ticket: TicketTypeResponse;
+  unlockToken: string;
+  expiresAt: utcDateTime;
 }
 
 model BillingDetailsPayload {
@@ -912,6 +975,9 @@ model ReconcileCheckoutResponse {
 // --- REQUESTS RESPONSE PAYLOADS ---
 
 model TicketValidationResponse {
+  reason?: string;
+  gateLabel?: string;
+  replayed?: boolean;
 	@doc("Only valid confirms a new admission. Invitations can also be revoked or invalid.")
 	status: "valid" | "already_validated" | "revoked" | "invalid";
 	holder?: string;
@@ -972,12 +1038,19 @@ model TicketRegistryRequest {
 }
 
 model OfflineTicketSnapshot {
+  kind?: "ticket" | "invitation";
+  windows?: { startsAt: utcDateTime; endsAt: utcDateTime }[];
+  gate?: int32;
   ticketId: string;
   validationHash: string;
   ticketType: string;
 }
 
 model OfflineValidationSnapshotResponse {
+  formatVersion?: int32;
+  deviceId?: string;
+  gate?: int32;
+  gates?: int32;
   snapshotId: string;
   eventId: string;
   eventTitle: string;
@@ -1003,7 +1076,7 @@ model OfflineTicketSyncResult {
   clientScanId: string;
   status: "accepted" | "already_validated" | "invalid" | "wrong_event";
   @doc("Revoked invitations retain the invalid status for older offline journals.")
-  reason?: "revoked";
+  reason?: "revoked" | "attempt_mismatch";
   ticketId?: string;
   ticketType?: string;
   eventTitle?: string;
@@ -1015,6 +1088,8 @@ model SyncOfflineTicketScansResponse {
 }
 
 model ValidationEventResponse {
+  accessStartsAt?: utcDateTime;
+  accessEndsAt?: utcDateTime;
   id: string;
   bannerUrl?: string;
   title: string;
@@ -1061,6 +1136,8 @@ model CreateScannerSessionPayload {
 }
 
 model ScannerSessionResponse {
+  accessStartsAt?: utcDateTime;
+  accessEndsAt?: utcDateTime;
   sessionToken: string;
   label: string;
   eventTitle: string;
@@ -1256,6 +1333,14 @@ interface AuthOperations {
   resetPassword(@body payload: PasswordResetPayload): MessageResponse;
 }
 
+@route("/tickets")
+interface TicketWallet {
+  @get @route("/{id}/wallet")
+  issueWalletPass(@path id: string, @query provider: "apple" | "google"): { url: string; } | {
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 409 | 429 | 503;
+    @body response: ApiError;
+  };
+}
 @route("/users")
 interface UserOperations {
   @summary("Obține profilul utilizatorului curent")
@@ -1522,6 +1607,10 @@ interface EventOperations {
   @get
   @route("/{id}")
   getEventByID(@path id: string): EventResponse;
+
+  @post
+  @route("/{id}/tickets/unlock")
+  unlockTicket(@path id: string, @body payload: {code: string}): TicketUnlockResponse;
 
   @summary("Creeaza o sesiune Stripe Checkout pentru biletele selectate")
   @post
@@ -1969,6 +2058,11 @@ interface DashboardOperations {
 
 @route("/dashboard/ticket-validation")
 interface TicketValidationOperations {
+  @get
+  @route("/events/{id}/tickets/stream")
+  @doc("Authenticated, bounded event stream with full entry counts and a per-stream cursor.")
+  streamAdmissions(@path id: string): { @header contentType: "text/event-stream"; @body response: string; } | { @statusCode statusCode: 401 | 403 | 404 | 429 | 503; @body response: ApiError; };
+
   @post
   @route("/events/{id}/tickets/search")
   @doc("Admission roster for the owner and assigned staff. Search by holder or exact code. No credentials in URLs or results.")
@@ -1984,8 +2078,8 @@ interface TicketValidationOperations {
   @post
   @route("/events/{id}/tickets/validate-code")
   @doc("Online admission by short code. Uses the same single-use validation as QR scans.")
-  validateManualTicket(@path id: string, @body payload: { @maxLength(24) code: string }): TicketValidationResponse | {
-    @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
+  validateManualTicket(@path id: string, @body payload: { @maxLength(24) code: string; attemptId?: string }): TicketValidationResponse | {
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503;
     @body response: ApiError;
   };
 
@@ -2041,7 +2135,7 @@ interface TicketValidationOperations {
 
   @post
   @route("/events/{id}/offline-snapshot")
-  createOfflineSnapshot(@path id: string):
+  createOfflineSnapshot(@path id: string, @query version?: int32, @query deviceId?: string, @query gate?: int32, @query gates?: int32):
     | {
         @statusCode statusCode: 200;
         @body response: OfflineValidationSnapshotResponse;
@@ -2092,6 +2186,7 @@ interface TicketValidationOperations {
     @path id: string,
     @body ticket: {
       validationHash: string;
+      attemptId?: string;
     },
   ):
     | {
@@ -2099,7 +2194,7 @@ interface TicketValidationOperations {
         @body response: TicketValidationResponse;
       }
     | {
-        @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
+        @statusCode statusCode: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503;
         @body response: TicketValidationError;
       };
 }
@@ -2290,10 +2385,18 @@ interface QuickScannerOperations {
   createScannerSession(@body payload: CreateScannerSessionPayload): ScannerSessionResponse;
 
   @post
+  @route("/validate-code")
+  validateManualTicket(@body payload: { @maxLength(24) code: string; attemptId?: string }): TicketValidationResponse | {
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503;
+    @body response: ApiError;
+  };
+
+  @post
   @route("/validate")
   validateTicket(
     @body ticket: {
       validationHash: string;
+      attemptId?: string;
     },
   ):
     | {
@@ -2301,7 +2404,7 @@ interface QuickScannerOperations {
         @body response: TicketValidationResponse;
       }
     | {
-        @statusCode statusCode: 400 | 401 | 403 | 404 | 429 | 500 | 503;
+        @statusCode statusCode: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503;
         @body response: TicketValidationError;
       };
 }

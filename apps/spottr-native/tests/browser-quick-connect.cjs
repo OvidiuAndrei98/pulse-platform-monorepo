@@ -4,7 +4,7 @@ const { withBrowser } = require('./browser-harness.cjs');
 const cameraRequire = createRequire(require.resolve('expo-camera/package.json'));
 const detectorRequire = createRequire(cameraRequire.resolve('barcode-detector'));
 // Exercise the real pinned decoder without reaching its default CDN.
-fs.copyFileSync(detectorRequire.resolve('zxing-wasm/reader/zxing_reader.wasm'), path.resolve(__dirname, '../dist/__qa-camera.wasm'));
+fs.copyFileSync(detectorRequire.resolve('zxing-wasm/reader/zxing_reader.wasm'), path.resolve(__dirname, process.env.SPOTTR_WEB_DIST || '../dist', '__qa-camera.wasm'));
 
 withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors }) => {
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
@@ -48,7 +48,20 @@ withBrowser(async ({ base, call, evaluate, until, click, delay, capture, errors 
   await until(`document.querySelector('[data-testid="profile-quick-connect"]')`);
   await click('profile-quick-connect');
   await until(`document.querySelector('[data-testid="quick-connect-code-panel"]')`); await delay(650);
-  const top = await evaluate(`document.querySelector('[data-testid="sheet-handle"]').getBoundingClientRect().top`);
+  // Measure the mode switch after the opening spring settles, including on
+  // slow emulators. The subsequent one-pixel movement tolerance is unchanged.
+  const top = await evaluate(`(async()=>{
+    const handle=document.querySelector('[data-testid="quick-connect-sheet"] [data-testid="sheet-handle"]');
+    let previous,stable=0;
+    for(let i=0;i<180;i++){
+      await new Promise(requestAnimationFrame);
+      const current=handle.getBoundingClientRect().top;
+      stable=Math.abs(current-previous)<.01 ? stable+1 : 0;
+      if(stable>=8)return current;
+      previous=current;
+    }
+    throw Error('The sheet did not finish opening');
+  })()`);
   const switching = await evaluate(`(async()=>{
     const frames=[];document.querySelector('[data-testid="quick-connect-scan"]').click();
     const start=performance.now();while(performance.now()-start<700){await new Promise(requestAnimationFrame);

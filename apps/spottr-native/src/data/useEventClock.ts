@@ -3,7 +3,11 @@ import { AppState } from "react-native";
 import type { Event } from "./events";
 
 type ClockEvent = Pick<Event, "startTime" | "endTime"> & {
-  ticketTypes?: readonly { startSales: string; endSales: string }[];
+  ticketTypes?: readonly {
+    startSales:string; endSales:string;
+    accessPolicy?:{startsAt:string;endsAt:string};
+    groupOffer?:{startsAt:string;endsAt:string};
+  }[];
 };
 
 export function useEventClock(event?: ClockEvent, nextDeadline?: number) {
@@ -12,7 +16,7 @@ export function useEventClock(event?: ClockEvent, nextDeadline?: number) {
     const boundaries = [
       event?.startTime,
       event?.endTime,
-      ...(event?.ticketTypes?.flatMap((t) => [t.startSales, t.endSales]) ?? []),
+      ...(event?.ticketTypes?.flatMap((t) => [t.startSales,t.endSales,t.accessPolicy?.startsAt,t.accessPolicy?.endsAt,t.groupOffer?.startsAt,t.groupOffer?.endsAt]) ?? []),
     ].map((value) => Date.parse(value || ""));
     if (nextDeadline !== undefined) boundaries.push(nextDeadline);
     const currentTime = Date.now();

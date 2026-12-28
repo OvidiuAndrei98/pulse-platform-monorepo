@@ -880,6 +880,16 @@ func (s *Service) processJob(ctx context.Context, job db.BillingInvoices) {
 		return
 	}
 	for _, item := range items {
+		if len(item.UnitAmountsBani) > 0 {
+			for index, amount := range item.UnitAmountsBani {
+				invoiceItems = append(invoiceItems, InvoiceItem{
+					Name:     "Bilet " + data.EventTitle + " - " + item.TicketTypeName,
+					Code:     fmt.Sprintf("SPOTTR-%s-%d", strings.ReplaceAll(common.UUIDToString(item.TicketTypeID), "-", "")[:12], index+1),
+					Quantity: 1, UnitPrice: float64(amount) / 100,
+				})
+			}
+			continue
+		}
 		invoiceItems = append(invoiceItems, InvoiceItem{
 			Name:      "Bilet " + data.EventTitle + " - " + item.TicketTypeName,
 			Code:      "SPOTTR-" + strings.ReplaceAll(common.UUIDToString(item.TicketTypeID), "-", "")[:12],

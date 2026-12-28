@@ -11,6 +11,8 @@ import { usePreferences } from '../usePreferences';
 import { useTickets } from '../data/useTickets';
 import type { UserTicket } from '../data/tickets';
 import type { RootParamList } from '../navigation/types';
+import { WalletButton } from "../profile/WalletButton";
+import {walletStatus} from "@packages/app-core/tickets/wallet";
 import { TicketSheet } from '../profile/TicketSheet';
 import { AppSheet } from '../ui/AppSheet';
 import { AppSheetScrollView } from '../ui/AppSheetScrollView';
@@ -133,12 +135,14 @@ function PurchaseSuccessSheet({ receipt }: { receipt: PurchaseCompletion }) {
         <Text accessibilityRole="header" style={s.title}>{copy(unavailable ? 'checkoutResult.ticketUnavailableTitle' : final ? 'checkoutResult.completedTitle' : 'checkoutResult.preparingTitle')}</Text>
         <Text accessibilityLiveRegion="polite" style={s.hint}>{copy(unavailable ? 'checkoutResult.ticketUnavailableHint' : !final ? 'checkoutResult.preparingHint' : !user ? 'checkoutResult.guestDelivery' : currentTickets.length === 1 ? 'checkoutResult.sheetSuccessHint' : 'checkoutResult.sheetSuccessHintPlural')}</Text>
         <View style={s.check}>{unavailable ? <AlertCircle size={64} color={colors.accent} /> : final ? <PaymentSuccessCheck green size={76} /> : <ActivityIndicator size="large" color={colors.accent} />}</View>
+        {final && currentTickets.length===1 && !query.offline && !closing && walletStatus(currentTickets[0]!, Date.now())==="active" &&
+          <WalletButton key={currentTickets[0]!.id} ticket={currentTickets[0]!}/>}
         {failed && <Text accessibilityRole="alert" style={s.error}>{copy('checkoutResult.ticketLoadFailed')}</Text>}
-        <UIActionButton testID={final ? 'checkout-view-tickets' : 'checkout-preparing-tickets'} accessibilityRole="button" accessibilityState={{ busy: loading || !final, disabled: loading || closing || !final }} disabled={loading || closing || !final} onPress={() => unavailable ? leave('all') : void openTicket()} style={s.primary}>
+        <UIActionButton testID={final ? 'checkout-view-tickets' : 'checkout-preparing-tickets'} accessibilityRole="button" accessibilityState={{ busy: loading, disabled: loading || closing }} disabled={loading || closing} onPress={() => unavailable ? leave('all') : void openTicket()} style={s.primary}>
           {loading ? <ActivityIndicator size="small" color="white" /> : <Ticket size={18} color="white" />}
-          <Text style={s.primaryText}>{copy(unavailable ? 'checkoutResult.checkTickets' : !final || loading ? 'common.loading' : !user ? 'auth.createAccount' : failed ? 'feedback.retry' : currentTickets.length === 1 ? 'checkoutResult.viewPurchasedTicket' : 'checkoutResult.viewPurchasedTickets')}</Text>
+          <Text style={s.primaryText}>{copy(unavailable ? 'checkoutResult.checkTickets' : loading ? 'common.loading' : !final ? 'feedback.retry' : !user ? 'auth.createAccount' : failed ? 'feedback.retry' : currentTickets.length === 1 ? 'checkoutResult.viewPurchasedTicket' : 'checkoutResult.viewPurchasedTickets')}</Text>
         </UIActionButton>
-        {failed && <Pressable testID="checkout-all-tickets" accessibilityRole="button" onPress={() => leave('all')} style={s.secondary}><Text style={s.secondaryText}>{copy('checkoutResult.checkTickets')}</Text></Pressable>}
+        {(failed || !final) && <Pressable testID="checkout-all-tickets" accessibilityRole="button" onPress={() => leave('all')} style={s.secondary}><Text style={s.secondaryText}>{copy('checkoutResult.checkTickets')}</Text></Pressable>}
         <Pressable testID="checkout-success-dismiss" accessibilityRole="button" onPress={() => leave('dismiss')} style={s.secondary}><Text style={s.secondaryText}>{copy('checkoutResult.backToEvent')}</Text></Pressable>
       </AppSheetScrollView>}
     </AppSheet>

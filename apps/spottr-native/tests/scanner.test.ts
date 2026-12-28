@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createHttp, ApiError } from '../src/data/http';
 import { createScannerApi, mergeValidationEvents, parseSnapshot, parseValidation, ticketCode, type Snapshot, type ValidationEvent } from '../src/scanner/data';
 import { createOfflineScanner, serialLock, type ScannerStorage } from '../src/scanner/offline';
-import { AdmissionGate, admitTicket, isWrongEdition, SCAN_COOLDOWN_MS, SAME_QR_CLEAR_MS } from '../src/scanner/admission';
+import { AdmissionGate, admitTicket, isWrongEdition } from '../src/scanner/admission';
 import { scannerOutcome } from '@packages/app-core/tickets/scanner';
-import { scannerFrameSize } from '../src/scanner/cameraFrame';
+import { scannerFrameSize, insideScannerFrame, singleCandidate } from '../src/scanner/cameraFrame';
 import { manualEntryCode, walletDisplayCode } from '@packages/app-core/tickets/wallet';
 import { parseRegistry, registryProblem, scannerTotalsKey } from '../src/scanner/data';
 
@@ -265,26 +265,62 @@ test('users and event scopes never share tickets; revoked staff cannot admit off
 test('camera gate serializes work, waits after completion and ignores a QR continuously held in view', async () => {
   let now = 0;
   const gate = new AdmissionGate(() => now); let calls = 0, release!: () => void; const pause = new Promise<void>(resolve => { release = resolve; });
-  const work = async () => { calls++; await pause; return { status: 'unknown' as const }; };
+  const work = async () => { calls++; await pause; return { status: 'valid' as const, ticketId: id(calls), ticketType: 'VIP', eventTitle: event.title, validatedAt: new Date(time).toISOString() }; };
   const first = gate.run(hash(1), work, 'camera'); now = 9000;
   assert.equal(await gate.run(hash(2), work, 'camera'), undefined, 'Long requests still serialize');
   release(); await first;
   for (let frame = 0; frame < 100; frame++) { now += 100; assert.equal(await gate.run(hash(1), work, 'camera'), undefined); }
   assert.equal(calls, 1);
-  assert.equal((await gate.run(hash(2), work, 'camera'))?.status, 'unknown', 'The next ticket needs no button or camera restart');
-  now += SCAN_COOLDOWN_MS - 1;
+  assert.equal((await gate.run(hash(2), work, 'camera'))?.status, 'valid', 'The next ticket needs no button or camera restart');
+  now += 400;
   assert.equal(await gate.run(hash(3), work, 'camera'), undefined);
-  now += SAME_QR_CLEAR_MS + 1;
-  assert.equal((await gate.run(hash(2), work, 'camera'))?.status, 'unknown', 'Removing and presenting the ticket again checks for a duplicate');
+  now += 200;
+  assert.equal((await gate.run(hash(3), work, 'camera'))?.status, 'valid', 'A different QR is ready within 600 ms');
+  now += 10000;
+  assert.equal(await gate.run(hash(3), work, 'camera'), undefined, 'Silence is not evidence that the QR was removed');
+  gate.resume(true);
+  assert.equal((await gate.run(hash(3), work, 'camera'))?.status, 'valid');
 });
 
-test('scan failures recover automatically; manual retry is allowed only after the pause', async () => {
+test('scan failures, duplicates and manual submissions need explicit acknowledgment', async () => {
   let now = 0; const gate = new AdmissionGate(() => now);
   await assert.rejects(gate.run(hash(1), async () => { throw new Error('FAIL'); }));
-  const work = async () => ({ status: 'unknown' as const });
-  assert.equal(await gate.run(hash(1), work), undefined);
-  now = SCAN_COOLDOWN_MS;
-  assert.equal((await gate.run(hash(1), work))?.status, 'unknown');
+  const work = async () => ({ status: 'duplicate' as const, ticketId: id(1), ticketType: 'VIP' });
+  now = 10000;
+  assert.equal(await gate.run(hash(2), work, 'camera'), undefined);
+  gate.resume();
+  assert.equal((await gate.run(hash(1), work))?.status, 'duplicate');
+  now += 10000;
+  assert.equal(await gate.run(hash(2), work, 'camera'), undefined);
+});
+
+test('account and temporary validation send stable attempt IDs and preserve replay and gate attribution', async () => {
+  const calls: {path:string; body:unknown}[]=[];
+  const api=createScannerApi(createHttp('https://mock/api/v1', async (input, init) => {
+    calls.push({path:new URL(String(input)).pathname, body:JSON.parse(String(init?.body))});
+    return Response.json({status:'valid', ticketId:id(100), ticketType:'VIP', eventTitle:event.title, validatedAt:new Date(time).toISOString(), replayed:true, gateLabel:'Gate A', invitationLabel:'Guest', eventId});
+  }));
+  const attempt = id(345);
+  const response = await api.validate(eventId, hash(1), 'account', attempt);
+  assert.deepEqual(calls[0]?.body,{validationHash:hash(1),attemptId:attempt});
+  assert.equal(response.replayed,true);
+  assert.equal(response.gateLabel,'Gate A');
+  const session={sessionToken:'quick-token', label:'Gate A',eventTitle:event.title,locationName:'Club',expiresAt:event.endTime};
+  await api.quickValidate(session,'1234 5678 9012', time, attempt, 'manual');
+  assert.equal(calls[1]?.path,'/api/v1/ticket-validation/quick-access/validate-code');
+  assert.deepEqual(calls[1]?.body,{code:'123456789012',attemptId:attempt});
+  await api.quickValidate(session,hash(3), time, attempt, 'manual');
+  assert.deepEqual(calls[2]?.body,{validationHash:hash(3),attemptId:attempt});
+  await assert.rejects(api.quickValidate(session,'123456789012', time, attempt, 'camera'));
+  assert.equal(calls.length,3);
+});
+
+test('access bounds survive decoding and a grant can start at the gate opening before show time', async () => {
+  const assigned={...event, accessStartsAt:'2026-10-10T15:00:00Z', accessEndsAt:'2026-10-11T01:00:00Z'};
+  const api = createScannerApi(createHttp('https://mock/api/v1',async (_, init) =>Response.json(init?.method==='POST'?{url:'local'}:[assigned])));
+  assert.deepEqual((await api.events('account'))[0],assigned);
+  await api.createAccess(assigned, 'Gate A', assigned.accessStartsAt, assigned.accessEndsAt,'account');
+  await assert.rejects(api.createAccess(assigned, 'Gate A', '2026-10-09T14:59:59Z', assigned.accessEndsAt,'account'));
 });
 
 test('the scan frame fits short, tall, tablet and unmeasured camera viewports', () => {
@@ -340,4 +376,35 @@ test('scanner API uses exact scope and bearer, rejects invalid input and keeps q
   await api.quickValidate({ sessionToken: 'quick-token', label: 'Gate', eventTitle: event.title, locationName: 'Club', expiresAt: new Date(time + 1).toISOString() }, hash(1), time);
   assert.equal(new Headers(requests[1]!.init.headers).get('Authorization'), 'Bearer quick-token');
   assert.equal(requests[1]!.url, 'https://mock/api/v1/ticket-validation/quick-access/validate');
+});
+
+test('camera candidates must be unambiguous and inside the measured preview when available', () => {
+  const box = {x: 40,y: 180,width: 240,height:240};
+  const bounds = {origin:{x:50,y:240},size:{width:80,height:80}};
+  assert.ok(insideScannerFrame(bounds,box));
+  assert.ok(!insideScannerFrame({...bounds,origin:{x:280,y:240}},box));
+  assert.ok(!insideScannerFrame({...bounds,origin:{x:60,y:30}},box));
+  assert.ok(insideScannerFrame(bounds,undefined));
+  assert.equal(singleCandidate([hash(1),hash(1)]),hash(1));
+  assert.equal(singleCandidate([hash(1),hash(2)]),undefined);
+});
+test('unavailable journal leaves online validation only and never consumes from an older package',async()=>{
+  const f=fixture();
+  await f.store.save(user,snapshot(),event);
+  await f.store.scan(user,eventId,hash(1));
+  const pending=(await f.store.state(user,eventId)).scans[0]!;
+  const attempts:string[]=[];
+  const validate=async (_:string,key:string)=>{
+    attempts.push(key);
+    return {status:"valid" as const,ticketId:id(1001),ticketType:"General",eventTitle:event.title,validatedAt:new Date(time).toISOString()};
+  };
+  const options={userId:user,eventId,hash:hash(2),offline:false,store:f.store,onlineOnly:true,attemptId:id(23),
+    sync:async()=>{throw Error("do not touch the unavailable journal");},validate};
+  await assert.rejects(admitTicket({...options,offline:true}),/ONLINE_ONLY/);
+  await assert.rejects(admitTicket({...options,isOffline:async()=>true}),/ONLINE_ONLY/);
+  await assert.rejects(admitTicket({...options,attemptId:undefined}),/ONLINE_ONLY/);
+  assert.equal((await admitTicket(options)).status,"valid");
+  assert.equal((await admitTicket({...options,hash:"1234 5678 9012",attemptId:id(24),validateManual:validate})).status,"valid");
+  assert.deepEqual(attempts,[id(23),id(24)]);
+  assert.deepEqual((await f.store.state(user,eventId)).scans,[pending]);
 });

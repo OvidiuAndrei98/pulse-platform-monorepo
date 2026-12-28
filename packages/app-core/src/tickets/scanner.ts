@@ -1,3 +1,58 @@
+import { manualEntryCode } from "./wallet";
+
+export class CameraAdmissionGate {
+  private inFlight = false;
+  private held = "";
+  private resumeAt = 0;
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  get busy() { return this.inFlight; }
+  get ready() { return !this.busy && this.now() >= this.resumeAt; }
+
+  begin(raw: string, source: "camera" | "manual") {
+    const key = raw.trim().toUpperCase();
+    if (!key || !this.ready || (source === "camera" && this.held === key)) return false;
+    this.held = key;
+    this.inFlight = true;
+    return true;
+  }
+
+  finish(autoResume: boolean) {
+    this.inFlight = false;
+    this.resumeAt = autoResume ? this.now() + 550 : Infinity;
+  }
+
+  resume(allowSame = false) {
+    if (this.busy) return;
+    this.resumeAt = 0;
+    if (allowSame) this.held = "";
+  }
+}
+
+export function formatEntryCode(value: string) {
+  const code = manualEntryCode(value);
+  return code ? [code.slice(0, 4), code.slice(4, 8), code.slice(8)].join(" ") : value;
+}
+
+const verdicts: Record<string, [string, string]> = {
+  other_gate: ["Go to the assigned gate", "Mergi la poarta alocată"],
+  invitation: ["Admit guest", "Invitație validă"],
+  valid: ["Admit", "Permite accesul"],
+  already_validated: ["Already used", "Deja folosit"],
+  too_early: ["Entry hasn't started", "Accesul nu a început"],
+  entry_closed: ["Entry has ended", "Accesul s-a încheiat"],
+  session_closed: ["Outside the admission window", "În afara intervalului de acces"],
+  wrong_event: ["Different event", "Alt eveniment"],
+  revoked: ["Revoked", "Revocat"],
+  unavailable: ["Cannot confirm entry", "Acces neconfirmat"],
+  invalid: ["Invalid code", "Cod invalid"],
+};
+
+export function scannerVerdict(status: string, reason: string | undefined, ro: boolean) {
+  return (verdicts[reason ?? ""] ?? verdicts[status] ?? verdicts.unavailable!)[ro ? 1 : 0];
+}
+
 export function scannerLabels(ro: boolean) {
   return {
     validate: ro ? "Validare" : "Validation",
@@ -68,6 +123,8 @@ export type GateEvent = {
   title: string;
   startTime: string;
   endTime: string;
+  accessStartsAt?: string;
+  accessEndsAt?: string;
   locationName?: string;
   bannerUrl?: string;
   status: string;
@@ -90,11 +147,11 @@ export function scannerGroups<T extends GateEvent>(
   }
   const byTime = (a: GateEvent, b: GateEvent) => Date.parse(a.startTime) - Date.parse(b.startTime) || a.id.localeCompare(b.id);
   const known = new Set(assigned.map(({ id }) => id));
-  const active = assigned.filter(e => Date.parse(e.endTime) > now && matches(e)).sort(byTime);
-  const live = active.filter(e => Date.parse(e.startTime) <= now);
-  const upcoming = active.filter(e => Date.parse(e.startTime) > now);
-  const previous = [...assigned.filter(e => Date.parse(e.endTime) <= now),
-    ...archive.filter(e => !known.has(e.id) && ["completed", "published"].includes(e.status) && Date.parse(e.endTime) <= now)]
+  const active = assigned.filter(e => Date.parse(e.accessEndsAt ?? e.endTime) > now && matches(e)).sort(byTime);
+  const live = active.filter(e => Date.parse(e.accessStartsAt ?? e.startTime) <= now);
+  const upcoming = active.filter(e => Date.parse(e.accessStartsAt ?? e.startTime) > now);
+  const previous = [...assigned.filter(e => Date.parse(e.accessEndsAt ?? e.endTime) <= now),
+    ...archive.filter(e => !known.has(e.id) && ["completed", "published"].includes(e.status) && Date.parse(e.accessEndsAt ?? e.endTime) <= now)]
     .filter(matches).sort((a,b) => -byTime(a,b));
   return { live, upcoming, previous };
 }

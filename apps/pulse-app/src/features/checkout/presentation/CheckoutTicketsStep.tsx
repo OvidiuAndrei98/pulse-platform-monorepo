@@ -1,9 +1,9 @@
 "use client";
 
-import { TicketQuantityStepper } from "@/components/ui/TicketQuantityStepper";
+import {TicketOptions,GroupPromoNotice} from "../TicketOptions";
 import { type ReactNode } from "react";
 
-import { changeTicketQuantity,ticketQuantityLimit } from "@packages/app-core/checkout/ticketAvailability";
+import {hasGroups} from "@packages/app-core/checkout/offers";
 import { PromoCodeField } from "@/features/events/PromoCodeField";
 import { formatRon } from "@packages/app-core/events/serviceFee";
 
@@ -26,34 +26,28 @@ export function CheckoutTicketsStep({model, prices}: {model: Pick<TicketCheckout
           >
             <div className="divide-y divide-white/10">
               {selectedTickets.map((ticket) => {
-                const maximumQuantity = ticketQuantityLimit(selectedTickets,quantities,ticket.id,Date.now());
+
                 return (
                 <div key={ticket.id} className="first:pt-0">
                   <p className="break-words text-lg font-bold text-primary">
                     {ticket.name}
                   </p>
                   <p className="mt-1 text-base font-semibold text-primary">
-                    {formatRon(ticket.priceRon)}
+                    {ticket.groupOffer?.individualSales!==false&&formatRon(ticket.priceRon)}
                   </p>
                   {ticket.description && (
                     <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-white/50">
                       {ticket.description}
                     </p>
                   )}
-                  <div className="mt-4 flex items-center justify-between gap-3">
-                    <span className="text-sm text-white/70">
-                      {t("checkout.quantity")}
-                    </span>
-                    <TicketQuantityStepper name={ticket.name} value={quantities[ticket.id]??0} maximum={maximumQuantity} disabled={busy||model.selectionLocked} testIDPrefix={'checkout-ticket-'+ticket.id}
-                      onStep={delta=>onQuantitiesChange(changeTicketQuantity(selectedTickets,quantities,ticket.id,(quantities[ticket.id]??0)+delta))}/>
-                  </div>
+                  <div className="mt-4 space-y-3"><TicketOptions prefix="checkout" ticket={ticket} tickets={selectedTickets} quantities={quantities} disabled={busy||model.selectionLocked} nowMs={Date.now()} onChange={update=>onQuantitiesChange(update(quantities))}/></div>
                 </div>
                 );
               })}
             </div>
             <div className="mt-4 border-t border-white/10 pt-4">
               {" "}
-              <PromoCodeField
+              {hasGroups(quantities)?<GroupPromoNotice/>:<PromoCodeField
                 code={promo.code}
                 applied={promo.applied}
                 error={promo.error}
@@ -61,7 +55,7 @@ export function CheckoutTicketsStep({model, prices}: {model: Pick<TicketCheckout
                 onChange={promo.setCode}
                 onApply={() => void promo.apply()}
                 onClear={promo.clear}
-              />
+              />}
             </div>
             {prices}
           </StepCard>);

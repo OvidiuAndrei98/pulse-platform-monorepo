@@ -2523,6 +2523,45 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "gate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
+          },
+          {
+            "name": "gates",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -3211,6 +3250,84 @@
         }
       }
     },
+    "/dashboard/ticket-validation/events/{id}/tickets/stream": {
+      "get": {
+        "operationId": "TicketValidationOperations_streamAdmissions",
+        "description": "Authenticated, bounded event stream with full entry counts and a per-stream cursor.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboard/ticket-validation/events/{id}/tickets/validate": {
       "post": {
         "operationId": "TicketValidationOperations_validateTicket",
@@ -3275,6 +3392,16 @@
               }
             }
           },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Client error",
             "content": {
@@ -3314,6 +3441,9 @@
                 "type": "object",
                 "properties": {
                   "validationHash": {
+                    "type": "string"
+                  },
+                  "attemptId": {
                     "type": "string"
                   }
                 },
@@ -3391,6 +3521,16 @@
               }
             }
           },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Client error",
             "content": {
@@ -3432,6 +3572,9 @@
                   "code": {
                     "type": "string",
                     "maxLength": 24
+                  },
+                  "attemptId": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -4508,6 +4651,51 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateCheckoutSessionPayload"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events/{id}/tickets/unlock": {
+      "post": {
+        "operationId": "EventOperations_unlockTicket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketUnlockResponse"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
               }
             }
           }
@@ -6459,6 +6647,16 @@
               }
             }
           },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Client error",
             "content": {
@@ -6499,11 +6697,252 @@
                 "properties": {
                   "validationHash": {
                     "type": "string"
+                  },
+                  "attemptId": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "validationHash"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ticket-validation/quick-access/validate-code": {
+      "post": {
+        "operationId": "QuickScannerOperations_validateManualTicket",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketValidationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 24
+                  },
+                  "attemptId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets/{id}/wallet": {
+      "get": {
+        "operationId": "TicketWallet_issueWalletPass",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "google"
+              ]
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
               }
             }
           }
@@ -8584,7 +9023,15 @@
           },
           "quantity": {
             "type": "integer",
+            "format": "int32",
+            "description": "Number of people including all group members, max 8 per tier."
+          },
+          "groupCount": {
+            "type": "integer",
             "format": "int32"
+          },
+          "unlockToken": {
+            "type": "string"
           }
         }
       },
@@ -8803,6 +9250,15 @@
           "status"
         ],
         "properties": {
+          "accessStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Send both limits or neither. New editions default to show start and end."
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "program": {
             "$ref": "#/components/schemas/EventProgram"
           },
@@ -9209,6 +9665,22 @@
           "endSales"
         ],
         "properties": {
+          "groupOffer": {
+            "$ref": "#/components/schemas/TicketGroupOffer"
+          },
+          "accessPolicy": {
+            "$ref": "#/components/schemas/TicketAccessPolicy"
+          },
+          "accessCode": {
+            "type": "string",
+            "description": "Write only. Omit to keep the current secret on edit."
+          },
+          "clearGroupOffer": {
+            "type": "boolean"
+          },
+          "clearAccessPolicy": {
+            "type": "boolean"
+          },
           "sessionIds": {
             "type": "array",
             "items": {
@@ -9568,6 +10040,24 @@
           "stats"
         ],
         "properties": {
+          "hasLockedTickets": {
+            "type": "boolean"
+          },
+          "accessStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Inclusive door opening. Omitted on legacy editions with no explicit admission window."
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Exclusive last entry, in addition to the ticket's session restrictions."
+          },
+          "preparedPackCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Organizer views only. Unexpired offline lists prepared with the current schedule."
+          },
           "program": {
             "$ref": "#/components/schemas/EventProgram"
           },
@@ -11099,6 +11589,37 @@
           "ticketType"
         ],
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ticket",
+              "invitation"
+            ]
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "startsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "startsAt",
+                "endsAt"
+              ]
+            }
+          },
+          "gate": {
+            "type": "integer",
+            "format": "int32"
+          },
           "ticketId": {
             "type": "string"
           },
@@ -11132,7 +11653,8 @@
           "reason": {
             "type": "string",
             "enum": [
-              "revoked"
+              "revoked",
+              "attempt_mismatch"
             ],
             "description": "Revoked invitations retain the invalid status for older offline journals."
           },
@@ -11163,6 +11685,21 @@
           "tickets"
         ],
         "properties": {
+          "formatVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "gate": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "gates": {
+            "type": "integer",
+            "format": "int32"
+          },
           "snapshotId": {
             "type": "string"
           },
@@ -14019,6 +14556,14 @@
           "expiresAt"
         ],
         "properties": {
+          "accessStartsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "sessionToken": {
             "type": "string"
           },
@@ -15117,6 +15662,103 @@
           }
         }
       },
+      "TicketAccessPolicy": {
+        "type": "object",
+        "required": [
+          "startsAt",
+          "endsAt",
+          "limit",
+          "perOrder"
+        ],
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of tickets, including every member of a group."
+          },
+          "perOrder": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "TicketGroupOffer": {
+        "type": "object",
+        "required": [
+          "size",
+          "startsAt",
+          "endsAt",
+          "limit",
+          "perOrder",
+          "individualSales"
+        ],
+        "properties": {
+          "size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 2,
+            "maximum": 8
+          },
+          "totalPriceRon": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Choose a fixed total or a percentage, never both. Whole RON per group."
+          },
+          "discountPercent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of groups, independent of the shared stock in people."
+          },
+          "perOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "individualSales": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TicketOfferInput": {
+        "type": "object",
+        "properties": {
+          "groupOffer": {
+            "$ref": "#/components/schemas/TicketGroupOffer"
+          },
+          "accessPolicy": {
+            "$ref": "#/components/schemas/TicketAccessPolicy"
+          },
+          "accessCode": {
+            "type": "string",
+            "description": "Write only. Omit to keep the current secret on edit."
+          },
+          "clearGroupOffer": {
+            "type": "boolean"
+          },
+          "clearAccessPolicy": {
+            "type": "boolean"
+          }
+        }
+      },
       "TicketRegistryItem": {
         "type": "object",
         "required": [
@@ -15358,6 +16000,17 @@
           "endSales"
         ],
         "properties": {
+          "groupOffer": {
+            "$ref": "#/components/schemas/TicketGroupOffer"
+          },
+          "groupCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Groups reserved or sold from this type."
+          },
+          "accessPolicy": {
+            "$ref": "#/components/schemas/TicketAccessPolicy"
+          },
           "sessionIds": {
             "type": "array",
             "items": {
@@ -15396,6 +16049,26 @@
           }
         }
       },
+      "TicketUnlockResponse": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "unlockToken",
+          "expiresAt"
+        ],
+        "properties": {
+          "ticket": {
+            "$ref": "#/components/schemas/TicketTypeResponse"
+          },
+          "unlockToken": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "TicketValidationError": {
         "type": "object",
         "required": [
@@ -15424,6 +16097,15 @@
           "validatedAt"
         ],
         "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "gateLabel": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -15493,6 +16175,15 @@
           "status"
         ],
         "properties": {
+          "accessStartsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Omission preserves the saved schedule, including legacy access. Send both limits and expectedUpdatedAt when changing it."
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "program": {
             "allOf": [
               {
@@ -15664,6 +16355,22 @@
           "endSales"
         ],
         "properties": {
+          "groupOffer": {
+            "$ref": "#/components/schemas/TicketGroupOffer"
+          },
+          "accessPolicy": {
+            "$ref": "#/components/schemas/TicketAccessPolicy"
+          },
+          "accessCode": {
+            "type": "string",
+            "description": "Write only. Omit to keep the current secret on edit."
+          },
+          "clearGroupOffer": {
+            "type": "boolean"
+          },
+          "clearAccessPolicy": {
+            "type": "boolean"
+          },
           "sessionIds": {
             "type": "array",
             "items": {
@@ -15946,6 +16653,27 @@
           "organizerFiscalAddress"
         ],
         "properties": {
+          "bannerUrl": {
+            "type": "string"
+          },
+          "walletProviders": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "google"
+              ]
+            }
+          },
+          "accessStartsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "admissionBlocked": {
             "type": "boolean"
           },
@@ -15954,6 +16682,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "transferBlocked": {
+            "type": "boolean"
           },
           "transferDeadline": {
             "type": "string",
@@ -16061,6 +16792,14 @@
           "canManage"
         ],
         "properties": {
+          "accessStartsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "accessEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "id": {
             "type": "string"
           },

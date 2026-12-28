@@ -1,11 +1,14 @@
+import { validGrantHours } from '@packages/app-core/studio/gateAccess';
+import { manualEntryCode } from '@packages/app-core/tickets/wallet';
 import type { createHttp } from '../data/http';
 import type { components, operations } from '@packages/api-client/schema';
 import { ApiError } from '../data/http';
 import { observeOperation } from '../diagnostics/handled';
 
-export type ValidationEvent = { id: string; bannerUrl?: string; title: string; startTime: string; endTime: string; status: string; locationName: string; canManage: boolean };
-export type ValidationResult = components['schemas']['TicketValidationResponse'];
-export type Snapshot = { snapshotId: string; eventId: string; eventTitle: string; generatedAt: string; expiresAt: string; ticketCount: number; tickets: { ticketId: string; validationHash: string; ticketType: string }[] };
+type AccessWindow = { accessStartsAt?: string; accessEndsAt?: string };
+export type ValidationEvent = AccessWindow & { id: string; bannerUrl?: string; title: string; startTime: string; endTime: string; status: string; locationName: string; canManage: boolean };
+export type ValidationResult = components['schemas']['TicketValidationResponse'] & { replayed?: boolean; gateLabel?: string; reason?: string };
+export type Snapshot = components['schemas']['OfflineValidationSnapshotResponse'];
 export type SyncResult = Pick<components['schemas']['OfflineTicketSyncResult'], 'clientScanId' | 'status' | 'reason'>;
 export type SyncBatch = { snapshotId: string; deviceId: string; scans: { clientScanId: string; validationHash: string; scannedAt: string }[] };
 export type Staff = Pick<components['schemas']['ValidationStaffResponse'], 'id' | 'username' | 'email' | 'online'>;
@@ -85,7 +88,7 @@ export function parseRegistry(value: unknown): RegistryPage {
     }) };
 }
 export type ScannerAccess = { id: string; label: string; startsAt: string; endsAt: string; revokedAt?: string };
-export type QuickSession = { sessionToken: string; label: string; eventTitle: string; locationName: string; expiresAt: string };
+export type QuickSession = AccessWindow & { sessionToken: string; label: string; eventTitle: string; locationName: string; expiresAt: string };
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function record(value: unknown): Record<string, unknown> { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_SCANNER_RESPONSE'); return value as Record<string, unknown>; }
 function id(value: unknown): string { if (typeof value !== 'string' || !uuid.test(value)) throw new Error('INVALID_SCANNER_ID'); return value.toLowerCase(); }
@@ -95,8 +98,14 @@ export function ticketCode(value: unknown): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{64}$/i.test(value.trim())) throw new Error('INVALID_TICKET_CODE');
   return value.trim().toLowerCase();
 }
+function accessWindow(row: Record<string, unknown>): AccessWindow {
+  return {
+    ...(row.accessStartsAt != null && { accessStartsAt: date(row.accessStartsAt) }),
+    ...(row.accessEndsAt != null && { accessEndsAt: date(row.accessEndsAt) }),
+  };
+}
 export function parseEvent(value: unknown): ValidationEvent {
-  const row = record(value); return { id: id(row.id), ...(row.bannerUrl ? { bannerUrl: string(row.bannerUrl) } : {}), title: string(row.title), startTime: date(row.startTime), endTime: date(row.endTime), status: string(row.status), locationName: string(row.locationName), canManage: row.canManage === true };
+  const row = record(value); return { ...accessWindow(row), id: id(row.id), ...(row.bannerUrl ? { bannerUrl: string(row.bannerUrl) } : {}), title: string(row.title), startTime: date(row.startTime), endTime: date(row.endTime), status: string(row.status), locationName: string(row.locationName), canManage: row.canManage === true };
 }
 /** The server's live-event list excludes ended events, including unsynced ones.
  * Local entries are already filtered by the durable store: an expired package
@@ -110,22 +119,44 @@ export function mergeValidationEvents(remote: readonly ValidationEvent[], prepar
 }
 export function parseSnapshot(value: unknown, eventId: string): Snapshot {
   const row = record(value); if (id(row.eventId) !== id(eventId) || !Array.isArray(row.tickets) || row.ticketCount !== row.tickets.length) throw new Error('INVALID_OFFLINE_PACKAGE');
-  const tickets = row.tickets.map(value => { const ticket = record(value); return { ticketId: id(ticket.ticketId), validationHash: ticketCode(ticket.validationHash), ticketType: string(ticket.ticketType) }; });
+  if (row.formatVersion != null && row.formatVersion !== 3) throw new Error('INVALID_OFFLINE_VERSION');
+  const bound = row.formatVersion === 3;
+  const gate = Number(row.gate), gates = Number(row.gates);
+  if ((row.gate != null || row.gates != null) && (!bound || !Number.isInteger(gate) || !Number.isInteger(gates) || gate < 1 || gates < 2 || gates > 16 || gate > gates)) throw new Error('INVALID_PARTITION');
+  const tickets = row.tickets.map((value): Snapshot['tickets'][number] => {
+    const ticket = record(value);
+    const basic = { ticketId: id(ticket.ticketId), validationHash: ticketCode(ticket.validationHash), ticketType: string(ticket.ticketType) };
+    if (!bound) return basic;
+    if ((ticket.kind !== 'ticket' && ticket.kind !== 'invitation') || !Array.isArray(ticket.windows) || !ticket.windows.length) throw new Error('INVALID_OFFLINE_PACKAGE');
+    return { ...basic, kind: ticket.kind, windows: ticket.windows.map(value => {
+      const window = record(value), startsAt = date(window.startsAt), endsAt = date(window.endsAt);
+      if (Date.parse(startsAt) >= Date.parse(endsAt)) throw new Error('INVALID_OFFLINE_WINDOW');
+      return { startsAt, endsAt };
+    }) };
+  });
   if (new Set(tickets.map(ticket => ticket.validationHash)).size !== tickets.length) throw new Error('INVALID_OFFLINE_PACKAGE');
   const generatedAt = date(row.generatedAt), expiresAt = date(row.expiresAt);
   if (Date.parse(generatedAt) >= Date.parse(expiresAt)) throw new Error('INVALID_OFFLINE_PACKAGE');
-  return { snapshotId: id(row.snapshotId), eventId: id(row.eventId), eventTitle: string(row.eventTitle), generatedAt, expiresAt, ticketCount: tickets.length, tickets };
+  return { ...(bound && { formatVersion: 3, deviceId: id(row.deviceId) }), ...(gate && {gate, gates}), snapshotId: id(row.snapshotId), eventId: id(row.eventId), eventTitle: string(row.eventTitle), generatedAt, expiresAt, ticketCount: tickets.length, tickets };
 }
 export function parseValidation(value: unknown): ValidationResult {
   const row = record(value);
   if (row.status !== 'valid' && row.status !== 'already_validated' && row.status !== 'revoked' && row.status !== 'invalid') throw new Error('INVALID_SCANNER_RESPONSE');
+  if ((row.status === 'invalid' || row.status === 'revoked') && row.reason != null) {
+    return { status: row.status, reason: string(row.reason), ticketId: '', ticketType: '', eventTitle: '', validatedAt: '',
+      ...(row.gateLabel != null && { gateLabel: string(row.gateLabel) }), ...(row.replayed === true && {replayed:true}) };
+  }
   // Invitations from earlier servers omit eventTitle.
   const invitation = typeof row.invitationLabel === 'string' && typeof row.eventId === 'string' && uuid.test(row.eventId);
-  return { status: row.status, ticketId: id(row.ticketId), ticketType: string(row.ticketType), eventTitle: invitation && row.eventTitle === undefined ? '' : string(row.eventTitle), validatedAt: date(row.validatedAt), ...(row.holder ? {holder: string(row.holder)} : {}), invitationLabel: invitation ? row.invitationLabel as string : undefined };
+  return {
+    ...(row.replayed === true && {replayed:true}),
+    ...(row.gateLabel != null && {gateLabel:string(row.gateLabel)}),
+    ...(row.reason != null && {reason:string(row.reason)}),
+    status: row.status, ticketId: id(row.ticketId), ticketType: string(row.ticketType), eventTitle: invitation && row.eventTitle === undefined ? '' : string(row.eventTitle), validatedAt: date(row.validatedAt), ...(row.holder ? {holder: string(row.holder)} : {}), invitationLabel: invitation ? row.invitationLabel as string : undefined };
 }
 export function parseQuickSession(value: unknown): QuickSession {
   const row = record(value), sessionToken = string(row.sessionToken); if (sessionToken.length < 20) throw new Error('INVALID_SCANNER_RESPONSE');
-  return { sessionToken, label: string(row.label), eventTitle: string(row.eventTitle), locationName: string(row.locationName), expiresAt: date(row.expiresAt) };
+  return { ...accessWindow(row), sessionToken, label: string(row.label), eventTitle: string(row.eventTitle), locationName: string(row.locationName), expiresAt: date(row.expiresAt) };
 }
 export function isConnectivityError(error: unknown) {
   return error instanceof TypeError || error instanceof ApiError && error.status === 0 && error.code !== 'INVALID_RESPONSE' ||
@@ -150,8 +181,8 @@ export function createScannerApi(request: ReturnType<typeof createHttp>) {
   const path = (eventId: string) => '/dashboard/ticket-validation/events/' + id(eventId);
   return {
     events: (token: string, signal?: AbortSignal) => observeOperation('scanner_events', async () => { const rows = await request<unknown>('/dashboard/ticket-validation/events', { token, signal }); if (rows === null) return []; if (!Array.isArray(rows)) throw new Error('INVALID_SCANNER_RESPONSE'); return rows.map(parseEvent); }),
-    validate: (eventId: string, hash: string, token: string) => observeOperation('scanner_validate', async () => parseValidation(await request(path(eventId) + '/tickets/validate', { method: 'POST', body: { validationHash: ticketCode(hash) }, token }))),
-    validateManual: (eventId: string, code: string, token: string) => observeOperation('scanner_validate', async () => parseValidation(await request(path(eventId) + '/tickets/validate-code', { method: 'POST', body: { code }, token }))),
+    validate: (eventId: string, hash: string, token: string, attemptId?: string) => observeOperation('scanner_validate', async () => parseValidation(await request(path(eventId) + '/tickets/validate', { method: 'POST', body: { validationHash: ticketCode(hash), attemptId }, token }))),
+    validateManual: (eventId: string, code: string, token: string, attemptId?: string) => observeOperation('scanner_validate', async () => parseValidation(await request(path(eventId) + '/tickets/validate-code', { method: 'POST', body: { code, attemptId }, token }))),
     totals: (eventId: string, token: string, signal?: AbortSignal) => observeOperation('scanner_events', async () => {
       // Older API builds ignore the query flag. Keep the one-row fallback.
       return parseTotals(record(await request(path(eventId) + '/tickets/search?totalsOnly=true', {
@@ -162,7 +193,12 @@ export function createScannerApi(request: ReturnType<typeof createHttp>) {
       observeOperation('scanner_events', async () => parseRegistry(await request(path(eventId) + '/tickets/search' + (admissionOrder ? '?order=admission' : ''), {
         method: 'POST', body: { ...filters, query, cursor, limit }, token, signal,
       }))),
-    snapshot: (eventId: string, token: string) => observeOperation('scanner_prepare', async () => parseSnapshot(await request(path(eventId) + '/offline-snapshot', { method: 'POST', token }), eventId)),
+    snapshot: (eventId: string, token: string, deviceId?: string, partition?: {gate:number;gates:number}) => observeOperation('scanner_prepare', async () => {
+      const binding = deviceId ? '?version=3&deviceId=' + id(deviceId) + (partition ? '&gate=' + partition.gate + '&gates=' + partition.gates : '') : '';
+      const result = parseSnapshot(await request(path(eventId) + '/offline-snapshot' + binding, { method: 'POST', token }), eventId);
+      if (deviceId && (result.deviceId !== deviceId || result.gate !== partition?.gate || result.gates !== partition?.gates)) throw new Error('INVALID_OFFLINE_BINDING');
+      return result;
+    }),
     sync: (eventId: string, body: SyncBatch, token: string) => request<{ results: SyncResult[] }>(path(eventId) + '/offline-sync', { method: 'POST', token, body }),
     history: async (eventId: string, token: string) => {
       const row = record(await request(path(eventId) + '/my-scans', { token }));
@@ -199,12 +235,20 @@ export function createScannerApi(request: ReturnType<typeof createHttp>) {
     accesses: async (eventId: string, token: string): Promise<ScannerAccess[]> => { const rows = await request<unknown>(path(eventId) + '/quick-access', { token }); if (rows === null) return []; if (!Array.isArray(rows)) throw new Error('INVALID_SCANNER_RESPONSE'); return rows.map(value => { const row = record(value); return { id: id(row.id), label: string(row.label), startsAt: date(row.startsAt), endsAt: date(row.endsAt), revokedAt: row.revokedAt ? date(row.revokedAt) : undefined }; }); },
     createAccess: async (event: ValidationEvent, label: string, startsAt: string, endsAt: string, token: string) => {
       const start = Date.parse(startsAt), end = Date.parse(endsAt);
-      if (!label.trim() || label.trim().length > 100 || !Number.isFinite(start) || !Number.isFinite(end) || start >= end || start < Date.parse(event.startTime) || end > Date.parse(event.endTime)) throw new Error('INVALID_SCANNER_INTERVAL');
+      if (!label.trim() || label.trim().length > 100 || !validGrantHours(event, startsAt, endsAt)) throw new Error('INVALID_SCANNER_INTERVAL');
       const row = record(await request(path(event.id) + '/quick-access', { method: 'POST', token, body: { label: label.trim(), startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString() } }));
       return { url: string(row.url) };
     },
     revokeAccess: (eventId: string, accessId: string, token: string) => request(path(eventId) + '/quick-access/' + id(accessId), { method: 'DELETE', token }),
     quickSession: async (value: string) => { if (!/^[a-zA-Z0-9_-]{64}$/.test(value)) throw new Error('INVALID_SCANNER_LINK'); return parseQuickSession(await request('/ticket-validation/quick-access/session', { method: 'POST', body: { token: value }, token: null, expireSession: false })); },
-    quickValidate: (session: QuickSession, value: string, now = Date.now()) => observeOperation('scanner_validate', async () => { if (Date.parse(session.expiresAt) <= now) throw new ApiError(401, 'SCANNER_EXPIRED'); return parseValidation(await request('/ticket-validation/quick-access/validate', { method: 'POST', body: { validationHash: ticketCode(value) }, token: session.sessionToken, expireSession: false })); }),
+    quickValidate: (session: QuickSession, value: string, now = Date.now(), attemptId?: string, source: 'camera' | 'manual' = 'camera') =>
+      observeOperation('scanner_validate', async () => {
+        if (Date.parse(session.expiresAt) <= now) throw new ApiError(401, 'SCANNER_EXPIRED');
+        const code = source === 'manual' && manualEntryCode(value);
+        return parseValidation(await request('/ticket-validation/quick-access/' + (code ? 'validate-code' : 'validate'), {
+          method: 'POST', token: session.sessionToken, expireSession: false,
+          body: code ? { code, attemptId } : { validationHash: ticketCode(value), attemptId },
+        }));
+      }),
   };
 }

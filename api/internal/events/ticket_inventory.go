@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	db "pulse-api/db/generated"
+	"pulse-api/internal/offers"
 	"pulse-api/internal/router"
 
 	"github.com/jackc/pgx/v5"
@@ -28,6 +29,7 @@ func ticketTypesRevision(tickets []TicketTypeResponse, external string, absorbsF
 	stable := make([]TicketTypeResponse, len(tickets))
 	for i, ticket := range tickets {
 		ticket.TicketsSold = nil
+		ticket.GroupCount = 0
 		ticket.StartSales = ticket.StartSales.UTC()
 		ticket.EndSales = ticket.EndSales.UTC()
 		stable[i] = ticket
@@ -61,7 +63,7 @@ func prepareTicketEdit(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, ev
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT id::text, name, price_ron, capacity, start_sales, end_sales, COALESCE(description,''), tickets_sold,
-            session_ids::text[], tickets_sold>0 OR EXISTS (SELECT FROM tickets WHERE ticket_type_id=ticket_types.id)
+            session_ids::text[], group_offer, access_policy, tickets_sold>0 OR EXISTS (SELECT FROM tickets WHERE ticket_type_id=ticket_types.id)
             OR EXISTS (SELECT FROM order_items WHERE ticket_type_id=ticket_types.id)
             OR EXISTS (SELECT FROM invitation_tickets WHERE ticket_type_id=ticket_types.id)
 		FROM ticket_types WHERE event_id=$1 ORDER BY id FOR UPDATE`, event.ID)
@@ -76,9 +78,14 @@ func prepareTicketEdit(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, ev
 	for rows.Next() {
 		var ticket TicketTypeResponse
 		var occupied int32
+		var group, policy []byte
 		var used bool
 		if err := rows.Scan(&ticket.ID, &ticket.Name, &ticket.PriceRon, &ticket.Capacity,
-			&ticket.StartSales, &ticket.EndSales, &ticket.Description, &occupied, &ticket.SessionIDs, &used); err != nil {
+			&ticket.StartSales, &ticket.EndSales, &ticket.Description, &occupied, &ticket.SessionIDs, &group, &policy, &used); err != nil {
+			return failed()
+		}
+		ticket.Terms, err = offers.Decode(group, policy)
+		if err != nil {
 			return failed()
 		}
 		rights[ticket.ID], locked[ticket.ID] = ticket.SessionIDs, used
@@ -96,6 +103,9 @@ func prepareTicketEdit(w http.ResponseWriter, ctx context.Context, tx pgx.Tx, ev
 		return conflict()
 	}
 	for i, ticket := range req.TicketTypes {
+		if req.TicketTypesRevision == "" && ticket.Input != (offers.Input{}) {
+			return conflict()
+		}
 		if ticket.ID == nil || *ticket.ID == "" {
 			continue
 		}

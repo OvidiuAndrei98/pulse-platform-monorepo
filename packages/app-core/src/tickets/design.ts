@@ -3,6 +3,9 @@ export type PrintableTicket = {
   eventTitle: string;
   ticketTypeName: string;
   validationHash: string;
+  manualCode?: string;
+  accessStartsAt?: string;
+  accessEndsAt?: string;
   startTime: string;
   locationName: string;
   priceRon?: number;

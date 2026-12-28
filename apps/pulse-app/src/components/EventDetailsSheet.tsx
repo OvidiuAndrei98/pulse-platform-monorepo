@@ -34,7 +34,6 @@ import { EventLineup } from "@/features/events/lineup/EventLineup";
 import { EventOrganizerProfile } from "@/components/EventOrganizerProfile";
 import { EventOrganizerUpdates } from "@/components/EventOrganizerUpdates";
 import {
-  calculateServiceFeeRon,
   formatRon,
 } from "@packages/app-core/events/serviceFee";
 import { formatEventDateTime } from "@/features/events/dateFormat";
@@ -52,6 +51,8 @@ import {
 } from "@/features/checkout/TicketTypeSelector";
 import {retainAvailableTickets,ticketSelectionMode} from '@packages/app-core/checkout/ticketAvailability';
 import { TicketCheckoutDrawer } from "@/features/checkout/TicketCheckoutDrawer";
+import { checkoutTotals } from "@packages/app-core/checkout/totals";
+import { useTicketAccess } from "@/features/checkout/useTicketAccess";
 import { bookFreeTicket } from "@/features/checkout/freeBooking";
 import { ApiError } from "@packages/api-client/client";
 import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
@@ -213,7 +214,7 @@ export function EventDetailsSheet({
     // checkout and returning to the same open sheet keep the user's choice.
     const firstTicket = [...(activeEvent.ticketTypes ?? [])].sort(
       (left, right) => left.priceRon - right.priceRon,
-    ).find((ticket) => getTicketAvailability(ticket, Date.now()) === "available");
+    ).find((ticket) => ticket.groupOffer?.individualSales!==false && getTicketAvailability(ticket, Date.now()) === "available");
     setQty(firstTicket && !activeEvent.externalTicketUrl?.trim() ? { [firstTicket.id]: 1 } : {});
   }, [activeEvent?.id, displayedEvent?.id]);
 
@@ -305,25 +306,19 @@ export function EventDetailsSheet({
   }, [displayedEvent, checkoutBusy, bookingFree, checkingAvailability]);
 
 
+  const access=useTicketAccess(activeEvent?.id===displayedEvent?.id?displayedEvent:null);
   if (!displayedEvent) return null;
 
   const event = displayedEvent;
 
-  const ticketTypes = [...(event.ticketTypes ?? [])].sort(
-    (left, right) => left.priceRon - right.priceRon,
+  const sale=access.withOffers(event);
+  const ticketTypes = [...(sale.ticketTypes ?? [])].sort(
+    (left, right) => Number(!!left.accessPolicy)-Number(!!right.accessPolicy)||left.priceRon - right.priceRon,
   );
   const externalTicketURL = event.externalTicketUrl?.trim() || "";
   const isOwnEvent = user?.properties.id === event.organizerId;
   const isFinished = new Date(event.endTime).getTime() <= Date.now();
-  const ticketSubtotal = ticketTypes.reduce(
-    (sum, t) => sum + (qty[t.id] ?? 0) * (t.priceRon ?? 0),
-    0,
-  );
-  const count = ticketTypes.reduce((sum, t) => sum + (qty[t.id] ?? 0), 0);
-  const serviceFee = event.organizerAbsorbsServiceFee
-    ? 0
-    : calculateServiceFeeRon(ticketSubtotal, count, event);
-  const total = ticketSubtotal + serviceFee;
+  const {count,subtotal:ticketSubtotal,total}=checkoutTotals(sale,qty);
   const isFreeSelection = count === 1 && ticketSubtotal === 0;
   const checkoutLabel = isFinished
     ? t("eventSheet.viewOrganizerEvents")
@@ -399,7 +394,7 @@ export function EventDetailsSheet({
       setCheckingAvailability(false);
       return;
     }
-    const freshTicketTypes = freshEvent.ticketTypes ?? [];
+    const freshTicketTypes = access.withOffers(freshEvent).ticketTypes ?? [];
     if (Date.parse(freshEvent.endTime)<=Date.now()||!isTicketSelectionAvailable(freshTicketTypes, selectionSnapshot)) {
       setQty(retainAvailableTickets(freshTicketTypes,selectionSnapshot,Date.now()));
       toast.error(t("checkout.selectionUnavailable"));
@@ -422,7 +417,7 @@ export function EventDetailsSheet({
       }
       setBookingFree(true);
       try {
-        const result = await bookFreeTicket(eventID, selected.id);
+        const result = await bookFreeTicket(eventID, selected.id, access.tokenFor(selected.id));
         if (
           requestID !== availabilityRequestRef.current ||
           activeEventRef.current?.id !== eventID
@@ -601,7 +596,7 @@ export function EventDetailsSheet({
               <EventProgramDetails event={event}/>
 
           {/* SECTIUNE BILETE */}
-          {!externalTicketURL && ticketTypes.length > 0 && (
+          {!externalTicketURL && (ticketTypes.length > 0 || event.hasLockedTickets) && (
             <section>
               <h3 className="text-sm font-semibold text-foreground/90">
                 {t("eventSheet.tickets")}
@@ -613,6 +608,7 @@ export function EventDetailsSheet({
                   onChange={setQty}
                   disabled={isFinished || isOwnEvent || checkingAvailability || bookingFree}
                 />
+                {access.field(isFinished || isOwnEvent || checkingAvailability || bookingFree || checkoutOpen)}
               </div>
 
               {isFinished && (
@@ -679,7 +675,8 @@ export function EventDetailsSheet({
   const checkoutDrawer = (
     <TicketCheckoutDrawer
       key={event.id}
-      event={event}
+      event={sale}
+      tokenFor={access.tokenFor}
       quantities={qty}
       onQuantitiesChange={setQty}
       open={checkoutOpen}

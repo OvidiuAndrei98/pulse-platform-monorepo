@@ -11,7 +11,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { CalendarDays, Check, ChevronDown, ChevronLeft, CircleUserRound, Home, LayoutDashboard, Mail, Ticket, Megaphone, ReceiptText, Settings, ScanLine, Shirt, UsersRound, Wallet } from "lucide-react";
 import { ApiClient } from "@packages/api-client/client";
-import { studioEdition, studioFlowTabs, studioHome } from "@packages/app-core/studio/flow";
+import { studioEdition, studioFlowTabs, studioMobileTabs, studioHome } from "@packages/app-core/studio/flow";
 import { PillTabs } from "@/components/ui/PillTabs";
 import { overviewInterval } from "@packages/app-core/dashboard/polling";
 import { type Event, type User } from "@/core/DataProvider";
@@ -35,6 +35,7 @@ import s from "./workspace.module.css";
 const destinations = {
   home: { href: "/studio", icon: Home },
   events: { href: "/studio/events", icon: CalendarDays },
+  scan: { href: "/studio/scan", icon: ScanLine },
   studio: { href: "/studio/account", icon: CircleUserRound },
 };
 
@@ -320,14 +321,14 @@ function WorkspaceRail({ tab, remembered, requested }: { tab: RailPage; remember
 export function StudioDock({ selection }: { selection?: keyof typeof destinations }) {
   const { t } = useTranslation(undefined, {keyPrefix:"studioFlow"});
   const path = usePathname();
-  const active = selection ?? studioFlowTabs.find(tab => destinations[tab].href === path) ?? (path === "/studio/promotions" || path === "/studio/profile" ? "studio" : "home");
+  const active = selection ?? studioMobileTabs.find(tab => destinations[tab].href === path) ?? (path === "/studio/promotions" || path === "/studio/profile" ? "studio" : "home");
   const router = useRouter();
   const [pending, transition] = useTransition();
-  const [index, highlight] = useOptimistic(studioFlowTabs.indexOf(active));
-  const items = studioFlowTabs.map(key => {
+  const [index, highlight] = useOptimistic(studioMobileTabs.indexOf(active));
+  const items = studioMobileTabs.map(key => {
     const { href, icon: Icon } = destinations[key];
-    const label = t(key === "studio" ? "account" : key);
-    return { label, url: href, testId: "studio-" + key,
+    const label = t(key === "studio" ? "account" : key === "scan" ? "scanTab" : key);
+    return { label, url: href, testId: key === "scan" ? "studio-scan-tab" : "studio-" + key,
       icon: <span className={s.navItem} aria-hidden><Icon size={19} color="white"/>{label}</span> };
   });
   useEffect(() => {

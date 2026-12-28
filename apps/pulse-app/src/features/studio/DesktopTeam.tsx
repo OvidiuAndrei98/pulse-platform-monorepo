@@ -146,7 +146,7 @@ export function DesktopTeam({ back,event, members, history, showHistory, links, 
               <div className={s.row + " " + s.gate}>
               <strong><Link2 size={16}/>{wide?row.label:gateLabel(row,links)}</strong>
               <span className={s.roles}><span><ScanLine size={14}/>{ui.scanAccess}</span></span>
-              <span>{gateTime(i18n.language, row.startsAt, row.endsAt,!wide)}</span>
+              <span>{gateTime(i18n.language, row.startsAt, row.endsAt,true)}</span>
               <span className={s.status} data-state={state}>{t(state)}</span>
               {(state === "gateActive" || state === "gateScheduled") &&
                 <button type="button" data-testid="studio-access" disabled={busy} aria-label={t("memberRevoke") + " · " + (wide?row.label:gateLabel(row,links))}

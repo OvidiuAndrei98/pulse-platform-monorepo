@@ -1,4 +1,9 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Image } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import { WalletButton } from "./WalletButton";
+import { qrMargin } from "./walletLink";
+import { useTickets } from "../data/useTickets";
 import { Platform, StyleSheet, View, useWindowDimensions, type ViewInstance } from 'react-native';
 import { BottomSheetFlatList, type BottomSheetFlatListMethods, type BottomSheetScrollViewMethods } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +12,7 @@ import Animated, { Easing, ReduceMotion, runOnJS, useAnimatedStyle, useSharedVal
 import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, Download, MapPin, X, Zap } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import QRCode from 'react-native-qrcode-svg';
+import { accessHours } from '@packages/app-core/events/accessSchedule';
 import { canOfferTransfer } from '@packages/app-core/outings/model';
 import { hasTicketCode, offsetToRevealTicket, reconcileWalletTickets, rememberWalletTicket, walletDate, walletDisplayCode, walletStatus, walletStatusLabel, type TicketViewerMode } from '@packages/app-core/tickets/wallet';
 import { formatTicketDate } from '@packages/app-core/tickets/design';
@@ -55,13 +61,15 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
   const [mode,setMode]=useState(initialMode),[hasQrView,setHasQrView]=useState(initialMode==='qr'),[visitedPicker,setVisitedPicker]=useState(initialMode==='picker');
   const [closing,setClosing]=useState(false),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const index=rows.findIndex(ticket=>ticket.id===id),ticket=index<0?undefined:rows[index];
-  const transferTicket=ticket&&canOfferTransfer(ticket)?ticket:null;
+  const {offline,savedAt}=useTickets(false);
+  const transferTicket=ticket&&canOfferTransfer(ticket)&&!ticket.transferBlocked?ticket:null;
+  const compact=height<710;
   const code=!!ticket&&hasTicketCode(ticket),brightness=useTicketBrightness(mode==='qr'&&code&&!closing);
   const reduceTransparency=useReducedTransparencyPreference();
   const glass=supportsLiquidGlass&&!reduceTransparency;
   const status=ticket?walletStatus(ticket,now):'unavailable';
   const ticketHint=status==='active'?'ticketPdf.validationHint':status==='used'?'tickets.alreadyUsed':status==='expired'?'tickets.eventEnded':null;
-  const qrSize=Math.max(112,Math.min(226,width-92,Math.max(156,Math.round(height*.24))));
+  const qrSize=Math.max(144,Math.min(244,width-92,Math.max(186,Math.round(height*.26))));
   const qr=useRef<{toDataURL:(callback:(value:string)=>void)=>void}|null>(null);
   const alive=useRef(true),pending=useRef(false),latest=useRef<UserTicket|undefined>(ticket);
   latest.current=ticket;
@@ -135,25 +143,35 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
             {ticket?<TicketPassGesture enabled={rows.length>1&&!busy&&!closing} onMove={move}>
                 <View testID="ticket-pass" style={[s.pass,glass&&s.glassPass]}>
                   {glass&&<GlassSurface pointerEvents="none" interactive={false} tintColor="#25171e99" style={s.glassLayer}/>}
-                  <Wordmark/>
-                  <View style={[s.passStatus,status==='active'&&s.validBadge]}>
+                  {!!ticket.bannerUrl && <View pointerEvents="none" style={s.hero}>
+                    <Image source={{uri:ticket.bannerUrl}} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={ticket.eventId}/>
+                    <LinearGradient style={StyleSheet.absoluteFill} colors={["#140f1240","#140f12"]}/>
+                  </View>}
+                  <View style={s.brand}>
+                    <Wordmark width={104}/>
+                    <View style={[s.passStatus,status==='active'&&s.validBadge]}>
                     {status==='active'?<CheckCircle2 size={13} color={colors.success}/>:<Clock3 size={13} color={colors.muted}/>}
-                    <TicketStatus ticket={ticket} now={now} testID="ticket-admission-status"/>
+                      <TicketStatus ticket={ticket} now={now} testID="ticket-admission-status"/>
+                    </View>
                   </View>
-                  <Text style={s.passType}>{ticket.ticketTypeName.toUpperCase()}</Text>
-                  <Text style={s.passTitle}>{ticket.eventTitle.toUpperCase()}</Text>
+                  <Text style={[s.passType,!!ticket.bannerUrl&&!compact&&{marginTop:30}]}>{ticket.ticketTypeName.toUpperCase()}</Text>
+                  <Text style={s.passTitle} numberOfLines={3}>{ticket.eventTitle.toUpperCase()}</Text>
                   <Text style={s.passDate}>{formatTicketDate(ticket.startTime,copy('date.unknown'))}</Text>
-                  <View pointerEvents="none" style={s.tear}><View style={[s.notch,{left:-10}]}/><View style={[s.notch,{right:-10}]}/></View>
+                  {!!ticket.accessStartsAt && !!ticket.accessEndsAt &&
+                    <Text style={s.passDate}>{copy("studioFlow.editor.program")} · {accessHours(ticket,language)}</Text>}
+                  <View pointerEvents="none" style={s.tear}><View style={s.perforation}/><View style={[s.notch,{left:-9}]}/><View style={[s.notch,{right:-9}]}/></View>
                   {code?<View style={s.codeSection}>
-                    <Text style={s.codeLabel}>{copy('ticketPdf.ticketCode').toUpperCase()}</Text>
-                    <View testID="ticket-qr" style={s.qr}><QRCode key={ticket.validationHash} value={ticket.validationHash} ecl="M" size={qrSize} quietZone={12} getRef={value=>{qr.current=value;}}/></View>
+                    <Text style={s.codeLabel}>{status==='active' && ticket.manualCode ? copy('ticketPdf.ticketCode').toUpperCase() : language==='ro' ? 'REFERINȚĂ BILET' : 'TICKET REFERENCE'}</Text>
+                    <View testID="ticket-qr" style={s.qr}><QRCode key={ticket.validationHash} value={ticket.validationHash} ecl="M" size={qrSize} quietZone={qrMargin(qrSize)} getRef={value=>{qr.current=value;}}/></View>
                     <Text testID="ticket-code" selectable style={[s.codeValue, status === 'active' && !!ticket.manualCode && { fontSize: 16, letterSpacing: 1 }]}>{walletDisplayCode(ticket, status)}</Text>
                   </View>:
                     <Text style={s.muted}>{copy('wallet.unavailableHint')}</Text>}
                   <Pressable accessibilityRole="link" style={s.location} onPress={()=>void link.open('https://maps.google.com/?q='+encodeURIComponent(ticket.locationName))}>
                     <MapPin size={14} color={colors.accent}/><Text style={s.meta}>{ticket.locationName}</Text>
                   </Pressable>
-                  {ticketHint&&<Text style={s.validationHint}>{copy(ticketHint)}</Text>}
+                  {offline ? <Text style={s.validationHint}>
+                    {(language==="ro"?"Ultima stare salvată":"Last known status")+(savedAt?" · "+new Date(savedAt).toLocaleString(language==="ro"?"ro-RO":"en-GB"):"")}
+                  </Text> : ticketHint&&<Text style={s.validationHint}>{copy(ticketHint)}</Text>}
                 </View>
             </TicketPassGesture>:
             <View style={[s.stage,s.empty]}><Text accessibilityRole="header" style={s.title}>{copy('wallet.unavailable')}</Text><Text style={s.muted}>{copy('wallet.unavailableHint')}</Text>
@@ -162,9 +180,16 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
           {(code||transfer||failed||link.error)&&<View style={s.bottom}>
             {brightness&&<View style={s.hint} testID="ticket-brightness-hint"><Zap size={13} color={colors.accent}/><Text style={s.muted}>{copy('tickets.autoBrightness')}</Text></View>}
             {(failed||link.error)&&<Text accessibilityRole="alert" style={s.error}>{copy('feedback.actionFailed')}</Text>}
-            {transfer&&(glass?<GlassSurface style={s.transferSurface}>{transfer}</GlassSurface>:transfer)}
-            {code&&<ActionButton testID="ticket-download" tone="primary" icon={busy?undefined:<Download size={16}/>}
-              title={copy('ticketPdf.downloadPdf')} busy={busy} onPress={()=>void download()}/>}
+            {ticket && status==="active" && !offline && !closing &&
+              <WalletButton key={ticket.id} ticket={ticket}/>}
+            {ticket?.transferBlocked && status==="active" && <Text style={s.muted}>
+              {language==="ro"?"Transferul este oprit după pregătirea listei de acces offline.":"Transfer is disabled after the offline entry list is prepared."}
+            </Text>}
+            <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
+            {transfer&&<View style={{flex:1}}>{glass?<GlassSurface style={s.transferSurface}>{transfer}</GlassSurface>:transfer}</View>}
+            {code&&<View style={{flex:1}}><ActionButton testID="ticket-download" tone="primary" icon={busy?undefined:<Download size={16}/>}
+              title={copy('ticketPdf.downloadPdf')} busy={busy} onPress={()=>void download()}/></View>}
+            </View>
           </View>}
         </>}
       </View>
@@ -337,19 +362,22 @@ const s=StyleSheet.create({
   pagerText:{color:colors.text,fontSize:14,fontWeight:'600',flexShrink:1,textAlign:'center',fontVariant:['tabular-nums']},
   stage:{flex:1,minHeight:0,overflow:'hidden',alignItems:'center',justifyContent:'center'},
   stagePass:{width:'100%',maxWidth:420,flexShrink:0},
-  pass:{width:'100%',maxWidth:420,padding:18,borderRadius:26,borderCurve:'continuous',overflow:'hidden',backgroundColor:'#140f12',borderColor:'#ff004447',borderWidth:1},
+  pass:{width:'100%',maxWidth:420,padding:18,borderRadius:26,borderCurve:'continuous',overflow:'hidden',backgroundColor:'#140f12',borderColor:'transparent'},
   glassPass:{borderColor:'transparent'},
   glassLayer:{...StyleSheet.absoluteFill,borderRadius:26,borderCurve:'continuous'},
-  passStatus:{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:9,paddingVertical:3,marginTop:10,borderRadius:99,backgroundColor:'#ffffff0d'},
-  validBadge:{backgroundColor:'#10b98114'},
+  hero:{position:"absolute",top:0,left:0,right:0,height:136},
+  brand:{flexDirection:"row",gap:12,alignItems:"center",justifyContent:"space-between"},
+  passStatus:{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:9,paddingVertical:5,flexShrink:1,borderRadius:99,backgroundColor:'#140f12ee'},
+  validBadge:{backgroundColor:'#0a3029ee'},
   passType:{marginTop:10,color:colors.accent,fontSize:10,fontWeight:'700',letterSpacing:1.2},
   passTitle:{marginTop:4,color:colors.text,fontSize:24,lineHeight:27,fontWeight:'800',letterSpacing:-.6},
   passDate:{marginTop:6,color:'#bab4b7',fontSize:12},
-  tear:{borderTopWidth:1,borderStyle:'dashed',borderColor:'#49313a',marginHorizontal:-18,marginVertical:13},
+  tear:{marginHorizontal:-18,marginVertical:12},
+  perforation:{borderTopWidth:1,borderStyle:'dashed',borderColor:'#68434f',marginHorizontal:10},
   notch:{width:18,height:18,borderRadius:9,backgroundColor:colors.profilePanel,position:'absolute',top:-9},
   codeSection:{alignItems:'center',gap:9},
   codeLabel:{color:'#d8d1d4',fontSize:10,fontWeight:'700',letterSpacing:1.6,textAlign:'center'},
-  codeValue:{color:colors.text,fontSize:10,lineHeight:14,fontWeight:'600',textAlign:'center',maxWidth:'100%'},
+  codeValue:{color:colors.text,fontSize:10,lineHeight:19,fontWeight:'600',textAlign:'center',maxWidth:'100%'},
   qr:{backgroundColor:'white',padding:6,alignSelf:'center',borderRadius:18,overflow:'hidden'},
   location:{minHeight:34,marginTop:8,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6},
   validationHint:{color:'#a9a0a5',fontSize:10,lineHeight:15,textAlign:'center'},

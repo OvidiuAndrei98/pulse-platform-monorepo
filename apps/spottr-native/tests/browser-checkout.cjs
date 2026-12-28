@@ -82,11 +82,11 @@ withBrowser(async ({ base, call, evaluate, until, click, input, delay, capture, 
   await click('billing-sector-option-Sector 3'); await delay(400);
   await click('checkout-next'); await until(`document.querySelector('[data-testid="checkout-next"]').textContent.includes('Pay')`);
   await capture('checkout-summary');
-  assert.ok(await evaluate(`document.querySelector('[data-testid="checkout-screen"]').textContent.includes('3,65 RON')`), 'Discounted 43 RON ticket has a 5% + 1.50 RON fee');
+  assert.ok(await evaluate(`document.querySelector('[data-testid="checkout-screen"]').textContent.includes('3,87 RON')`), 'Discounted 43 RON ticket has the standard 5.5% rounded up plus 1.50 RON per order');
   await evaluate(`document.querySelector('[data-testid="checkout-next"]').click();document.querySelector('[data-testid="checkout-next"]').click()`);
   await until('window.__qa.opened'); assert.equal(await evaluate('window.__qa.purchase.length'), 1);
   const order = await evaluate('window.__qa.purchase[0]'); assert.equal(order.body.email, 'guest@example.test'); assert.equal(order.body.billingDetails.sector, 'Sector 3'); assert.equal(order.body.promoCode, 'SECOND'); assert.equal(order.body.client, 'native_web'); assert.equal(order.body.returnOrigin, base); assert.match(order.key, /^[a-f\d-]{36}$/);
-  assert.equal(order.body.expectedTotalBani, 4665, 'The purchase submits the displayed discounted total and current standard fee');
+  assert.equal(order.body.expectedTotalBani, 4687, 'The purchase submits the displayed discounted total and current standard fee');
   await evaluate(`window.dispatchEvent(new Event('blur'));window.dispatchEvent(new Event('focus'))`); await until(`document.querySelector('[data-testid="checkout-recheck"]')`);
   assert.equal(await evaluate('window.__qa.popup.closed'), false, 'Returning early must keep the provider tab available');
   await click('checkout-resume-payment');

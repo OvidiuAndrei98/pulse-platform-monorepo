@@ -98,23 +98,19 @@ withBrowser(async ({ call, evaluate, until, delay, errors }) => {
   await until(test("studio-entry"), 45000);
   await delay(500);
   await evaluate("__qa.offline=true;window.dispatchEvent(new Event('offline'))");
-  const input = "document.querySelector('input[type=search]')";
-  for (const key of ["a","a","b","c","d"]) {
-    await evaluate(input + ".focus()");
-    await call("Input.insertText", {text: key.repeat(64)});
-    for (const key of ["Enter", "Escape"]) {
-      await evaluate(input + ".focus()");
-      await call("Input.dispatchKeyEvent", { type: "keyDown", key });
-      await call("Input.dispatchKeyEvent", { type: "keyUp", key });
-      assert.equal(await evaluate(input + "?.value.length===64 && document.activeElement!==" + input), true);
-    }
-    await evaluate("document.querySelector('form button').click()");
-    await until(test("scanner-result"));
-    await evaluate(test("scanner-result") + ".parentElement.querySelector('button').click()");
-    await until(input);
+  const input = test("scanner-code-input");
+  for (const [key,status] of [["a","offline_valid"],["a","offline_duplicate"],["b","offline_valid"],["c","offline_valid"],["d","offline_valid"]]) {
+    await until(test("scanner-manual-toggle") + "?.disabled===false");
+    await press("scanner-manual-toggle");
+    await until("document.activeElement===" + input);
+    await call("Input.insertText", {text:key.repeat(64)});
+    await call("Input.dispatchKeyEvent", { type:"keyDown", key:"Enter", code:"Enter", text:"\r", windowsVirtualKeyCode:13 });
+    await call("Input.dispatchKeyEvent", { type:"keyUp", key:"Enter", code:"Enter", windowsVirtualKeyCode:13 });
+    await until(test("scanner-result")+"?.dataset.status==='"+status+"'");
+    await press("scanner-next");
   }
-  await until("document.body.innerText.includes('4 pending')");
-  await evaluate("document.querySelector('button[aria-label=\"Offline access\"]').click()");
+  await until(test("scanner-offline") + "?.innerText.includes('4')");
+  await press("scanner-offline");
   await until(test("studio-prepare"));
   await capture("pending");
   await evaluate("__qa.offline=false");

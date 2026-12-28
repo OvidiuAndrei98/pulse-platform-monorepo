@@ -3,6 +3,7 @@ import { dashboardEventCapabilities, isUpcomingDashboardEvent, studioEventMetric
 import { studioFreePlaces, type StudioOperations } from "./operations";
 
 export const studioFlowTabs = ["home", "events", "studio"] as const;
+export const studioMobileTabs = ["home", "events", "scan", "studio"] as const;
 export type StudioFlowTab = (typeof studioFlowTabs)[number];
 export type StudioHomeMode = "live" | "upcoming" | "draft" | "empty";
 
@@ -83,7 +84,7 @@ export function studioOverview(event: Parameters<typeof studioEventMetrics>[0], 
 }
 
 /** Presentation capabilities only. The organizer routes still authorize every operation. */
-export function studioEdition(event: Edition & { externalTicketUrl?: string | null }, now: number) {
+export function studioEdition(event: Edition & { externalTicketUrl?: string | null; accessStartsAt?: string; accessEndsAt?: string }, now: number) {
   const state = dashboardEventCapabilities(event, now);
   const internal = !event.externalTicketUrl?.trim();
   const archive = state.past || state.cancelled;
@@ -94,7 +95,9 @@ export function studioEdition(event: Edition & { externalTicketUrl?: string | nu
   return {
     ...state, internal, archive, draft, prepare, editable,
     promote: editable && event.status === "published",
-    canScan: state.live && internal,
+    canScan: internal && !archive && (event.accessStartsAt && event.accessEndsAt
+      ? (event.status === "published" || event.status === "scheduled") && now >= Date.parse(event.accessStartsAt) && now < Date.parse(event.accessEndsAt)
+      : state.live),
     canPrepare: prepare && internal,
     canInspectTickets: internal && (state.live || archive),
     showSales: internal && !draft,

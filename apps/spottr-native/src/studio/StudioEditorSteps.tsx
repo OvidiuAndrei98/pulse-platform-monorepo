@@ -3,6 +3,7 @@ import { Pressable, View } from "react-native";
 import { CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, Clock3, Mic2, Pencil, Ticket } from "lucide-react-native";
 import { eventCities, eventVibes } from "@packages/app-core/events/constants";
 import { shiftCalendarDay } from "@packages/app-core/events/discoveryFilters";
+import { accessSummary } from "@packages/app-core/events/accessSchedule";
 import { normalizeStudioSearch } from "@packages/app-core/studio/filters";
 import { categories } from "../data/events";
 import type { DashboardEvent, EventDraft } from "../dashboard/data";
@@ -181,6 +182,8 @@ export function ReviewStep({ draft, update, error, navigate, external, cover }: 
     <EditorCard id="flow-review-date" style={{ marginTop: desktop ? 11 : 2 }} label={date} icon={CalendarDays} hint={summary(draft.locationName, draft.city)} onPress={() => navigate(1)} />
     <EditorCard id="flow-review-tickets" label={external ? t("external") : summary(t("count", { count: capacity }), t("types", { count: tickets.length }))}
       icon={Ticket} hint={external ? draft.externalTicketUrl : prices.length ? priceRange + " RON" : ""} onPress={() => navigate(2)} />
+    <EditorCard id="flow-review-doors" label={t("program")} icon={CalendarClock}
+      hint={accessSummary(draft)+" · "+t("zone")} onPress={()=>navigate(2)}/>
     <Text style={[e.section, { marginTop: 20, marginBottom: 12 }]}>{t("timing")}</Text>
     <StudioFilterTabs variant="editor" options={[{ value: "published", label: t("publishNow") }, { value: "scheduled", label: t("scheduled") }]}
       value={draft.status === "scheduled" ? "scheduled" : "published"} onChange={status => update({ status })} />

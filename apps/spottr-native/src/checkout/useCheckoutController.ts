@@ -8,7 +8,7 @@ import { haptic } from "../ui/haptics";
 import { openNativePaymentSheet } from "./paymentSheet";
 import './paymentRecoveryStorage';
 import { parseNativePayment, rememberNativePayment, resolveNativePayment, settleUnsubmittedNativePayment, getNativePayment, getPendingNativePayment, presentAndResolveNativePayment, restoreNativePayments, persistNativePayment, acknowledgeNativePayment, type PendingNativePayment } from "./nativePayment";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform } from 'react-native';
 
 import * as Crypto from 'expo-crypto';
@@ -26,6 +26,8 @@ import { ApiError } from '../data/http';
 import { returnToEvent } from '../navigation/returnToEvent';
 import { purchaseCompletion } from './purchaseCompletion';
 import { checkoutTotals, parseBilling, parseCheckout, validPaidSelection, type Quantities } from './data';
+import { checkoutItem, hasGroups } from "@packages/app-core/checkout/offers";
+import { clearHandoff, grantFor, readHandoff, withUnlocks } from "./privateTickets";
 import { usePromoCode } from './usePromoCode';
 
 import { preparePaymentBrowser, paymentReturnOrigin } from './paymentBrowser';
@@ -47,7 +49,11 @@ export function useCheckoutController({ route, navigation }: Props) {
   const reservation=useCheckoutReservation(eventId);
   const setQuantitiesLocked:React.Dispatch<React.SetStateAction<Quantities>>=()=>{};
   const { user, controller, ready } = useAuth('account'), { copy, language } = usePreferences(), safe = useSafeAreaInsets();
-  const query = useEvent(eventId), event = query.data, now = useEventClock(event), promo = usePromoCode(eventId,route.params.recipientPromo);
+  const [grants]=useState(()=>readHandoff(route.params.offerRef));
+  useEffect(()=>clearHandoff(route.params.offerRef),[route.params.offerRef]);
+  const query = useEvent(eventId), now=useEventClock(query.data,Math.min(...grants.map(row=>row.expires))),
+    owner=controller.getToken(), event=useMemo(()=>withUnlocks(query.data,grants,owner,now),[query.data,grants,owner,now]),
+    promo=usePromoCode(eventId,route.params.recipientPromo);
   const [quantities, setQuantities] = useState<Quantities>(()=>initialTicketQuantities(route.params.quantities,ticketTypeId));
   useEffect(()=>{if(event)setQuantities(current=>retainAvailableTickets(event.ticketTypes,current,now));},[event,now]);
   const [step, setStep] = useState(0), [furthest, setFurthest] = useState(0);
@@ -103,9 +109,10 @@ export function useCheckoutController({ route, navigation }: Props) {
     }).catch(() => { if (active) setError('checkout.billingLoadFailed'); }).finally(() => { if (active) setBillingLoading(false); });
     return () => { active = false; };
   }, [user?.id]);
+  const grouped=hasGroups(quantities);
   const totals = event ? checkoutTotals(event, quantities, promo.applied?.discountPercent) : null;
   const available = !!event && validPaidSelection(event, quantities, user?.id, now);
-  const blocked = busy || !!returned || reservation.busy || !!outingRecovery || billingLoading || query.isFetching || query.isError || !available || promo.validating || !!(promo.code && !promo.applied);
+  const blocked = busy || !!returned || reservation.busy || !!outingRecovery || billingLoading || query.isFetching || query.isError || !available || (!grouped && (promo.validating || !!(promo.code && !promo.applied)));
   const fields = attempted ? getInvoiceFieldErrors(details) : {};
   const emailError = attempted ? checkoutEmailError(email) : null;
   const changeStep = (value: number) => { if (pending.current) return; Keyboard.dismiss(); if (value !== step) haptic("selection"); setStep(value); };
@@ -164,6 +171,11 @@ export function useCheckoutController({ route, navigation }: Props) {
         // Web popup creation stays synchronous with the press to avoid blockers.
         if (Platform.OS === 'web') browser.current = preparePaymentBrowser(token);
         if (simulatorPaymentOrigin) await verifySimulatorPaymentEnvironment();
+        const items=totals.tickets.map(ticket=>checkoutItem(ticket,quantities,grantFor(grants,eventId,ticket.id,token)));
+        if (totals.tickets.some((ticket,index)=>ticket.accessPolicy && !items[index]?.unlockToken)) {
+          setError("checkout.selectionUnavailable");
+          return;
+        }
         const body: WritableSchema<'CreateCheckoutSessionPayload'> = {
           ...(route.params.outing ? { outing: route.params.outing } : {}),
           buyerRefundPolicy: 'ticket-only-v1',
@@ -171,8 +183,8 @@ export function useCheckoutController({ route, navigation }: Props) {
           expectedTotalBani: Math.round(totals.total * 100),
           email: email.trim(),
           // checkoutTotals only includes tiers with a positive selected quantity.
-          items: totals.tickets.map(ticket => ({ ticketTypeId: ticket.id, quantity: quantities[ticket.id]! })),
-          promoCode: promo.applied?.code,
+          items,
+          promoCode: grouped ? undefined : promo.applied?.code,
           billingDetails: details,
           ...(Platform.OS !== 'web' && !simulatorPaymentOrigin
             ? { client: 'native_sheet' }

@@ -20,19 +20,25 @@ export function wallTime(value?: string | null) {
   return read("year") + "-" + read("month") + "-" + read("day") + "T" + read("hour") + ":" + read("minute");
 }
 
-/** Match both sides of a clock change, preserving the original instant on unrelated edits. */
-export function venueTime(value: string, original?: string | null) {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) || !validCalendarDay(value.slice(0, 10))) return "";
-  if (original && wallTime(original) === value) return original;
+/** A missing hour has zero instants. A repeated hour has two in chronological order. */
+export function venueInstants(value: string): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) || !validCalendarDay(value.slice(0, 10))) return [];
   const local = Date.parse(value + ":00Z");
-  if (!Number.isFinite(local)) return "";
+  if (!Number.isFinite(local)) return [];
   const matches = new Set<string>();
   for (const reference of [local - 86400000, local + 86400000]) {
     const offset = Date.parse(wallTime(new Date(reference).toISOString()) + ":00Z") - reference;
     const candidate = new Date(local - offset).toISOString();
     if (wallTime(candidate) === value) matches.add(candidate);
   }
-  return matches.size === 1 ? [...matches][0]! : "";
+  return [...matches].sort();
+}
+
+/** Match both sides of a clock change, preserving the original instant on unrelated edits. */
+export function venueTime(value: string, original?: string | null) {
+  if (original && wallTime(original) === value) return original;
+  const matches = venueInstants(value);
+  return matches.length === 1 ? matches[0]! : "";
 }
 
 /** ISO timestamps from the API become local wall-clock values for the picker.

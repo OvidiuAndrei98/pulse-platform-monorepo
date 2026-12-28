@@ -20,7 +20,8 @@ import type { Overview, Command } from "@packages/app-core/wardrobe/model";
 import type { StudioFilterValues } from "@packages/app-core/studio/filters";
 import { matchesTeamMember, teamFilterGroups, teamStatus } from "@packages/app-core/studio/scanReport";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
-import { formatToDatetimeLocal, wallTime, venueTime } from "@packages/app-core/events/dateTimeValues";
+import { wallTime, venueTime } from "@packages/app-core/events/dateTimeValues";
+import { validGrantHours } from "@packages/app-core/studio/gateAccess";
 import { accountApi, useAuth } from "../auth/AuthProvider";
 import type { DashboardEvent } from "../dashboard/data";
 import { GateAccess } from "./GateAccess";
@@ -83,9 +84,10 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     [lead, supervise] = useState(false);
   const [email, setEmail] = useState(""),
     [label, setLabel] = useState("");
-  const pickerTime = wide ? formatToDatetimeLocal : wallTime;
-  const [start, from] = useState(pickerTime(event.startTime)),
-    [end, until] = useState(pickerTime(event.endTime));
+  const opening = event.accessStartsAt ?? event.startTime;
+  const closing = event.accessEndsAt ?? event.endTime;
+  const [start, from] = useState(wallTime(opening)),
+    [end, until] = useState(wallTime(closing));
   const [link, setLink] = useState(""),
     [copied, mark] = useState(false);
   const [dialog, setDialog] = useState<GateLink | { role: "member"; id: string }>(),
@@ -169,8 +171,8 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
     fail(false);
     setLink("");
     mark(false);
-    from(pickerTime(event.startTime));
-    until(pickerTime(event.endTime));
+    from(wallTime(opening));
+    until(wallTime(closing));
     setLabel("");
     setEmail("");
     assign([]);
@@ -249,15 +251,9 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
         go("team");
       },
     );
-  const asDate = (date: string, original: string) =>
-    !wide ? venueTime(date, original) : date === formatToDatetimeLocal(original) ? original : date;
-  const a = asDate(start, event.startTime),
-    b = asDate(end, event.endTime);
-  const validTime =
-    Date.parse(a) >= Date.parse(event.startTime) &&
-    Date.parse(a) < Date.parse(b) &&
-    Date.parse(b) <= Date.parse(event.endTime) &&
-    Date.parse(b) > Date.now();
+  const a = venueTime(start, opening),
+    b = venueTime(end, closing);
+  const validTime = validGrantHours(event,a,b) && Date.parse(b) > Date.now();
   const make = () =>
     act(async () => {
       if (link || !editable || !canEntry || !validTime || !label.trim() || !links.isSuccess) return;
@@ -267,6 +263,8 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
           title: event.title,
           startTime: event.startTime,
           endTime: event.endTime,
+          accessStartsAt: event.accessStartsAt,
+          accessEndsAt: event.accessEndsAt,
           locationName: event.locationName ?? "",
           status: event.status,
           canManage: canEntry,
@@ -407,7 +405,8 @@ export function FlowTeam({ event, active, exit, dock, open, list, initialSection
   const temporary = <>
     {links.isError && !link && retry}
     <GateAccess editable={editable} busy={busy} valid={validTime} disabled={!canEntry || !links.isSuccess}
-      label={label} start={link && !wide ? a : start} end={link && !wide ? b : end} created={!!link} copied={copied}
+      opening={event.accessStartsAt} closing={event.accessEndsAt} invalidClock={!a || !b}
+      label={label} start={link ? a : start} end={link ? b : end} link={link} copied={copied}
       entries={(wide || !list || !owner) && links.isSuccess ? links.data : []}
       onLabel={setLabel} onStart={from} onEnd={until} onCreate={make} onReset={() => go("link")}
       onCopy={() => void act(async () => {

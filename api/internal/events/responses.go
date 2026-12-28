@@ -6,9 +6,12 @@ import (
 
 	db "pulse-api/db/generated"
 	"pulse-api/internal/common"
+	"pulse-api/internal/offers"
 )
 
 type TicketTypeResponse struct {
+	offers.Terms
+	GroupCount  int32     `json:"groupCount,omitempty"`
 	SessionIDs  []string  `json:"sessionIds,omitempty"`
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
@@ -44,6 +47,10 @@ type EventStatsResponse struct {
 }
 
 type EventResponse struct {
+	HasLockedTickets           bool                 `json:"hasLockedTickets,omitempty"`
+	AccessStartsAt             *time.Time           `json:"accessStartsAt,omitempty"`
+	AccessEndsAt               *time.Time           `json:"accessEndsAt,omitempty"`
+	PreparedPackCount          *int64               `json:"preparedPackCount,omitempty"`
 	Program                    json.RawMessage      `json:"program,omitempty"`
 	CheckProgram               bool                 `json:"checkProgram,omitempty"`
 	GiftPurchasesAvailable     *bool                `json:"giftPurchasesAvailable,omitempty"`
@@ -93,15 +100,18 @@ func parseTicketTypesWithLogs(functionName string, rawField interface{}) []Ticke
 
 	// Structură temporară locală pentru a prinde cheile din DB/JSON
 	type dbTicketTypeAlias struct {
-		SessionIDs  []string  `json:"session_ids"`
-		ID          string    `json:"id"`
-		Name        string    `json:"name"`
-		PriceRon    int32     `json:"price_ron"`
-		Capacity    int32     `json:"capacity"`
-		StartSales  time.Time `json:"start_sales"`
-		EndSales    time.Time `json:"end_sales"`
-		Description string    `json:"description"`
-		TicketsSold *int32    `json:"tickets_sold"`
+		GroupOffer   *offers.Group  `json:"group_offer"`
+		AccessPolicy *offers.Limits `json:"access_policy"`
+		GroupCount   int32          `json:"group_count"`
+		SessionIDs   []string       `json:"session_ids"`
+		ID           string         `json:"id"`
+		Name         string         `json:"name"`
+		PriceRon     int32          `json:"price_ron"`
+		Capacity     int32          `json:"capacity"`
+		StartSales   time.Time      `json:"start_sales"`
+		EndSales     time.Time      `json:"end_sales"`
+		Description  string         `json:"description"`
+		TicketsSold  *int32         `json:"tickets_sold"`
 	}
 
 	var dbTickets []dbTicketTypeAlias
@@ -112,6 +122,8 @@ func parseTicketTypesWithLogs(functionName string, rawField interface{}) []Ticke
 	// Mapezi în structura ta existentă `TicketTypeResponse`
 	for _, t := range dbTickets {
 		tickets = append(tickets, TicketTypeResponse{
+			Terms:       offers.Terms{GroupOffer: t.GroupOffer, AccessPolicy: t.AccessPolicy},
+			GroupCount:  t.GroupCount,
 			SessionIDs:  t.SessionIDs,
 			ID:          t.ID,
 			Name:        t.Name,
@@ -185,7 +197,10 @@ func MapFromDBListEvents(row db.ListEventsRow) EventResponse {
 	isFavorited := row.IsFavorited
 
 	return EventResponse{
+		HasLockedTickets:           row.HasLockedTickets,
 		Program:                    row.Program,
+		AccessStartsAt:             accessTime(row.AccessStartsAt),
+		AccessEndsAt:               accessTime(row.AccessEndsAt),
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,
@@ -242,6 +257,9 @@ func MapFromDBListEventsWithStats(row db.ListEventsWithStatsRow) EventResponse {
 
 	return EventResponse{
 		Program:                    row.Program,
+		AccessStartsAt:             accessTime(row.AccessStartsAt),
+		AccessEndsAt:               accessTime(row.AccessEndsAt),
+		PreparedPackCount:          &row.PreparedPackCount,
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,
@@ -292,7 +310,10 @@ func MapFromDBGetEvent(row db.GetEventByIDRow) EventResponse {
 	isFavorited := row.IsFavorited
 
 	return EventResponse{
+		HasLockedTickets:           row.HasLockedTickets,
 		Program:                    row.Program,
+		AccessStartsAt:             accessTime(row.AccessStartsAt),
+		AccessEndsAt:               accessTime(row.AccessEndsAt),
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,
@@ -349,6 +370,9 @@ func MapFromDBGetEventWithStats(row db.GetEventWithStatsRow) EventResponse {
 
 	return EventResponse{
 		Program:                    row.Program,
+		AccessStartsAt:             accessTime(row.AccessStartsAt),
+		AccessEndsAt:               accessTime(row.AccessEndsAt),
+		PreparedPackCount:          &row.PreparedPackCount,
 		ID:                         common.UUIDToString(row.ID),
 		OrganizerID:                common.UUIDToString(row.OrganizerID),
 		Title:                      row.Title,

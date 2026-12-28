@@ -24,6 +24,11 @@ export function parseTickets(value: unknown): UserTicket[] {
           (key) => typeof row[key] !== "string" || !row[key].trim(),
         ) ||
         typeof row.isValidated !== "boolean" ||
+        (row.transferBlocked!==undefined&&typeof row.transferBlocked!=='boolean') ||
+        (row.walletProviders!==undefined&&(!Array.isArray(row.walletProviders)||row.walletProviders.some((name:unknown)=>name!=="apple"&&name!=="google"))) ||
+        (row.bannerUrl!==undefined&&typeof row.bannerUrl!=="string") ||
+        (row.accessStartsAt!==undefined&&!Number.isFinite(Date.parse(row.accessStartsAt))) ||
+        (row.accessEndsAt!==undefined&&!Number.isFinite(Date.parse(row.accessEndsAt))) ||
         (row.admissionBlocked!==undefined&&typeof row.admissionBlocked!=='boolean') ||
         (row.sessionIds!==undefined&&(!Array.isArray(row.sessionIds)||row.sessionIds.length>128||row.sessionIds.some((id:unknown)=>typeof id!=='string'||!id))) ||
         (row.transferDeadline!==undefined&&!Number.isFinite(Date.parse(row.transferDeadline))) ||
@@ -58,6 +63,7 @@ export function parseTickets(value: unknown): UserTicket[] {
 }
 export function ticketStatus(ticket: UserTicket, now = Date.now()) {
   if (ticket.isValidated) return "used";
+  if (ticket.admissionBlocked) return "unavailable";
   const end = Date.parse(ticket.endTime);
   return !Number.isFinite(end) || end <= now ? "expired" : "active";
 }

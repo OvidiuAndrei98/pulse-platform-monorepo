@@ -11,16 +11,18 @@ import {useTicketBrightness} from '@/lib/native/useTicketBrightness';
 import Link from 'next/link';
 import {TicketPass} from './TicketPass';
 import {TicketPdfButton} from './TicketPdfButton';
+import {WalletAction} from './WalletAction';
 import type {UserTicket} from './useWallet';
 import s from './ticketPass.module.css';
 
 type Props={
+  stale?:boolean;
   ticket?:UserTicket;tickets?:UserTicket[];event?:Pick<UserTicket,'eventId'|'eventTitle'|'startTime'>;initialId?:string;
   owner?:string;initialMode?:TicketViewerMode;now?:number;onSelect?:(ticket:UserTicket)=>void;onClose:()=>void;
 };
 const empty:UserTicket[]=[];
 
-export function TicketPreview({ticket,tickets=ticket?[ticket]:empty,event,initialId,initialMode='qr',owner,now=Date.now(),onSelect,onClose}:Props) {
+export function TicketPreview({ticket,tickets=ticket?[ticket]:empty,event,initialId,initialMode='qr',owner,now=Date.now(),stale,onSelect,onClose}:Props) {
   const {t,i18n}=useTranslation();
   const [context]=useState(()=>event??ticket??tickets[0]),[id,setId]=useState(initialId??ticket?.id??'');
   const [mode,setMode]=useState(initialMode),[hasQrView,setHasQrView]=useState(initialMode==='qr'),[visitedPicker,setVisitedPicker]=useState(initialMode==='picker');
@@ -35,7 +37,7 @@ export function TicketPreview({ticket,tickets=ticket?[ticket]:empty,event,initia
   const pdfTicket=useRef<UserTicket|undefined>(undefined);
   pdfTicket.current=open?selected:undefined;
   useEffect(()=>()=>{pdfTicket.current=undefined;},[]);
-  const showPicker=mode==='picker',hasCode=!!selected&&hasTicketCode(selected);
+  const showPicker=mode==='picker',hasCode=!!selected&&hasTicketCode(selected)&&walletStatus(selected,now)==='active';
   const brightness=useTicketBrightness(open&&!showPicker&&hasCode);
   const date=walletDate(context?.startTime??'',i18n.language);
   const finishClose=()=>{if(!dismissed.current){dismissed.current=true;closeRef.current();}};
@@ -111,7 +113,7 @@ export function TicketPreview({ticket,tickets=ticket?[ticket]:empty,event,initia
               </ActionButton>
               <IconButton tone="secondary" label={t('tickets.nextTicket')} data-testid="ticket-next" disabled={index>=rows.length-1} onClick={()=>move(1)}><ChevronRight size={19}/></IconButton>
             </div>}
-            <div className={s.qrStage} data-testid="ticket-fit-area"
+            <div className={s.qrStage} data-testid="ticket-fit-area" data-vaul-no-drag
               onTouchStart={event=>{const touch=event.touches[0];pointer.current=!desktop&&touch?{x:touch.clientX,y:touch.clientY}:null;}}
               onTouchEnd={event=>{const from=pointer.current,touch=event.changedTouches[0];pointer.current=null;
                 if(from&&touch&&Math.abs(touch.clientX-from.x)>Math.max(45,2*Math.abs(touch.clientY-from.y)))move(touch.clientX<from.x?1:-1);}}>
@@ -122,10 +124,15 @@ export function TicketPreview({ticket,tickets=ticket?[ticket]:empty,event,initia
             </div>
             {selected&&(hasCode||canOfferTransfer(selected))&&<div className={s.actions}>
               {brightness&&<p className={s.brightness} data-testid="ticket-brightness-hint"><Zap size={13} aria-hidden/>{t('tickets.autoBrightness')}</p>}
-              {canOfferTransfer(selected)&&<Link className={s.transfer} data-testid="ticket-transfer" href={'/ticket-transfers?ticket='+selected.id}
+              {stale&&<p role="status" className={s.walletHint}>{i18n.language.startsWith("ro")?"Ultima stare cunoscută. Nu am putut actualiza biletul.":"Last known status. Ticket refresh failed."}</p>}
+              {selected.transferBlocked&&<p className={s.walletHint} data-testid="transfer-blocked">{t('outings.v2.offlineTransferClosed')}</p>}
+              {!stale&&hasCode&&!!selected.walletProviders?.length&&<WalletAction ticket={selected}/>}
+              <div className={s.tools}>
+              {!stale&&!selected.transferBlocked&&canOfferTransfer(selected)&&<Link className={s.transfer} data-testid="ticket-transfer" href={'/ticket-transfers?ticket='+selected.id}
                 onClick={()=>setOpen(false)}>{t('outings.transferTitle')}</Link>}
               {hasCode&&<TicketPdfButton key={selected.id} ticket={selected} className={s.download}
                 isCurrent={()=>pdfTicket.current?.id===selected.id&&pdfTicket.current?.validationHash===selected.validationHash}/>}
+              </div>
             </div>}
           </>}
         </div>

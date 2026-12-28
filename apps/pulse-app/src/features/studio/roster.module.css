@@ -152,7 +152,11 @@ dialog.root[open] {
   min-width: 0;
   color: white;
   background: none;
-  font-size: 0.92rem;
+  font-size: 1rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar label { transition: transform .18s ease; transform-origin: left center; }
+  .bar label:focus-within { transform: scale(1.015); }
 }
 .bar button {
   width: 48px;

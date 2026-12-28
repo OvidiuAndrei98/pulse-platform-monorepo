@@ -2,39 +2,69 @@
 
 import { Check, TriangleAlert, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { scannerLabels, scannerOutcome } from "@packages/app-core/tickets/scanner";
-import type { ScannerResult } from "../useTicketValidation.contracts";
+import { scannerLabels, scannerVerdict } from "@packages/app-core/tickets/scanner";
+import type { EntryResult } from "../useEntryAdmission";
+import s from "@/features/studio/entry.module.css";
 
-export function ScannerResultFeedback({result,totals}: {
-  result: ScannerResult;
-  totals?: {totalScanned:number;totalTickets:number};
+export function gateClock(value: string, ro: boolean, date = false) {
+  const when = new Date(value);
+  if (!Number.isFinite(when.getTime())) return "";
+  return when.toLocaleString(ro ? "ro-RO" : "en-GB", {
+    timeZone: "Europe/Bucharest", hour: "2-digit", minute: "2-digit",
+    ...(date && { day: "numeric", month: "short" }),
+  });
+}
+
+export function ScannerResultFeedback({ result, gate, startsAt, endsAt, snapshot }: {
+  result: EntryResult; gate?: string; startsAt?: string; endsAt: string; snapshot?: string;
 }) {
-  const { t,i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ro = i18n.language.startsWith("ro");
-  const labels = scannerLabels(ro);
-  const outcome = scannerOutcome(result.status,ro);
-  const Icon = outcome.icon === "check" ? Check : outcome.icon === "error" ? X : TriangleAlert;
-  const title = outcome.title ?? t(result.status === "offline_valid" ? "validation.offlineValid"
-    : result.status === "offline_duplicate" ? "validation.offlineDuplicate"
-    : result.status === "offline_unknown" ? "validation.offlineUnknown"
-    : result.status === "offline_expired" ? "validation.offlineExpired" : "validation.offlineUnprepared");
-  return <div role="status" data-testid="scanner-result" style={{borderColor:outcome.color}}
-    className="space-y-4 rounded-[22px] border bg-[#131315] p-6 text-center">
-    <div className="mx-auto grid size-[88px] place-items-center rounded-full bg-[var(--ui-profile-panel)]">
-      <Icon aria-hidden size={22} color={outcome.color}/>
-    </div>
-    <h2 className="text-[28px] leading-[34px] font-bold tracking-tight" style={{color:outcome.color}}>{title}</h2>
-    {outcome.icon !== "error" && result.ticketType && <p className="wrap-anywhere font-semibold">
-      {"holder" in result && result.holder ? result.holder + " · " : ""}{result.ticketType}
-    </p>}
-    {result.status === "invalid" && <p className="font-semibold">{labels.checkCode}</p>}
-    {result.status === "already_validated" && Number.isFinite(Date.parse(result.validatedAt)) && <p className="text-sm text-muted-foreground">
-      {new Date(result.validatedAt).toLocaleTimeString(i18n.language,{hour:"2-digit",minute:"2-digit"})}
-    </p>}
-    {outcome.hint && <p className="text-muted-foreground">{outcome.hint}</p>}
-    {totals && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-sm">
-      <span className="text-muted-foreground">{labels.checked}</span>
-      <strong className="tabular-nums">{totals.totalScanned} / {totals.totalTickets}</strong>
-    </div>}
+  const copy = scannerLabels(ro);
+  const { status, reason, validatedAt, gateLabel, ticketType } = result;
+  const duplicate = status === "already_validated" || status === "offline_duplicate";
+  const granted = status === "valid";
+  const warning = duplicate || status === "offline_valid" || status === "uncertain" || status === "recheck" || status === "test" || status === "test_only";
+  const Icon = granted ? Check : warning ? TriangleAlert : X;
+  let title = scannerVerdict(status, reason, ro);
+  let detail = "";
+  if (granted) {
+    title = copy.valid;
+    detail = [result.invitationLabel && (ro ? "Invitație" : "Invitation"), ticketType, gateLabel || gate].filter(Boolean).join(" · ");
+  } else if (duplicate) {
+    title = ro ? "Deja folosit" : "Already used";
+    detail = [validatedAt && (ro ? "Intrare la " : "Entered at ") + gateClock(validatedAt, ro), gateLabel].filter(Boolean).join(", ");
+  } else if (status === "offline_valid") {
+    title = ro ? "Acceptat offline" : "Accepted offline";
+    detail = [ticketType, ro ? "De sincronizat" : "Pending sync"].filter(Boolean).join(" · ");
+  } else if (status === "offline_unknown") {
+    title = ro ? "Nu apare în lista salvată" : "Missing from the saved list";
+    detail = snapshot ? gateClock(snapshot, ro, true) : copy.reconnect;
+  } else if (status === "other_gate" || reason === "other_gate") {
+    title = ro ? "Prezintă biletul la poarta alocată" : "Use the assigned gate";
+    detail = gateLabel || "";
+  } else if (status === "offline_expired") title = t("validation.offlineExpired");
+  else if (status === "offline_unprepared") title = t("validation.offlineUnprepared");
+  else if (status === "offline_error") title = ro ? "Scanarea nu a fost salvată" : "Scan could not be saved";
+  else if (status === "online_only") title = ro ? "Este necesară conexiunea la internet" : "Internet connection required";
+  else if (status === "limited") title = copy.tooMany;
+  else if (status === "uncertain") title = ro ? "Rezultat neconfirmat" : "Result unconfirmed";
+  else if (status === "recheck") {
+    title = ro ? "Rezultat neconfirmat" : "Result unconfirmed";
+    detail = ro ? "Reconectează-te și verifică din nou codul anterior." : "Reconnect and check the previous code again.";
+  }
+  else if (status === "test") title = ro ? "Test reușit" : "Camera test passed";
+  else if (status === "test_only") title = ro ? "Folosește QR-ul de probă" : "Use the test QR";
+  else if (reason === "too_early" && startsAt) title = (ro ? "Acces de la " : "Entry from ") + gateClock(startsAt, ro, true);
+  else if (reason === "entry_closed" || status === "closed") title = (ro ? "Ultima intrare la " : "Last entry at ") + gateClock(endsAt, ro, true);
+  else if (status === "wrong_event" || reason === "wrong_event") title = ro ? "Bilet pentru alt eveniment" : "Ticket for a different event";
+  else if (status === "revoked" || reason === "unavailable" || reason === "revoked") {
+    detail = title;
+    title = ro ? "Acces refuzat" : "Entry denied";
+  }
+  return <div role="status" aria-atomic="true" data-testid="scanner-result" data-status={status}
+    data-tone={granted ? "success" : warning ? "warning" : "danger"} className={s.verdict}>
+    <Icon aria-hidden size={27} strokeWidth={2.5} />
+    <div><h2>{title}</h2>{detail && <p>{detail}</p>}</div>
   </div>;
 }

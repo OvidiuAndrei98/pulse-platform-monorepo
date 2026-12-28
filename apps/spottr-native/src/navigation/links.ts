@@ -3,6 +3,10 @@ import { parseOrganizerReturn } from '@packages/app-core/checkout/organizerRetur
 export function nativePath(path: string) {
   const value = new URL(path.replace(/^\/+/, ''), 'https://native.invalid/'), params = value.searchParams;
   let name = value.pathname;
+  if (name === '/scan' && !params.has('token')) {
+    const token = new URLSearchParams(value.hash.slice(1)).get('token');
+    if (token && /^[a-zA-Z0-9_-]{64}$/.test(token)) params.set('token', token);
+  }
   if (name === '/organizer/return') {
     const result = parseOrganizerReturn(params);
     if (!result) return 'dashboard';

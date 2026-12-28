@@ -5,15 +5,18 @@ import { useTranslation } from "react-i18next";
 import { BadgePercent, ChevronRight, ExternalLink, Plus, Ticket, Trash2 } from "lucide-react";
 import type { UseFormReturn } from "react-hook-form";
 import { canRemoveTicket, stockFloor } from "@packages/app-core/events/ticketInventory";
+import { offerSummary } from "@packages/app-core/events/ticketOffers";
+import { TierOffers } from "./StudioTierOffers";
 import { sessionLabels, toggleSession } from "@packages/app-core/events/program";
+import { accessFields, accessPicker, accessValue } from "@packages/app-core/events/accessSchedule";
 import { StepperInput } from "@/features/events/form/FormField";
 import { useStudio } from "./StudioWorkspace";
 import { StudioWhen } from "./StudioWhen";
 import type { Draft } from "./editorData";
 import s from "./editor.module.css";
 
-export function EditorTickets({form, values, active, open}: {
-  form:UseFormReturn<Draft>; values:Draft; active?:number|"fees"; open(index?:number|"fees"):void;
+export function EditorTickets({form, values, active, open, legacy}: {
+  form:UseFormReturn<Draft>; values:Draft; active?:number|"fees"; open(index?:number|"fees"):void; legacy:boolean;
 }) {
   const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
   const { t: copy, i18n } = useTranslation();
@@ -95,6 +98,12 @@ export function EditorTickets({form, values, active, open}: {
           form.setValue(`ticketTypes.${active}.${key}`,value,change);
           form.clearErrors(`ticketTypes.${active}.${key}`);
         }}/>)}
+      <TierOffers ticket={ticket}
+        errors={{accessCode:fields?.accessCode?.message,groupOffer:fields?.groupOffer?.message,accessPolicy:fields?.accessPolicy?.message}}
+        update={patch=>{
+          form.setValue(`ticketTypes.${active}`,{...ticket,...patch},change);
+          form.clearErrors([`ticketTypes.${active}.groupOffer`,`ticketTypes.${active}.accessCode`,`ticketTypes.${active}.accessPolicy`]);
+        }}/>
       <label>{t("optional")}<input maxLength={1000} {...form.register(`ticketTypes.${active}.description`)}/></label>
       {canRemoveTicket(ticket,values.ticketTypesRevision) && <button className={s.text} type="button" onClick={()=>removeTicket(active)}><Trash2 size={16}/>{copy("ticketForm.deleteType")}</button>}
     </>;
@@ -106,6 +115,35 @@ export function EditorTickets({form, values, active, open}: {
     if (url.protocol === "https:" && !url.username && !url.password) link = url;
   } catch { /* The address is incomplete. */ }
   return <>
+    <h2>{t("program")}<small>{t("zone")}</small></h2>
+    {legacy && values.accessStartsAt == null && values.accessEndsAt == null ? <>
+      <p>{t("legacyAccess")}</p>
+      <button type="button" className={s.secondary} onClick={()=>{
+        form.setValue("accessStartsAt",values.startTime,change);
+        form.setValue("accessEndsAt",values.endTime,change);
+      }}>{t("setAccess")}</button>
+    </> : <>
+      {accessFields.map(key => {
+        const label = t(key === "accessStartsAt" ? "doors" : "lastEntry");
+        const value = accessValue(values,key);
+        const {local, choices, skipped} = accessPicker(value);
+        const set = (next:string) => {form.setValue(key,next,change);form.clearErrors(key);};
+        return <div key={key}>
+          <StudioWhen id={key} label={label} value={local} onChange={set}
+            error={skipped ? t("skipped") : errors[key]?.message}/>
+          {!!choices.length && <div className={s.switch}>
+            {choices.map(({instant,label})=><button type="button" key={instant} aria-pressed={value===instant}
+              onClick={()=>set(instant)}>{label}</button>)}
+          </div>}
+        </div>;
+      })}
+      {!!values.program?.sessions.length && <p>{t("sessionLimits")}</p>}
+      {legacy && <button type="button" className={s.secondary} onClick={()=>{
+        form.setValue("accessStartsAt",undefined,change);
+        form.setValue("accessEndsAt",undefined,change);
+        form.clearErrors(["accessStartsAt","accessEndsAt"]);
+      }}>{t("accessReset")}</button>}
+    </>}
     <h2>{t("access")}</h2>
     <div className={s.switch}>
       <button type="button" aria-pressed={mode === "spottr"} onClick={()=>form.setValue("ticketingMode","spottr",change)}>{t("internal")}</button>
@@ -124,7 +162,7 @@ export function EditorTickets({form, values, active, open}: {
       <h2>{copy("ticketForm.title")}<small>{t("count",{count:total})}</small></h2>
       {types.map((item,index)=><button type="button" key={item.id ?? index} className={s.card}
         data-testid={"studio-tier-"+index} onClick={()=>open(index)} aria-invalid={!!errors.ticketTypes?.[index]}>
-        <Ticket size={20}/><span>{item.name || t("tier")}<small>{t("count",{count:item.capacity})}</small></span>
+        <Ticket size={20}/><span>{item.name || t("tier")}<small>{offerSummary(item,i18n.language)}</small></span>
         {item.priceRon ? item.priceRon+" RON" : t("free")}<ChevronRight size={16}/>
       </button>)}
       <button type="button" className={s.secondary} onClick={addTicket} data-testid="studio-new-tier"><Plus size={18}/>{copy("ticketForm.addType")}</button>

@@ -84,8 +84,10 @@ func NewServer(ctx context.Context, dsn, migrations, apiAddress, controlAddress,
 	}
 	a := auth.NewHandler(q, pool, nil, protection, appURL)
 	ev := events.NewHandler(q, pool)
+	ev.Abuse = protection
 	social := interactions.NewHandler(q)
 	th := tickets.NewHandler(q, pool, appURL)
+	th.Abuse = protection
 	u := users.NewHandler(q, pool)
 	nh := notifications.NewHandler(q)
 	pr := promotions.NewHandler(q, pool, "", appURL, nil)
@@ -141,7 +143,7 @@ func NewServer(ctx context.Context, dsn, migrations, apiAddress, controlAddress,
 		CreateEvent: ev.HandleCreateEvent, EditEvent: ev.HandleEditEvent, DeleteEvent: ev.HandleDeleteEvent,
 		GetEventWithStats: ev.HandleGetEventWithStats, ListEventsWithStats: ev.HandleListEventsWithStats, GetLiveEventsInArea: ev.HandleGetLiveEventsInArea,
 		GetStudioOperations: ev.HandleGetStudioOperations,
-		TouchStudioStation: th.HandleTouchStudioStation,
+		TouchStudioStation:  th.HandleTouchStudioStation,
 		CreateEventUpdate:   ev.HandleCreateEventUpdate, DeleteEventUpdate: ev.HandleDeleteEventUpdate, GetEventBanner: s.fixtureMedia,
 		GetEventLikes: ev.HandleEventLikes, SetEventLike: ev.HandleSetEventLike, AddComment: social.HandleAddComment, GetComments: social.HandleGetEventComments,
 		FollowOrganizer: social.HandleFollowOrganizer, UnfollowOrganizer: social.HandleUnfollowOrganizer, ConnectWithFriend: social.HandleConnectWithFriend,
@@ -157,6 +159,7 @@ func NewServer(ctx context.Context, dsn, migrations, apiAddress, controlAddress,
 		ReconcileCheckout: checkout.HandleReconcileCheckout, ReconcilePaymentSheet: checkout.HandleReconcilePaymentSheet, CancelPaymentSheet: checkout.HandleCancelPaymentSheet, RecoverCheckout: checkout.HandleRecoverCheckout, StripeWebhook: webhook.HandleStripeConnectWebhook, StripeConnectWebhook: webhook.HandleStripeConnectWebhook,
 		ValidateTicket: th.HandleValidateTicket, ListValidationEvents: th.HandleListValidationEvents, ListMyValidationScans: th.HandleListMyValidationScans, ListValidationScans: th.HandleListValidationScans, ListValidationStaff: th.HandleListValidationStaff, AddValidationStaff: th.HandleAddValidationStaff, RemoveValidationStaff: th.HandleRemoveValidationStaff, CreateOfflineSnapshot: th.HandleCreateOfflineSnapshot, SyncOfflineScans: th.HandleSyncOfflineScans,
 		CreateTicketType: th.HandleCreateTicketType, CreateScannerAccess: th.HandleCreateScannerAccess, ListScannerAccess: th.HandleListScannerAccess, RevokeScannerAccess: th.HandleRevokeScannerAccess, CreateScannerSession: th.HandleCreateScannerSession, QuickValidateTicket: th.HandleQuickValidateTicket,
+		UnlockTicket:     checkout.HandleUnlockTicket,
 		CreateInvitation: th.HandleCreateInvitation, ListInvitations: th.HandleListInvitations, RevokeInvitation: th.HandleRevokeInvitation, DeleteInvitation: th.HandleDeleteInvitation,
 		ListHiddenCategories: u.HandleListHiddenCategories, HideEventCategory: u.HandleHideCategory, ShowEventCategory: u.HandleShowCategory,
 		GetHomeGenres: u.HandleGetHomeGenres, SaveHomeGenres: u.HandleSaveHomeGenres,

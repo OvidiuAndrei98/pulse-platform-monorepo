@@ -31,6 +31,7 @@ import (
 	"pulse-api/internal/safetygroups"
 	"pulse-api/internal/spotify"
 	"pulse-api/internal/tickets"
+	"pulse-api/internal/ticketwallet"
 	"pulse-api/internal/users"
 	"pulse-api/internal/wardrobe"
 
@@ -214,6 +215,7 @@ func (app *Application) BuildRouter() http.Handler {
 		MobileAppScheme: os.Getenv("MOBILE_APP_SCHEME"),
 	})
 	eventsHandler := events.NewHandler(app.Queries, app.Pool)
+	eventsHandler.Abuse = app.Abuse
 	interactionsHandler := interactions.NewHandler(app.Queries)
 	usersHandler := users.NewHandler(app.Queries, app.Pool)
 	notificationsHandler := notifications.NewHandler(app.Queries)
@@ -226,6 +228,9 @@ func (app *Application) BuildRouter() http.Handler {
 	requireAdmin := auth.RequireRole("admin")
 	organizerHandler := organizer.NewHandler(app.Queries)
 	ticketingHandler := tickets.NewHandler(app.Queries, app.Pool, os.Getenv("PUBLIC_APP_URL"))
+	wallet := ticketwallet.New(app.Pool)
+	ticketingHandler.WalletProviders = wallet.Providers
+	ticketingHandler.Abuse = app.Abuse
 	stripeCheckoutHandler := payments.NewCheckoutHandler(app.Queries, app.Pool, os.Getenv("STRIPE_SECRET_KEY"), os.Getenv("PUBLIC_APP_URL"), mailerService, app.Invoicing, app.Abuse)
 	stripeCheckoutHandler.ConfigureNativePaymentSheet(os.Getenv("STRIPE_PUBLISHABLE_KEY"))
 	stripeCheckoutHandler.ConfigureWebCheckoutReturns(os.Getenv("CHECKOUT_WEB_RETURN_ORIGINS"))
@@ -310,11 +315,12 @@ func (app *Application) BuildRouter() http.Handler {
 		ResetPassword:              authHandler.ResetPassword,
 
 		// Users
-		GetMe:                       usersHandler.HandleGetMe,
-		UpdateMe:                    usersHandler.HandleUpdateMe,
-		DeleteMe:                    usersHandler.HandleDeleteMe,
-		UploadUserAvatar:            usersHandler.HandleUploadAvatar,
-		GetUserTickets:              ticketingHandler.HandleGetUserTickets,
+		GetMe:            usersHandler.HandleGetMe,
+		UpdateMe:         usersHandler.HandleUpdateMe,
+		DeleteMe:         usersHandler.HandleDeleteMe,
+		UploadUserAvatar: usersHandler.HandleUploadAvatar,
+		GetUserTickets:   ticketingHandler.HandleGetUserTickets,
+		WalletIssue:      wallet.Issue, WalletDownload: wallet.Download, WalletApple: wallet.AppleService,
 		GetUserOrders:               ticketingHandler.HandleGetUserOrders,
 		RequestRescheduleRefund:     stripeCheckoutHandler.HandleRequestRescheduleRefund,
 		GetSavedEvents:              eventsHandler.HandleListSavedEvents,
@@ -444,36 +450,41 @@ func (app *Application) BuildRouter() http.Handler {
 		RetryBillingInvoice:         app.Invoicing.HandleRetryInvoice,
 
 		// Tickets
-		GetEventTicketTypes:     ticketingHandler.HandleGetTicketTypesForEvent,
-		CreateTicketType:        ticketingHandler.HandleCreateTicketType,
-		PurchaseTickets:         stripeCheckoutHandler.HandleCreateCheckout,
-		BookFreeTicket:          stripeCheckoutHandler.HandleBookFreeTicket,
-		ValidateTicket:          ticketingHandler.HandleValidateTicket,
-		ListValidationEvents:    ticketingHandler.HandleListValidationEvents,
-		ListMyValidationScans:   ticketingHandler.HandleListMyValidationScans,
-		ListValidationScans:     ticketingHandler.HandleListValidationScans,
-		TouchStudioStation:      ticketingHandler.HandleTouchStudioStation,
-		SearchValidationTickets: ticketingHandler.HandleSearchValidationTickets,
-		ValidateManualTicket:    ticketingHandler.HandleValidateManualTicket,
-		ListValidationStaff:     ticketingHandler.HandleListValidationStaff,
-		AddValidationStaff:      ticketingHandler.HandleAddValidationStaff,
-		RemoveValidationStaff:   ticketingHandler.HandleRemoveValidationStaff,
-		CreateScannerAccess:     ticketingHandler.HandleCreateScannerAccess,
-		ListScannerAccess:       ticketingHandler.HandleListScannerAccess,
-		RevokeScannerAccess:     ticketingHandler.HandleRevokeScannerAccess,
-		CreateScannerSession:    ticketingHandler.HandleCreateScannerSession,
-		QuickValidateTicket:     ticketingHandler.HandleQuickValidateTicket,
-		CreateInvitation:        ticketingHandler.HandleCreateInvitation,
-		ListInvitations:         ticketingHandler.HandleListInvitations,
-		RevokeInvitation:        ticketingHandler.HandleRevokeInvitation,
-		DeleteInvitation:        ticketingHandler.HandleDeleteInvitation,
-		CreateOfflineSnapshot:   ticketingHandler.HandleCreateOfflineSnapshot,
-		SyncOfflineScans:        ticketingHandler.HandleSyncOfflineScans,
+		GetEventTicketTypes:       ticketingHandler.HandleGetTicketTypesForEvent,
+		CreateTicketType:          ticketingHandler.HandleCreateTicketType,
+		PurchaseTickets:           stripeCheckoutHandler.HandleCreateCheckout,
+		UnlockTicket:              stripeCheckoutHandler.HandleUnlockTicket,
+		BookFreeTicket:            stripeCheckoutHandler.HandleBookFreeTicket,
+		ValidateTicket:            ticketingHandler.HandleValidateTicket,
+		ListValidationEvents:      ticketingHandler.HandleListValidationEvents,
+		ListMyValidationScans:     ticketingHandler.HandleListMyValidationScans,
+		ListValidationScans:       ticketingHandler.HandleListValidationScans,
+		TouchStudioStation:        ticketingHandler.HandleTouchStudioStation,
+		StreamAdmissions:          ticketingHandler.HandleStreamAdmissions,
+		SearchValidationTickets:   ticketingHandler.HandleSearchValidationTickets,
+		ValidateManualTicket:      ticketingHandler.HandleValidateManualTicket,
+		ListValidationStaff:       ticketingHandler.HandleListValidationStaff,
+		AddValidationStaff:        ticketingHandler.HandleAddValidationStaff,
+		RemoveValidationStaff:     ticketingHandler.HandleRemoveValidationStaff,
+		CreateScannerAccess:       ticketingHandler.HandleCreateScannerAccess,
+		ListScannerAccess:         ticketingHandler.HandleListScannerAccess,
+		RevokeScannerAccess:       ticketingHandler.HandleRevokeScannerAccess,
+		CreateScannerSession:      ticketingHandler.HandleCreateScannerSession,
+		QuickValidateTicket:       ticketingHandler.HandleQuickValidateTicket,
+		QuickValidateManualTicket: ticketingHandler.HandleQuickValidateManualTicket,
+		CreateInvitation:          ticketingHandler.HandleCreateInvitation,
+		ListInvitations:           ticketingHandler.HandleListInvitations,
+		RevokeInvitation:          ticketingHandler.HandleRevokeInvitation,
+		DeleteInvitation:          ticketingHandler.HandleDeleteInvitation,
+		CreateOfflineSnapshot:     ticketingHandler.HandleCreateOfflineSnapshot,
+		SyncOfflineScans:          ticketingHandler.HandleSyncOfflineScans,
 	}
 
 	// 3. Generăm routerul decuplat din internal/router folosind SetupRouter
 	return router.SetupRouter(cfg)
 }
+
+func (app *Application) StartWalletWorker(ctx context.Context) { ticketwallet.New(app.Pool).Start(ctx) }
 
 func (app *Application) StartEventExpiryWorker(ctx context.Context) {
 	events.NewHandler(app.Queries, app.Pool).StartEventExpiryWorker(ctx)

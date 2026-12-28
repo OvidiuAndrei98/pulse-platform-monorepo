@@ -63,7 +63,7 @@ WITH edition AS MATERIALIZED (
 ), admissions AS MATERIALIZED (
     SELECT id, ticket_type_id, admitted, validated_by_scanner_access_id AS access_id, NULL::text AS invitation_hash FROM issued
     UNION ALL
-    SELECT i.id, i.ticket_type_id, i.validated_at, NULL::uuid, i.validation_hash FROM edition e JOIN invitation_tickets i ON i.event_id = e.id
+    SELECT i.id, i.ticket_type_id, i.validated_at, i.validated_by_scanner_access_id, i.validation_hash FROM edition e JOIN invitation_tickets i ON i.event_id = e.id
     WHERE i.revoked_at IS NULL
 ), offline_admissions AS (
     -- Both writes use CURRENT_TIMESTAMP in the same transaction. Invitations

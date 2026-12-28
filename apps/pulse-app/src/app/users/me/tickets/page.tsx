@@ -51,6 +51,10 @@ export default function TicketsPage() {
         {t(item==='history'?'tickets.allHistory':'tickets.'+item)}
       </button>)}
     </div>}
+    {!!wallet.refreshError&&!error&&<div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+      {i18n.language.startsWith("ro")?"Se afișează ultima stare cunoscută.":"Showing the last known ticket status."}
+      <button type="button" className="min-h-11 text-primary" onClick={()=>void wallet.retry()}>{t("common.retry")}</button>
+    </div>}
     {pending?<div className="mt-6 grid gap-4" role="status" aria-label={t('common.loading')}><Skeleton className="h-48 rounded-3xl"/><Skeleton className="h-48 rounded-3xl"/></div>:
       error?<RequestError className="mt-7" onRetry={()=>void wallet.retry()}/>:
       empty?<div data-testid={tab==='active'?'tickets-empty-active':'tickets-empty-history'} className="mt-7 px-5 py-7 text-center">
@@ -85,7 +89,7 @@ export default function TicketsPage() {
           </section>;
         })}
       </div>}
-    {viewer&&<TicketPreview key={viewer.owner+':'+viewer.event.eventId} owner={viewer.owner} initialId={viewer.id} initialMode={viewer.mode}
+    {viewer&&<TicketPreview stale={!!wallet.refreshError} key={viewer.owner+':'+viewer.event.eventId} owner={viewer.owner} initialId={viewer.id} initialMode={viewer.mode}
       event={viewer.event} tickets={tickets.filter(ticket=>ticket.eventId===viewer.event.eventId)} now={now} onClose={wallet.close}/>}
   </main>;
 }

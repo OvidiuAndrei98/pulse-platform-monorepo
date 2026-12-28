@@ -1,8 +1,13 @@
 package events
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"pulse-api/internal/offers"
+	"time"
+)
 
 type TicketTypeInput struct {
+	offers.Input
 	SessionIDs  []string `json:"sessionIds,omitempty"`
 	Name        string   `json:"name"`
 	PriceRon    int32    `json:"priceRon"`
@@ -23,6 +28,8 @@ type ArtistInput struct {
 }
 
 type CreateEventRequest struct {
+	AccessStartsAt             *time.Time        `json:"accessStartsAt,omitempty"`
+	AccessEndsAt               *time.Time        `json:"accessEndsAt,omitempty"`
 	Program                    *EventProgram     `json:"program,omitempty"`
 	VATPercentage              *float64          `json:"vatPercentage"`
 	Title                      string            `json:"title"`
@@ -46,6 +53,7 @@ type CreateEventRequest struct {
 }
 
 type EditTicketTypeInput struct {
+	offers.Input
 	SessionIDs  []string `json:"sessionIds,omitempty"`
 	ID          *string  `json:"id,omitempty"`
 	Name        string   `json:"name"`
@@ -57,6 +65,8 @@ type EditTicketTypeInput struct {
 }
 
 type EditEventRequest struct {
+	AccessStartsAt             *time.Time            `json:"accessStartsAt,omitempty"`
+	AccessEndsAt               *time.Time            `json:"accessEndsAt,omitempty"`
 	Program                    *EventProgram         `json:"program,omitempty"`
 	ExpectedUpdatedAt          json.RawMessage       `json:"expectedUpdatedAt,omitempty"`
 	VATPercentage              *float64              `json:"vatPercentage"`

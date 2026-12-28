@@ -1,6 +1,6 @@
 -- name: GetTicketTypesForEvent :many
 SELECT * FROM ticket_types
-WHERE event_id = $1 
+WHERE event_id = $1 AND access_policy IS NULL
 ORDER BY created_at ASC;
 
 -- name: LockPublishedEventForCheckout :one
@@ -35,9 +35,9 @@ WHERE event_id = $1
   AND (max_redemptions IS NULL OR redemptions_count < max_redemptions)
 FOR UPDATE;
 
--- name: CreateTicketType :exec
+-- name: CreateTicketType :one
 INSERT INTO ticket_types (event_id, name, description, price_ron, capacity, start_sales, end_sales, session_ids)
-VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(session_ids)::uuid[]);
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(session_ids)::uuid[]) RETURNING id;
 
 -- name: IncrementTicketsSold :exec
 UPDATE ticket_types
@@ -283,6 +283,7 @@ WHERE id = sqlc.arg(id);
 -- name: ListOrderTicketEmailDetails :many
 SELECT o.email, o.user_id, o.ticket_email_sent_at, e.title AS event_title,
        e.location_name, tt.name AS ticket_type_name, t.validation_hash,
+       COALESCE((SELECT c.code FROM ticket_entry_codes c WHERE c.ticket_id=t.id),'')::text AS manual_code,
        t.id AS ticket_id, e.start_time, o.total_amount
 FROM orders o
 JOIN events e ON e.id = o.event_id
@@ -325,7 +326,7 @@ WHERE order_id = $1
 ORDER BY created_at ASC;
 
 -- name: ListValidationEvents :many
-SELECT e.id, e.title, e.start_time, e.end_time, e.status, e.location_name,
+SELECT e.id, e.title, e.start_time, e.end_time, e.access_starts_at, e.access_ends_at, e.status, e.location_name,
        COALESCE(e.banner_url, '') AS banner_url,
        (e.organizer_id = $1) AS can_manage
 FROM events e
@@ -374,7 +375,7 @@ WHERE event_id = $1
 ORDER BY created_at DESC;
 
 -- name: GetScannerAccessByTokenHash :one
-SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+SELECT a.id, a.event_id, a.label, e.access_starts_at, e.access_ends_at, GREATEST(a.starts_at,COALESCE(e.access_starts_at - interval '24 hours',e.start_time))::timestamptz AS starts_at,
        LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at, e.title AS event_title, e.location_name,
        (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
 FROM event_scanner_access a
@@ -382,7 +383,7 @@ JOIN events e ON e.id = a.event_id
 WHERE a.token_hash = $1;
 
 -- name: GetScannerAccessByID :one
-SELECT a.id, a.event_id, a.label, GREATEST(a.starts_at,e.start_time)::timestamptz AS starts_at,
+SELECT a.id, a.event_id, a.label, e.access_starts_at, e.access_ends_at, GREATEST(a.starts_at,COALESCE(e.access_starts_at - interval '24 hours',e.start_time))::timestamptz AS starts_at,
        LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at,
        (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
 FROM event_scanner_access a
@@ -485,13 +486,14 @@ ON CONFLICT (client_scan_id) DO NOTHING
 RETURNING id;
 
 -- name: GetOfflineTicketValidationByClientScanID :one
-SELECT o.client_scan_id, o.result, o.server_validated_at,
-       COALESCE(t.id, '00000000-0000-0000-0000-000000000000'::uuid) AS ticket_id,
+SELECT o.client_scan_id, o.result, o.server_validated_at, o.snapshot_id, o.device_id, o.validation_hash, o.scanned_at,
+       COALESCE(t.id, i.id, '00000000-0000-0000-0000-000000000000'::uuid) AS ticket_id,
        COALESCE(tt.name, '') AS ticket_type,
        COALESCE(e.title, '') AS event_title
 FROM offline_ticket_validations o
 LEFT JOIN tickets t ON t.id = o.ticket_id
-LEFT JOIN ticket_types tt ON tt.id = t.ticket_type_id
+LEFT JOIN invitation_tickets i ON o.ticket_id IS NULL AND i.event_id=o.event_id AND i.validation_hash=o.validation_hash
+LEFT JOIN ticket_types tt ON tt.id = COALESCE(t.ticket_type_id,i.ticket_type_id)
 LEFT JOIN events e ON e.id = o.event_id
 WHERE o.client_scan_id = $1
   AND o.event_id = $2
@@ -506,17 +508,22 @@ SET ticket_id = $2,
 WHERE id = $1;
 
 -- name: GetUserTickets :many
-WITH amounts AS (
+WITH unit_weights AS (
     SELECT t.id,
-           SUM(COALESCE(oi.unit_price_ron, tt.price_ron)::BIGINT) OVER (PARTITION BY t.order_id) AS weight_total,
-           SUM(COALESCE(oi.unit_price_ron, tt.price_ron)::BIGINT) OVER (PARTITION BY t.order_id ORDER BY t.id) AS weight_end,
-           COALESCE(oi.unit_price_ron, tt.price_ron)::BIGINT AS weight
+           t.order_id,
+           COALESCE(oi.unit_amounts_bani[(row_number() OVER (PARTITION BY t.order_id,t.ticket_type_id ORDER BY t.id))::int],
+                    COALESCE(oi.unit_price_ron, tt.price_ron)::bigint * 100) AS weight
     FROM tickets t
     JOIN ticket_types tt ON tt.id = t.ticket_type_id
     LEFT JOIN order_items oi ON oi.order_id = t.order_id AND oi.ticket_type_id = t.ticket_type_id
     WHERE t.order_id IN (SELECT own.order_id FROM tickets own WHERE own.user_id = $1)
+), amounts AS (
+    SELECT id,weight,
+           SUM(weight) OVER (PARTITION BY order_id) AS weight_total,
+           SUM(weight) OVER (PARTITION BY order_id ORDER BY id) AS weight_end
+    FROM unit_weights
 )
-SELECT t.*, tt.name AS ticket_type_name, tt.session_ids,
+SELECT t.*, tt.name AS ticket_type_name, tt.session_ids, e.access_starts_at, e.access_ends_at, COALESCE(e.banner_url,'') AS banner_url,
        (e.status NOT IN ('published','scheduled') OR o.stripe_refund_status<>'none'
         OR (tt.session_ids IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)
@@ -582,7 +589,7 @@ ORDER BY o.created_at DESC;
 
 -- name: GetInvitationForValidation :one
 SELECT i.id, i.label, COALESCE(tt.name, '') AS ticket_type,
-       i.validated_at, i.revoked_at, e.status AS event_status,e.end_time, e.title AS event_title
+       i.validated_at, i.revoked_at, i.ticket_type_id, i.validated_by_scanner_access_id, e.status AS event_status,e.end_time, e.title AS event_title
 FROM invitation_tickets i
 JOIN events e ON e.id=i.event_id
 LEFT JOIN ticket_types tt ON tt.id = i.ticket_type_id AND tt.event_id = i.event_id
@@ -590,7 +597,8 @@ WHERE i.event_id = $1 AND i.validation_hash = $2;
 
 -- name: MarkInvitationValidated :one
 UPDATE invitation_tickets
-SET validated_at = CURRENT_TIMESTAMP, validated_by_user_id = sqlc.narg(validated_by_user_id)
+SET validated_at = sqlc.arg(admission_at)::timestamptz, validated_by_user_id = sqlc.narg(validated_by_user_id),
+    validated_by_scanner_access_id = sqlc.narg(validated_by_scanner_access_id)
 WHERE invitation_tickets.id = $1 AND validated_at IS NULL AND revoked_at IS NULL
   AND EXISTS(SELECT 1 FROM events e WHERE e.id=invitation_tickets.event_id AND e.status IN ('published','scheduled','completed') AND e.end_time>sqlc.arg(admission_at)
     AND ticket_session_open(e.id, invitation_tickets.ticket_type_id, sqlc.arg(admission_at)))

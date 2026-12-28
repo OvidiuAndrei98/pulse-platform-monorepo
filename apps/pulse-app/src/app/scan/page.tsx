@@ -1,211 +1,123 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Clock3, DoorOpen, Keyboard, MapPin, ScanBarcode, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
-import { gateTime } from "@packages/app-core/studio/gateAccess";
-import { scannerLabels, scannerOutcome } from "@packages/app-core/tickets/scanner";
-import { QrCameraScanner } from "@/components/tickets/QrCameraScanner";
+import { useEffect, useState } from "react";
+import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { ApiError, type ReadableSchema } from "@packages/api-client/client";
 import { PageLoadingState } from "@/components/ui/loading";
 import { apiRoot } from "@/core/apiRoot";
-import { ActionButton } from "@/components/ui/ActionButton";
-import { Input } from "@/components/ui/Field";
+import { EntryView } from "@/features/studio/EntryView";
+import { forgetAttempt, type Attempt } from "@/features/scanner/useEntryAdmission";
+import type { TicketValidation } from "@/features/scanner/useTicketValidation.contracts";
 import s from "./scan.module.css";
 
-type ScannerSession = {
-  sessionToken: string;
-  label: string;
-  eventTitle: string;
-  locationName: string;
-  expiresAt: string;
-};
-
-type TicketValidation = {
-  status: "valid" | "already_validated";
-  ticketId: string;
-  ticketType: string;
-  eventTitle: string;
-  validatedAt: string;
-};
-
+type ScannerSession = ReadableSchema<"ScannerSessionResponse"> & { scope: string };
 const scannerSessionKey = "pulse_scanner_session";
 
-async function readJson(response: Response) {
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || "");
-  return body;
+function clearSession() {
+  try { sessionStorage.removeItem(scannerSessionKey); } catch { /* Memory-only session. */ }
+}
+
+async function quickCall<T>(route: "session" | "validate" | "validate-code", body: object, signal: AbortSignal, token?: string): Promise<T> {
+  const response = await fetch(apiRoot + "/ticket-validation/quick-access/" + route, {
+    method: "POST", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal,
+    headers: {
+      "Content-Type": "application/json", Accept: "application/json",
+      ...(token && { Authorization: "Bearer " + token }),
+    },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => undefined);
+  if (!response.ok) throw new ApiError(response.status, "Scanner request failed", undefined, result);
+  return result;
 }
 
 export default function ScanPage() {
-  const { t, i18n } = useTranslation();
-  const ro = i18n.language.startsWith("ro");
-  const labels = scannerLabels(ro);
-  const [manual, setManual] = useState(false);
-  const pending = useRef(false);
+  const { t } = useTranslation();
   const [session, setSession] = useState<ScannerSession>();
   const [loading, setLoading] = useState(true);
-  const [validationHash, setValidationHash] = useState("");
-  const [validating, setValidating] = useState(false);
-  const [result, setResult] = useState<TicketValidation>();
   const [error, setError] = useState("");
-
+  const [online, connect] = useState(true);
+  const exit = () => {
+    clearSession();
+    if (session) forgetAttempt(session.scope);
+    setSession(undefined);
+    setError(t("scanner.sessionUnavailableError"));
+  };
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
+    const update = () => connect(navigator.onLine);
+    update();
+    window.addEventListener("online", update, { signal });
+    window.addEventListener("offline", update, { signal });
     async function initializeSession() {
-      if (controller.signal.aborted) return;
-      const query = new URLSearchParams(window.location.search);
-      const accessToken = query.get("token");
-      if (!accessToken) {
-        const cached = window.sessionStorage.getItem(scannerSessionKey);
-        if (cached) {
-          try {
-            const parsed = JSON.parse(cached) as ScannerSession;
-            if (new Date(parsed.expiresAt) > new Date()) setSession(parsed);
-            else window.sessionStorage.removeItem(scannerSessionKey);
-          } catch {
-            window.sessionStorage.removeItem(scannerSessionKey);
-          }
-        }
-        setLoading(false);
-        return;
-      }
-
+      if (signal.aborted) return;
+      const token = new URLSearchParams(location.search).get("token") || new URLSearchParams(location.hash.slice(1)).get("token");
       try {
-        window.sessionStorage.removeItem(scannerSessionKey);
-        const response = await fetch(`${apiRoot}/ticket-validation/quick-access/session`, {
-          signal: controller.signal,
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ token: accessToken }),
-        });
-        const created = await readJson(response) as ScannerSession;
-        if (controller.signal.aborted) return;
-        if (!created.sessionToken || !(Date.parse(created.expiresAt) > Date.now())) throw new Error(t("scanner.invalidLink"));
-        window.sessionStorage.setItem(scannerSessionKey, JSON.stringify(created));
-        window.history.replaceState({}, "", "/scan");
-        setSession(created);
-      } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error && err.message ? err.message : t("scanner.invalidLink"));
+        let session: Partial<ScannerSession> | undefined;
+        if (token) {
+          window.history.replaceState(null, "", "/scan");
+          clearSession();
+          session = await quickCall<ScannerSession>("session", { token }, signal);
+        } else {
+          const saved = sessionStorage.getItem(scannerSessionKey);
+          if (!saved) return;
+          session = JSON.parse(saved);
+        }
+        if (signal.aborted) return;
+        if (!session?.sessionToken || !session.expiresAt || !(Date.parse(session.expiresAt) > Date.now())) {
+          throw new Error("INVALID_SESSION");
+        }
+        const current = { ...session, scope: session.scope ?? crypto.randomUUID() } as ScannerSession;
+        try { sessionStorage.setItem(scannerSessionKey, JSON.stringify(current)); } catch { /* Memory-only session. */ }
+        setSession(current);
+      } catch {
+        if (!signal.aborted) { clearSession(); setError(t("scanner.invalidLink")); }
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }
-
-    // Only the active mount exchanges the link, including in Strict Mode.
     queueMicrotask(initializeSession);
     return () => controller.abort();
   }, []);
-
   useEffect(() => {
     if (!session) return;
+    let timer: ReturnType<typeof setTimeout>;
     const check = () => {
-      if (Date.parse(session.expiresAt) > Date.now()) return;
-      window.sessionStorage.removeItem(scannerSessionKey);
-      setSession(undefined);
-      setError(t("scanner.sessionUnavailableError"));
+      clearTimeout(timer);
+      const remaining = Date.parse(session.expiresAt) - Date.now();
+      if (remaining <= 0) exit();
+      else timer = setTimeout(check, Math.min(2147483647, remaining));
     };
-    const timer = setInterval(check, 1000);
-    return () => clearInterval(timer);
-  }, [session, t]);
-
-  const submitValidationHash = async (hash: string) => {
-    if (!session || pending.current || !hash.trim() || Date.parse(session.expiresAt) <= Date.now()) return;
-    pending.current = true;
-    setValidating(true);
-    setError("");
-    setResult(undefined);
-    try {
-      const response = await fetch(`${apiRoot}/ticket-validation/quick-access/validate`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: `Bearer ${session.sessionToken}`,
-        },
-        body: JSON.stringify({ validationHash: hash.trim() }),
-      });
-      if (response.status === 401 || response.status === 403) {
-        window.sessionStorage.removeItem(scannerSessionKey);
-        setSession(undefined);
-        setError(t("scanner.sessionUnavailableError"));
-        return;
-      }
-      const validated = await readJson(response) as TicketValidation;
-      if (validated.status !== "valid" && validated.status !== "already_validated") {
-        throw new Error(t("scanner.validationFailed"));
-      }
-      setResult(validated);
-      setValidationHash("");
-      setManual(false);
-    } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : t("scanner.validationFailed"));
-    } finally {
-      pending.current = false;
-      setValidating(false);
-    }
-  };
-
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [session]);
   if (loading) return <PageLoadingState label={t("common.loading")} className="min-h-screen" />;
-
-  const outcome = result && scannerOutcome(result.status, ro);
-  const ResultIcon = result?.status === "valid" ? CheckCircle2 : TriangleAlert;
-  const clearFeedback = () => { setResult(undefined); setError(""); };
-
-  return <main className={s.page}>
+  if (!session) return <main className={s.page}>
     <div className={s.content}>
       <header className={s.brand}>
         <img src="/spottr-logo-desktop.svg" alt="SPOTTR" width={108} height={18} />
         <span><ShieldCheck size={15} aria-hidden />{t("studioFlow.gateTemporary")}</span>
       </header>
-      {!session ? <section role="alert" className={s.unavailable}>
+      <section role="alert" className={s.unavailable}>
         <ShieldAlert size={36} aria-hidden />
         <h1>{t("scanner.sessionUnavailable")}</h1>
         <p>{error || t("scanner.openActiveLink")}</p>
-      </section> : <>
-        <section>
-          <h1>{session.eventTitle}</h1>
-          {session.locationName && <p className={s.location}><MapPin size={16} aria-hidden />{session.locationName}</p>}
-          <dl className={s.details}>
-            <div>
-              <dt><DoorOpen size={16} aria-hidden />{t("studioFlow.gateStation")}</dt>
-              <dd>{session.label}</dd>
-            </div>
-            <div>
-              <dt><Clock3 size={16} aria-hidden />{t("studioFlow.gateExpires")}</dt>
-              <dd><time dateTime={session.expiresAt}>{gateTime(i18n.language, session.expiresAt)}</time></dd>
-            </div>
-          </dl>
-        </section>
-
-        <section className={s.actions} aria-label={t("scanner.validateTicket")}>
-          <QrCameraScanner fullScreen disabled={validating} eventTitle={session.eventTitle}
-            onStart={() => { clearFeedback(); setManual(false); setValidationHash(""); }}
-            onScan={submitValidationHash} launchLabel={labels.scan} launchIcon={<ScanBarcode size={36} />}
-            className={s.camera} />
-          <ActionButton tone="secondary" size="large" data-testid="scanner-manual-toggle" aria-expanded={manual}
-            disabled={validating} onClick={() => { clearFeedback(); setManual(!manual); setValidationHash(""); }}>
-            <Keyboard size={20} aria-hidden />{t("validation.enterCodeManually")}
-          </ActionButton>
-          {manual && <form className={s.manual} onSubmit={event => {
-            event.preventDefault();
-            void submitValidationHash(validationHash);
-          }}>
-            <label htmlFor="gate-code">{t("scanner.validationHint")}</label>
-            <Input id="gate-code" data-testid="scanner-code-input" autoFocus autoComplete="off" autoCorrect="off"
-              spellCheck={false} autoCapitalize="none" placeholder={t("scanner.qrCode")}
-              value={validationHash} disabled={validating} onChange={event => setValidationHash(event.target.value)} />
-            <ActionButton data-testid="scanner-validate" type="submit" disabled={!validationHash.trim()} busy={validating}>
-              {validating ? t("scanner.validating") : t("scanner.validate")}
-            </ActionButton>
-          </form>}
-          {validating && !manual && <p role="status">{t("scanner.validating")}</p>}
-          {result && outcome && <div className={s.result} data-status={result.status} role="status" data-testid="scanner-result">
-            <ResultIcon size={25} aria-hidden />
-            <div><h2>{outcome.title}</h2><strong>{result.ticketType}</strong><p>{outcome.hint}</p></div>
-          </div>}
-          {error && <div role="alert" className={s.result}><ShieldAlert size={20} aria-hidden />{error}</div>}
-        </section>
-      </>}
+      </section>
     </div>
   </main>;
+
+  const request = ({ code, attemptId, value }: Attempt, signal: AbortSignal) =>
+    quickCall<TicketValidation>(code ? "validate-code" : "validate", code ? { code, attemptId } :
+      { validationHash: value, attemptId }, signal, session.sessionToken);
+  const endsAt = session.accessEndsAt && Date.parse(session.accessEndsAt) < Date.parse(session.expiresAt)
+    ? session.accessEndsAt : session.expiresAt;
+  return <EntryView key={session.scope} exit={exit} title={session.eventTitle} station={session.label} access={{
+    scope: session.scope, startsAt: session.accessStartsAt, endsAt, online, request, expired: exit,
+  }} />;
 }

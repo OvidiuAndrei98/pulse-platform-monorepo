@@ -4,6 +4,7 @@ import { CalendarDays, LockKeyhole, Mic2, Pencil, ShieldCheck, Ticket, Tickets }
 import { dashboardEventCapabilities, studioEventMetrics } from "@packages/app-core/events/dashboardEvents";
 import type { DashboardEvent, EventDraft } from "../dashboard/data";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
+import { accessFields, accessSummary, scheduleChanged } from "@packages/app-core/events/accessSchedule";
 import { ProfileSettingsRow } from "../profile/ProfileSettingsRow";
 import { profilePanel } from "../profile/settingsStyles";
 import { Text } from "../ui/Text";
@@ -62,10 +63,15 @@ export function StudioEditorReview({ event, initial, draft, locked, review, go, 
     });
   });
   if (review) {
+    if (accessFields.some(field=>initial[field]!==draft[field])) rows.push({
+      id:"accessHours", icon: CalendarDays, title:t("program"), hint: accessSummary(draft)+" · "+t("zone"), onPress:()=>go(2),
+    });
     draft.ticketTypes?.forEach((row, i) => {
       const before = row.id ? initial.ticketTypes?.find(item => item.id === row.id) : undefined;
       if (sameEditorValues(row, before)) return;
       const value = before ? [
+        !sameEditorValues(before.groupOffer,row.groupOffer) && t("groupOffer"),
+        (!sameEditorValues(before.accessPolicy,row.accessPolicy) || row.accessCode) && t(row.accessPolicy?"protectedSale":"publicSale"),
         before.capacity !== row.capacity && diff(before.capacity, row.capacity),
         before.priceRon !== row.priceRon && diff(before.priceRon, row.priceRon) + " RON",
         before.startSales !== row.startSales && row.startSales.replace("T", " "),
@@ -82,8 +88,13 @@ export function StudioEditorReview({ event, initial, draft, locked, review, go, 
     const after = total(draft);
     if (before !== after) rows.push({ id: "capacity", icon: Tickets, title: t("capacity"), value: diff(before, after) });
   }
+  const impact = review && scheduleChanged(initial,draft) && <View style={{gap:8,marginTop:16}}>
+    <Text style={e.label}>{t("accessImpact")}</Text>
+    {!!event.preparedPackCount && <Text style={e.strong}>{t("packImpact",{total:event.preparedPackCount})}</Text>}
+  </View>;
   if (wide) return <View style={{ gap: 20 }}>
     <DesktopEditorSections layout={review ? "review" : "menu"} rows={rows} disabled={busy} />
+    {impact}
     {review && metrics.sold != null && metrics.sold > 0 ?
       <View style={[e.line, { gap: 12 }]}>
         <ShieldCheck color={c.green} size={20} />
@@ -108,6 +119,7 @@ export function StudioEditorReview({ event, initial, draft, locked, review, go, 
       {rows.map(({ id, ...row }, index) =>
         <ProfileSettingsRow key={id} {...row} tileColor={c.pink} separator={index > 0} trailing={row.onPress ? undefined : false} />)}
     </View>
+    {impact}
     {review && metrics.sold != null ? <EditorCard color={c.green} icon={ShieldCheck} label={t("sold", { count: metrics.sold })}
       hint={t("preserved")} style={{ marginTop: 37, paddingTop: 16, alignItems: "flex-start",
         minHeight: 124, backgroundColor: "#12201E" }} /> :

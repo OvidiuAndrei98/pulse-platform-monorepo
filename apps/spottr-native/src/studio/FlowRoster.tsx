@@ -25,7 +25,7 @@ import { studioTitleRow, flowColors as c, useFlowLayout } from "./flowTheme";
 
 type Totals = Pick<RegistryPage, "totalScanned" | "totalTickets">;
 type Props = {
-  initial?:string; inline?:boolean;
+  initial?:string; inline?:boolean; panelOnly?: boolean;
   userId: string;
   token: string;
   active: boolean;
@@ -51,10 +51,12 @@ export function FlowRoster({
   exit,
   scan,
   history,
-  onTotals, inline = false, initial,
+  onTotals, inline = false, initial, panelOnly = false,
 }: Props) {
   const { t, language } = useFlowText();
-  const { top, inset, pad, wide, height } = useFlowLayout();
+  const layout = useFlowLayout();
+  const {top,inset,height} = layout;
+  const wide = !panelOnly && layout.wide, pad = panelOnly ? 0 : layout.pad;
   const phoneRows = inline || (!wide && active);
   const [query, search] = useState("");
   const [status, tab] = useState<RegistryStatus>(initial==="checked"?"checked_in":"all");

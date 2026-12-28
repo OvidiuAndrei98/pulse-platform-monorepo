@@ -7,6 +7,7 @@ const sections = [
 export function studioSection(value?: string, returning?: "connect" | "promotion") {
   if (returning === "connect") return "stripe";
   if (returning === "promotion") return "promotions";
+  if (value === "scan") return "scanner";
   if (value === "account") return "studio";
   return sections.find(section => section === value) ?? "overview";
 }

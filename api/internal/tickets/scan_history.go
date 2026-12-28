@@ -113,7 +113,7 @@ func (h *Handler) listValidationScans(w http.ResponseWriter, r *http.Request, sc
 			WHERE tt.event_id = $1 AND t.is_validated = TRUE AND t.validated_at IS NOT NULL
 			  AND ($2::boolean = FALSE OR t.validated_by_user_id = $3)
 			UNION ALL
-			SELECT i.id, i.ticket_type_id, i.validated_at, i.validated_by_user_id, NULL::uuid,
+			SELECT i.id, i.ticket_type_id, i.validated_at, i.validated_by_user_id, i.validated_by_scanner_access_id,
 			       'invitation', `+invitationSourceSQL+`
 			FROM invitation_tickets i
 			LEFT JOIN offline ovr ON ovr.validation_hash=i.validation_hash

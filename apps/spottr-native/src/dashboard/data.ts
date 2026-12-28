@@ -166,6 +166,7 @@ export function eventPayload(
     longitude: d.longitude,
     bannerUrl: d.bannerUrl || undefined,
     startTime: iso(d.startTime),
+    ...(d.accessStartsAt && d.accessEndsAt && { accessStartsAt: d.accessStartsAt, accessEndsAt: d.accessEndsAt }),
     ...(d.program && {program:d.program}),
     endTime: iso(d.endTime),
     status: d.status as Schema["CreateEventPayload"]["status"],
@@ -182,6 +183,11 @@ export function eventPayload(
       ? []
       : (d.ticketTypes ?? []).map((t) => ({
           id: t.id || undefined,
+          ...(t.groupOffer && {groupOffer:t.groupOffer}),
+          ...(t.accessPolicy && {accessPolicy:t.accessPolicy}),
+          ...(t.accessPolicy && t.accessCode?.trim() && {accessCode:t.accessCode.trim()}),
+          ...(t.clearGroupOffer && {clearGroupOffer:true}),
+          ...(t.clearAccessPolicy && {clearAccessPolicy:true}),
           ...(t.sessionIds && {sessionIds:t.sessionIds}),
           name: t.name.trim(),
           priceRon: t.priceRon,

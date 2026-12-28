@@ -15,6 +15,69 @@ import (
 	"github.com/stripe/stripe-go/v87"
 )
 
+func TestThreeAdmissionsConcurrentFulfillmentAndReturn(t *testing.T) {
+	pool := paymentSecurityTestPool(t)
+	f := seedCheckoutRetryFixture(t, pool, "pending", 3, 10)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, "UPDATE order_items SET quantity=3 WHERE order_id=$1", f.orderID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE orders SET total_amount=150 WHERE id=$1", f.orderID); err != nil {
+		t.Fatal(err)
+	}
+	mailer := &recordingTicketMailer{}
+	h := &CheckoutHandler{queries: db.New(pool), db: pool, mailer: mailer, configured: true, expectedLiveModeKnown: true, expectedLiveMode: true}
+	orderID := common.UUIDToString(f.orderID)
+	session := stripe.CheckoutSession{
+		ID: f.sessionID, Status: stripe.CheckoutSessionStatusComplete,
+		PaymentStatus: stripe.CheckoutSessionPaymentStatusPaid, Livemode: true,
+		PaymentIntent: &stripe.PaymentIntent{ID: f.paymentID}, AmountTotal: 15000, Currency: stripe.CurrencyRON,
+		Metadata: map[string]string{"spottr_order_id": orderID},
+	}
+	useNativeStripeMock(t, h, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Stripe-Account") != f.accountID {
+			t.Error("unexpected provider request")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(session)
+	})
+	ready := make(chan struct{})
+	results := make(chan error, 4)
+	for range 2 {
+		go func() {
+			<-ready
+			results <- h.FulfillCheckout(ctx, f.sessionID, f.paymentID, orderID, f.accountID, true)
+		}()
+		go func() {
+			<-ready
+			status, id, err := h.reconcileCheckoutSession(ctx, f.sessionID, common.UUIDToString(f.eventID))
+			if err == nil && (id != orderID || status != "completed") {
+				t.Errorf("different order or state %s", status)
+			}
+			results <- err
+		}()
+	}
+	close(ready)
+	for range 4 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	assertCheckoutRetryState(t, pool, f, "completed", 3, 3, false)
+	var count int
+	if err := pool.QueryRow(ctx, "SELECT count(DISTINCT validation_hash) FROM tickets WHERE order_id=$1", f.orderID).Scan(&count); err != nil || count != 3 {
+		t.Fatal("wrong number of unique credentials", err)
+	}
+	for range 2 {
+		if err := h.deliverTicketConfirmation(f.orderID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mailer.calls.Load() != 1 {
+		t.Fatalf("ticket deliveries = %d", mailer.calls.Load())
+	}
+}
+
 func TestPaidHostedCheckoutReviewNeverAllowsAnotherCharge(t *testing.T) {
 	for _, scenario := range []struct {
 		name, status string

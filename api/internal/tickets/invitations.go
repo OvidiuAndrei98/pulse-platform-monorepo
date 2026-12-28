@@ -27,7 +27,7 @@ type createInvitationRequest struct {
 	Quantity     *int32 `json:"quantity"`
 }
 
-func validateInvitation(ctx context.Context, queries *db.Queries, eventID pgtype.UUID, hash string, admissionAt time.Time, scanner pgtype.UUID) (map[string]any, bool, error) {
+func validateInvitation(ctx context.Context, queries *db.Queries, eventID pgtype.UUID, hash string, admissionAt time.Time, scanner pgtype.UUID, grant ...pgtype.UUID) (map[string]any, bool, error) {
 	params := db.GetInvitationForValidationParams{EventID: eventID, ValidationHash: hash}
 	invitation, err := queries.GetInvitationForValidation(ctx, db.GetInvitationForValidationParams{
 		EventID: eventID, ValidationHash: hash,
@@ -38,6 +38,10 @@ func validateInvitation(ctx context.Context, queries *db.Queries, eventID pgtype
 	if err != nil {
 		return nil, true, err
 	}
+	var access pgtype.UUID
+	if len(grant) > 0 {
+		access = grant[0]
+	}
 	status := "valid"
 	validatedAt := invitation.ValidatedAt
 	if !invitation.EndTime.Valid || !admissionAt.Before(invitation.EndTime.Time) || invitation.EventStatus != "published" && invitation.EventStatus != "scheduled" && invitation.EventStatus != "completed" {
@@ -47,7 +51,7 @@ func validateInvitation(ctx context.Context, queries *db.Queries, eventID pgtype
 	} else if validatedAt.Valid {
 		status = "already_validated"
 	} else {
-		validatedAt, err = queries.MarkInvitationValidated(ctx, db.MarkInvitationValidatedParams{ID: invitation.ID, AdmissionAt: pgtype.Timestamptz{Time: admissionAt, Valid: true}, ValidatedByUserID: scanner})
+		validatedAt, err = queries.MarkInvitationValidated(ctx, db.MarkInvitationValidatedParams{ID: invitation.ID, AdmissionAt: pgtype.Timestamptz{Time: admissionAt, Valid: true}, ValidatedByUserID: scanner, ValidatedByScannerAccessID: access})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Another request consumed or revoked it. Return the committed state,
 			// not a false "already used" verdict for a database failure.

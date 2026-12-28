@@ -30,7 +30,7 @@ import { EventAttendees } from "@/components/social/EventAttendees";
 import { EventLineup } from "@/features/events/lineup/EventLineup";
 import { EventOrganizerProfile } from "@/components/EventOrganizerProfile";
 import { EventOrganizerUpdates } from "@/components/EventOrganizerUpdates";
-import { calculateServiceFeeRon, formatRon } from "@packages/app-core/events/serviceFee";
+import { formatRon } from "@packages/app-core/events/serviceFee";
 import { formatEventDate, formatEventTime } from "@/features/events/dateFormat";
 import { EventProgramDetails } from "@/components/EventProgramDetails";
 import { useTranslation } from "react-i18next";
@@ -42,6 +42,8 @@ import {
   TicketTypeSelector,
 } from "@/features/checkout/TicketTypeSelector";
 import { TicketCheckoutDrawer } from "@/features/checkout/TicketCheckoutDrawer";
+import { checkoutTotals } from "@packages/app-core/checkout/totals";
+import { useTicketAccess } from "@/features/checkout/useTicketAccess";
 import { bookFreeTicket } from "@/features/checkout/freeBooking";
 import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
 
@@ -84,6 +86,7 @@ export default function EventStandalonePage() {
 
   const event = refreshedEvent?.id === params.id ? refreshedEvent : loadedEvent;
 
+  const access=useTicketAccess(event);
   if (loading) return <EventDetailsSkeleton label={t("common.loading")} />;
   if (error instanceof ApiError && error.status === 404) notFound();
   if (error) return <main className="app-page-spacing mx-auto min-h-screen max-w-3xl"><BackLink href="/events">{t("common.back")}</BackLink><RequestError onRetry={retry} className="mt-6" /></main>;
@@ -92,22 +95,12 @@ export default function EventStandalonePage() {
   const formattedDate = formatEventDate(event.startTime);
   const formattedTime = formatEventTime(event.startTime);
   const formattedEndTime = event.endTime ? formatEventTime(event.endTime) : undefined;
-  const ticketTypes = event.ticketTypes ?? [];
+  const sale=access.withOffers(event);
+  const ticketTypes = sale.ticketTypes ?? [];
   const externalTicketURL = event.externalTicketUrl?.trim() || "";
   const isOwnEvent = user?.properties.id === event.organizerId;
   const isFinished = new Date(event.endTime).getTime() <= Date.now();
-  const ticketCount = ticketTypes.reduce(
-    (count, ticket) => count + (quantities[ticket.id] ?? 0),
-    0,
-  );
-  const ticketSubtotal = ticketTypes.reduce(
-    (sum, ticket) => sum + (quantities[ticket.id] ?? 0) * ticket.priceRon,
-    0,
-  );
-  const serviceFee = event.organizerAbsorbsServiceFee
-    ? 0
-    : calculateServiceFeeRon(ticketSubtotal, ticketCount, event);
-  const total = ticketSubtotal + serviceFee;
+  const {count:ticketCount,subtotal:ticketSubtotal,total}=checkoutTotals(sale,quantities);
   const isFreeSelection = ticketCount === 1 && ticketSubtotal === 0;
   const bannerUrl = event.bannerUrl || "/party-event.webp";
 
@@ -171,7 +164,7 @@ export default function EventStandalonePage() {
       setCheckingAvailability(false);
       return;
     }
-    const freshTicketTypes = freshEvent.ticketTypes ?? [];
+    const freshTicketTypes = access.withOffers(freshEvent).ticketTypes ?? [];
     if (Date.parse(freshEvent.endTime)<=Date.now()||!isTicketSelectionAvailable(freshTicketTypes, selectionSnapshot)) {
       setQuantities(retainAvailableTickets(freshTicketTypes,selectionSnapshot,Date.now()));
       toast.error(t("checkout.selectionUnavailable"));
@@ -194,7 +187,7 @@ export default function EventStandalonePage() {
       }
       setBookingFree(true);
       try {
-        const result = await bookFreeTicket(eventID, selected.id);
+        const result = await bookFreeTicket(eventID, selected.id, access.tokenFor(selected.id));
         if (
           requestID !== availabilityRequestRef.current ||
           eventIdRef.current !== eventID
@@ -395,9 +388,10 @@ export default function EventStandalonePage() {
               </div>
 
               <div className="p-3 sm:p-4">
-                {!externalTicketURL && ticketTypes.length > 0 ? (
+                {!externalTicketURL && (ticketTypes.length > 0 || event.hasLockedTickets) ? (
                   <div className="space-y-2">
                     <TicketTypeSelector tickets={ticketTypes} quantities={quantities} onChange={setQuantities} disabled={isFinished || isOwnEvent || checkingAvailability || bookingFree} />
+                    {access.field(isFinished || isOwnEvent || checkingAvailability || bookingFree || checkoutOpen)}
                   </div>
                 ) : (
                   <p className="px-2 py-3 text-sm leading-6 text-white/60">
@@ -409,6 +403,7 @@ export default function EventStandalonePage() {
                   <div className="mt-4 border-t border-white/10 pt-4">
                     <UIActionButton
                       type="button"
+                      data-testid="event-open-checkout"
                       onClick={openCheckout}
                       disabled={(!externalTicketURL && ticketCount === 0) || isOwnEvent || bookingFree || checkingAvailability}
                       className="mt-4 flex h-12 w-full items-center justify-between px-5 text-sm font-semibold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
@@ -446,7 +441,7 @@ export default function EventStandalonePage() {
           </aside>
         </div>
       </div>
-      <TicketCheckoutDrawer event={event} quantities={quantities} onQuantitiesChange={setQuantities} open={checkoutOpen} preservePageScroll onEventRefresh={setRefreshedEvent} onClose={() => setCheckoutOpen(false)} />
+      <TicketCheckoutDrawer event={sale} tokenFor={access.tokenFor} quantities={quantities} onQuantitiesChange={setQuantities} open={checkoutOpen} preservePageScroll onEventRefresh={setRefreshedEvent} onClose={() => setCheckoutOpen(false)} />
     </main>
   );
 }
