@@ -8,31 +8,39 @@ import (
 )
 
 func TestSMTPHonorsCancellationWhileWaitingForGreeting(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-		_, _ = conn.Read(make([]byte, 1))
-	}()
-	host, port, _ := net.SplitHostPort(listener.Addr().String())
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	if err := listener.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	host, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	start := time.Now()
-	if err := sendSMTP(ctx, host, port, nil, "from@example.invalid", "to@example.invalid", nil); err == nil {
-		t.Fatal("stalled SMTP succeeded")
+	result := make(chan error, 1)
+	go func() {
+		result <- sendSMTP(ctx, host, port, nil, "from@example.invalid", "to@example.invalid", nil)
+	}()
+
+	// Keep the socket open without a greeting. A slow dial must not use up
+	// the time allowed for cancellation or leave Accept waiting forever.
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if time.Since(start) > time.Second {
-		t.Fatal("SMTP ignored deadline")
+	defer conn.Close()
+	cancel()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("stalled SMTP succeeded")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("SMTP ignored cancellation while waiting for the server greeting")
 	}
-	<-done
 }

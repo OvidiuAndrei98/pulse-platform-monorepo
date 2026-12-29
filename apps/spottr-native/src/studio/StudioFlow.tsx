@@ -143,6 +143,8 @@ function StudioPane({
   const statsActive = active && tab === "home";
   const push = (page: Destination, id?: string) => show({ page, id });
   useEffect(() => {
+    // The iOS keyboard overlays the dock. Keep it mounted during dismissal.
+    if (Platform.OS === "ios") return;
     const show = Keyboard.addListener("keyboardDidShow", () => setKeyboard(true));
     const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboard(false));
     return () => {
