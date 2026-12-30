@@ -343,7 +343,7 @@ export function ClubsScreen(props: Props) {
 }
 function Login({ navigation, ready }: Props & { ready: boolean }) {
   useEffect(() => {
-    if (ready) navigation.replace('Auth', { clubIntent: Date.now() });
+    if (ready) navigation.replace('Auth', { returnClubs: true });
   }, [ready, navigation]);
   return <ActivityIndicator />;
 }
@@ -353,14 +353,15 @@ function Content({ navigation, route, uid, admin }: Props & { uid: string; admin
     insets = useSafeAreaInsets();
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null),
     focused = useIsFocused();
+  const { user } = useAuth('account');
+  const organizer = user?.role === 'organizer' || admin;
   const flow = useMemo(() => {
     const commands: Transport = {
       directory: (q, cursor) => accountApi('/venues?' + new URLSearchParams({ q, cursor: cursor ?? '' })),
       public: (id) => accountApi('/venues/' + encodeURIComponent(id)),
       mine: () => accountApi('/users/me/venues'),
       space: (id, cursor) => accountApi('/users/me/venues/' + id + '?cursor=' + (cursor ?? '')),
-      queue: (status, city, cursor) =>
-        accountApi('/admin/venues?' + new URLSearchParams({ status, city, cursor: cursor ?? '' })),
+      reviews: () => navigation.navigate('Admin', { section: 'venues' }),
       change: (body, admin) =>
         accountApi(admin ? '/admin/venues' : '/users/me/venues', { method: 'POST', body }),
       uuid: randomUUID,
@@ -378,15 +379,19 @@ function Content({ navigation, route, uid, admin }: Props & { uid: string; admin
         void AsyncStorage.setItem('club:' + uid, id).catch(() => {});
       },
     };
-    return new ClubFlow(commands, ro, uid, admin, (work, ms) => setTimeout(work, ms));
-  }, [uid, ro, admin, navigation]);
+    return new ClubFlow(commands, ro, uid, admin, (work, ms) => setTimeout(work, ms), organizer);
+  }, [uid, ro, admin, navigation, organizer]);
   useSyncExternalStore(flow.subscribe, flow.snapshot, flow.snapshot);
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem('club:' + uid)
+    const { workspace, tool } = route.params ?? {};
+    const preferred = tool || route.params?.from === 'studio'
+      ? Promise.resolve(workspace)
+      : AsyncStorage.getItem('club:' + uid);
+    void preferred
       .catch(() => null)
       .then((id) => {
-        if (active) flow.start(route.params?.id, id ?? '');
+        if (active) flow.start(route.params?.id, id ?? '', tool);
       });
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active' && navigation.isFocused()) flow.resume();
@@ -396,7 +401,7 @@ function Content({ navigation, route, uid, admin }: Props & { uid: string; admin
       flow.stop();
       listener.remove();
     };
-  }, [flow, uid, route.params?.id, navigation]);
+  }, [flow, uid, route.params?.id, route.params?.workspace, route.params?.tool, route.params?.from, navigation]);
   const blurred = useRef(false);
   useEffect(() => {
     if (focused && blurred.current) flow.resume();
@@ -512,21 +517,9 @@ export function ClubPicker({ choose }: { choose: (patch: LocationPatch) => void 
     [uid],
   );
   useEffect(() => {
-    let active = true;
-    const key = 'club-picker:' + uid;
-    void AsyncStorage.getItem(key)
-      .catch(() => null)
-      .then((id) => {
-        if (active) {
-          picker.start(id ?? undefined);
-          if (id) void AsyncStorage.removeItem(key);
-        }
-      });
-    return () => {
-      active = false;
-      picker.dispose();
-    };
-  }, [picker, uid]);
+    picker.start();
+    return () => picker.dispose();
+  }, [picker]);
   return (
     <>
       {picker.controls(language === 'ro', choose).map((item, i) => (

@@ -198,11 +198,9 @@ export function ClubPicker({ ro, choose }: { ro: boolean; choose: (patch: Locati
     [uid],
   );
   useEffect(() => {
-    const key = 'club-picker:' + uid;
-    picker.start(sessionStorage.getItem(key) ?? undefined);
-    sessionStorage.removeItem(key);
+    picker.start();
     return () => picker.dispose();
-  }, [picker, uid]);
+  }, [picker]);
   const controls = picker.controls(ro, choose);
   return controls.length ? (
     <div className={styles.shell} style={{ padding: 0, margin: 0 }}>

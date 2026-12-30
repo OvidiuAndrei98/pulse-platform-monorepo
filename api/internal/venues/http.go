@@ -154,10 +154,26 @@ func (h *Handler) Public(w http.ResponseWriter, r *http.Request) {
  from venues v left join venue_designs d on d.venue_id=v.id and d.version=v.published_version and d.location_revision=v.location_revision and d.published
  where v.status in ('active','unclaimed') and (v.id::text=$1 or v.slug=$1)`, chi.URLParam(r, "id"), Enabled("RENDER"))
 }
+
+const myMemberships = `coalesce((select jsonb_agg(jsonb_build_object('role',m.role,'venue',` + summary + `) order by v.id)
+ from venue_memberships m join venues v on v.id=m.venue_id where m.user_id=a.id and v.status<>'archived'),'[]')`
+
 func (h *Handler) Mine(w http.ResponseWriter, r *http.Request) {
 	uid, ok := member(r)
 	if !ok {
 		Fail(w, denied)
+		return
+	}
+	// Profile and the editor only need access flags and memberships. Keep private
+	// application details, invitations and event history in the full workspace.
+	if r.URL.Query().Get("summary") == "true" {
+		h.one(w, r, `select jsonb_build_object('userId',a.id,'organizer',a.role,
+ 'memberships',`+myMemberships+`, 'selection',$2::boolean, 'management',$3::boolean,
+ 'hasApplications',exists(select from venue_claims c where c.applicant=a.id and c.status in ('pending','needs_info')),
+ 'hasInvitations',exists(select from venue_invitations i join venues v on v.id=i.venue_id
+ where i.recipient=a.id and i.closed_at is null and i.expires>now() and v.status='active'),
+ 'claims','[]'::jsonb,'invitations','[]'::jsonb,'partnerships','[]'::jsonb)
+ from users a where a.id=$1 and a.is_active`, uid, Enabled("SELECTION"), Enabled("MANAGEMENT"))
 		return
 	}
 	h.one(w, r, `select jsonb_build_object('userId',a.id,'organizer',coalesce((select verification_status::text from organizer_profiles where user_id=a.id),a.role::text),
@@ -167,7 +183,7 @@ func (h *Handler) Mine(w http.ResponseWriter, r *http.Request) {
  join venues v on v.id=b.venue_id join event_locations l on l.event_id=e.id and b.venue_id=l.venue_id
  where e.organizer_id=a.id and e.status='published' and e.end_time>now() and b.status='disputed' and b.superseded_at is null
  and v.status='active' and v.location_revision=l.location_revision order by e.start_time limit 40) q),'[]'),
- 'memberships',coalesce((select jsonb_agg(jsonb_build_object('role',m.role,'venue',`+summary+`)) from venue_memberships m join venues v on v.id=m.venue_id where m.user_id=a.id and v.status<>'archived'),'[]'),
+ 'memberships',`+myMemberships+`,
  'claims',coalesce((select jsonb_agg(`+claimSelf+` order by created_at desc) from venue_claims c where c.applicant=a.id),'[]'),
  'invitations',coalesce((`+invites+`i.sender where i.recipient=a.id and i.closed_at is null and i.expires>now() and v.status='active'),'[]'),
  'partnerships',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'role','organizer','kind','partner','name',v.profile->>'name','revision',p.revision,'venueId',v.id)) from venue_organizer_partners p join venues v on v.id=p.venue_id where p.organizer_id=a.id and p.active),'[]'))

@@ -5591,6 +5591,10 @@ export interface components {
             online?: boolean;
         };
         VenueAccount: {
+            hasApplications?: boolean;
+            hasInvitations?: boolean;
+            selection?: boolean;
+            management?: boolean;
             disputedEditions?: components["schemas"]["VenueAssociationPrivate"][];
             memberships: components["schemas"]["MyVenueMembership"][];
             claims: components["schemas"]["VenueClaimSelf"][];
@@ -11339,7 +11343,9 @@ export interface operations {
     };
     VenueManagement_mine: {
         parameters: {
-            query?: never;
+            query?: {
+                summary?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

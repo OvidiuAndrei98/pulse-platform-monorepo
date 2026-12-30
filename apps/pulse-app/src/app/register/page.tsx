@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState,useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BackLink } from "@/components/BackLink";
 import {
@@ -25,15 +25,17 @@ import {ActionLink as UIActionLink} from '@/components/ui/ActionButton';
 type RegistrationState = "idle" | "loading" | "success" | "error";
 
 export default function RegisterPage() {
-  const { t,i18n } = useTranslation();
-  const [club,chooseClub]=useState(false);
-  useEffect(()=>{if(new URLSearchParams(location.search).get("club")==="1")chooseClub(true)},[]);
+  const { t } = useTranslation();
   const { register, loading } = useDataProvider();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [isOrganizer, setIsOrganizer] = useState(false);
+  useEffect(() => {
+    // Older club links now open the standard organizer form.
+    if (new URLSearchParams(location.search).get("club") === "1") setIsOrganizer(true);
+  }, []);
   const [companyName, setCompanyName] = useState("");
   const [cui, setCui] = useState("");
   const [state, setState] = useState<RegistrationState>("idle");
@@ -64,9 +66,6 @@ export default function RegisterPage() {
         isOrganizer,
         isOrganizer ? { companyName: companyName.trim(), cui: cui.trim() } : undefined,
       );
-      if(club&&!isOrganizer){
-        try{localStorage.setItem("spottr:activate-club",String(Date.now()))}catch{}
-      }
       setState("success");
     } catch (error) {
       setState("error");
@@ -94,7 +93,7 @@ export default function RegisterPage() {
           </p>
         )}
         <UIActionLink
-          href={club&&!isOrganizer?"/login?returnTo=%2Fclubs":"/login"}
+          href="/login"
           className="mt-7 inline-flex h-14 w-full items-center justify-center gap-2  bg-[var(--ui-action)] px-4 text-sm font-semibold  shadow-lg shadow-primary/25 transition hover:bg-primary/90"
         >
           {t("auth.goToLogin")} <ArrowRight className="h-4 w-4" />
@@ -177,12 +176,9 @@ export default function RegisterPage() {
           </div>
         )}
 
-        <button type="button" className="min-h-11 text-primary font-semibold" onClick={()=>{chooseClub(true);setIsOrganizer(false)}}>
-          {i18n?.language?.startsWith("ro")?"Înregistrează un club":"Register a club"}{club&&!isOrganizer?" ✓":""}
-        </button>
         <GoogleSignInButton
           accountType={isOrganizer ? "organizer" : "user"}
-          returnTo={isOrganizer ? "/studio" : club?"/clubs":"/users/me"}
+          returnTo={isOrganizer ? "/studio" : "/users/me"}
           companyName={isOrganizer ? companyName : undefined}
           cui={isOrganizer ? cui : undefined}
           disabled={isOrganizer && (!companyName.trim() || !cui.trim())}
@@ -279,7 +275,7 @@ export default function RegisterPage() {
 
       <p className="mt-7 text-center text-sm text-white/70">
         {t("auth.haveAccount")}{" "}
-        <Link href={club&&!isOrganizer?"/login?returnTo=%2Fclubs":"/login"} className="font-semibold text-primary transition hover:text-primary/80">
+        <Link href="/login" className="font-semibold text-primary transition hover:text-primary/80">
           {t("auth.signIn")}
         </Link>
       </p>

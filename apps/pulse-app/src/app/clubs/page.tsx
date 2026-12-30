@@ -12,10 +12,14 @@ import { useDataProvider } from '@/core/DataProviderContext';
 import styles from './clubs.module.css';
 
 function Clubs() {
-  const { user, loading, isAdmin } = useDataProvider(),
+  const { user, loading, isAdmin, isOrganizer } = useDataProvider(),
     uid = user?.properties.id ?? '';
   const router = useRouter(),
-    id = useSearchParams().get('id') ?? '',
+    params = useSearchParams(),
+    id = params.get('id') ?? '',
+    workspace = params.get('workspace') ?? '',
+    tool = params.get('tool') ?? '',
+    fromStudio = !!tool || params.get('from') === 'studio',
     ro = useTranslation().i18n.language.startsWith('ro');
   const flow = useMemo(() => {
     const api = ApiClient.instance;
@@ -25,14 +29,13 @@ function Clubs() {
       mine: () => api.get('/users/me/venues', { cache: 'no-store' }),
       space: (id, cursor) =>
         api.get('/users/me/venues/{id}', { params: { path: { id }, query: { cursor } }, cache: 'no-store' }),
-      queue: (status, city, cursor) =>
-        api.get('/admin/venues', { params: { query: { status, city, cursor } }, cache: 'no-store' }),
+      reviews: () => router.push('/admin/venues'),
       change: (body, admin) =>
         admin
           ? api.post('/admin/venues', { body: body as components['schemas']['VenueReview'] })
           : api.post('/users/me/venues', { body: body as components['schemas']['VenueAction'] }),
       uuid: () => crypto.randomUUID(),
-      leave: () => router.replace('/users/me'),
+      leave: () => router.replace(fromStudio && isOrganizer ? '/studio/account' : '/users/me'),
       event: (id) => router.push('/events/' + id),
       organize: (venue) => {
         sessionStorage.setItem('club-picker:' + uid, venue.id);
@@ -40,8 +43,8 @@ function Clubs() {
       },
       remember: (id) => sessionStorage.setItem('club:' + uid, id),
     };
-    return new ClubFlow(commands, ro, uid, isAdmin, (work, ms) => setTimeout(work, ms));
-  }, [uid, ro, isAdmin, router]);
+    return new ClubFlow(commands, ro, uid, isAdmin, (work, ms) => setTimeout(work, ms), isOrganizer);
+  }, [uid, ro, isAdmin, isOrganizer, router, fromStudio]);
   useSyncExternalStore(flow.subscribe, flow.snapshot, flow.snapshot);
   useEffect(() => {
     if (loading) return;
@@ -49,13 +52,13 @@ function Clubs() {
       router.replace('/login?returnTo=%2Fclubs');
       return;
     }
-    flow.start(id, sessionStorage.getItem('club:' + uid) ?? '');
+    flow.start(id, fromStudio ? workspace : sessionStorage.getItem('club:' + uid) ?? '', tool);
     window.addEventListener('focus', flow.resume);
     return () => {
       flow.stop();
       window.removeEventListener('focus', flow.resume);
     };
-  }, [flow, id, loading, router, uid]);
+  }, [flow, id, loading, router, uid, tool, workspace, fromStudio]);
   const screen = flow.key;
   const scroll = useRef(new Map<string, number>());
   useEffect(() => {

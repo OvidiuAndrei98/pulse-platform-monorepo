@@ -5,6 +5,7 @@ export const sections = {
   more: ["Mai mult", "More"],
   organizers: ["Organizatori", "Organizers"],
   verifications: ["Verificări", "Verifications"],
+  venues: ["Verificări cluburi", "Club reviews"],
   events: ["Evenimente", "Events"],
   orders: ["Comenzi și bilete", "Orders & tickets"],
   cancellations: ["Anulări", "Cancellations"],
@@ -27,6 +28,8 @@ export type AdminSection = keyof typeof sections;
 export const adminSections = Object.keys(sections) as AdminSection[];
 export const adminLabel = (key: AdminSection, ro: boolean) =>
   sections[key][ro ? 0 : 1];
+export const canOpenSection = (section: AdminSection, permissions: readonly string[]) =>
+  section === "more" || permissions.includes(section === "venues" ? "venueVerifications" : section);
 export const adminHref = (s: AdminSection) =>
   s === "overview" ? "/admin" : "/admin/" + s;
 export const adminSection = (value: unknown): AdminSection =>
@@ -41,7 +44,7 @@ export const groups: { title: [string, string]; items: AdminSection[] }[] = [
   },
   {
     title: ["Parteneri", "Partners"],
-    items: ["organizers", "verifications", "promotions"],
+    items: ["organizers", "verifications", "venues", "promotions"],
   },
   {
     title: ["Financiar", "Finance"],

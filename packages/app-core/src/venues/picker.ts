@@ -18,14 +18,12 @@ export class VenuePicker {
   private error = false;
   private failed = false;
   private selected?: LocationPatch;
-  private pending?: string;
   constructor(
     private load: Transport['directory'],
     private refresh: () => void,
     private timer: (f: () => void, ms: number) => void,
   ) {}
-  start(id?: string) {
-    this.pending = id;
+  start() {
     this.query('');
   }
   dispose() {
@@ -46,12 +44,6 @@ export class VenuePicker {
               cursor && this.result
                 ? { ...results, items: [...this.result.items, ...results.items] }
                 : results;
-            const match = this.pending && results.items.find((v) => v.id === this.pending);
-            this.pending = undefined;
-            if (match) {
-              this.mode = 1;
-              this.selected = venuePatch(match);
-            }
             this.refresh();
           })
           .catch(() => {

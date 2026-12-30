@@ -47,6 +47,8 @@ import {
   UsersRound,
 } from "lucide-react-native";
 import { accountApi, useAuth } from "../auth/AuthProvider";
+import { clubEntry } from "@packages/app-core/venues/domain";
+import { useStudioClubs } from "../studio/useStudioClubs";
 import { usePreferences } from "../usePreferences";
 import {
   useHiddenCategories,
@@ -128,6 +130,20 @@ function ProfileSavedEvents() {
             <ProfileEmptyState testID="profile-empty-saved" icon={Bookmark} title={copy('userProfile.noSavedEvents')} onExplore={explore} />
           )}
         </View>);
+}
+
+function PersonalClubAccess() {
+  const { user } = useAuth('account');
+  const { language } = usePreferences('copy');
+  const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
+  const focused = useIsFocused();
+  const { data } = useStudioClubs(user?.id, focused && user?.role === "user");
+  const title = clubEntry(data?.account, user?.id ?? "", language === "ro", false);
+  if (!title) return null;
+  return <View style={s.panel}>
+    <Row testID="profile-club-access" icon={BriefcaseBusiness} tileColor="#ff477e"
+      title={title} onPress={() => navigation.navigate("Clubs")} />
+  </View>;
 }
 
 export function ProfileScreen() {
@@ -282,11 +298,7 @@ export function ProfileScreen() {
           </GlassPressable>
         </View>
         <ProfileFeedback action="avatar" notice={notices.avatar} />
-        <View style={s.panel}>
-          <Row testID="profile-clubs" icon={BriefcaseBusiness} tileColor="#ff477e"
-            title={language==="ro"?"Cluburile mele":"My clubs"} hint={language==="ro"?"Administrezi un club?":"Manage a club?"}
-            onPress={()=>navigation.navigate("Clubs")}/>
-        </View>
+        {user.role === "user" && <PersonalClubAccess />}
         {auth.storageError && <AuthMessage text={copy("feedback.actionFailed")} />}
         {(user.role === "organizer" || user.role === "admin") && (
           <View style={s.panel}>

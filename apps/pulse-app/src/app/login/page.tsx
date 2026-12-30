@@ -30,7 +30,7 @@ export default function LoginPage() {
 }
 
 function LoginContent() {
-  const { t,i18n } = useTranslation();
+  const { t } = useTranslation();
   const { login, loading, user } = useDataProvider();
   const router = useRouter();
   const params = useSearchParams();
@@ -61,16 +61,7 @@ function LoginContent() {
 
   useEffect(() => {
     if (!loading && user) {
-      let resumeClub=false;
-      if(activationStatus==="success"){
-        try{
-          const at=Number(localStorage.getItem("spottr:activate-club"));
-          localStorage.removeItem("spottr:activate-club");
-          resumeClub=at>0&&Math.abs(Date.now()-at)<1800000;
-        }catch{}
-      }
-      if(resumeClub&&!returnTo)router.replace("/clubs");
-      else if (returnTo) {
+      if (returnTo) {
         router.replace(routeForPlatform(returnTo));
       } else if (user.properties.role === "admin") {
         router.replace("/admin");
@@ -80,7 +71,7 @@ function LoginContent() {
         router.replace("/users/me");
       }
     }
-  }, [loading, returnTo, router, user, activationStatus]);
+  }, [loading, returnTo, router, user]);
 
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault();
@@ -282,13 +273,10 @@ function LoginContent() {
           </UIActionButton>
         </form>
 
-        <Link href="/register?club=1" className="mt-4 flex min-h-11 items-center justify-center font-semibold text-primary">
-          {i18n?.language?.startsWith("ro")?"Înregistrează un club":"Register a club"}
-        </Link>
         <p className="mt-7 text-center text-sm text-white/70">
           {t("auth.noAccount")}{" "}
           <Link
-            href={returnTo==="/clubs"?"/register?club=1":"/register"}
+            href="/register"
             className="font-semibold text-primary transition hover:text-primary/80"
           >
             {t("auth.createAccount")}

@@ -81,9 +81,27 @@ func TestVenueLifecycle(t *testing.T) {
 		json.Unmarshal(w.Body.Bytes(), &result)
 		return result
 	}
+	overview := func(uid string) M {
+		t.Helper()
+		return invoke(func(w http.ResponseWriter, r *http.Request) {
+			r.URL.RawQuery = "summary=true"
+			h.Mine(w, r)
+		}, uid, nil, "", 200)
+	}
 	p := M{"name": "Nova" + key, "city": "Brașov", "address": "Exemplu 9", "category": "Club", "latitude": 45, "longitude": 26, "floor": "2"}
 	request := M{"action": "claim", "profile": p, "relation": "owner", "contact": "ana", "channel": "official"}
+	invoke(h.Change, ana, request, "", 403)
+	exec("update users set role='organizer' where id=$1", ana)
 	claim := invoke(h.Change, ana, request, "", 200)
+	// Simulate a pending application created with the previous personal signup.
+	exec("update users set role='user' where id=$1", ana)
+	role := func(uid string) string { return scalar("select role::text from users where id=$1", uid) }
+	if info := overview(ana); info["hasApplications"] != true || len(info["claims"].([]any)) != 0 || info["hasInvitations"] != false {
+		t.Fatal("summary must identify pending applications without disclosing their contents")
+	}
+	if role(ana) != "user" {
+		t.Fatal("pending claim granted Studio")
+	}
 	if claim["id"] != invoke(h.Change, ana, request, "", 200)["id"] {
 		t.Fatal("retry created another claim")
 	}
@@ -120,6 +138,9 @@ func TestVenueLifecycle(t *testing.T) {
 	approval["idempotencyKey"] = newID()
 	invoke(h.Review, admin, approval, "", 409)
 	venue := scalar("select venue_id::text from venue_memberships where user_id=$1", ana)
+	if role(ana) != "organizer" || role(admin) != "admin" || scalar("select count(*)::text from organizer_profiles where user_id=$1", ana) != "0" {
+		t.Fatal("approval must enable Studio without fabricating a commercial profile or changing the reviewer")
+	}
 	t.Run("concurrent duplicate approvals", func(t *testing.T) {
 		competing := M{"action": "claim", "profile": p, "contact": "ana", "channel": "official", "relation": "manager"}
 		other := invoke(h.Change, f.otherOwnerID.String(), competing, "", 200)
@@ -149,10 +170,16 @@ func TestVenueLifecycle(t *testing.T) {
 	invoke(h.Mine, ana, nil, "", 200)
 	invoke(h.Workspace, f.ownerID.String(), nil, venue, 404)
 	invoke(h.Workspace, ana, nil, venue, 200)
+	if info := overview(ana); info["hasApplications"] != false || len(info["memberships"].([]any)) != 1 || info["selection"] != true {
+		t.Fatal("summary did not reflect the approved club")
+	}
 	invoke(h.Public, ana, nil, venue, 200)
 	invoke(h.Change, ana, M{"action": "remove", "venueId": venue, "id": ana, "revision": 1}, "", 409)
 	username := scalar("select username from users where id=$1", f.ownerID)
 	inv := invoke(h.Change, ana, M{"action": "invite", "venueId": venue, "role": "manager", "username": username}, "", 200)
+	if info := overview(f.ownerID.String()); info["hasInvitations"] != true || len(info["invitations"].([]any)) != 0 {
+		t.Fatal("summary must identify a pending invitation without disclosing its contents")
+	}
 	invoke(h.Change, f.otherOwnerID.String(), M{"action": "accept", "venueId": venue, "id": inv["id"]}, "", 409)
 	invoke(h.Change, f.ownerID.String(), M{"action": "accept", "venueId": venue, "id": inv["id"]}, "", 200)
 	design := M{"schemaVersion": 1, "placement": "whole", "levels": 2, "height": 3.6, "width": 3, "fraction": 0.5, "intensity": 0.8, "signSize": 1.5, "facade": "#162536", "light": "#ff0050", "roof": "#202020", "footprint": []M{{"x": -14, "y": -9}, {"x": 14, "y": -9}, {"x": 14, "y": 9}, {"x": -14, "y": 9}}, "decor": []string{}}
@@ -234,10 +261,14 @@ func TestVenueLifecycle(t *testing.T) {
 	}
 	invoke(h.Change, f.ownerID.String(), M{"venueId": venue, "id": act["id"], "revision": 4, "action": "appeal", "reason": "requested review"}, "", 200)
 	delegate := f.otherOwnerID.String()
+	exec("update users set role='user' where id=$1", delegate)
 	delegateName := scalar("select username from users where id=$1", delegate)
 	invite := invoke(h.Change, ana, M{"action": "invite", "role": "designer", "username": delegateName, "venueId": venue}, "", 200)
 	accept := M{"action": "accept", "venueId": venue, "id": invite["id"]}
 	invoke(h.Change, delegate, accept, "", 200)
+	if role(delegate) != "user" {
+		t.Fatal("design access granted organizer permissions")
+	}
 	accept["idempotencyKey"] = newID()
 	invoke(h.Change, delegate, accept, "", 409)
 	invoke(h.Change, delegate, M{"action": "publish", "venueId": venue, "revision": 3, "design": design}, "", 403)
@@ -249,6 +280,9 @@ func TestVenueLifecycle(t *testing.T) {
 	transfer := invoke(h.Change, ana, M{"action": "transfer", "venueId": venue, "username": delegateName}, "", 200)
 	invoke(h.Change, delegate, M{"action": "accept", "venueId": venue, "id": transfer["id"]}, "", 200)
 	invoke(h.Workspace, ana, nil, venue, 404)
+	if role(delegate) != "organizer" || role(ana) != "organizer" {
+		t.Fatal("transfer must enable Studio for the new owner and preserve the original organizer")
+	}
 	if scalar("select user_id::text from venue_memberships where venue_id=$1 and role='owner'", venue) != delegate ||
 		scalar("select organizer_id::text from events where id=$1", f.eventID) != f.ownerID.String() {
 		t.Fatal("transfer changed the merchant or failed to replace the owner")

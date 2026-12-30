@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ArrowLeft, Building2, FileText, KeyRound, Languages, Laptop, Megaphone, ReceiptText,
+  ArrowLeft, Box, CalendarDays, MapPin, Building2, FileText, KeyRound, Languages, Laptop, Megaphone, ReceiptText,
   Shield, ShieldCheck, ShoppingBag, UsersRound, Wallet,
 } from "lucide-react";
 import { useStudioScroll } from "@/app/dashboard/components/useStudioScroll";
 import { useDataProvider } from "@/core/DataProviderContext";
 import { accountSections } from "./AccountSections";
+import { clubEntry, clubTools } from "@packages/app-core/venues/domain";
+import { useStudioClubs } from "./useStudioClubs";
 import layout from "./accountSections.module.css";
 import { LanguagePreferenceRow } from "@/components/profile/LanguagePreferenceRow";
 import { OrganizerAccountClosure } from "@/components/profile/OrganizerAccountClosure";
@@ -73,6 +75,8 @@ export function StudioProfile() {
   const { user, featured, mode } = useStudio();
   const team = (mode === "live" || mode === "upcoming") && !featured?.externalTicketUrl ? featured?.id : undefined;
   const { username, email, id } = user.properties;
+  const clubs = useStudioClubs(id, true);
+  const clubLabel = clubEntry(clubs.account, id, i18n.language.startsWith("ro"), true);
   const { isAdmin, updateSessionUser } = useDataProvider();
   const [panel, show] = useState<Panel>();
   useEffect(() => {
@@ -111,6 +115,13 @@ export function StudioProfile() {
           <AccountRow testId="studio-account-promotions" icon={Megaphone} title={t("hub.promotions")} href={studioAccountLink("promotions")} />
           <AccountRow testId="studio-account-finance" icon={Wallet} title={t("hub.finance")} href={studioAccountLink("finance")} />
         </AccountGroup>}
+        {clubs.memberships.map(({ venue, role }) =>
+          <AccountGroup key={venue.id} title={venue.name}>
+            {clubTools(role, i18n.language.startsWith("ro")).map(({ key, title }) =>
+              <AccountRow key={key} testId={"club-" + key} title={title}
+                icon={{ requests: CalendarDays, design: Box, team: UsersRound, profile: Building2 }[key]}
+                href={"/clubs?" + new URLSearchParams({ workspace: venue.id, tool: key })} />)}
+          </AccountGroup>)}
         <AccountGroup title={finance.billing}>
           <AccountRow testId={desktop ? "studio-hub-invoicing" : "studio-account-invoicing"} icon={ReceiptText}
             title={t("hub.invoicing")} href={studioAccountLink("invoicing")} />
@@ -119,6 +130,7 @@ export function StudioProfile() {
           <AccountRow testId="studio-account-purchases" icon={ShoppingBag} title={t("hub.purchases")} href={studioAccountLink("purchases")} />
         </AccountGroup>
         <AccountGroup title={label("organization")}>
+          {clubLabel && <AccountRow testId="studio-clubs" icon={MapPin} href="/clubs?from=studio" title={clubLabel} />}
           <AccountRow testId="studio-profile-company" icon={Building2} tint="#42adff" title={label("company")} dialog
             value={check ? label(check) : undefined} success={verified} onClick={() => show("company")} />
           <AccountRow testId="studio-profile-agreement" icon={ShieldCheck} tint="#53d98a" title={label("agreement")} dialog

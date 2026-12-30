@@ -7451,7 +7451,17 @@
     "/users/me/venues": {
       "get": {
         "operationId": "VenueManagement_mine",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "summary",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
+          }
+        ],
         "responses": {
           "200": {
             "description": "The request has succeeded.",
@@ -17503,6 +17513,18 @@
           "userId"
         ],
         "properties": {
+          "hasApplications": {
+            "type": "boolean"
+          },
+          "hasInvitations": {
+            "type": "boolean"
+          },
+          "selection": {
+            "type": "boolean"
+          },
+          "management": {
+            "type": "boolean"
+          },
           "disputedEditions": {
             "type": "array",
             "items": {

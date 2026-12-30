@@ -31,6 +31,7 @@ import { FormInput } from "../ui/FormInput";
 import { colors } from "../ui/theme";
 import {
   groups,
+  canOpenSection,
   tabs,
   type AdminSection,
 } from "@packages/app-core/admin/navigation";
@@ -46,6 +47,7 @@ import {
   idOK,
 } from "@packages/app-core/admin/console";
 import { Workspace } from "./Workspace";
+import { ClubReviews } from "./ClubReviews";
 import { queryClient } from "../data/queries";
 import { Button } from "./ConsoleButton";
 export function AdminShell({
@@ -160,7 +162,7 @@ export function AdminShell({
   };
   const back = () => (nav.canGoBack() ? nav.goBack() : go("overview"));
   const logout = () => void controller.logout().catch(() => fail("failed"));
-  const can = (v: string) => v === "more" || access?.permissions.includes(v);
+  const can = (section: AdminSection) => canOpenSection(section, access?.permissions ?? []);
   const setup = needsTestSetup(access);
   const menu = (
     <ScrollView contentContainerStyle={s.list}>
@@ -183,7 +185,6 @@ export function AdminShell({
             </View>
           ),
       )}
-      {can("venueVerifications")&&<Button title={ro?"Cluburi":"Clubs"} press={()=>nav.navigate("Clubs")}/>}
       <Button
         testID="admin-organizer-account"
         title="SPOTTR Studio"
@@ -310,6 +311,8 @@ export function AdminShell({
                 <Text style={s.sub}>{t("denied")}</Text>
               ) : section === "more" ? (
                 menu
+              ) : section === "venues" ? (
+                <ClubReviews ro={ro} username={user!.username} />
               ) : legacy.includes(section) ? (
                 children
               ) : (

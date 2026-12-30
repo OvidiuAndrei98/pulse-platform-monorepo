@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQuery } from "@tanstack/react-query";
+import { withStudioVenue, type Venue } from "@packages/app-core/venues/domain";
+import { useStudioClubs } from "./useStudioClubs";
 import {
   ArrowRight, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, FileText,
   Pencil, Send, Tickets,
@@ -53,6 +55,8 @@ export function FlowEditor(props: Props) {
   const { t, copy } = useEditorText();
   const { top, pad } = useFlowLayout();
   const allowed = !!user && ["organizer", "admin"].includes(user.role) && (!event || event.organizerId === user.id);
+  const creating = !props.events && (!event || !!props.template);
+  const clubs = useStudioClubs(user?.id, allowed && creating && active, true);
   const detail = useQuery({
     queryKey: ["dashboard", user?.id, user?.role, "studio-editor", event?.id],
     queryFn: ({ signal }) => dashboardApi.event(event!.id, signal),
@@ -73,21 +77,27 @@ export function FlowEditor(props: Props) {
   if (!event && props.events) return <StudioCreate key={user.id} candidates={templateSources(props.events, user.id, Date.now())}
     active={active} template={props.template} exit={exit} form={(focused, source, previous) =>
       <FlowEditor {...props} events={undefined} event={source} template={!!source} previous={previous} active={focused} />} />;
+  if (creating && clubs.isPending) return <View style={{ flex: 1, paddingTop: top, paddingHorizontal: pad }}>
+    <FlowBack onPress={props.previous ?? exit} />
+    <ActivityIndicator color={c.pink} />
+  </View>;
   const identity = studioDraftPrefix(user.id) + user.role + "." +
     (props.template ? "template." : "") + (event?.id ?? "new");
-  return <EditorWorkspace key={identity} {...props} event={detail.data} account={user.id} identity={identity} />;
+  return <EditorWorkspace key={identity} {...props} event={detail.data} account={user.id} identity={identity}
+    venues={creating ? clubs.data?.venues ?? [] : []} preferred={clubs.data?.preferred} />;
 }
 
-type WorkspaceProps = Props & { account: string; identity: string };
+type WorkspaceProps = Props & { account: string; identity: string; venues: Venue[]; preferred?: string | null };
 type EditPage = { step: number; panel?: Panel };
 
 // The steps and their child routes edit one draft. Popping a route only discards
 // its presentation state (keyboard, scroll refs, validation focus).
-function useEditorSession({ identity, event, template, account, active = true }: WorkspaceProps) {
+function useEditorSession({ identity, event, template, account, venues: available, preferred, active = true }: WorkspaceProps) {
   // Keep the original revision fixed while the user is editing, even after a query refresh.
   const [original] = useState(template ? undefined : event);
   const source = template ? event?.title : undefined;
-  const [initial] = useState(() => editorDraft(event, template));
+  const [venues] = useState(available);
+  const [initial] = useState(() => withStudioVenue(editorDraft(event, template), venues, preferred));
   const [draft, setDraft] = useState(initial);
   const [external, setExternal] = useState(!!draft.externalTicketUrl);
   const now = Date.now();
@@ -118,7 +128,7 @@ function useEditorSession({ identity, event, template, account, active = true }:
     window.addEventListener("beforeunload", prevent);
     return () => window.removeEventListener("beforeunload", prevent);
   }, [dirty, active]);
-  return { original, initial, source, draft, setDraft, external, setExternal, locked, dirty,
+  return { original, initial, source, venues, draft, setDraft, external, setExternal, locked, dirty,
     dialog, show, loading, uploading, setUploading, picking, saved, pendingTier, setPendingTier, action, profile, completed };
 }
 
@@ -344,7 +354,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     panel === "fees" ? <FeeStep {...shared} /> :
     typeof panel === "number" ? <TierStep {...shared} index={panel} remove={panel === pendingTier ? undefined : () => show("remove")} /> :
     step === 0 ? <DetailsStep {...shared} source={source} cover={photo()} lineup={() => go(0, "lineup")} /> :
-    step === 1 ? <VenueStep {...shared} /> :
+    step === 1 ? <VenueStep {...shared} venues={session.venues} /> :
     step === 2 ? <TicketStep {...shared} legacy={!!original && !original.accessStartsAt} external={external} edit={i => go(2, i)} add={add} fees={() => go(2, "fees")}
       setExternal={value => { setExternal(value); clear(); }} /> :
     <ReviewStep {...shared} external={external} navigate={go} cover={photo()} />;
@@ -461,7 +471,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
           <View pointerEvents={busy ? "none" : "auto"} style={{ gap: 14 }}>
             {dialog === "exit" && <EditorAction id="flow-save-local" label={t("local")} icon={Check} onPress={local} />}
             {dialog === "resume" && saved && <EditorAction id="flow-resume" label={t("keep")} icon={Check} onPress={() => {
-              setDraft(saved.draft); setExternal(saved.external); show(undefined); go(0);
+              setDraft(withStudioVenue(saved.draft, session.venues, null, true)); setExternal(saved.external); show(undefined); go(0);
             }} />}
             {dialog === "remove" ? <EditorAction id="flow-remove-confirm" label={copy("ticketForm.deleteType")} icon={Check} onPress={remove} /> :
               <EditorAction id="flow-discard" label={t(dialog === "saved" ? "leave" : "discard")} icon={ChevronLeft} secondary

@@ -13,6 +13,10 @@ function createApiProxy(apiUrl, { timeoutMs = 15000 } = {}) {
   const transport = base.protocol === 'https:' ? https : http;
   const publicPath = /^\/(?:events(?:\/[0-9a-f-]{36}(?:\/(?:social|updates))?)?|profiles(?:\/(?:search|[0-9a-f-]{36}))?|organizers\/[0-9a-f-]{36}\/updates|promotions\/active)$/i;
   const routes = [
+    [/^\/venues(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,119})?$/, ['GET']],
+    [/^\/users\/me\/venues$/, ['GET', 'POST']],
+    [/^\/users\/me\/venues\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, ['GET']],
+    [/^\/admin\/venues$/, ['GET', 'POST']],
     [/^\/outings\/groups$/, ['GET', 'POST']],
     [/^\/outings\/friends-summary$/, ['GET']],
     [/^\/outings\/groups\/[0-9a-f-]{36}$/i, ['GET']],

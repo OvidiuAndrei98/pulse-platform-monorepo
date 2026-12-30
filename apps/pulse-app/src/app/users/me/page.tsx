@@ -17,6 +17,8 @@ import { walletGroups } from "@packages/app-core/tickets/wallet";
 import { ProfileConnectionQr } from "@/components/social/ProfileConnectionQr";
 import { useWardrobe } from "@/features/wardrobe/useWardrobe";
 import { profileShiftLinks } from "@packages/app-core/studio/operators";
+import { clubEntry } from "@packages/app-core/venues/domain";
+import { useStudioClubs } from "@/features/studio/useStudioClubs";
 import { ProfileAvatarUpload } from "@/components/profile/ProfileAvatarUpload";
 import { PasswordResetRequest } from "@/components/profile/PasswordResetRequest";
 import { ProfileSettingsContent, ProfileSettingsRow } from "@/components/profile/ProfileSettingsRow";
@@ -55,6 +57,8 @@ export default function MePage() {
   const { user, loading, logout, isOrganizer, isAdmin, updateSessionUser, getToken } =
     useDataProvider();
   const router = useRouter();
+  const clubs = useStudioClubs(user?.properties.id ?? "", user?.properties.role === "user");
+  const clubAccess = clubEntry(clubs.account, user?.properties.id ?? "", i18n.language.startsWith("ro"), false);
   const savedQuery = useCachedClientQuery<Event[]>(user ? 'saved-events:' + user.properties.id : null, () => user!.getSavedEvents(), []);
   const { data: savedEvents, pending: savedEventsLoading } = savedQuery;
   const ticketsQuery=useWallet(user?.properties.id);
@@ -170,9 +174,11 @@ export default function MePage() {
               {!isOrganizer && <ProfileConnectionQr compact />}
             </header>
 
-            <div className={settings.group}><Link href="/clubs" data-testid="profile-clubs" className={settings.row}>
-              <ProfileSettingsContent icon={BriefcaseBusiness} tint="#ff477e" label={i18n?.language?.startsWith("ro")?"Cluburile mele":"My clubs"} hint={i18n?.language?.startsWith("ro")?"Administrezi un club?":"Manage a club?"}/>
-            </Link></div>
+            {clubAccess && <div className={settings.group}>
+              <Link href="/clubs" data-testid="profile-club-access" className={settings.row}>
+                <ProfileSettingsContent icon={BriefcaseBusiness} tint="#ff477e" label={clubAccess} />
+              </Link>
+            </div>}
             {isOrganizer && (
               <div className={settings.group}>
                 <Link href="/studio" data-testid="profile-studio" className={settings.row}>

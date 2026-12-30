@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@packages/api-client/client";
+import { withStudioVenue, type Venue } from "@packages/app-core/venues/domain";
+import { useStudioClubs } from "./useStudioClubs";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
 import { redactOfferCode } from "@packages/app-core/events/ticketOffers";
@@ -46,6 +48,7 @@ type Route = { id: string; back: string; template: boolean; section?: Panel };
 function EditorLoad({id, back, template, section}: Route) {
   const { user, events } = useStudio();
   const { t } = useTranslation("studio");
+  const clubs = useStudioClubs(user.properties.id, !id || template, true);
   const [detail, received] = useState<Event>();
   const [retry, refresh] = useState(0);
   const [failed, fail] = useState(false);
@@ -64,17 +67,21 @@ function EditorLoad({id, back, template, section}: Route) {
   },[user,id,template,allowed,retry]);
   if (id && (!detail || failed || !allowed)) return <main className="p-6 space-y-6"><a href={back}>{t("back")}</a>
     {!allowed ? <p role="alert">{t("unavailable")}</p> : failed ? <RequestError onRetry={() => refresh(n=>n+1)} /> : <RequestProgress/>}</main>;
-  return <Editor original={template ? undefined : detail} template={template ? detail : undefined} back={back} section={section} />;
+  if (clubs.loading) return <main className="p-6"><a href={back}>{t("back")}</a><RequestProgress/></main>;
+  return <Editor original={template ? undefined : detail} template={template ? detail : undefined}
+    venues={clubs.venues} preferred={clubs.preferred} back={back} section={section} />;
 }
 
-function Editor({original,template,back,section}: {original?:Event;template?:Event;back:string;section?:Panel}) {
+function Editor({original,template,back,section,venues,preferred}: {
+  original?:Event; template?:Event; back:string; section?:Panel; venues:Venue[]; preferred?:string|null;
+}) {
   const { user, events, now, savedEvent } = useStudio();
   const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
   const { t: copy } = useTranslation();
   const router = useRouter();
   const editing = !!original && original.status !== "draft";
   const locked = !!original && !dashboardEventCapabilities(original, now).editable;
-  const [initial] = useState(() => draftValues(original,template));
+  const [initial] = useState(() => withStudioVenue(draftValues(original,template), venues, preferred));
   const form = useForm<Draft>({defaultValues:initial});
   const [panel, setPanel] = useState<Panel>(section ?? "details");
   const [busy, saving] = useState(false);
@@ -182,7 +189,7 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
     try {
       const item = await user.handleGetOrganizerEvent(id);
       if (item.id !== id || item.organizerId !== user.properties.id || !dashboardEventCapabilities(item,Date.now()).canUseTemplate) throw new Error();
-      form.reset(draftValues(undefined,item));
+      form.reset(withStudioVenue(draftValues(undefined,item), venues, preferred));
       selected(item.title);
       show("details");
     } catch { fail(t("reconnect")); }
@@ -192,12 +199,12 @@ function Editor({original,template,back,section}: {original?:Event;template?:Eve
   return <>
     {original && locked ?
       <LockedEditor event={original} leave={leave} busy={busy}/> :
-      <EditorFields {...props} initial={initial} editing={editing} form={form} original={original} source={source} choose={useTemplate}
+      <EditorFields {...props} venues={venues} initial={initial} editing={editing} form={form} original={original} source={source} choose={useTemplate}
         templates={events.filter(item => item.organizerId === user.properties.id && dashboardEventCapabilities(item,now).canUseTemplate)}/>}
     {resume && <ModalFrame open label={t("resume")} onClose={()=>offer(undefined)}>
       <ModalHeader title={t("resume")} onClose={()=>offer(undefined)}/>
       <div className={s.dialog}>
-        <button type="button" data-testid="studio-resume" onClick={()=>{ form.reset(resume,{keepDefaultValues:true});restore(true);offer(undefined); }}>{t("keep")}</button>
+        <button type="button" data-testid="studio-resume" onClick={()=>{ form.reset(withStudioVenue(resume, venues, null, true),{keepDefaultValues:true});restore(true);offer(undefined); }}>{t("keep")}</button>
         <button type="button" onClick={discard}>{t("discard")}</button>
       </div>
     </ModalFrame>}

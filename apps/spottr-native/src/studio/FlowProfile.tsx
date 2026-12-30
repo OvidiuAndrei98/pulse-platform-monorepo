@@ -1,6 +1,11 @@
 import React, { useRef, useState } from "react";
 import { Platform, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
-import { ArrowLeft, Languages, Laptop, LogOut, KeyRound, Building2, FileText, Megaphone, ReceiptText, ShieldCheck, ShoppingBag, UsersRound, Wallet } from "lucide-react-native";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootParamList } from "../navigation/types";
+import { clubEntry, clubTools } from "@packages/app-core/venues/domain";
+import { useStudioClubs } from "./useStudioClubs";
+import { Box, CalendarDays, MapPin, ArrowLeft, Languages, Laptop, LogOut, KeyRound, Building2, FileText, Megaphone, ReceiptText, ShieldCheck, ShoppingBag, UsersRound, Wallet } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthProvider";
 import { Company, type CompanyDraft } from "../dashboard/DashboardCompany";
@@ -115,8 +120,11 @@ const ProfileContent = React.memo(function ProfileContent({
   account, tools, documents, close, admin, open, ...profile
 }: Props & ProfileData) {
   const { user, controller } = useAuth("account");
+  const navigation = useNavigation<NativeStackNavigationProp<RootParamList>>();
+  const clubs = useStudioClubs(user?.id, React.useContext(StudioTabActive));
   const { t } = useFlowText();
   const { copy, language, setLanguage } = usePreferences();
+  const clubLabel = clubEntry(clubs.data?.account, user?.id ?? "", language === "ro", true);
   const expandedLayout = useStudioDesktop();
   const { AccountGroup, AccountRow } = accountSections(expandedLayout);
   const lang = useAction();
@@ -162,6 +170,13 @@ const ProfileContent = React.memo(function ProfileContent({
               <AccountRow first={!tools} testID="flow-hub-promotions" icon={Megaphone} title={t("hub.promotions")} onPress={() => open("promotions")} />
               <AccountRow testID="flow-hub-finance" icon={Wallet} title={t("hub.finance")} onPress={() => open("finance")} />
             </AccountGroup>}
+            {clubs.data?.memberships.map(({ venue, role }) =>
+              <AccountGroup key={venue.id} title={venue.name}>
+                {clubTools(role, language === "ro").map(({ key, title }, index) =>
+                  <AccountRow key={key} first={index === 0} testID={"club-" + key} title={title}
+                    icon={{ requests: CalendarDays, design: Box, team: UsersRound, profile: Building2 }[key]}
+                    onPress={() => navigation.navigate("Clubs", { workspace: venue.id, tool: key })} />)}
+              </AccountGroup>)}
             <AccountGroup title={finance.billing}>
               <AccountRow first testID="flow-hub-invoicing" icon={ReceiptText} title={t("hub.invoicing")} onPress={() => open("invoicing")} />
               <AccountRow testID={expandedLayout ? "flow-hub-documents" : "flow-profile-documents"} icon={FileText}
@@ -169,7 +184,9 @@ const ProfileContent = React.memo(function ProfileContent({
               <AccountRow testID="flow-hub-purchases" icon={ShoppingBag} title={t("hub.purchases")} onPress={() => open("purchases")} />
             </AccountGroup>
             <AccountGroup title={label("organization")}>
-              <AccountRow first testID="flow-profile-company" icon={Building2} tint="#42adff" title={label("company")}
+              {clubLabel && <AccountRow first testID="studio-clubs" icon={MapPin} title={clubLabel}
+                onPress={() => navigation.navigate("Clubs", { from: "studio" })} />}
+              <AccountRow first={!clubLabel} testID="flow-profile-company" icon={Building2} tint="#42adff" title={label("company")}
                 value={status && status !== "approved" ? label(status) : undefined} success={verified} onPress={() => show("company")} />
               <AccountRow testID="flow-profile-agreement" icon={ShieldCheck} tint="#53d98a" title={label("agreement")}
                 value={accepted ? label("accepted") : undefined} success={accepted} onPress={() => show("agreement")} />

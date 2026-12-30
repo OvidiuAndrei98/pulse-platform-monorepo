@@ -54,6 +54,9 @@ model VenueContact {
   expires?:utcDateTime; venueName?:string;
 }
 model VenueAccount {
+  // Summary reads omit the full history and pending items.
+  hasApplications?:boolean; hasInvitations?:boolean;
+  selection?:boolean; management?:boolean;
   disputedEditions?:VenueAssociationPrivate[];
   memberships:MyVenueMembership[]; claims:VenueClaimSelf[]; invitations:VenueContact[];
   partnerships:VenueContact[]; organizer:string; userId:string;
@@ -82,7 +85,7 @@ model VenueResult { id:string; revision:int32; status:string; }
   @get @route("/{id}") get(@path id:string):SpottrVenuePublic;
 }
 @route("/users/me/venues") interface VenueManagement {
-  @get mine():VenueAccount;
+  @get mine(@query summary?:boolean):VenueAccount;
   @get @route("/{id}") workspace(@path id:string,@query cursor?:string):VenueWorkspace;
   @post change(@body request:VenueAction):VenueResult;
 }

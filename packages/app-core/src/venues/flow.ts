@@ -1,6 +1,8 @@
 import { defaultDesign, validDesign } from '../maps/venues';
 import { VenueStudio } from './studio';
 import {
+  activeMemberships,
+  clubTools,
   pinControl,
   message,
   profileFields,
@@ -13,7 +15,6 @@ import {
   type Input,
   type Profile,
   type Public,
-  type Review,
   type Transport,
   type Venue,
   type Workspace,
@@ -27,10 +28,7 @@ type Page =
   | 'team'
   | 'design'
   | 'profile'
-  | 'review'
-  | 'organize'
   | 'requests'
-  | 'queue'
   | 'confirm';
 export class ClubFlow {
   private stack: Page[] = ['home'];
@@ -41,10 +39,6 @@ export class ClubFlow {
   private venue?: Public;
   private list?: Directory;
   private claim?: Claim;
-  private review?: Review;
-  private queue?: { items: Review[]; nextCursor?: string };
-  private filter = 'pending';
-  private cursor?: string;
   private q = '';
   private form: Record<string, string> = {};
   private queued?: { text: string; input: Input; admin: boolean };
@@ -64,6 +58,7 @@ export class ClubFlow {
     private uid: string,
     private admin: boolean,
     defer: (task: () => void, ms: number) => void,
+    private organizer = false,
   ) {
     this.defer = defer;
   }
@@ -94,18 +89,15 @@ export class ClubFlow {
       public: ['Club', 'Club'],
       space: ['Administrare', 'Workspace'],
       team: ['Echipă și parteneri', 'Team & partners'],
-      requests: ['Ediții', 'Editions'],
+      requests: ['Ediții și cereri', 'Editions & requests'],
       design: ['Club 3D', '3D studio'],
       claim: ['Înregistrează un club', 'Register a club'],
       profile: ['Profil public', 'Public profile'],
-      queue: ['Verificări cluburi', 'Club reviews'],
-      review: ['Verificare', 'Review'],
-      organize: ['Organizează aici', 'Organize here'],
       confirm: ['Confirmare', 'Confirm'],
     };
     return titles[this.page][this.ro ? 0 : 1]!;
   }
-  start(id?: string, remembered?: string) {
+  start(id?: string, remembered?: string, tool?: string) {
     this.disposed = false;
     if (id) {
       this.stack = ['public'];
@@ -114,15 +106,16 @@ export class ClubFlow {
     }
     void this.run(async () => {
       await this.refreshAccount();
-      if (
-        remembered &&
-        this.account?.memberships.some((m) => m.venue.id === remembered && m.venue.status === 'active')
-      ) {
-        this.space = await this.api.space(remembered);
-        this.stack = ['home', 'space'];
-      }
+      const selected = activeMemberships(this.account, this.uid).find(m => m.venue.id === remembered);
+      const inbox = this.account?.invitations.length || this.account?.claims.some(
+        claim => claim.status === 'pending' || claim.status === 'needs_info',
+      );
+      if (selected && (tool || !inbox)) {
+        await this.openWorkspace(selected.venue.id, tool);
+      } else if (tool) {
+        throw Object.assign(Error('VENUE_FORBIDDEN'), { status: 403 });
+      } else if (this.organizer) this.search('');
     });
-    this.search('');
   }
   stop() {
     this.disposed = true;
@@ -130,6 +123,15 @@ export class ClubFlow {
     this.searchGeneration++;
     this.saveGeneration++;
     this.working = false;
+  }
+  private resetWorkspace() {
+    this.space = undefined;
+    this.draft = undefined;
+    this.queued = undefined;
+    this.form = {};
+    this.stack = ['home'];
+    this.saveGeneration++;
+    this.api.remember('');
   }
   private async refreshAccount() {
     const account = await this.api.mine();
@@ -148,15 +150,8 @@ export class ClubFlow {
       if (epoch === this.generation) {
         this.error = message(e, this.ro);
         if ([403, 404].includes(Number((e as { status?: number })?.status))) {
-          this.space = undefined;
+          this.resetWorkspace();
           this.account = undefined;
-          this.draft = undefined;
-          this.review = undefined;
-          this.queue = undefined;
-          this.stack = ['home'];
-          this.form = {};
-          this.queued = undefined;
-          this.api.remember('');
         }
       }
     } finally {
@@ -178,7 +173,12 @@ export class ClubFlow {
       this.api.leave();
       return;
     }
-    if (this.page === 'space') this.api.remember('');
+    if (this.page === 'space') {
+      this.resetWorkspace();
+      this.error = this.notice = '';
+      this.search('');
+      return;
+    }
     if (this.page === 'design') {
       this.saveGeneration++;
       this.draft = undefined;
@@ -197,25 +197,29 @@ export class ClubFlow {
     if (!this.uid) return;
     void this.run(async () => {
       await this.refreshAccount();
-      if (this.stack.includes('queue')) {
-        const queue = await this.api.queue(this.filter, this.form.filterCity ?? '');
-        this.queue = queue;
-        if (this.review) {
-          const current = queue.items.find((r) => r.id === this.review!.id);
-          if (!current || current.revision !== this.review.revision) {
-            this.review = undefined;
-            this.queued = undefined;
-            this.stack = ['home', 'queue'];
-            this.form = {};
-          } else this.review = current;
-        }
-      }
       if (this.space) {
-        const updated = await this.api.space(this.space.venue.id);
+        const current = this.space;
+        if (!activeMemberships(this.account,this.uid).some(m=>m.venue.id===current.venue.id)) {
+          this.resetWorkspace();
+          this.notice=this.t('Nu mai ai acces la acest club.', 'You no longer have access to this club.');
+          this.search('');
+          return;
+        }
+        const updated = await this.readWorkspace(current.venue.id);
+        if (this.disposed) return;
+        if (updated.role !== current.role) {
+          this.space = updated;
+          this.draft = undefined;
+          this.queued = undefined;
+          this.form = {};
+          this.stack = ['home','space'];
+          this.notice = this.t('Rolul tău a fost actualizat.', 'Your role has changed.');
+          return;
+        }
         if (this.draft && this.space.designRevision !== updated.designRevision)
           throw Error('DESIGN_VERSION_CONFLICT');
         this.space = updated;
-      }
+      } else if(this.page==='home') this.search(this.q);
     });
   };
   private search(q: string, cursor?: string) {
@@ -250,21 +254,34 @@ export class ClubFlow {
       if (this.page !== 'public') this.go('public');
     });
   }
-  private enter(id: string) {
-    void this.run(async () => {
-      this.space = await this.api.space(id);
-      if (this.disposed) return;
-      this.api.remember(id);
-      this.stack = ['home', 'space'];
-    });
+  private async readWorkspace(id:string,cursor?:string) {
+    const data=await this.api.space(id,cursor);
+    if(data.venue.id!==id || data.venue.status!=='active' || !['owner','manager','designer'].includes(data.role)) {
+      throw Object.assign(Error('VENUE_FORBIDDEN'),{status:403});
+    }
+    return data;
   }
-  private openQueue(status = 'pending', cursor?: string) {
-    void this.run(async () => {
-      this.filter = status;
-      const queue = await this.api.queue(status, this.form.filterCity ?? '', cursor);
-      this.queue = cursor && this.queue ? { ...queue, items: [...this.queue.items, ...queue.items] } : queue;
-      if (this.page !== 'queue') this.go('queue');
-    });
+  private async openWorkspace(id: string, tool?: string) {
+    const space = await this.readWorkspace(id);
+    if (this.disposed) return;
+    this.searchGeneration++;
+    this.space = space;
+    this.form = {};
+    if (tool) {
+      const link = clubTools(space.role, this.ro).find(item => item.key === tool);
+      if (!link) throw Object.assign(Error('VENUE_FORBIDDEN'), { status: 403 });
+      // Studio already owns the parent screen. Back goes directly to Account.
+      this.stack = [];
+      if (link.key === 'design') this.editor();
+      else if (link.key === 'profile') this.begin(space.venue, undefined, true);
+      else this.go(link.key);
+      return;
+    }
+    this.api.remember(id);
+    this.stack = ['home', 'space'];
+  }
+  private enter(id: string) {
+    void this.run(() => this.openWorkspace(id));
   }
   private ask(text: string, input: Input, admin = false) {
     this.queued = { text, input, admin };
@@ -290,26 +307,21 @@ export class ClubFlow {
       this.draft = undefined;
       this.form = {};
       if (admin) {
-        this.stack = ['home', 'queue'];
-        this.queue = await this.api.queue(this.filter, '');
+        this.stack = ['home'];
+        this.api.reviews();
+        return;
       } else {
         const id = this.space?.venue.id;
+        const tool = this.stack.includes('space') ? undefined : this.stack[0];
         this.stack = ['home'];
         this.space = undefined;
         await this.refreshAccount();
         if (id && this.account?.memberships.some((m) => m.venue.id === id && m.venue.status === 'active')) {
-          this.space = await this.api.space(id);
-          this.stack.push('space');
+          await this.openWorkspace(id, tool);
         }
       }
-      this.notice =
-        input.action === 'organize'
-          ? this.t(
-              'Cerere trimisă. Reconectează-te pentru Studio.',
-              'Application sent. Sign in again to open Studio.',
-            )
-          : this.t('Modificările au fost salvate.', 'Changes saved.');
-      this.search('');
+      this.notice = this.t('Modificările au fost salvate.', 'Changes saved.');
+      if(!this.space)this.search('');
     });
   }
   private editor() {
@@ -355,7 +367,7 @@ export class ClubFlow {
     this.claim = claim;
     this.form = {};
     if (profile) for (const [k, v] of Object.entries(profile)) this.form[k] = String(v);
-    this.search(profile?.name ?? '');
+    if(!edit)this.search(profile?.name ?? '');
     this.go(edit ? 'profile' : 'claim');
   }
   controls(): Control[] {
@@ -437,6 +449,8 @@ export class ClubFlow {
     }
     if (this.page === 'home') {
       if (!a) return items;
+      if (!this.organizer && !a.memberships.length && !a.claims.length && !a.invitations.length)
+        hint(t('Poți înregistra un club din contul de organizator, în Studio → Cont.', 'Register a club with your organizer account in Studio → Account.'));
       if (a.memberships.length) {
         heading(t('Alege clubul', 'Switch club'));
         for (const m of a.memberships)
@@ -503,7 +517,8 @@ export class ClubFlow {
             ),
           t('Partener', 'Partner'),
         );
-      if (this.admin) row(t('Verificări cluburi', 'Club reviews'), () => this.openQueue(), 'SPOTTR Admin');
+      if (this.admin) row(t('Verificări cluburi', 'Club reviews'), this.api.reviews, 'SPOTTR Admin');
+      if (!this.organizer) return items;
       heading(t('Caută în Spottr', 'Find a club'));
       items.push({
         kind: 'field',
@@ -511,8 +526,9 @@ export class ClubFlow {
         value: this.q,
         change: (q) => this.search(q),
       });
+      if (this.list?.management)
+        button(t('Înregistrează un club', 'Register a club'), () => this.begin());
       directory();
-      if (this.list?.management) button(t('Înregistrează un club', 'Register a club'), () => this.begin());
     } else if (this.page === 'public' && v) {
       row(v.name, () => {}, address(v), v.photo);
       if (v.description) hint(v.description);
@@ -533,7 +549,7 @@ export class ClubFlow {
           button(t('Solicită acces', 'Request access'), () =>
             this.ask(v.name, { action: 'access', venueId: v.id }),
           );
-        button(
+        if (this.organizer) button(
           v.status === 'active'
             ? t('Contestă proprietatea', 'Report an ownership problem')
             : t('Revendică acest club', 'Claim this club'),
@@ -687,15 +703,10 @@ export class ClubFlow {
           this.form = {};
           this.go('team');
         });
-        button(t('Organizează aici', 'Organize here'), () => {
-          if (a?.organizer === 'user') {
-            this.form = {};
-            this.go('organize');
-          } else this.api.organize(club);
-        });
+        if (this.organizer) button(t('Organizează aici', 'Organize here'), () => this.api.organize(club));
       }
       button(t('Schimbă clubul', 'Switch club'), this.back, 'plain');
-    } else if (w && this.page === 'requests') {
+    } else if (w && this.page === 'requests' && w.role !== 'designer') {
       const venueId = w.venue.id;
       if (!w.requests.length)
         hint(
@@ -757,27 +768,10 @@ export class ClubFlow {
           t('Următoarele ediții', 'Next editions'),
           () =>
             void this.run(async () => {
-              this.space = await this.api.space(venueId, w.requests.at(-1)?.eventId);
+              this.space = await this.readWorkspace(venueId, w.requests.at(-1)?.eventId);
             }),
         );
-    } else if (w && this.page === 'organize') {
-      hint(
-        t(
-          'Solicită un profil de organizator pe același cont. Vânzarea de bilete necesită aprobarea firmei și configurarea Stripe.',
-          'Apply on this account. Ticket sales require business approval and Stripe setup.',
-        ),
-      );
-      field('cui', 'CUI');
-      field('companyName', t('Denumirea firmei', 'Company name'));
-      button(t('Solicită verificarea', 'Apply for review'), () =>
-        this.ask(f.companyName ?? '', {
-          action: 'organize',
-          venueId: w.venue.id,
-          cui: f.cui,
-          companyName: f.companyName,
-        }),
-      );
-    } else if (w && this.page === 'team') {
+    } else if (w && this.page === 'team' && w.role === 'owner') {
       const venueId = w.venue.id;
       heading(t('Membri', 'Members'));
       for (const m of w.team) {
@@ -851,101 +845,6 @@ export class ClubFlow {
       );
     } else if (this.page === 'design' && this.draft) {
       items.push(...this.draft.controls(this.ro));
-    } else if (this.page === 'queue' && this.admin) {
-      field('filterCity', t('Oraș', 'City'));
-      const options = ['pending', 'needs_info', 'approved', 'rejected', 'conflict', ''];
-      chips(
-        options.map((k) => (k ? state(k) : t('Toate', 'All'))),
-        options.indexOf(this.filter),
-        (i) => this.openQueue(options[i]),
-      );
-      for (const c of this.queue?.items ?? [])
-        row(
-          c.proposal.name,
-          () => {
-            this.review = c;
-            this.form = {};
-            this.search(c.proposal.name);
-            this.go('review');
-          },
-          state(c.kind) + ' · ' + address(c.proposal),
-        );
-      if (this.queue?.nextCursor)
-        button(t('Mai multe', 'Load more'), () => this.openQueue(this.filter, this.queue?.nextCursor));
-      heading(t('Administrare prin ID', 'Manage by ID'));
-      field('target', t('ID club', 'Club ID'));
-      field('revision', t('Revizie', 'Revision'));
-      field('reason', t('Motiv', 'Reason'));
-      for (const action of ['suspend', 'restore', 'archive'] as const)
-        button(
-          t({ suspend: 'Suspendă', restore: 'Reactivează', archive: 'Arhivează' }[action], action),
-          () =>
-            this.ask(
-              f.target ?? '',
-              { action, venueId: f.target, revision: Number(f.revision), reason: f.reason },
-              true,
-            ),
-          'plain',
-        );
-    } else if (this.page === 'review' && this.review && this.admin) {
-      const c = this.review;
-      heading(c.proposal.name);
-      hint(address(c.proposal));
-      hint(c.applicant + ' · ' + c.contact);
-      hint(c.relation + ' · ' + c.channel);
-      if (c.venueId) hint(c.venueId);
-      for (const h of c.history) hint(date(h.at) + ' · ' + h.action + ' · ' + h.reason);
-      if (c.venueId && c.venueRevision && c.venueStatus === 'suspended') {
-        field('reason', t('Motiv administrativ', 'Review reason'));
-        const ref = { venueId: c.venueId, revision: c.venueRevision, reason: f.reason };
-        button(t('Reactivează clubul', 'Restore club'), () =>
-          this.ask(c.proposal.name, { action: 'restore', ...ref }, true),
-        );
-        button(
-          t('Arhivează clubul', 'Archive club'),
-          () => this.ask(c.proposal.name, { action: 'archive', ...ref }, true),
-          'danger',
-        );
-      }
-      if (c.status === 'pending') {
-        field('reason', t('Mesaj pentru solicitant', 'Message for applicant'));
-        field('internalReason', t('Notă internă', 'Internal note'));
-        if (c.kind === 'new') {
-          heading(t('Verifică dublurile', 'Check duplicates'));
-          for (const club of this.list?.items ?? [])
-            if (club.status === 'unclaimed')
-              row(
-                club.name,
-                () =>
-                  this.ask(
-                    t('Ceri reconfirmarea locației?', 'Ask applicant to confirm this venue?'),
-                    { action: 'attach', venueId: club.id, id: c.id, revision: c.revision, reason: f.reason },
-                    true,
-                  ),
-                address(club),
-              );
-        }
-        for (const action of ['approve', 'needs_info', 'reject'] as const)
-          button(
-            t(
-              { approve: 'Aprobă', needs_info: 'Solicită informații', reject: 'Respinge' }[action],
-              action.replace('_', ' '),
-            ),
-            () =>
-              this.ask(
-                c.proposal.name,
-                {
-                  action,
-                  id: c.id,
-                  revision: c.revision,
-                  reason: f.reason,
-                  internalReason: f.internalReason,
-                },
-                true,
-              ),
-            action === 'approve' ? 'action' : action === 'reject' ? 'danger' : 'plain',
-          );
-      }
     } else if (this.page === 'confirm' && this.queued) {
       const { input, admin, text } = this.queued;
       heading(text);

@@ -243,13 +243,36 @@ test('Expo web forwards admin verification and console operations without granti
       assert.equal((await request(base, path, headers, 'GET')).status, 405);
     }
     assert.equal((await request(base, '/api/v1/admin/access', {}, 'POST', '{}')).status, 401);
+    const beforeVenueCalls = received.length;
+    const venues = '/api/v1/admin/venues';
+    const mine = '/api/v1/users/me/venues';
+    const publicVenues = '/api/v1/venues';
+    const id = '11111111-2222-4333-8444-555555555555';
+    for (const path of [venues + '?status=pending&city=&cursor=', mine, mine + '/' + id, publicVenues + '?q=Nova', publicVenues + '/' + id, publicVenues + '/club-nova']) {
+      assert.equal((await request(base, path, headers)).status, 200, path);
+      assert.equal(received.at(-1), 'GET ' + path + ' ');
+    }
+    for (const path of [venues, mine]) {
+      const body = JSON.stringify({ action: path === venues ? 'approve' : 'claim', id });
+      assert.equal((await request(base, path, headers, 'POST', body)).status, 200);
+      assert.equal(received.at(-1), 'POST ' + path + ' ' + body);
+      assert.equal((await request(base, path)).status, 401);
+      assert.equal((await request(base, path, headers, 'DELETE')).status, 405);
+      assert.equal((await request(base, path, { ...headers, origin: 'https://other.invalid' })).status, 403);
+    }
+    assert.equal((await request(base, venues + '/' + id, headers)).status, 403);
+    assert.equal((await request(base, mine + '/invalid', headers)).status, 403);
+    assert.equal((await request(base, publicVenues + '/club/private', headers)).status, 403);
+    assert.equal((await request(base, publicVenues, headers, 'POST')).status, 405);
+    // Six reads, two writes and two unauthenticated reads reach the API. All other venue requests stop locally.
+    assert.equal(received.length - beforeVenueCalls, 10);
     assert.equal((await request(base, cost, headers)).status, 200);
     assert.equal((await request(base, cost, headers, 'POST', '{}')).status, 200);
     assert.equal((await request(base, cost, headers, 'DELETE')).status, 405);
     assert.equal((await request(base, '/api/v1/admin/refunds/invalid/cost', headers)).status, 403);
     assert.equal((await request(base, '/api/v1/admin/access/extra', headers, 'POST')).status, 403);
     assert.equal((await request(base, '/api/v1/admin/access', { origin: 'https://other.invalid' }, 'POST')).status, 403);
-    assert.equal(received.length, 7);
+    assert.equal(received.length, 7 + 10);
   } finally { await close(server); await close(upstream); }
 });
 

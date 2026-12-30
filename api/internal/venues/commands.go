@@ -133,7 +133,8 @@ func (c *change) apply() error {
 		return err
 	}
 	var active bool
-	if err := c.row("select is_active from users where id=$1 for share", c.user).Scan(&active); err != nil || !active {
+	var accountRole string
+	if err := c.row("select is_active,role from users where id=$1 for share", c.user).Scan(&active, &accountRole); err != nil || !active {
 		return denied
 	}
 	if c.admin {
@@ -181,6 +182,10 @@ func (c *change) apply() error {
 	}
 	if err != pgx.ErrNoRows {
 		return err
+	}
+	// Keep retries and resubmissions of pre-Studio applications available.
+	if c.Action == "claim" && accountRole != "organizer" && accountRole != "admin" {
+		return fault{403, "VENUE_ORGANIZER_REQUIRED"}
 	}
 	c.out = result{ID: c.ID, Revision: c.Revision + 1, Status: c.Action}
 	if c.out.ID == "" || c.Action == "profile" || c.Action == "organize" {
