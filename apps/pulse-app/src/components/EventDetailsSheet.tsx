@@ -575,6 +575,8 @@ export function EventDetailsSheet({
 
         {/* CONTINUT PRINCIPAL */}
         <div className="space-y-6 px-5 pb-8 pt-5 md:px-6">
+          {event.venueId && !event.locationDisputed && <a className="inline-flex min-h-11 items-center font-semibold text-primary" href={'/clubs?id='+encodeURIComponent(event.venueId)}>{event.locationName} ↗</a>}
+          {event.locationDisputed && <p className="text-white/70">{t("venue.verifying",{defaultValue:"Venue under review"})}</p>}
           <EventSocialProof eventId={event.id} />
           <EventAttendees eventId={event.id} />
           <SuggestOutingLink eventId={event.id} onNavigate={onClose}/>

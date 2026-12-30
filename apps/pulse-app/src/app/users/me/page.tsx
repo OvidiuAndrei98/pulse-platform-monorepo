@@ -51,7 +51,7 @@ import {
 } from "lucide-react";
 
 export default function MePage() {
-  const { t } = useTranslation();
+  const { t,i18n } = useTranslation();
   const { user, loading, logout, isOrganizer, isAdmin, updateSessionUser, getToken } =
     useDataProvider();
   const router = useRouter();
@@ -170,6 +170,9 @@ export default function MePage() {
               {!isOrganizer && <ProfileConnectionQr compact />}
             </header>
 
+            <div className={settings.group}><Link href="/clubs" data-testid="profile-clubs" className={settings.row}>
+              <ProfileSettingsContent icon={BriefcaseBusiness} tint="#ff477e" label={i18n?.language?.startsWith("ro")?"Cluburile mele":"My clubs"} hint={i18n?.language?.startsWith("ro")?"Administrezi un club?":"Manage a club?"}/>
+            </Link></div>
             {isOrganizer && (
               <div className={settings.group}>
                 <Link href="/studio" data-testid="profile-studio" className={settings.row}>

@@ -77,6 +77,7 @@ import {
   TicketsScreen,
   OrdersScreen,
 } from "./screens/AccountListScreen";
+import { ClubsScreen } from "./venues/ClubsScreen";
 import { AuthScreen } from "./screens/AuthScreen";
 import { CheckoutScreen } from "./screens/CheckoutScreen";
 import { CheckoutReturnScreen } from "./screens/CheckoutReturnScreen";
@@ -211,6 +212,7 @@ const linking: LinkingOptions<RootParamList> = {
       GroupNewOuting: "groups/:groupId/outings/new",
       ...(Platform.OS === "ios" ? accountPagePaths : {}),
       PublicProfile: "users/:id",
+      Clubs:"clubs/:id?",
       SafetyGroup: "events/:eventId/group",
       Outings: {
         path: "outings",
@@ -735,6 +737,7 @@ const MainNavigationScreens = React.memo(function MainNavigationScreens() {
         component={PublicProfileScreen}
         options={{ animation: "slide_from_right" }}
       />
+      <Root.Screen name="Clubs" component={ClubsScreen} options={{...nativeBackOptions,presentation:"card"}} />
       <Root.Screen name="Legal" component={LegalScreen} />
       <Root.Screen name="SafetyGroup" component={SafetyRoute} />
       <Root.Screen name="Outings" component={OutingsRoute} />

@@ -21,6 +21,7 @@ import (
 	"pulse-api/internal/offers"
 	"pulse-api/internal/organizer"
 	"pulse-api/internal/router"
+	"pulse-api/internal/venues"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -75,6 +76,11 @@ func (h *Handler) StartEventExpiryWorker(ctx context.Context) {
 		runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		if err := h.Queries.CompleteEndedEvents(runCtx); err != nil {
 			log.Printf("event expiry worker: %v", err)
+		}
+		if h.DB != nil {
+			if err := (&venues.Handler{Pool: h.DB}).Sweep(runCtx); err != nil {
+				log.Print("venue reconciliation deferred")
+			}
 		}
 		publishedIDs, err := h.Queries.PublishDueEvents(runCtx)
 		if err != nil {
@@ -189,12 +195,16 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if req.GooglePlaceId == "" {
+	choice, ok := parseSelection(w, r, req.LocationSelection, req.GooglePlaceId)
+	if !ok {
+		return
+	}
+	if choice.Kind == "" && req.GooglePlaceId == "" {
 		router.RespondWithError(w, http.StatusBadRequest, "Date incomplete: locația este obligatorie")
 		return
 	}
 
-	if req.City == "" {
+	if choice.Kind == "" && req.City == "" {
 		router.RespondWithError(w, http.StatusBadRequest, "City is required")
 		return
 	}
@@ -223,7 +233,7 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusBadRequest, "INVALID_ACCESS_WINDOW")
 		return
 	}
-	if apiKey := os.Getenv("GOOGLE_MAPS_API_KEY"); apiKey != "" {
+	if apiKey := os.Getenv("GOOGLE_MAPS_API_KEY"); apiKey != "" && choice.Kind == "" {
 		if err := validateGooglePlaceID(ctx, req.GooglePlaceId, apiKey); err != nil {
 			router.RespondWithError(w, http.StatusBadRequest, "Locația nu a putut fi verificată")
 			return
@@ -238,6 +248,10 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(ctx)
 
 	qtx := h.Queries.WithTx(tx)
+	address, ok := choice.resolve(w, ctx, tx, eventLocation{&req.LocationName, &req.City, &req.GooglePlaceId, &req.Latitude, &req.Longitude, req.LocationAddress}, nil)
+	if !ok {
+		return
+	}
 	claimedBannerAsset, err := claimEventBannerAsset(ctx, qtx, organizerUUID, pgtype.UUID{}, req.BannerUrl)
 	if errors.Is(err, errEventBannerAssetUnavailable) {
 		router.RespondWithError(w, http.StatusBadRequest, "Bannerul nu mai este disponibil. Incarca-l din nou")
@@ -249,6 +263,7 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	newEvent, err := qtx.CreateEvent(ctx, db.CreateEventParams{
+		LocationAddress:            address,
 		AccessStartsAt:             opens,
 		AccessEndsAt:               closes,
 		Program:                    program,
@@ -274,6 +289,9 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Eroare la crearea evenimentului: "+err.Error())
+		return
+	}
+	if !choice.save(w, ctx, tx, newEvent.ID) {
 		return
 	}
 	if err := applyEventBannerReference(ctx, qtx, newEvent.ID, pgtype.UUID{}, claimedBannerAsset); err != nil {
@@ -336,7 +354,7 @@ func (h *Handler) HandleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Răspunsul respectă contractul EventResponse, inclusiv lineup-ul nou creat.
-	router.RespondWithJSON(w, http.StatusCreated, MapFromDBGetEventWithStats(createdEvent))
+	h.respondEdition(w, r, http.StatusCreated, MapFromDBGetEventWithStats(createdEvent), true)
 }
 
 // HandleEditEvent - Modificare eveniment
@@ -373,7 +391,15 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if req.City == "" {
+	choice, ok := parseSelection(w, r, req.LocationSelection, req.GooglePlaceID)
+	if !ok {
+		return
+	}
+	if choice.Kind != "" && req.ExpectedUpdatedAt == nil {
+		router.RespondWithError(w, 409, "EVENT_CONFIGURATION_CHANGED")
+		return
+	}
+	if choice.Kind == "" && req.City == "" {
 		router.RespondWithError(w, http.StatusBadRequest, "City is required")
 		return
 	}
@@ -488,16 +514,11 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	googlePlaceID := req.GooglePlaceID
-	if googlePlaceID == "" {
-		locationChanged := req.LocationName != currentEvent.LocationName ||
-			req.Latitude != currentEvent.Latitude || req.Longitude != currentEvent.Longitude
-		if locationChanged {
-			router.RespondWithError(w, http.StatusBadRequest, "Selecteaza o locatie din sugestiile Google dupa ce modifici locatia")
-			return
-		}
-		googlePlaceID = currentEvent.GooglePlaceID
+	address, ok := choice.resolve(w, r.Context(), tx, eventLocation{&req.LocationName, &req.City, &req.GooglePlaceID, &req.Latitude, &req.Longitude, req.LocationAddress}, &currentEvent)
+	if !ok {
+		return
 	}
+	googlePlaceID := req.GooglePlaceID
 	if externalURL.Valid && !currentEvent.ExternalTicketUrl.Valid {
 		var hasSpottrTicketingArtifacts bool
 		if err := tx.QueryRow(r.Context(), `
@@ -564,6 +585,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 
 	// 4. Update Eveniment
 	event, err := qtx.EditEvent(r.Context(), db.EditEventParams{
+		LocationAddress:            address,
 		AccessStartsAt:             opens,
 		AccessEndsAt:               closes,
 		Program:                    program,
@@ -590,6 +612,9 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		router.RespondWithError(w, http.StatusInternalServerError, "Eroare la salvarea evenimentului: "+err.Error())
+		return
+	}
+	if !choice.save(w, r.Context(), tx, eventUUID) {
 		return
 	}
 	if err := applyEventBannerReference(r.Context(), qtx, eventUUID, currentBannerAsset, claimedBannerAsset); err != nil {
@@ -707,7 +732,7 @@ func (h *Handler) HandleEditEvent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	router.RespondWithJSON(w, http.StatusOK, response)
+	h.respondEdition(w, r, 200, response, true)
 }
 
 // HandleDeleteEvent - Ștergere eveniment
@@ -1015,6 +1040,9 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(router.HomeCityHeader, homeCity)
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
+	if !h.hydrate(w, r, result, false) {
+		return
+	}
 	router.RespondWithJSON(w, http.StatusOK, result)
 }
 
@@ -1088,7 +1116,7 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 		}
 		response.GiftPurchasesAvailable = &gifts
 	}
-	router.RespondWithJSON(w, http.StatusOK, response)
+	h.respondEdition(w, r, 200, response, false)
 }
 
 // HandleListEventsWithStats se ocupă strict de Dashboard-ul organizatorului
@@ -1111,6 +1139,9 @@ func (h *Handler) HandleListEventsWithStats(w http.ResponseWriter, r *http.Reque
 	for _, row := range dbRows {
 		row.IsLive = pgtype.Bool{Bool: eventLive(row.Program, row.StartTime.Time, row.EndTime.Time, time.Now()), Valid: true}
 		result = append(result, MapFromDBListEventsWithStats(row))
+	}
+	if !h.hydrate(w, r, result, true) {
+		return
 	}
 	router.RespondWithJSON(w, http.StatusOK, result)
 }
@@ -1147,5 +1178,5 @@ func (h *Handler) HandleGetEventWithStats(w http.ResponseWriter, r *http.Request
 	dbRow.IsLive = pgtype.Bool{Bool: eventLive(dbRow.Program, dbRow.StartTime.Time, dbRow.EndTime.Time, time.Now()), Valid: true}
 
 	// 5. Trimitem răspunsul complet (cu vânzări și încasări incluse)
-	router.RespondWithJSON(w, http.StatusOK, MapFromDBGetEventWithStats(dbRow))
+	h.respondEdition(w, r, 200, MapFromDBGetEventWithStats(dbRow), true)
 }

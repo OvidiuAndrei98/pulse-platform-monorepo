@@ -38,7 +38,7 @@ export function AuthScreen({
   route,
   navigation,
 }: NativeStackScreenProps<RootParamList, "Auth">) {
-  const { copy } = usePreferences('copy'),
+  const { copy, language } = usePreferences('copy'),
     auth = useAuth(),
     page = usePageInsets();
   const mode = route.params?.mode ?? "login";
@@ -52,7 +52,19 @@ export function AuthScreen({
     setKeyboardVisible(Keyboard.isVisible());
     return () => { show.remove(); hide.remove(); };
   }, [mode]);
+  const focused = useIsFocused();
   const activation = route.params?.activation;
+  useEffect(()=>{
+    if(activation!=="success"||!focused||route.params?.clubIntent)return;
+    let active=true;
+    const store=require("@react-native-async-storage/async-storage").default as typeof import("@react-native-async-storage/async-storage").default;
+    void store.getItem("spottr:activate-club").then(at=>{
+      if(!active||!at)return;
+      if(Math.abs(Date.now()-Number(at))<1800000)navigation.setParams({clubIntent:Number(at)});
+      return store.removeItem("spottr:activate-club");
+    }).catch(()=>{});
+    return ()=>{active=false};
+  },[activation,focused,navigation,route.params?.clubIntent]);
   const [emailForm, setEmailForm] = useState(activation === "success");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -66,7 +78,6 @@ export function AuthScreen({
     [sent, setSent] = useState(false);
   const pending = useRef(false),
     revision = useRef(0);
-  const focused = useIsFocused();
   const emailInput = useRef<React.ComponentRef<typeof TextInput>>(null);
   const passwordInput = useRef<React.ComponentRef<typeof TextInput>>(null);
   const submitRef = useRef<() => void>(() => {});
@@ -109,6 +120,7 @@ export function AuthScreen({
   }, [mode, fill]);
   useEffect(() => {
     if (!focused || !auth.ready || !auth.user || (mode !== "login" && mode !== "register")) return;
+    if(route.params?.clubIntent && Math.abs(Date.now()-route.params.clubIntent)<1800000){navigation.replace("Clubs");return}
     // Never back into a protected screen on close/logout; authenticated return
     // destinations are a typed tab, never a URL supplied by a third party.
     if (isEventId(route.params?.returnSafetyGroup)) navigation.replace('Groups');
@@ -125,7 +137,7 @@ export function AuthScreen({
       if (screen === 'Profile') navigation.popTo('Tabs', { screen, params: { screen: 'ProfileHome' } });
       else navigation.popTo('Tabs', { screen });
     }
-  }, [focused, auth.ready, auth.user, mode, navigation, route.params?.returnTab, route.params?.returnEvent, route.params?.returnProfile, route.params?.returnSafetyGroup, route.params?.returnOutings, route.params?.returnOutingsEvent, route.params?.returnTicketTransfers, route.params?.returnScanner, route.params?.returnDashboard, route.params?.returnDashboardParams]);
+  }, [focused, auth.ready, auth.user, mode, navigation, route.params?.clubIntent, route.params?.returnTab, route.params?.returnEvent, route.params?.returnProfile, route.params?.returnSafetyGroup, route.params?.returnOutings, route.params?.returnOutingsEvent, route.params?.returnTicketTransfers, route.params?.returnScanner, route.params?.returnDashboard, route.params?.returnDashboardParams]);
   const go = (next: "login" | "register" | "forgot" | "reset") => {
     if (!pending.current && !auth.busy) navigation.setParams({ mode: next });
   };
@@ -191,6 +203,10 @@ export function AuthScreen({
               : {}),
           },
         });
+      if(mode==="register"&&route.params?.clubIntent&&!organizer){
+        const store=require("@react-native-async-storage/async-storage").default as typeof import("@react-native-async-storage/async-storage").default;
+        await store.setItem("spottr:activate-club", String(Date.now())).catch(()=>{});
+      }
       if (mode === "forgot")
         await accountApi("/auth/forgot-password", {
           method: "POST",
@@ -550,6 +566,11 @@ export function AuthScreen({
             </Pressable>
           </View>
         )}
+        {!sent && (mode==="login"||mode==="register")&&<Pressable accessibilityRole="button"
+          style={{minHeight:44,justifyContent:"center",alignItems:"center"}} disabled={busy}
+          onPress={()=>{setOrganizer(false);navigation.setParams({mode:"register",clubIntent:Date.now()})}}>
+          <Text style={s.pink}>{language==="ro"?"Înregistrează un club":"Register a club"}</Text>
+        </Pressable>}
       </FormScrollView>
     </View>
   );

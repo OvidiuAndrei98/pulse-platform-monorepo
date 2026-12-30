@@ -75,6 +75,8 @@ export const eventFormSchema = z
     longitude: z.coerce.number({
       error: i18n.t("formValidation.longitudeRequired"),
     }),
+    locationSelection:z.custom<import("@packages/app-core/venues/domain").Selection>().optional(),
+    locationAddress:z.string().optional(),
     googlePlaceId: z.string(),
     description: z.string().min(10, i18n.t("formValidation.descriptionShort")),
     bannerUrl: z
@@ -172,6 +174,7 @@ export function getDefaultValues(
     vibe: values?.vibe || "",
     latitude: values?.latitude ?? 0,
     longitude: values?.longitude ?? 0,
+    locationSelection:values?.locationSelection, locationAddress:values?.locationAddress,
     googlePlaceId: values?.googlePlaceId || "",
     description: values?.description || "",
     bannerUrl: values?.bannerUrl || undefined,

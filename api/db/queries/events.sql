@@ -8,7 +8,9 @@ SELECT * FROM events WHERE id = $1;
 -- name: GetLiveEventsInArea :many
 SELECT id, organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at
 FROM events 
-WHERE is_live = true 
+WHERE status='published' AND start_time<=now() AND end_time>now()
+ AND (coalesce(program->>'mode','single')<>'daily' OR EXISTS(SELECT FROM event_night_sessions(events) s WHERE s.start_time<=now() AND s.end_time>now()))
+ AND NOT EXISTS (SELECT FROM event_venue_links b WHERE b.event_id=events.id AND b.status='disputed' AND b.superseded_at IS NULL)
   AND latitude BETWEEN $1 AND $2 
   AND longitude BETWEEN $3 AND $4;
 
@@ -216,8 +218,8 @@ GROUP BY e.id, issued.sold, issued.scanned, issued.holders
 ORDER BY e.start_time DESC;
 
 -- name: CreateEvent :one
-INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program, access_starts_at, access_ends_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(mark_published)::BOOLEAN, sqlc.narg(vat_percentage)::NUMERIC, sqlc.narg(external_ticket_url)::TEXT, sqlc.narg(program)::jsonb, sqlc.arg(access_starts_at)::timestamptz, sqlc.arg(access_ends_at)::timestamptz)
+INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program, access_starts_at, access_ends_at, location_address)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, sqlc.arg(mark_published)::BOOLEAN, sqlc.narg(vat_percentage)::NUMERIC, sqlc.narg(external_ticket_url)::TEXT, sqlc.narg(program)::jsonb, sqlc.arg(access_starts_at)::timestamptz, sqlc.arg(access_ends_at)::timestamptz, sqlc.narg(location_address)::text)
 RETURNING *; 
 
 -- name: EditEvent :one
@@ -234,6 +236,7 @@ SET title = $2,
     banner_url = $6,
     google_place_id = $7,
     location_name = $8,
+    location_address = coalesce(sqlc.narg(location_address)::text,events.location_address),
     city = $9,
     vibe = $10,
     organizer_absorbs_service_fee = $11,

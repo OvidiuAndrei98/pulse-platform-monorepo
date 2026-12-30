@@ -59,6 +59,7 @@ function Console() {
           view: section,
           id: idOK(id) ? id : undefined,
         },
+        () => globalThis.navigator?.onLine === false,
       ),
     [access, user, section, id, lists],
   );

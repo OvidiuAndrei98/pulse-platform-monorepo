@@ -6,6 +6,7 @@ import "./outings.tsp";
 import "./groups.tsp";
 import "./event-feed.tsp";
 import "./studio.tsp";
+import "./venues.tsp";
 
 using TypeSpec.Http;
 using TypeSpec.Rest;
@@ -372,6 +373,10 @@ model EventProgram {
 }
 
 model EventResponse {
+  venueId?:string;
+  venueDesign?:VenueRenderSpec;
+  locationDisputed?:boolean;
+  association?:VenueAssociationPrivate;
   hasLockedTickets?: boolean;
   @doc("Inclusive door opening. Omitted on legacy editions with no explicit admission window.")
   accessStartsAt?: utcDateTime;
@@ -393,6 +398,8 @@ model EventResponse {
   category: string;
   status: string;
   bannerUrl?: string;
+  locationSelection?: LocationSelection;
+  locationAddress?: string;
   googlePlaceId: string;
   locationName: string;
   city: string;
@@ -582,6 +589,8 @@ model CreateEventPayload {
   description?: string;
   category: string;
   bannerUrl?: string;
+  locationSelection?: LocationSelection;
+  locationAddress?: string;
   googlePlaceId: string;
   locationName: string;
   city: string;
@@ -612,6 +621,8 @@ model UpdateEventPayload {
   description?: string;
   category: string;
   bannerUrl?: string;
+  locationSelection?: LocationSelection;
+  locationAddress?: string;
   googlePlaceId: string;
   locationName: string;
   city: string;

@@ -47,6 +47,7 @@ type EventStatsResponse struct {
 }
 
 type EventResponse struct {
+	venueFields
 	HasLockedTickets           bool                 `json:"hasLockedTickets,omitempty"`
 	AccessStartsAt             *time.Time           `json:"accessStartsAt,omitempty"`
 	AccessEndsAt               *time.Time           `json:"accessEndsAt,omitempty"`

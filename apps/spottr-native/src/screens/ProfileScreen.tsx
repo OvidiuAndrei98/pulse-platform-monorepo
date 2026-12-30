@@ -282,6 +282,11 @@ export function ProfileScreen() {
           </GlassPressable>
         </View>
         <ProfileFeedback action="avatar" notice={notices.avatar} />
+        <View style={s.panel}>
+          <Row testID="profile-clubs" icon={BriefcaseBusiness} tileColor="#ff477e"
+            title={language==="ro"?"Cluburile mele":"My clubs"} hint={language==="ro"?"Administrezi un club?":"Manage a club?"}
+            onPress={()=>navigation.navigate("Clubs")}/>
+        </View>
         {auth.storageError && <AuthMessage text={copy("feedback.actionFailed")} />}
         {(user.role === "organizer" || user.role === "admin") && (
           <View style={s.panel}>

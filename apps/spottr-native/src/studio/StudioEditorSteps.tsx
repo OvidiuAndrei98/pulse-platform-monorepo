@@ -1,3 +1,4 @@
+import {ClubPicker} from "../venues/ClubsScreen";
 import React from "react";
 import { Pressable, View } from "react-native";
 import { CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, Clock3, Mic2, Pencil, Ticket } from "lucide-react-native";
@@ -140,8 +141,9 @@ export function VenueStep({ draft, update, error }: StepProps) {
     </EditorTarget>
     <EditorTarget field="locationName" style={{ gap: 7 }}>
       <Text style={e.label}>{copy("eventForm.venue")}</Text>
+      <ClubPicker choose={update}/>
       <PlacesField value={draft.locationName} error={error("locationName") || error("latitude") || error("longitude")}
-        onSelect={place => update({ locationName: place.name, googlePlaceId: place.placeId, latitude: place.lat, longitude: place.lng })} />
+        onSelect={place => update({locationSelection:{kind:"google",googlePlaceId:place.placeId},locationAddress:undefined, locationName: place.name, googlePlaceId: place.placeId, latitude: place.lat, longitude: place.lng })} />
     </EditorTarget>
     <Text style={[e.label, { marginTop: -6 }]}>{t("zone")}</Text>
   </View>;

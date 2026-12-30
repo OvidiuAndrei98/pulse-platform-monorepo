@@ -30,6 +30,7 @@ export function BottomNavGate() {
   if (pathname && isOrganizerWorkspacePath(pathname)) return null;
 
   if (pathname === "/login" || pathname === "/register") return null;
+  if (pathname === "/clubs" || pathname === "/clubs/") return null;
   if (pathname === "/wardrobe") return null;
   if (pathname === "/scan" || pathname === "/scan/") return null;
   // Conversation/detail routes use the existing full-screen detail stack;

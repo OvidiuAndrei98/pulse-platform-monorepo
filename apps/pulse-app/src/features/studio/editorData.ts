@@ -66,7 +66,7 @@ export function editorValidation(values: Draft, original?: Event) {
   Object.assign(normalized, access.limits);
   for (const [field, key] of Object.entries(access.errors)) errors.set(field as FieldPath<Draft>,i18n.t(key));
   for (const [field, key] of Object.entries(checked.errors)) errors.set(field as FieldPath<Draft>,i18n.t(key));
-  if (!normalized.googlePlaceId.trim()) errors.set("locationName",i18n.t("formValidation.locationRequired"));
+  if (!normalized.locationSelection && !normalized.googlePlaceId.trim()) errors.set("locationName",i18n.t("formValidation.locationRequired"));
   if (!Number.isFinite(normalized.latitude) || Math.abs(normalized.latitude)>90) errors.set("latitude",i18n.t("formValidation.latitudeRequired"));
   if (!Number.isFinite(normalized.longitude) || Math.abs(normalized.longitude)>180) errors.set("longitude",i18n.t("formValidation.longitudeRequired"));
   if (normalized.status !== "draft" && Date.parse(normalized.endTime) <= Date.now()) errors.set("endTime",i18n.t("studioFlow.editor.finished"));
@@ -82,6 +82,7 @@ export function editorValidation(values: Draft, original?: Event) {
 
 export function editorPayload(data: Draft, original?: Event): UpdateEventPayload {
   const payload = eventSubmission(data,!original);
+  if(original?.locationSelection&&JSON.stringify(payload.locationSelection)===JSON.stringify(original.locationSelection))delete payload.locationSelection;
   const {status,vatPercentage} = payload;
   if (status === "completed" || (vatPercentage != null && vatPercentage !== 0 && vatPercentage !== 11 && vatPercentage !== 21)) throw new Error("INVALID_EDITION");
   return { ...payload, status, vatPercentage, ...(original && { expectedUpdatedAt:original.updatedAt ?? null }) };

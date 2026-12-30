@@ -1,3 +1,4 @@
+import {validDesign,type Design} from '@packages/app-core/maps/venues';
 import type { components } from "@packages/api-client/schema";
 import { validEventProgram } from "@packages/app-core/outings/model";
 
@@ -45,6 +46,7 @@ export type Event = Pick<
   | "commissionPerOrderBani"
   | "externalTicketUrl"
 > & {
+  venueId?: string; venueDesign?: Design; locationDisputed?: boolean; locationAddress?:string;
   googlePlaceId?: string;
   status?: string;
   stats?: { isFavorited?: boolean; goingCount?: number };
@@ -177,6 +179,10 @@ export function normalizeCatalogEvent(value: unknown, includeHomeStats: boolean)
     vibe: string(data.vibe),
     city: string(data.city),
     locationName: string(data.locationName),
+    ...(data.locationDisputed===true&&{locationDisputed:true}),
+    ...(isEventId(data.venueId)&&{venueId:data.venueId}),
+    ...(validDesign(data.venueDesign as Design)&&{venueDesign:data.venueDesign as Design}),
+    ...(typeof data.locationAddress==="string"&&{locationAddress:data.locationAddress}),
     googlePlaceId: string(data.googlePlaceId).trim() || undefined,
     description: string(data.description),
     bannerUrl: httpUrl(data.bannerUrl),

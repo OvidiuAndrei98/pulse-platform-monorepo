@@ -631,6 +631,14 @@ type EventLikes struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type EventLocations struct {
+	EventID          pgtype.UUID `json:"event_id"`
+	Source           string      `json:"source"`
+	VenueID          pgtype.UUID `json:"venue_id"`
+	LocationRevision pgtype.Int4 `json:"location_revision"`
+	Revision         int32       `json:"revision"`
+}
+
 type EventRsvps struct {
 	UserID    pgtype.UUID        `json:"user_id"`
 	EventID   pgtype.UUID        `json:"event_id"`
@@ -704,6 +712,20 @@ type EventValidationStaff struct {
 	UserID    pgtype.UUID        `json:"user_id"`
 	AddedBy   pgtype.UUID        `json:"added_by"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type EventVenueLinks struct {
+	ID           pgtype.UUID        `json:"id"`
+	EventID      pgtype.UUID        `json:"event_id"`
+	VenueID      pgtype.UUID        `json:"venue_id"`
+	Revision     int32              `json:"revision"`
+	Fingerprint  []byte             `json:"fingerprint"`
+	Status       string             `json:"status"`
+	Origin       string             `json:"origin"`
+	DecidedBy    pgtype.UUID        `json:"decided_by"`
+	DecidedAt    pgtype.Timestamptz `json:"decided_at"`
+	Reason       string             `json:"reason"`
+	SupersededAt pgtype.Timestamptz `json:"superseded_at"`
 }
 
 type Events struct {
@@ -1663,6 +1685,99 @@ type Users struct {
 	GoogleID               pgtype.Text        `json:"google_id"`
 	PreferredLanguage      string             `json:"preferred_language"`
 	ShowAttendancePublicly bool               `json:"show_attendance_publicly"`
+}
+
+type VenueAudit struct {
+	Actor    pgtype.UUID        `json:"actor"`
+	Action   string             `json:"action"`
+	ObjectID pgtype.UUID        `json:"object_id"`
+	Revision int32              `json:"revision"`
+	Reason   string             `json:"reason"`
+	At       pgtype.Timestamptz `json:"at"`
+}
+
+type VenueCases struct {
+	ID         pgtype.UUID        `json:"id"`
+	LinkID     pgtype.UUID        `json:"link_id"`
+	OpenedAt   pgtype.Timestamptz `json:"opened_at"`
+	Reason     string             `json:"reason"`
+	ResolvedAt pgtype.Timestamptz `json:"resolved_at"`
+}
+
+type VenueClaims struct {
+	ID             pgtype.UUID        `json:"id"`
+	VenueID        pgtype.UUID        `json:"venue_id"`
+	Applicant      pgtype.UUID        `json:"applicant"`
+	Candidate      string             `json:"candidate"`
+	Proposal       []byte             `json:"proposal"`
+	Kind           string             `json:"kind"`
+	Status         string             `json:"status"`
+	Contact        string             `json:"contact"`
+	Relation       string             `json:"relation"`
+	Channel        string             `json:"channel"`
+	Reason         string             `json:"reason"`
+	InternalReason string             `json:"internal_reason"`
+	Reviewer       pgtype.UUID        `json:"reviewer"`
+	Revision       int32              `json:"revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ChangedAt      pgtype.Timestamptz `json:"changed_at"`
+}
+
+type VenueCommands struct {
+	Actor       pgtype.UUID        `json:"actor"`
+	Key         string             `json:"key"`
+	RequestHash string             `json:"request_hash"`
+	Result      []byte             `json:"result"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type VenueDesigns struct {
+	VenueID          pgtype.UUID        `json:"venue_id"`
+	Version          int32              `json:"version"`
+	LocationRevision int32              `json:"location_revision"`
+	Spec             []byte             `json:"spec"`
+	Published        bool               `json:"published"`
+	Author           pgtype.UUID        `json:"author"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type VenueInvitations struct {
+	ID        pgtype.UUID        `json:"id"`
+	VenueID   pgtype.UUID        `json:"venue_id"`
+	Sender    pgtype.UUID        `json:"sender"`
+	Recipient pgtype.UUID        `json:"recipient"`
+	Role      string             `json:"role"`
+	Kind      string             `json:"kind"`
+	Expires   pgtype.Timestamptz `json:"expires"`
+	ClosedAt  pgtype.Timestamptz `json:"closed_at"`
+}
+
+type VenueMemberships struct {
+	VenueID    pgtype.UUID        `json:"venue_id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	Role       string             `json:"role"`
+	Revision   int32              `json:"revision"`
+	AcceptedAt pgtype.Timestamptz `json:"accepted_at"`
+}
+
+type VenueOrganizerPartners struct {
+	VenueID     pgtype.UUID `json:"venue_id"`
+	OrganizerID pgtype.UUID `json:"organizer_id"`
+	Revision    int32       `json:"revision"`
+	Active      bool        `json:"active"`
+}
+
+type Venues struct {
+	ID               pgtype.UUID        `json:"id"`
+	Slug             string             `json:"slug"`
+	Status           string             `json:"status"`
+	Profile          []byte             `json:"profile"`
+	Candidate        string             `json:"candidate"`
+	Revision         int32              `json:"revision"`
+	LocationRevision int32              `json:"location_revision"`
+	DesignRevision   int32              `json:"design_revision"`
+	PublishedVersion pgtype.Int4        `json:"published_version"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
 type WalletDevices struct {

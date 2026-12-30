@@ -559,6 +559,92 @@
         }
       }
     },
+    "/admin/venues": {
+      "get": {
+        "operationId": "VenueAdministration_queue",
+        "parameters": [
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VenueReviewDetail"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "VenueAdministration_review",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueReview"
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/forgot-password": {
       "post": {
         "operationId": "AuthOperations_forgotPassword",
@@ -7362,6 +7448,235 @@
         }
       }
     },
+    "/users/me/venues": {
+      "get": {
+        "operationId": "VenueManagement_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueAccount"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "VenueManagement_change",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueResult"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VenueAction"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/me/venues/{id}": {
+      "get": {
+        "operationId": "VenueManagement_workspace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueWorkspace"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/venues": {
+      "get": {
+        "operationId": "VenueDirectory_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "west",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "explode": false
+          },
+          {
+            "name": "east",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "explode": false
+          },
+          {
+            "name": "north",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "explode": false
+          },
+          {
+            "name": "south",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "explode": false
+          },
+          {
+            "name": "zoom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SpottrVenueSummary"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": "string"
+                    },
+                    "management": {
+                      "type": "boolean"
+                    },
+                    "selection": {
+                      "type": "boolean"
+                    },
+                    "render": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "management",
+                    "selection",
+                    "render"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/venues/{id}": {
+      "get": {
+        "operationId": "VenueDirectory_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpottrVenuePublic"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/wardrobe/events": {
       "get": {
         "operationId": "WardrobeOperations_wardrobeEvents",
@@ -9274,6 +9589,12 @@
           "bannerUrl": {
             "type": "string"
           },
+          "locationSelection": {
+            "$ref": "#/components/schemas/LocationSelection"
+          },
+          "locationAddress": {
+            "type": "string"
+          },
           "googlePlaceId": {
             "type": "string"
           },
@@ -9925,6 +10246,12 @@
           "liked"
         ],
         "properties": {
+          "venueId": {
+            "type": "string"
+          },
+          "locationDisputed": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -10055,6 +10382,18 @@
           "stats"
         ],
         "properties": {
+          "venueId": {
+            "type": "string"
+          },
+          "venueDesign": {
+            "$ref": "#/components/schemas/VenueRenderSpec"
+          },
+          "locationDisputed": {
+            "type": "boolean"
+          },
+          "association": {
+            "$ref": "#/components/schemas/VenueAssociationPrivate"
+          },
           "hasLockedTickets": {
             "type": "boolean"
           },
@@ -10114,6 +10453,12 @@
             "type": "string"
           },
           "bannerUrl": {
+            "type": "string"
+          },
+          "locationSelection": {
+            "$ref": "#/components/schemas/LocationSelection"
+          },
+          "locationAddress": {
             "type": "string"
           },
           "googlePlaceId": {
@@ -11382,6 +11727,87 @@
           }
         }
       },
+      "LocationSelection": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "venue"
+                ]
+              },
+              "venueId": {
+                "type": "string"
+              },
+              "expectedLocationRevision": {
+                "type": "integer",
+                "format": "int32"
+              }
+            },
+            "required": [
+              "kind",
+              "venueId",
+              "expectedLocationRevision"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "manual"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "latitude": {
+                "type": "number",
+                "format": "double"
+              },
+              "longitude": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "address",
+              "city",
+              "latitude",
+              "longitude"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "google"
+                ]
+              },
+              "googlePlaceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "googlePlaceId"
+            ]
+          }
+        ]
+      },
       "MessageResponse": {
         "type": "object",
         "required": [
@@ -11389,6 +11815,21 @@
         ],
         "properties": {
           "message": {
+            "type": "string"
+          }
+        }
+      },
+      "MyVenueMembership": {
+        "type": "object",
+        "required": [
+          "venue",
+          "role"
+        ],
+        "properties": {
+          "venue": {
+            "$ref": "#/components/schemas/SpottrVenueSummary"
+          },
+          "role": {
             "type": "string"
           }
         }
@@ -14817,6 +15258,69 @@
           }
         }
       },
+      "SpottrVenuePublic": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueEdition"
+            }
+          },
+          "design": {
+            "$ref": "#/components/schemas/VenueRenderSpec"
+          }
+        },
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SpottrVenueSummary"
+          }
+        ]
+      },
+      "SpottrVenueSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "status",
+          "locationRevision",
+          "revision"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "locationRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "photo": {
+            "type": "string"
+          },
+          "designVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VenueProfile"
+          }
+        ]
+      },
       "StripeAccountLinkResponse": {
         "type": "object",
         "required": [
@@ -16231,6 +16735,12 @@
           "bannerUrl": {
             "type": "string"
           },
+          "locationSelection": {
+            "$ref": "#/components/schemas/LocationSelection"
+          },
+          "locationAddress": {
+            "type": "string"
+          },
           "googlePlaceId": {
             "type": "string"
           },
@@ -16982,6 +17492,259 @@
           }
         }
       },
+      "VenueAccount": {
+        "type": "object",
+        "required": [
+          "memberships",
+          "claims",
+          "invitations",
+          "partnerships",
+          "organizer",
+          "userId"
+        ],
+        "properties": {
+          "disputedEditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueAssociationPrivate"
+            }
+          },
+          "memberships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyVenueMembership"
+            }
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueClaimSelf"
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueContact"
+            }
+          },
+          "partnerships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueContact"
+            }
+          },
+          "organizer": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "VenueAction": {
+        "type": "object",
+        "required": [
+          "action",
+          "idempotencyKey"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "claim",
+              "withdraw",
+              "resubmit",
+              "access",
+              "invite",
+              "revoke",
+              "accept",
+              "reject",
+              "transfer",
+              "role",
+              "remove",
+              "unlink",
+              "profile",
+              "draft",
+              "publish",
+              "restore",
+              "accept_once",
+              "accept_partner",
+              "decline",
+              "dispute",
+              "appeal",
+              "organize"
+            ]
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "venueId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/VenueProfile"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "manager",
+              "designer"
+            ]
+          },
+          "username": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "cui": {
+            "type": "string"
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "design": {
+            "$ref": "#/components/schemas/VenueRenderSpec"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "VenueAssociationPrivate": {
+        "type": "object",
+        "required": [
+          "id",
+          "eventId",
+          "venueId",
+          "revision",
+          "status",
+          "origin"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "venueId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/VenueEdition"
+          }
+        }
+      },
+      "VenueClaimSelf": {
+        "type": "object",
+        "required": [
+          "id",
+          "proposal",
+          "kind",
+          "status",
+          "revision",
+          "reason",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "venueId": {
+            "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/VenueProfile"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "VenueContact": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "revision",
+          "kind",
+          "venueId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "venueId": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "venueName": {
+            "type": "string"
+          }
+        }
+      },
       "VenueDetails": {
         "type": "object",
         "required": [
@@ -17007,6 +17770,62 @@
           }
         }
       },
+      "VenueEdition": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "organizer",
+          "startTime",
+          "endTime",
+          "isLive"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "organizer": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "program": {
+            "$ref": "#/components/schemas/EventProgram"
+          },
+          "bannerUrl": {
+            "type": "string"
+          },
+          "isLive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VenuePoint": {
+        "type": "object",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "number",
+            "format": "double"
+          },
+          "y": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "VenuePrediction": {
         "type": "object",
         "required": [
@@ -17023,6 +17842,371 @@
           },
           "description": {
             "type": "string"
+          }
+        }
+      },
+      "VenueProfile": {
+        "type": "object",
+        "required": [
+          "name",
+          "category",
+          "city",
+          "address",
+          "latitude",
+          "longitude",
+          "floor",
+          "description",
+          "directions"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "floor": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "directions": {
+            "type": "string"
+          },
+          "coverEventId": {
+            "type": "string"
+          }
+        }
+      },
+      "VenueRenderSpec": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "footprint",
+          "placement",
+          "levels",
+          "level",
+          "height",
+          "side",
+          "fraction",
+          "width",
+          "style",
+          "facade",
+          "roof",
+          "light",
+          "material",
+          "windows",
+          "lights",
+          "intensity",
+          "sign",
+          "signSize",
+          "signSide",
+          "decor",
+          "confirmed"
+        ],
+        "properties": {
+          "segment": {
+            "type": "string"
+          },
+          "geometryRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "door": {
+            "$ref": "#/components/schemas/VenuePoint"
+          },
+          "normal": {
+            "$ref": "#/components/schemas/VenuePoint"
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "footprint": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenuePoint"
+            }
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "whole",
+              "ground",
+              "upper",
+              "top",
+              "roof",
+              "outdoor"
+            ]
+          },
+          "levels": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "side": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fraction": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          },
+          "style": {
+            "type": "string"
+          },
+          "facade": {
+            "type": "string"
+          },
+          "roof": {
+            "type": "string"
+          },
+          "light": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "windows": {
+            "type": "boolean"
+          },
+          "lights": {
+            "type": "boolean"
+          },
+          "intensity": {
+            "type": "number",
+            "format": "double"
+          },
+          "sign": {
+            "type": "string"
+          },
+          "signSize": {
+            "type": "number",
+            "format": "double"
+          },
+          "signSide": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "decor": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VenueResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "VenueReview": {
+        "type": "object",
+        "required": [
+          "action",
+          "idempotencyKey",
+          "reason"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "attach",
+              "needs_info",
+              "reject",
+              "suspend",
+              "restore",
+              "archive",
+              "editorial"
+            ]
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "venueId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "internalReason": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/VenueProfile"
+          }
+        }
+      },
+      "VenueReviewDetail": {
+        "type": "object",
+        "required": [
+          "applicant",
+          "contact",
+          "relation",
+          "channel",
+          "internalReason",
+          "history"
+        ],
+        "properties": {
+          "venueStatus": {
+            "type": "string"
+          },
+          "venueRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "applicant": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "internalReason": {
+            "type": "string"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "at",
+                "reason"
+              ]
+            }
+          }
+        },
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VenueClaimSelf"
+          }
+        ]
+      },
+      "VenueWorkspace": {
+        "type": "object",
+        "required": [
+          "venue",
+          "role",
+          "team",
+          "partners",
+          "requests",
+          "pending",
+          "designRevision",
+          "versions"
+        ],
+        "properties": {
+          "venue": {
+            "$ref": "#/components/schemas/SpottrVenueSummary"
+          },
+          "role": {
+            "type": "string"
+          },
+          "team": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueContact"
+            }
+          },
+          "partners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueContact"
+            }
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueAssociationPrivate"
+            }
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/VenueRenderSpec"
+          },
+          "designRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         }
       },

@@ -64,6 +64,8 @@ func (p *PushService) exchange(ctx context.Context, path string, body any, out a
 func pushCopy(kind, language string) (string, string) {
 	if language == "ro" {
 		switch kind {
+		case "venue_update":
+			return "Cluburi", "Verifică actualizarea în contul tău SPOTTR."
 		case "friend_request":
 			return "Cerere de prietenie", "Ai primit o cerere nouă de prietenie."
 		case "friend_accepted":
@@ -85,6 +87,8 @@ func pushCopy(kind, language string) (string, string) {
 		}
 	}
 	switch kind {
+	case "venue_update":
+		return "Clubs", "Review the update in your SPOTTR account."
 	case "friend_request":
 		return "Friend request", "You have a new friend request."
 	case "friend_accepted":

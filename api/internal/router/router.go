@@ -80,6 +80,7 @@ type HandlersConfig struct {
 	SendSafetyGroupHelp                      http.HandlerFunc
 	ResolveSafetyGroupHelp                   http.HandlerFunc
 
+	VenueList, VenuePublic, VenueMine, VenueWorkspace, VenueChange http.HandlerFunc
 	// Events
 	CreateEvent                    http.HandlerFunc
 	ListEvents                     http.HandlerFunc
@@ -375,6 +376,10 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 		})
 		r.With(optionalAuthMiddleware).Get("/promotions/active", cfg.ListActivePromotions)
 		r.With(optionalAuthMiddleware).Post("/promotions/{id}/track", cfg.TrackPromotionMetric)
+		if cfg.VenueList != nil {
+			r.With(rateLimit("venue_list", 120, time.Minute), optionalAuthMiddleware).Get("/venues", cfg.VenueList)
+			r.With(rateLimit("venue_read", 120, time.Minute)).Get("/venues/{id}", cfg.VenuePublic)
+		}
 		r.Get("/organizers/{id}/updates", cfg.GetOrganizerUpdates)
 
 		// --- RUTE PROTEJATE: Utilizatori autentificați ---
@@ -391,6 +396,11 @@ func SetupRouter(cfg HandlersConfig) http.Handler {
 				r.With(identityLimit("checkout_recovery", 30, 10*time.Minute)).Post("/checkout/recover", cfg.RecoverCheckout)
 			}
 			r.Route("/users", func(r chi.Router) {
+				if cfg.VenueMine != nil && cfg.AuthMiddleware != nil {
+					r.With(identityLimit("venue_mine", 120, time.Minute)).Get("/me/venues", cfg.VenueMine)
+					r.With(identityLimit("venue_space", 120, time.Minute)).Get("/me/venues/{id}", cfg.VenueWorkspace)
+					r.With(identityLimit("venue_write", 45, time.Minute)).Post("/me/venues", cfg.VenueChange)
+				}
 				r.Get("/me", cfg.GetMe)
 				r.Put("/me", cfg.UpdateMe)
 				r.With(rateLimit("account_delete_ip", 5, time.Hour)).Delete("/me", cfg.DeleteMe)

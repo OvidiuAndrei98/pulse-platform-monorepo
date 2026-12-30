@@ -292,6 +292,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VenueAdministration_queue"];
+        put?: never;
+        post: operations["VenueAdministration_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -2593,6 +2609,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VenueManagement_mine"];
+        put?: never;
+        post: operations["VenueManagement_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/me/venues/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VenueManagement_workspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VenueDirectory_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/venues/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["VenueDirectory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/wardrobe/events": {
         parameters: {
             query?: never;
@@ -2961,6 +3041,8 @@ export interface components {
             description?: string;
             category: string;
             bannerUrl?: string;
+            locationSelection?: components["schemas"]["LocationSelection"];
+            locationAddress?: string;
             googlePlaceId: string;
             locationName: string;
             city: string;
@@ -3157,6 +3239,8 @@ export interface components {
             en: string;
         };
         EventFeedItem: {
+            venueId?: string;
+            locationDisputed?: boolean;
             id: string;
             organizerId: string;
             title: string;
@@ -3192,6 +3276,10 @@ export interface components {
             sessions: components["schemas"]["EventSession"][];
         };
         EventResponse: {
+            venueId?: string;
+            venueDesign?: components["schemas"]["VenueRenderSpec"];
+            locationDisputed?: boolean;
+            association?: components["schemas"]["VenueAssociationPrivate"];
             hasLockedTickets?: boolean;
             /**
              * Format: date-time
@@ -3225,6 +3313,8 @@ export interface components {
             category: string;
             status: string;
             bannerUrl?: string;
+            locationSelection?: components["schemas"]["LocationSelection"];
+            locationAddress?: string;
             googlePlaceId: string;
             locationName: string;
             city: string;
@@ -3619,8 +3709,33 @@ export interface components {
             percentage: number;
             default: boolean;
         };
+        LocationSelection: {
+            /** @enum {string} */
+            kind: "venue";
+            venueId: string;
+            /** Format: int32 */
+            expectedLocationRevision: number;
+        } | {
+            /** @enum {string} */
+            kind: "manual";
+            name: string;
+            address: string;
+            city: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+        } | {
+            /** @enum {string} */
+            kind: "google";
+            googlePlaceId: string;
+        };
         MessageResponse: {
             message: string;
+        };
+        MyVenueMembership: {
+            venue: components["schemas"]["SpottrVenueSummary"];
+            role: string;
         };
         NativePaymentSheetPayload: {
             orderId: string;
@@ -4678,6 +4793,22 @@ export interface components {
             genres: string[];
             spotifyUrl: string;
         };
+        SpottrVenuePublic: {
+            events: components["schemas"]["VenueEdition"][];
+            design?: components["schemas"]["VenueRenderSpec"];
+        } & components["schemas"]["SpottrVenueSummary"];
+        SpottrVenueSummary: {
+            id: string;
+            slug: string;
+            status: string;
+            /** Format: int32 */
+            locationRevision: number;
+            /** Format: int32 */
+            revision: number;
+            photo?: string;
+            /** Format: int32 */
+            designVersion?: number;
+        } & components["schemas"]["VenueProfile"];
         StripeAccountLinkResponse: {
             url: string;
         };
@@ -5210,6 +5341,8 @@ export interface components {
             description?: string;
             category: string;
             bannerUrl?: string;
+            locationSelection?: components["schemas"]["LocationSelection"];
+            locationAddress?: string;
             googlePlaceId: string;
             locationName: string;
             city: string;
@@ -5457,6 +5590,72 @@ export interface components {
             createdAt: string;
             online?: boolean;
         };
+        VenueAccount: {
+            disputedEditions?: components["schemas"]["VenueAssociationPrivate"][];
+            memberships: components["schemas"]["MyVenueMembership"][];
+            claims: components["schemas"]["VenueClaimSelf"][];
+            invitations: components["schemas"]["VenueContact"][];
+            partnerships: components["schemas"]["VenueContact"][];
+            organizer: string;
+            userId: string;
+        };
+        VenueAction: {
+            /** @enum {string} */
+            action: "claim" | "withdraw" | "resubmit" | "access" | "invite" | "revoke" | "accept" | "reject" | "transfer" | "role" | "remove" | "unlink" | "profile" | "draft" | "publish" | "restore" | "accept_once" | "accept_partner" | "decline" | "dispute" | "appeal" | "organize";
+            idempotencyKey: string;
+            venueId?: string;
+            id?: string;
+            /** Format: int32 */
+            revision?: number;
+            profile?: components["schemas"]["VenueProfile"];
+            contact?: string;
+            relation?: string;
+            channel?: string;
+            /** @enum {string} */
+            role?: "manager" | "designer";
+            username?: string;
+            reason?: string;
+            cui?: string;
+            companyName?: string;
+            design?: components["schemas"]["VenueRenderSpec"];
+            /** Format: int32 */
+            version?: number;
+        };
+        VenueAssociationPrivate: {
+            id: string;
+            eventId: string;
+            venueId: string;
+            /** Format: int32 */
+            revision: number;
+            status: string;
+            origin: string;
+            reason?: string;
+            event?: components["schemas"]["VenueEdition"];
+        };
+        VenueClaimSelf: {
+            id: string;
+            venueId?: string;
+            proposal: components["schemas"]["VenueProfile"];
+            kind: string;
+            status: string;
+            /** Format: int32 */
+            revision: number;
+            reason: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        VenueContact: {
+            id: string;
+            name: string;
+            role: string;
+            /** Format: int32 */
+            revision: number;
+            kind: string;
+            venueId: string;
+            /** Format: date-time */
+            expires?: string;
+            venueName?: string;
+        };
         VenueDetails: {
             placeId: string;
             name: string;
@@ -5465,10 +5664,129 @@ export interface components {
             /** Format: double */
             lng: number;
         };
+        VenueEdition: {
+            id: string;
+            title: string;
+            organizer: string;
+            /** Format: date-time */
+            startTime: string;
+            /** Format: date-time */
+            endTime: string;
+            program?: components["schemas"]["EventProgram"];
+            bannerUrl?: string;
+            isLive: boolean;
+        };
+        VenuePoint: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+        };
         VenuePrediction: {
             placeId: string;
             name: string;
             description: string;
+        };
+        VenueProfile: {
+            name: string;
+            category: string;
+            city: string;
+            address: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            floor: string;
+            description: string;
+            directions: string;
+            coverEventId?: string;
+        };
+        VenueRenderSpec: {
+            segment?: string;
+            /** Format: int32 */
+            geometryRevision?: number;
+            door?: components["schemas"]["VenuePoint"];
+            normal?: components["schemas"]["VenuePoint"];
+            /** Format: int32 */
+            schemaVersion: number;
+            footprint: components["schemas"]["VenuePoint"][];
+            /** @enum {string} */
+            placement: "whole" | "ground" | "upper" | "top" | "roof" | "outdoor";
+            /** Format: int32 */
+            levels: number;
+            /** Format: int32 */
+            level: number;
+            /** Format: double */
+            height: number;
+            /** Format: int32 */
+            side: number;
+            /** Format: double */
+            fraction: number;
+            /** Format: double */
+            width: number;
+            style: string;
+            facade: string;
+            roof: string;
+            light: string;
+            material: string;
+            windows: boolean;
+            lights: boolean;
+            /** Format: double */
+            intensity: number;
+            sign: string;
+            /** Format: double */
+            signSize: number;
+            /** Format: int32 */
+            signSide: number;
+            decor: string[];
+            confirmed: boolean;
+        };
+        VenueResult: {
+            id: string;
+            /** Format: int32 */
+            revision: number;
+            status: string;
+        };
+        VenueReview: {
+            /** @enum {string} */
+            action: "approve" | "attach" | "needs_info" | "reject" | "suspend" | "restore" | "archive" | "editorial";
+            idempotencyKey: string;
+            id?: string;
+            venueId?: string;
+            /** Format: int32 */
+            revision?: number;
+            reason: string;
+            internalReason?: string;
+            profile?: components["schemas"]["VenueProfile"];
+        };
+        VenueReviewDetail: {
+            venueStatus?: string;
+            /** Format: int32 */
+            venueRevision?: number;
+            applicant: string;
+            contact: string;
+            relation: string;
+            channel: string;
+            internalReason: string;
+            history: {
+                action: string;
+                /** Format: date-time */
+                at: string;
+                reason: string;
+            }[];
+        } & components["schemas"]["VenueClaimSelf"];
+        VenueWorkspace: {
+            venue: components["schemas"]["SpottrVenueSummary"];
+            role: string;
+            team: components["schemas"]["VenueContact"][];
+            partners: components["schemas"]["VenueContact"][];
+            requests: components["schemas"]["VenueAssociationPrivate"][];
+            /** Format: int32 */
+            pending: number;
+            draft?: components["schemas"]["VenueRenderSpec"];
+            /** Format: int32 */
+            designRevision: number;
+            versions: number[];
         };
         WardrobeAudit: {
             id: string;
@@ -6077,6 +6395,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminDataset"];
+                };
+            };
+        };
+    };
+    VenueAdministration_queue: {
+        parameters: {
+            query?: {
+                city?: string;
+                status?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["VenueReviewDetail"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+        };
+    };
+    VenueAdministration_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueReview"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueResult"];
                 };
             };
         };
@@ -10964,6 +11333,131 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserTicketResponse"][];
+                };
+            };
+        };
+    };
+    VenueManagement_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueAccount"];
+                };
+            };
+        };
+    };
+    VenueManagement_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VenueAction"];
+            };
+        };
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueResult"];
+                };
+            };
+        };
+    };
+    VenueManagement_workspace: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueWorkspace"];
+                };
+            };
+        };
+    };
+    VenueDirectory_list: {
+        parameters: {
+            query?: {
+                q?: string;
+                city?: string;
+                cursor?: string;
+                west?: number;
+                east?: number;
+                north?: number;
+                south?: number;
+                zoom?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SpottrVenueSummary"][];
+                        nextCursor?: string;
+                        management: boolean;
+                        selection: boolean;
+                        render: boolean;
+                    };
+                };
+            };
+        };
+    };
+    VenueDirectory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpottrVenuePublic"];
                 };
             };
         };

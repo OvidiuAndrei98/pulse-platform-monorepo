@@ -94,7 +94,7 @@ export function eventErrors(
   required("description", 10);
   for (const key of ["category", "city", "locationName", "vibe"] as const)
     required(key);
-  if (!d.googlePlaceId?.trim()) errors.locationName = "formValidation.locationRequired";
+  if (!d.locationSelection && !d.googlePlaceId?.trim()) errors.locationName = "formValidation.locationRequired";
   if (!Number.isFinite(d.latitude) || Math.abs(d.latitude) > 90)
     errors.latitude = "formValidation.latitudeRequired";
   if (!Number.isFinite(d.longitude) || Math.abs(d.longitude) > 180)
@@ -158,6 +158,7 @@ export function eventPayload(
     title: d.title.trim(),
     description: d.description?.trim(),
     category: d.category,
+    ...(d.locationSelection && {locationSelection:d.locationSelection,locationAddress:d.locationAddress}),
     googlePlaceId: d.googlePlaceId,
     locationName: d.locationName.trim(),
     city: d.city.trim(),

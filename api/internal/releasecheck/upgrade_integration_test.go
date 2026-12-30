@@ -116,10 +116,10 @@ func TestUpgradePreservesPurchasesAndPreviousClientContracts(t *testing.T) {
 		"policy_organizer_id": null,
 		"refund_checked_at": null
 	}`
-	before := fixture.persistedState(t, ctx, pool, legacyOrderDefaults)
+	before := fixture.persistedState(t, ctx, pool, legacyOrderDefaults, `{"group_count":0,"offer_terms":null,"unit_amounts_bani":null}`, `{"device_id":null,"gate":null,"gates":null,"schedule_changed_at":null}`)
 	applyMigrations("up")
 	applyMigrations("up") // Deployment jobs can retry a completed upgrade.
-	if after := fixture.persistedState(t, ctx, pool, "{}"); !bytes.Equal(before, after) {
+	if after := fixture.persistedState(t, ctx, pool, "{}", "{}", "{}"); !bytes.Equal(before, after) {
 		t.Fatal("upgrade changed an existing order, ticket, invoice, campaign or offline pack")
 	}
 	var hasCreditSource bool
@@ -246,18 +246,18 @@ func seedPreviousSchema(t *testing.T, ctx context.Context, pool *pgxpool.Pool) p
 	return f
 }
 
-func (f previousSchemaFixture) persistedState(t *testing.T, ctx context.Context, pool *pgxpool.Pool, orderDefaults string) []byte {
+func (f previousSchemaFixture) persistedState(t *testing.T, ctx context.Context, pool *pgxpool.Pool, orderDefaults, itemDefaults, packDefaults string) []byte {
 	t.Helper()
 	var snapshot []byte
 	err := pool.QueryRow(ctx, `SELECT jsonb_build_object(
 		'order',(SELECT $5::jsonb || to_jsonb(o) FROM orders o WHERE id=$1),
-		'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM order_items i WHERE order_id=$1),
+		'items',(SELECT jsonb_agg($6::jsonb || to_jsonb(i) ORDER BY id) FROM order_items i WHERE order_id=$1),
 		'ticket',(SELECT to_jsonb(t) FROM tickets t WHERE id=$2),
 		'invoice',(SELECT to_jsonb(i) FROM billing_invoices i WHERE order_id=$1),
 		'campaign',(SELECT to_jsonb(c)-ARRAY['checkout_request_key','checkout_request_hash','stripe_checkout_request','stripe_checkout_expires_at','stripe_checkout_retry_at'] FROM promotion_campaigns c WHERE id=$3),
 		'promotion_invoice',(SELECT to_jsonb(i) FROM promotion_invoices i WHERE campaign_id=$3),
-		'pack',(SELECT to_jsonb(s) FROM offline_validation_snapshots s WHERE id=$4)
-	)`, f.orderID, f.ticketID, f.campaignID, f.snapshotID, orderDefaults).Scan(&snapshot)
+		'pack',(SELECT $7::jsonb || to_jsonb(s) FROM offline_validation_snapshots s WHERE id=$4)
+	)`, f.orderID, f.ticketID, f.campaignID, f.snapshotID, orderDefaults, itemDefaults, packDefaults).Scan(&snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}

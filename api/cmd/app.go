@@ -33,6 +33,7 @@ import (
 	"pulse-api/internal/tickets"
 	"pulse-api/internal/ticketwallet"
 	"pulse-api/internal/users"
+	"pulse-api/internal/venues"
 	"pulse-api/internal/wardrobe"
 
 	"github.com/go-chi/chi/v5"
@@ -214,6 +215,7 @@ func (app *Application) BuildRouter() http.Handler {
 		PublicAppURL:    os.Getenv("PUBLIC_APP_URL"),
 		MobileAppScheme: os.Getenv("MOBILE_APP_SCHEME"),
 	})
+	clubs := venues.Handler{Pool: app.Pool}
 	eventsHandler := events.NewHandler(app.Queries, app.Pool)
 	eventsHandler.Abuse = app.Abuse
 	interactionsHandler := interactions.NewHandler(app.Queries)
@@ -355,7 +357,8 @@ func (app *Application) BuildRouter() http.Handler {
 		ReviewOrganizerVerification: organizerHandler.HandleAdminReviewOrganizerVerification,
 
 		// Events
-		CreateEvent:                    eventsHandler.HandleCreateEvent,
+		CreateEvent: eventsHandler.HandleCreateEvent,
+		VenueList:   clubs.List, VenuePublic: clubs.Public, VenueMine: clubs.Mine, VenueWorkspace: clubs.Workspace, VenueChange: clubs.Change,
 		ListEvents:                     eventsHandler.HandleListEvents,
 		ListEventFeed:                  eventsHandler.HandleEventFeed,
 		GetEventLikes:                  eventsHandler.HandleEventLikes,

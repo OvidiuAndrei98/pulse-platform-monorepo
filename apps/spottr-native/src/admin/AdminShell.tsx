@@ -183,6 +183,7 @@ export function AdminShell({
             </View>
           ),
       )}
+      {can("venueVerifications")&&<Button title={ro?"Cluburi":"Clubs"} press={()=>nav.navigate("Clubs")}/>}
       <Button
         testID="admin-organizer-account"
         title="SPOTTR Studio"

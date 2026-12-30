@@ -49,7 +49,7 @@ import {ActionButton as UIActionButton} from '@/components/ui/ActionButton';
 
 export default function EventStandalonePage() {
   const { user } = useDataProvider();
-  const { t } = useTranslation();
+  const { t,i18n } = useTranslation();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [shared, setShared] = useState(false);
   const [favorite, setFavorite] = useState(false);
@@ -364,16 +364,16 @@ export default function EventStandalonePage() {
               <div className="mt-3 flex min-w-0 max-w-full items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.035] p-4">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">{event.locationName}</p>
-                  <p className="mt-1 text-xs text-white/55">{t("eventPage.directions")}</p>
+                  {event.locationDisputed?<p>{i18n.language.startsWith('ro')?'Locația este în curs de verificare.':'The venue is being verified.'}</p>:event.venueId?<a className="text-sm text-primary" href={'/clubs?id='+encodeURIComponent(event.venueId)}>{i18n.language.startsWith('ro')?'Vezi clubul':'View club'}</a>:<p className="mt-1 text-xs text-white/55">{t("eventPage.directions")}</p>}
                 </div>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.locationName)}`}
+                {!event.locationDisputed && <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.latitude!=null && event.longitude!=null?event.latitude+","+event.longitude:event.locationName)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/20 px-3 text-xs font-semibold transition hover:border-primary hover:text-primary"
                 >
                   {t("eventPage.open")} <ArrowUpRight className="h-3.5 w-3.5" />
-                </a>
+                </a>}
               </div>
             </section>
           </div>

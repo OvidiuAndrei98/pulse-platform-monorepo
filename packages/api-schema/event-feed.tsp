@@ -3,6 +3,7 @@ using TypeSpec.Http;
 namespace Pulse;
 model EventLikeResponse { likeCount: int64; liked: boolean; }
 model EventFeedItem {
+  venueId?:string; locationDisputed?:boolean;
   id: string; organizerId: string; title: string; category: string; city: string; locationName: string;
   description: string; bannerUrl?: string; startTime: utcDateTime; endTime: utcDateTime;
   priceRon?: float64; externalTickets: boolean; likeCount: int64; liked: boolean;

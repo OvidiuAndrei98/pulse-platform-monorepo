@@ -44,8 +44,8 @@ export function EventMapExpoGo(props: EventMapProps) {
     const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
     return () => { disposed = true; listener.remove(); };
   }, []);
-  const events = useMemo(() => props.events.filter(event => validCoordinate(event as Coordinate)).map(event => ({
-    id: event.id, title: event.title, googlePlaceId:event.googlePlaceId, locationName:event.locationName, latitude: event.latitude!, longitude: event.longitude!, live: isLive(event), startTime:event.startTime,endTime:event.endTime,status:event.status,
+  const events = useMemo(() => props.events.filter(event => !event.locationDisputed && validCoordinate(event as Coordinate)).map(event => ({
+    id: event.id, title: event.title, program:event.program, venueId:event.venueId, venueDesign:event.venueDesign, googlePlaceId:event.googlePlaceId, locationName:event.locationName, latitude: event.latitude!, longitude: event.longitude!, live: isLive(event), startTime:event.startTime,endTime:event.endTime,status:event.status,
   })), [props.events]);
   const view = useMemo<Omit<WebMapState, 'events' | 'dataRevision'>>(() => ({
     center: props.center, zoom: props.zoom, scope: props.scope, slotContext:props.slotContext, selected: props.selected, location: props.location,

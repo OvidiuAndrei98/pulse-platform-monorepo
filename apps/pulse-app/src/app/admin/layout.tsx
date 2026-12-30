@@ -236,6 +236,7 @@ function Shell({
     </nav>
   );
   const studio = (
+    <>{access.permissions.includes("venueVerifications")&&<Link href="/clubs">{ro?"Cluburi":"Clubs"} <ArrowUpRight size={16}/></Link>}
     <Link
       href="/studio"
       replace
@@ -243,7 +244,7 @@ function Shell({
       data-testid="admin-organizer-account"
     >
       SPOTTR Studio <ArrowUpRight size={16} />
-    </Link>
+    </Link></>
   );
   return (
     <Session.Provider value={{ user, ro, access, section, lists }}>

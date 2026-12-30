@@ -68,6 +68,7 @@ export function NotificationsPopover() {
     if (!notification.isRead) markRead(notification);
     if (isEventChange(notification.type) && !notification.eventId) return;
     setOpen(false);
+    if(notification.type==='venue_update'){router.push('/clubs');return;}
     if(notification.type.startsWith('friend_group_')){
       window.dispatchEvent(new Event('spottr:layer-navigation'));
       router.push(notification.groupId?'/groups/'+notification.groupId+(notification.outingPlanId?'/outings/'+notification.outingPlanId:''):'/friends');return;

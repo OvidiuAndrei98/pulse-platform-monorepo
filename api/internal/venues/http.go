@@ -1,0 +1,204 @@
+// Package venues grants capabilities for a physical place, never for a merchant.
+package venues
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"pulse-api/internal/auth"
+)
+
+type Handler struct{ Pool *pgxpool.Pool }
+type object = map[string]any
+
+var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
+
+func Enabled(feature string) bool {
+	if value, ok := os.LookupEnv("SPOTTR_VENUE_" + feature); ok {
+		return value == "1"
+	}
+	return os.Getenv("DB_NAME") == "spottr_staging" && os.Getenv("PUBLIC_API_URL") == "https://api-staging.spottr.ro"
+}
+func send(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+type fault struct {
+	status int
+	code   string
+}
+
+func (f fault) Error() string { return f.code }
+
+var bad = fault{400, "INVALID_VENUE_INPUT"}
+var denied = fault{403, "VENUE_FORBIDDEN"}
+var stale = fault{409, "VENUE_CHANGED"}
+
+func Fail(w http.ResponseWriter, err error) {
+	f, ok := err.(fault)
+	if !ok {
+		f = fault{503, "VENUE_UNAVAILABLE"}
+		if errors.Is(err, pgx.ErrNoRows) {
+			f = fault{404, "VENUE_NOT_FOUND"}
+		}
+		var pg interface{ SQLState() string }
+		if errors.As(err, &pg) {
+			switch pg.SQLState() {
+			case "23505", "40001", "40P01":
+				f = stale
+			case "22P02":
+				f = bad
+			}
+		}
+	}
+	send(w, f.status, object{"code": f.code, "error": f.code, "message": f.code})
+}
+func member(r *http.Request) (string, bool) {
+	uid, err := auth.GetUserIDFromContext(r.Context())
+	role, _ := auth.GetRoleFromContext(r.Context())
+	return uid, err == nil && uuid.MatchString(uid) && (role == "user" || role == "admin" || role == "organizer")
+}
+
+const summary = `(v.profile || jsonb_strip_nulls(jsonb_build_object('id',v.id,'slug',v.slug,'status',v.status,
+ 'revision',v.revision,'locationRevision',v.location_revision,'designVersion',v.published_version,
+ 'photo',(select banner_url from events cover where cover.id=nullif(v.profile->>'coverEventId','')::uuid and cover.status='published'
+ and exists(select from event_venue_links cl where cl.event_id=cover.id and cl.venue_id=v.id and cl.status='confirmed' and cl.superseded_at is null)))))`
+const edition = `jsonb_strip_nulls(jsonb_build_object('id',e.id,'title',e.title,'organizer',u.username,'startTime',e.start_time,'endTime',e.end_time,
+ 'program',e.program,'bannerUrl',e.banner_url,'isLive',e.start_time<=now() and e.end_time>now() and
+ (coalesce(e.program->>'mode','single')<>'daily' or exists(select from event_night_sessions(e) s where s.start_time<=now() and s.end_time>now()))))`
+const eligible = ` from event_venue_links b join events e on e.id=b.event_id join users u on u.id=e.organizer_id and u.is_active
+ join event_locations l on l.event_id=e.id and b.venue_id=l.venue_id
+ where b.venue_id=v.id and b.superseded_at is null and l.location_revision=v.location_revision and e.status='published' and e.end_time>now() `
+const claimSelf = `jsonb_strip_nulls(jsonb_build_object('id',c.id,'venueId',c.venue_id,'proposal',c.proposal,'kind',c.kind,'status',c.status,'reason',c.reason,'revision',c.revision,'createdAt',c.created_at))`
+const invites = `select jsonb_agg(jsonb_build_object('id',i.id,'name',u.username,'role',i.role,'revision',1,'kind',i.kind,'expires',i.expires,'venueId',i.venue_id,'venueName',v.profile->>'name'))
+ from venue_invitations i join venues v on v.id=i.venue_id join users u on u.id=`
+
+func (h *Handler) one(w http.ResponseWriter, r *http.Request, sql string, args ...any) {
+	var result json.RawMessage
+	if err := h.Pool.QueryRow(r.Context(), sql, args...).Scan(&result); err != nil {
+		Fail(w, err)
+		return
+	}
+	send(w, 200, result)
+}
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	bounds := []float64{-180, 180, -90, 90, 0}
+	for i, k := range []string{"west", "east", "south", "north", "zoom"} {
+		if q.Has(k) {
+			n, err := strconv.ParseFloat(q.Get(k), 64)
+			if err != nil || !(n >= -180 && n <= 180) {
+				Fail(w, bad)
+				return
+			}
+			bounds[i] = n
+		}
+	}
+	uid, _ := member(r)
+	h.page(w, r, `select (case when exists(select from venue_memberships where user_id=nullif($9,'')::uuid and venue_id=v.id) then '0' when exists(select from venue_organizer_partners where organizer_id=nullif($9,'')::uuid and venue_id=v.id and active) then '1' else '2' end || v.id::text),`+summary+`||case when $8 and d.spec is not null then jsonb_build_object('design',d.spec) else '{}'::jsonb end
+ from venues v left join venue_designs d on d.venue_id=v.id and d.version=v.published_version and d.location_revision=v.location_revision and d.published
+ where v.status in ('active','unclaimed') and (v.profile->>'name'||' '|| (v.profile->>'city')||' '||(v.profile->>'address')) ilike '%'||$1||'%'
+ and ($2='' or lower(v.profile->>'city')=lower($2)) and (v.profile->>'longitude')::float8 between $4 and $5 and (v.profile->>'latitude')::float8 between $6 and $7
+ and (case when exists(select from venue_memberships where user_id=nullif($9,'')::uuid and venue_id=v.id) then '0' when exists(select from venue_organizer_partners where organizer_id=nullif($9,'')::uuid and venue_id=v.id and active) then '1' else '2' end ||v.id::text)>$3
+ order by case when exists(select from venue_memberships where user_id=nullif($9,'')::uuid and venue_id=v.id) then '0' when exists(select from venue_organizer_partners where organizer_id=nullif($9,'')::uuid and venue_id=v.id and active) then '1' else '2' end,v.id limit 31`, false, strings.TrimSpace(q.Get("q")), q.Get("city"), q.Get("cursor"), bounds[0], bounds[1], bounds[2], bounds[3], Enabled("RENDER") && bounds[4] >= 16, uid)
+}
+
+func (h *Handler) page(w http.ResponseWriter, r *http.Request, sql string, admin bool, args ...any) {
+	if len(r.URL.RawQuery) > 1500 {
+		Fail(w, bad)
+		return
+	}
+	rows, err := h.Pool.Query(r.Context(), sql, args...)
+	if err != nil {
+		Fail(w, err)
+		return
+	}
+	defer rows.Close()
+	items := []json.RawMessage{}
+	result := object{"selection": Enabled("SELECTION"), "management": Enabled("MANAGEMENT"), "render": Enabled("RENDER")}
+	var cursor string
+	for rows.Next() {
+		if len(items) == 30 {
+			result["nextCursor"] = cursor
+			break
+		}
+		var item json.RawMessage
+		if err = rows.Scan(&cursor, &item); err != nil {
+			Fail(w, err)
+			return
+		}
+		items = append(items, item)
+	}
+	if rows.Err() != nil {
+		Fail(w, rows.Err())
+		return
+	}
+	result["items"] = items
+	send(w, 200, result)
+}
+func (h *Handler) Public(w http.ResponseWriter, r *http.Request) {
+	h.one(w, r, `select `+summary+`||jsonb_strip_nulls(jsonb_build_object('design',case when $2 then d.spec end,'events',
+ coalesce((select jsonb_agg(t.data order by t.start_time) from (select `+edition+` as data,e.start_time`+eligible+` and b.status='confirmed' and v.status='active' order by e.start_time limit 100) t),'[]')))
+ from venues v left join venue_designs d on d.venue_id=v.id and d.version=v.published_version and d.location_revision=v.location_revision and d.published
+ where v.status in ('active','unclaimed') and (v.id::text=$1 or v.slug=$1)`, chi.URLParam(r, "id"), Enabled("RENDER"))
+}
+func (h *Handler) Mine(w http.ResponseWriter, r *http.Request) {
+	uid, ok := member(r)
+	if !ok {
+		Fail(w, denied)
+		return
+	}
+	h.one(w, r, `select jsonb_build_object('userId',a.id,'organizer',coalesce((select verification_status::text from organizer_profiles where user_id=a.id),a.role::text),
+ 'disputedEditions',coalesce((select jsonb_agg(q.data) from (
+ select jsonb_build_object('id',b.id,'eventId',e.id,'venueId',v.id,'revision',b.revision,'status',b.status,'origin',b.origin,'reason',b.reason,'event',`+edition+`) as data
+ from events e join users u on u.id=e.organizer_id join event_venue_links b on b.event_id=e.id
+ join venues v on v.id=b.venue_id join event_locations l on l.event_id=e.id and b.venue_id=l.venue_id
+ where e.organizer_id=a.id and e.status='published' and e.end_time>now() and b.status='disputed' and b.superseded_at is null
+ and v.status='active' and v.location_revision=l.location_revision order by e.start_time limit 40) q),'[]'),
+ 'memberships',coalesce((select jsonb_agg(jsonb_build_object('role',m.role,'venue',`+summary+`)) from venue_memberships m join venues v on v.id=m.venue_id where m.user_id=a.id and v.status<>'archived'),'[]'),
+ 'claims',coalesce((select jsonb_agg(`+claimSelf+` order by created_at desc) from venue_claims c where c.applicant=a.id),'[]'),
+ 'invitations',coalesce((`+invites+`i.sender where i.recipient=a.id and i.closed_at is null and i.expires>now() and v.status='active'),'[]'),
+ 'partnerships',coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'role','organizer','kind','partner','name',v.profile->>'name','revision',p.revision,'venueId',v.id)) from venue_organizer_partners p join venues v on v.id=p.venue_id where p.organizer_id=a.id and p.active),'[]'))
+ from users a where a.id=$1 and a.is_active`, uid)
+}
+func (h *Handler) Workspace(w http.ResponseWriter, r *http.Request) {
+	uid, ok := member(r)
+	if !ok {
+		Fail(w, denied)
+		return
+	}
+	h.one(w, r, `select jsonb_strip_nulls(jsonb_build_object('venue',`+summary+`,'role',m.role,
+ 'team',case when m.role='owner' then coalesce((select jsonb_agg(jsonb_build_object('id',u.id,'name',u.username,'role',t.role,'kind','member','revision',t.revision,'venueId',v.id))
+ from venue_memberships t join users u on u.id=t.user_id where t.venue_id=v.id),'[]')||coalesce((`+invites+`i.recipient where i.venue_id=m.venue_id and i.sender=m.user_id and i.closed_at is null and i.expires>now()),'[]') else '[]'::jsonb end,
+ 'partners',case when m.role='owner' then coalesce((select jsonb_agg(jsonb_build_object('id',u.id,'name',u.username,'role','organizer','kind','partner','revision',p.revision,'venueId',v.id)) from venue_organizer_partners p join users u on u.id=p.organizer_id where p.venue_id=v.id and p.active),'[]') else '[]'::jsonb end,
+ 'pending',(select count(*) `+eligible+` and b.status='pending' and m.role<>'designer' and e.organizer_id<>m.user_id),
+ 'requests',coalesce((select jsonb_agg(t.data order by t.event_id) from (select b.event_id,jsonb_build_object('id',b.id,'eventId',e.id,'venueId',v.id,'revision',b.revision,'status',b.status,'origin',b.origin,'reason',b.reason,'event',`+edition+`) as data `+eligible+` and m.role<>'designer' and e.organizer_id<>m.user_id and b.event_id::text>$3 order by b.event_id limit 40) t),'[]'),
+ 'designRevision',v.design_revision,'draft',(select spec from venue_designs where venue_id=v.id and version=v.design_revision and location_revision=v.location_revision),
+ 'versions',coalesce((select jsonb_agg(version order by version desc) from venue_designs where venue_id=v.id and location_revision=v.location_revision and published),'[]')))
+ from venue_memberships m join venues v on v.id=m.venue_id where m.user_id=$1 and m.venue_id=$2 and v.status='active'`, uid, chi.URLParam(r, "id"), r.URL.Query().Get("cursor"))
+}
+func (h *Handler) Queue(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	h.page(w, r, `select c.id::text,`+claimSelf+`||jsonb_strip_nulls(jsonb_build_object('venueStatus',v.status,'venueRevision',v.revision,'applicant',u.username,'contact',c.contact,'channel',c.channel,'relation',c.relation,'internalReason',c.internal_reason,
+ 'history',coalesce((select jsonb_agg(jsonb_build_object('action',a.action,'at',a.at,'reason',a.reason) order by at desc) from venue_audit a where a.object_id=c.id),'[]')))
+ from venue_claims c join users u on u.id=c.applicant left join venues v on v.id=c.venue_id where ($1='' or c.status=$1) and ($2='' or lower(c.proposal->>'city')=lower($2)) and c.id::text>$3 order by c.id limit 31`, true, q.Get("status"), q.Get("city"), q.Get("cursor"))
+}
+
+// Claiming an editorial venue may affect many editions. Reconcile in bounded batches after commit.
+func (h *Handler) Sweep(ctx context.Context) error {
+	_, err := h.Pool.Exec(ctx, `select reconcile_venue(e.id) from events e join event_venue_links b on b.event_id=e.id join venues v on v.id=b.venue_id
+ where b.status='unclaimed' and v.status='active' and b.superseded_at is null and e.status='published' and e.end_time>now() order by e.id limit 40 for update of e skip locked`)
+	return err
+}

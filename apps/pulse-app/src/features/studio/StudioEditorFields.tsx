@@ -10,6 +10,7 @@ import { eventCategories } from "@packages/app-core/events/categories";
 import { eventCities, eventVibes } from "@packages/app-core/events/constants";
 import type { Event } from "@/core/DataProvider";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
+import {ClubPicker} from "@/app/clubs/Controls";
 import { StudioVenue } from "./StudioVenue";
 import { EventBannerUpload } from "@/features/events/form/EventBannerUpload";
 import { StudioLineup } from "./StudioLineup";
@@ -192,9 +193,15 @@ export function EditorFields({initial, form, original, editing, source, template
           <h2>{t("where")}</h2>
           {field("city",eventCities,copy("eventForm.city"))}
           <div className={s.choice}>{copy("eventForm.venue")}
+            <ClubPicker ro={i18n.language.startsWith("ro")} choose={patch=>{
+              for(const key of Object.keys(patch) as Array<keyof typeof patch>) form.setValue(key,patch[key],{shouldDirty:true});
+              form.clearErrors(["locationName","googlePlaceId","latitude","longitude","city"]);
+            }}/>
             <StudioVenue value={values.locationName} invalid={!!(errors.locationName || errors.latitude || errors.longitude || errors.googlePlaceId)}
               onSelect={location=>{
                 form.setValue("locationName",location.name,{shouldDirty:true});
+                form.setValue("locationSelection",{kind:"google",googlePlaceId:location.placeId},{shouldDirty:true});
+                form.setValue("locationAddress",undefined);
                 form.setValue("googlePlaceId",location.placeId,{shouldDirty:true});
                 form.setValue("latitude",location.lat,{shouldDirty:true});
                 form.setValue("longitude",location.lng,{shouldDirty:true});

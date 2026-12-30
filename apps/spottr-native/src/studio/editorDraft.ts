@@ -47,6 +47,7 @@ export function editorDraft(event?: DashboardEvent, template = false): EventDraf
   return {
     title: event.title, description: event.description ?? "", category: event.category, vibe: event.vibe,
     bannerUrl: event.bannerUrl, city: event.city, googlePlaceId: event.googlePlaceId,
+    ...(event.locationSelection&&{locationSelection:event.locationSelection,locationAddress:event.locationAddress}),
     locationName: event.locationName, latitude: event.latitude, longitude: event.longitude,
     status: template ? "draft" : event.status, startTime: template ? "" : wallTime(event.startTime),
     ...(!template && event.accessStartsAt && event.accessEndsAt && {
@@ -113,7 +114,9 @@ export function validateEdition(draft: EventDraft, external: boolean, original?:
 export function editionPayload(draft: EventDraft, external: boolean, original?: DashboardEvent, now = Date.now()) {
   const { event, errors } = validateEdition(draft, external, original, now);
   if (Object.keys(errors).length) throw new Error("Invalid event");
-  return { ...eventPayload(event, now), ...(original && { expectedUpdatedAt: original.updatedAt ?? null }) };
+  const payload=eventPayload(event,now);
+  if(original?.locationSelection&&JSON.stringify(original.locationSelection)===JSON.stringify(payload.locationSelection))delete payload.locationSelection;
+  return { ...payload, ...(original && { expectedUpdatedAt: original.updatedAt ?? null }) };
 }
 
 export function stepForError(key: string) {

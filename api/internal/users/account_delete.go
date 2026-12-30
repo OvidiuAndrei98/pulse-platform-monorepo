@@ -78,6 +78,15 @@ func (h *Handler) HandleDeleteMe(w http.ResponseWriter, r *http.Request) {
 		router.RespondWithError(w, http.StatusConflict, "Conturile de organizator sau administrator se inchid prin suport")
 		return
 	}
+	var ownsVenue bool
+	if err := tx.QueryRow(r.Context(), "select exists(select from venue_memberships where user_id=$1 and role='owner')", userUUID).Scan(&ownsVenue); err != nil {
+		router.RespondWithError(w, 503, "VENUE_UNAVAILABLE")
+		return
+	}
+	if ownsVenue {
+		router.RespondWithError(w, 409, "LAST_OWNER_TRANSFER_REQUIRED")
+		return
+	}
 	if !sameAccountConfirmation(request.Confirmation, email) {
 		router.RespondWithError(w, http.StatusBadRequest, "Adresa de email pentru confirmare nu corespunde contului")
 		return

@@ -353,7 +353,11 @@ export function EventScreen({
               </View>
             </View>
             <View style={s.content}>
-              {!isSheet && <Pressable testID="event-page-location" accessibilityRole="link"
+              {event.locationDisputed && <Text style={{color:colors.muted}}>{language==='ro'?'Locația este în curs de verificare.':'The venue is being verified.'}</Text>}
+              {event.venueId && !event.locationDisputed && <Pressable accessibilityRole="link" style={{minHeight:44,justifyContent:'center'}} onPress={()=>navigation.navigate('Clubs',{id:event.venueId})}>
+                <Text style={{color:colors.accent,fontWeight:'600'}}>{language==='ro'?'Vezi clubul':'View club'} · {event.locationName}</Text>
+              </Pressable>}
+              {!event.locationDisputed && !isSheet && <Pressable testID="event-page-location" accessibilityRole="link"
                 onPress={() => void link.open('https://maps.google.com/?q=' + encodeURIComponent(event.latitude !== null && event.longitude !== null ? `${event.latitude},${event.longitude}` : `${event.locationName} ${event.city}`))}
                 style={{flexDirection:'row',gap:10,alignItems:'center',minHeight:44}}>
                 <MapPin color={colors.accent} size={18}/><Text style={{flex:1,color:colors.text,fontSize:14,lineHeight:21}}>{event.locationName} · {event.city}</Text>

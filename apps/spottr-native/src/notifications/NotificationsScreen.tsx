@@ -57,7 +57,8 @@ function NotificationsInbox({ navigation }: Props) {
   const select = (item: Notification) => {
     void query.markRead(item);
     const target = notificationDestination(item);
-    if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
+    if(item.type==='venue_update')navigation.navigate('Clubs');
+    else if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
     else if (target?.kind === 'group') navigation.navigate('FriendGroup',{id:target.id});
     else if (target?.kind === 'outing') navigation.navigate('GroupOuting',{groupId:target.groupId,planId:target.id});
     else if (item.type.startsWith('outing_plan_')) navigation.navigate('Groups');

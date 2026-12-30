@@ -111,6 +111,7 @@ export function PushNavigation({ navigation, state }: { navigation: NavigationCo
       if (!item || item.id !== id) throw new Error('Invalid notification');
       consumeRef.current();
       if (item.type === 'ticket_purchased') openAccountPage(navigation, 'Tickets');
+      else if (item.type === 'venue_update') navigation.navigate('Clubs');
       else if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
       else {
         const target = notificationDestination(item);

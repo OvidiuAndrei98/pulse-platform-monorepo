@@ -1,7 +1,7 @@
 import { validCoordinate, type Coordinate, type Point } from '@packages/app-core/maps/geometry';
 import type { MapScreenRect } from '@packages/app-core/maps/discoveryMarkers';
 
-export type WebMapEvent = Coordinate & { id: string; title: string; googlePlaceId?:string; locationName?:string; live: boolean; startTime?:string; endTime?:string; status?:string };
+export type WebMapEvent = Coordinate & import('@packages/app-core/maps/venues').VenueEvent & { id: string; title: string; googlePlaceId?:string; locationName?:string; live: boolean; startTime?:string; endTime?:string; status?:string };
 export type WebMapState = {
   events: WebMapEvent[];
   center: Coordinate;

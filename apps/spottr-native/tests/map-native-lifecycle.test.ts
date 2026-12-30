@@ -1,3 +1,4 @@
+import * as venueGeometry from '@packages/app-core/maps/venues';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
@@ -52,7 +53,7 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
     '@maplibre/maplibre-react-native':{Map:'Map',Camera:'Camera',Marker:'Marker'},
     'lucide-react-native':{MapPin:'MapPin'},
     '@packages/app-core/events/map/openFreeMapDark.json':{},
-    '@packages/app-core/maps/geometry':geometry, '@packages/app-core/maps/discoveryMarkers':discoveryMarkers,
+    '@packages/app-core/maps/venues':venueGeometry, '@packages/app-core/maps/geometry':geometry, '@packages/app-core/maps/discoveryMarkers':discoveryMarkers,
     '../usePreferences':{usePreferences:()=>({copy:(key:string,args?:{count:number;liveCount:number})=>args?args.count+' events'+(args.liveCount===undefined?'':', '+args.liveCount+' LIVE'):key})},
     '../ui/Text':{Text:'Text'},'../ui/common':{Feedback:'Feedback'},'../ui/theme':{colors:{}},
     '../data/events':{isLive:(event: {live?:boolean})=>!!event.live},

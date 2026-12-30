@@ -28,6 +28,8 @@ type ArtistInput struct {
 }
 
 type CreateEventRequest struct {
+	LocationSelection          json.RawMessage   `json:"locationSelection,omitempty"`
+	LocationAddress            *string           `json:"locationAddress,omitempty"`
 	AccessStartsAt             *time.Time        `json:"accessStartsAt,omitempty"`
 	AccessEndsAt               *time.Time        `json:"accessEndsAt,omitempty"`
 	Program                    *EventProgram     `json:"program,omitempty"`
@@ -65,6 +67,8 @@ type EditTicketTypeInput struct {
 }
 
 type EditEventRequest struct {
+	LocationSelection          json.RawMessage       `json:"locationSelection,omitempty"`
+	LocationAddress            *string               `json:"locationAddress,omitempty"`
 	AccessStartsAt             *time.Time            `json:"accessStartsAt,omitempty"`
 	AccessEndsAt               *time.Time            `json:"accessEndsAt,omitempty"`
 	Program                    *EventProgram         `json:"program,omitempty"`

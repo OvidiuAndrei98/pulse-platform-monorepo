@@ -1,3 +1,4 @@
+import {venueLayer} from './venueLayer';
 import { LngLat, MercatorCoordinate, Marker, type Map as LibreMap } from 'maplibre-gl';
 import {
   createMarkerMotion,
@@ -136,6 +137,7 @@ export function createDiscoveryScene<T extends Row>(
   active = () => true,
 ) {
   type Group = DiscoveryMarker<T>;
+  const clubs=venueLayer(map);
   const observed = observeMapMarkerMotion(host, active);
   let slots = createMapDisplaySlots();
   let slotContext: string | undefined;
@@ -388,11 +390,12 @@ export function createDiscoveryScene<T extends Row>(
         item.button.style.translate = '0 ' + visual.offsetY + 'px';
         item.offsetY = visual.offsetY;
       }
-      if (visual.opacity !== item.opacity) {
+      const opacity=visual.opacity*clubs.markerOpacity(group.events);
+      if (opacity !== item.opacity) {
         // MapLibre reapplies marker opacity while moving its camera. Give it
         // the complete symbol alpha instead of competing for the inline style.
-        item.marker.setOpacity(visual.opacity, visual.opacity * 0.2);
-        item.opacity = visual.opacity;
+        item.marker.setOpacity(opacity, opacity * 0.2);
+        item.opacity = opacity;
       }
     }
     for (const [key, item] of items) {
@@ -468,6 +471,7 @@ export function createDiscoveryScene<T extends Row>(
         dy = (north - south) * 0.25;
       candidates = nearby([west - dx, south - dy, east + dx, north + dy]);
     }
+    clubs.update(p.events,lives,refresh);
     const layout = layoutMarkers(
       candidates,
       project,
@@ -515,6 +519,15 @@ export function createDiscoveryScene<T extends Row>(
   map.on('resize', resized);
   return {
     draw,
+    selectBuilding: (x:number,y:number) => {
+      const venue=clubs.hit(x,y);
+      if(!venue)return false;
+      const p=options(),matches=p.events.filter(e=>e.venueId===venue&&!e.locationDisputed);
+      if(!matches.length)return false;
+      if(matches.length===1)p.select(matches[0]!.id);
+      else p.group(matches.map(e=>e.id),frontMapEvent(matches,p.selected,undefined,p.live)?.id);
+      return true;
+    },
     selected: () => selectedCoordinate,
     selectedPoint: () => selectedCoordinate && displayedTip(selectedCoordinate),
     dispose() {
@@ -528,6 +541,7 @@ export function createDiscoveryScene<T extends Row>(
       host.removeEventListener('click', completePress, true);
       release.clear();
       touches.clear();
+      clubs.dispose();
       observed.dispose();
       for (const item of items.values()) item.marker.remove();
       items.clear();

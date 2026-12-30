@@ -99,7 +99,7 @@ function create() {
     },()=>state?.pinMotionActive!==false&&!state?.reducedMotion);
     map.addControl(new AttributionControl({ compact: false }), 'bottom-right');
     map.on('move', point); map.on('moveend', viewport);
-    map.on('click', () => send({ type: 'select', id: null, scope:state?.scope, dataRevision:state?.dataRevision }));
+    map.on('click', e => { if(!scene?.selectBuilding(e.point.x,e.point.y))send({ type: 'select', id: null, scope:state?.scope, dataRevision:state?.dataRevision }); });
     map.on('load', () => { send({ type: 'error', failed: false }); render(); focus(); });
     map.on('error', event => {
       const sourceId = 'sourceId' in event ? event.sourceId : undefined;

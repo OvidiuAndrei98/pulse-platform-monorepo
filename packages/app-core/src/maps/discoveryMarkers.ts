@@ -9,7 +9,7 @@ export { createMapDisplaySlots } from './displaySlots';
 export type MapScreenRect = { left: number; top: number; right: number; bottom: number };
 
 export type DiscoveryEvent = MapCoordinateEvent &
-  TimedEvent & { googlePlaceId?: string; locationName?: string };
+  TimedEvent & import('./venues').VenueEvent & { googlePlaceId?: string; locationName?: string };
 export type MapSite<T extends DiscoveryEvent> = Coordinate & {
   key: string;
   events: T[];
@@ -38,7 +38,7 @@ export function mapPointKey(point: Pick<MapCoordinateEvent, 'latitude' | 'longit
 export function mapCatalogue<T extends DiscoveryEvent>(events: readonly T[]) {
   const unique = new Map<string, T>();
   for (const event of events) {
-    if (event.id && isEventPublic(event) && validCoordinate(event as Coordinate) && !unique.has(event.id)) {
+    if (event.id && !event.locationDisputed && isEventPublic(event) && validCoordinate(event as Coordinate) && !unique.has(event.id)) {
       unique.set(event.id, event);
     }
   }
@@ -59,7 +59,16 @@ export function mapSites<T extends DiscoveryEvent>(
   slots.update(anchors);
   const sites: MapSite<T>[] = [];
   for (const [key, localEvents] of anchors) {
+    const handled=new Set<string>();
     for (const event of localEvents) {
+      if(event.venueId){
+        if(handled.has(event.venueId))continue;
+        handled.add(event.venueId);
+        const members=localEvents.filter(other=>other.venueId===event.venueId);
+        const canonical={latitude:event.latitude!,longitude:event.longitude!};
+        sites.push({...canonical,canonical,displaySlot:null,key:'venue:'+event.venueId,events:members,localEvents});
+        continue;
+      }
       const canonical = { latitude: event.latitude!, longitude: event.longitude! };
       const { slot, coordinate } = slots.get(key, event.id, canonical);
       sites.push({ ...coordinate, canonical, displaySlot: slot, key: 'event:' + event.id, events: [event], localEvents });

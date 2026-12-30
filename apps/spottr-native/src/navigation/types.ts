@@ -26,6 +26,7 @@ export type RootParamList = {
   Tabs: NavigatorScreenParams<TabsParamList>;
   Event: { id: string; presentation?: "sheet" | "page" };
   EventDetails: { id: string; presentation?: "sheet" | "page" };
+  Clubs: {id?:string}|undefined;
   Search: undefined;
   Notifications: undefined;
   Groups: {eventId?:string;new?:boolean}|undefined;
@@ -67,6 +68,7 @@ export type RootParamList = {
         mode?: "login" | "register" | "forgot" | "reset";
         token?: string;
         activation?: string;
+        clubIntent?:number;
         returnTab?: "Home" | "Explore" | "Friends" | "Feed" | "Profile";
         returnEvent?: string;
         returnProfile?: string;

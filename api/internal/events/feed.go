@@ -19,6 +19,7 @@ type eventLikeResponse struct {
 	Liked     bool  `json:"liked"`
 }
 type eventFeedItem struct {
+	venueFields
 	ID              string    `json:"id"`
 	OrganizerID     string    `json:"organizerId"`
 	Title           string    `json:"title"`
@@ -112,6 +113,21 @@ func (h *Handler) HandleEventFeed(w http.ResponseWriter, r *http.Request) {
 			result.NextPage = &next
 		}
 		result.Items = result.Items[:10]
+	}
+	batch := make([]EventResponse, len(result.Items))
+	for i, e := range result.Items {
+		batch[i].ID = e.ID
+	}
+	if !h.hydrate(w, r, batch, false) {
+		return
+	}
+	for i, e := range batch {
+		result.Items[i].venueFields = e.venueFields
+		result.Items[i].VenueDesign = nil
+		if e.LocationName != "" {
+			result.Items[i].LocationName = e.LocationName
+			result.Items[i].City = e.City
+		}
 	}
 	router.RespondWithJSON(w, 200, result)
 }

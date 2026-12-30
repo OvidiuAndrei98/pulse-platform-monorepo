@@ -49,8 +49,8 @@ func (q *Queries) CountEventOrders(ctx context.Context, eventID pgtype.UUID) (in
 }
 
 const createEvent = `-- name: CreateEvent :one
-INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program, access_starts_at, access_ends_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::BOOLEAN, $18::NUMERIC, $19::TEXT, $20::jsonb, $21::timestamptz, $22::timestamptz)
+INSERT INTO events (organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, organizer_absorbs_service_fee, latitude, longitude, start_time, end_time, publish_at, was_published, vat_percentage, external_ticket_url, program, access_starts_at, access_ends_at, location_address)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::BOOLEAN, $18::NUMERIC, $19::TEXT, $20::jsonb, $21::timestamptz, $22::timestamptz, $23::text)
 RETURNING id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program, access_starts_at, access_ends_at
 `
 
@@ -77,6 +77,7 @@ type CreateEventParams struct {
 	Program                    []byte             `json:"program"`
 	AccessStartsAt             pgtype.Timestamptz `json:"access_starts_at"`
 	AccessEndsAt               pgtype.Timestamptz `json:"access_ends_at"`
+	LocationAddress            pgtype.Text        `json:"location_address"`
 }
 
 func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Events, error) {
@@ -103,6 +104,7 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) (Event
 		arg.Program,
 		arg.AccessStartsAt,
 		arg.AccessEndsAt,
+		arg.LocationAddress,
 	)
 	var i Events
 	err := row.Scan(
@@ -204,6 +206,7 @@ SET title = $2,
     banner_url = $6,
     google_place_id = $7,
     location_name = $8,
+    location_address = coalesce($22::text,events.location_address),
     city = $9,
     vibe = $10,
     organizer_absorbs_service_fee = $11,
@@ -212,7 +215,7 @@ SET title = $2,
     start_time = $14,
     end_time = $15,
     publish_at = $16,
-    was_published = events.was_published OR $22::BOOLEAN
+    was_published = events.was_published OR $23::BOOLEAN
 WHERE id = $1
 RETURNING id, organizer_id, title, description, category, banner_url, location_address, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at, google_place_id, status, organizer_absorbs_service_fee, publish_at, was_published, vat_percentage, external_ticket_url, ticket_transfers_locked, program, access_starts_at, access_ends_at
 `
@@ -239,6 +242,7 @@ type EditEventParams struct {
 	Program                    []byte             `json:"program"`
 	VatPercentage              pgtype.Numeric     `json:"vat_percentage"`
 	ExternalTicketUrl          pgtype.Text        `json:"external_ticket_url"`
+	LocationAddress            pgtype.Text        `json:"location_address"`
 	MarkPublished              bool               `json:"mark_published"`
 }
 
@@ -265,6 +269,7 @@ func (q *Queries) EditEvent(ctx context.Context, arg EditEventParams) (Events, e
 		arg.Program,
 		arg.VatPercentage,
 		arg.ExternalTicketUrl,
+		arg.LocationAddress,
 		arg.MarkPublished,
 	)
 	var i Events
@@ -815,7 +820,9 @@ func (q *Queries) GetFriendsGoingToEvent(ctx context.Context, arg GetFriendsGoin
 const getLiveEventsInArea = `-- name: GetLiveEventsInArea :many
 SELECT id, organizer_id, title, description, category, status, banner_url, google_place_id, location_name, city, vibe, latitude, longitude, start_time, end_time, is_live, created_at
 FROM events 
-WHERE is_live = true 
+WHERE status='published' AND start_time<=now() AND end_time>now()
+ AND (coalesce(program->>'mode','single')<>'daily' OR EXISTS(SELECT FROM event_night_sessions(events) s WHERE s.start_time<=now() AND s.end_time>now()))
+ AND NOT EXISTS (SELECT FROM event_venue_links b WHERE b.event_id=events.id AND b.status='disputed' AND b.superseded_at IS NULL)
   AND latitude BETWEEN $1 AND $2 
   AND longitude BETWEEN $3 AND $4
 `

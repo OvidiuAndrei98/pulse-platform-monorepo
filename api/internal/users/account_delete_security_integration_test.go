@@ -81,6 +81,10 @@ func accountDeleteDB(t *testing.T) (*Handler, *pgxpool.Pool) {
 			avatar_url text,
 			password_hash text
 		);
+		CREATE TABLE venue_memberships (
+			user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+			role text NOT NULL
+		);
 		CREATE TABLE orders (
 			id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 			user_id uuid REFERENCES users(id) ON DELETE SET NULL,

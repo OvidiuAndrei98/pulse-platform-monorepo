@@ -175,6 +175,7 @@ export class ConsoleModel {
     public user: string,
     private update: () => void,
     seed: Filter,
+    private offline: () => boolean = () => false,
   ) {
     this.state = seed;
   }
@@ -268,8 +269,7 @@ export class ConsoleModel {
               ? "denied"
               : code === 409
                 ? "stale"
-                : (globalThis as { navigator?: { onLine?: boolean } }).navigator
-                      ?.onLine === false
+               : this.offline()
                   ? "offline"
                   : "failed";
         this.command = undefined;

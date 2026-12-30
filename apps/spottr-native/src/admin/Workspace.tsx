@@ -85,7 +85,7 @@ function Input({
 export function Workspace({ user, api, access, ro, section, id, go }: Props) {
   const [, render] = useReducer((v) => v + 1, 0);
   const m = useMemo(
-    () => new ConsoleModel(api, access, user, render, { view: section, id }),
+    () => new ConsoleModel(api, access, user, render, { view: section, id }, () => (globalThis as {navigator?:{onLine?:boolean}}).navigator?.onLine===false),
     [access, user, section, id, api],
   );
   const [query, update] = useState<Filter>(m.state),

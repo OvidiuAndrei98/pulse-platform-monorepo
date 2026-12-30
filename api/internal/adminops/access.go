@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"pulse-api/internal/auth"
+	"pulse-api/internal/venues"
 )
 
 type Handler struct {
@@ -56,7 +57,7 @@ func New(pool *pgxpool.Pool) *Handler {
 }
 
 var rights = map[string][]string{
-	"owner":     {"overview", "alerts", "search", "organizers", "verifications", "cancellations", "refunds", "invoices", "commissions", "errors", "style-guide", "events", "orders", "users", "promotions", "health", "team", "audit", "reports", "summary", "controls", "rules", "claim", "financial", "export", "approve", "edit", "reveal", "resend", "moderate", "manage", "flag"},
+	"owner":     {"venueVerifications", "overview", "alerts", "search", "organizers", "verifications", "cancellations", "refunds", "invoices", "commissions", "errors", "style-guide", "events", "orders", "users", "promotions", "health", "team", "audit", "reports", "summary", "controls", "rules", "claim", "financial", "export", "approve", "edit", "reveal", "resend", "moderate", "manage", "flag"},
 	"finance":   {"overview", "alerts", "search", "organizers", "cancellations", "refunds", "invoices", "commissions", "events", "orders", "promotions", "reports", "summary", "claim", "financial", "export", "approve", "edit", "reveal"},
 	"support":   {"overview", "alerts", "search", "events", "orders", "users", "claim", "resend"},
 	"technical": {"overview", "alerts", "search", "events", "errors", "health", "controls", "claim", "flag", "style-guide", "diagnosticExport"},
@@ -271,7 +272,7 @@ func (h *Handler) Guard(next http.Handler) http.Handler {
 		}
 		// Legacy endpoints returning contact fields require explicit disclosure access.
 		p := strings.Split(path, "/")[0]
-		permission := map[string]string{"organizers": "verifications", "organizer-directory": "organizers", "commissions": "commissions", "client-errors": "errors", "event-cancellations": "cancellations", "refunds": "refunds", "refunds-attention": "refunds", "promotion-invoices-attention": "invoices"}[p]
+		permission := map[string]string{"venues": "venueVerifications", "organizers": "verifications", "organizer-directory": "organizers", "commissions": "commissions", "client-errors": "errors", "event-cancellations": "cancellations", "refunds": "refunds", "refunds-attention": "refunds", "promotion-invoices-attention": "invoices"}[p]
 		if p == "organizers" && strings.HasSuffix(path, "/commission") {
 			permission = "commissions"
 		}
@@ -307,6 +308,9 @@ func (h *Handler) Guard(next http.Handler) http.Handler {
 }
 func (h *Handler) Routes(r chi.Router) {
 	r.Post("/admin/access", func(w http.ResponseWriter, r *http.Request) { fail(w, 403, "ADMIN_REQUIRED") })
+	v := venues.Handler{Pool: h.Pool}
+	r.Get("/admin/venues", v.Queue)
+	r.Post("/admin/venues", v.Review)
 	r.Post("/admin/inspect", h.inspect)
 	r.Post("/admin/transition", h.transition)
 }
