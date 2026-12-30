@@ -21,14 +21,14 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { User, type AppNotification } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
-import { notificationText, formatNotificationTime } from "@packages/app-core/notifications/content";
+import { isEventChange, notificationText, formatNotificationTime } from "@packages/app-core/notifications/content";
 import { formatEventDateShort } from "@/features/events/dateFormat";
 import { useTranslation } from "react-i18next";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 
 export function NotificationsPopover() {
   const { user } = useDataProvider();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const { notifications, notificationsLoading, notificationsError, refresh, unreadCount, markRead } =
     User.useNotifications(user);
@@ -66,6 +66,7 @@ export function NotificationsPopover() {
 
   const openNotification = (notification: AppNotification) => {
     if (!notification.isRead) markRead(notification);
+    if (isEventChange(notification.type) && !notification.eventId) return;
     setOpen(false);
     if(notification.type.startsWith('friend_group_')){
       window.dispatchEvent(new Event('spottr:layer-navigation'));
@@ -75,9 +76,9 @@ export function NotificationsPopover() {
     if(notification.type.startsWith('outing_plan_')||notification.type==='ticket_transfer'){
       window.dispatchEvent(new Event('spottr:layer-navigation'));router.push(notification.type==='ticket_transfer'?'/ticket-transfers':'/outings');return;
     }
-    if (['ticket_purchased','ticket_program_changed','order_program_changed'].includes(notification.type)) {
+    if (notification.type === "ticket_purchased") {
       window.dispatchEvent(new Event("spottr:layer-navigation"));
-      router.push(routeForPlatform(notification.type === "order_program_changed" ? "/users/me/invoices" : "/users/me/tickets"));
+      router.push(routeForPlatform("/users/me/tickets"));
       return;
     }
     if (notification.eventId) {
@@ -176,7 +177,7 @@ export function NotificationsPopover() {
                 </li>
               ) : (
                 notifications.map((notification) => {
-                  const content = notificationText(notification, t);
+                  const content = notificationText(notification, t, i18n.language);
                   return (
                   <motion.li
                     key={notification.id}
@@ -194,7 +195,7 @@ export function NotificationsPopover() {
                           {formatNotificationTime(notification.activityAt ?? notification.createdAt, t, formatEventDateShort)}
                         </span>
                       </div>
-                      <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                      <p className="mt-0.5 whitespace-pre-line break-words text-xs text-muted-foreground">
                         {content.body}
                       </p>
                     </div>
@@ -216,6 +217,11 @@ export function NotificationsPopover() {
 }
 
 function NotificationIcon({ notification }: { notification: AppNotification }) {
+  const [unavailableCover, setUnavailableCover] = useState<string>();
+  const cover = notification.eventImageUrl;
+  if (isEventChange(notification.type) && cover && cover !== unavailableCover) {
+    return <img src={cover} alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-lg object-cover" onError={() => setUnavailableCover(cover)} />;
+  }
   if (notification.type === "friend_event_tickets" && notification.friends?.length) {
     const people = notification.friends.slice(0, 2);
     return <span className="relative mt-0.5 h-8 w-8 shrink-0" aria-hidden>

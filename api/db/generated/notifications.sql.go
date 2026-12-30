@@ -92,11 +92,11 @@ func (q *Queries) CreateTicketPurchaseNotification(ctx context.Context, id pgtyp
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT n.id, n.type, n.title, n.body, n.event_id, n.actor_id, n.friend_group_id,
+SELECT n.id, n.type, n.title, n.body, n.target_event_id AS event_id, n.program_change, n.actor_id, n.friend_group_id,
        n.outing_plan_id, n.read_at, n.created_at, n.last_activity_at, n.activity_version, n.friendship_request_id,
        n.event_title, n.event_image_url, n.friend_count, n.friends,
        COALESCE(actor.username, '') AS actor_username, actor.avatar_url AS actor_avatar_url
-FROM notification_inbox n
+FROM notification_details n
 LEFT JOIN users actor ON actor.id = n.actor_id
 WHERE n.user_id = $1
 ORDER BY n.last_activity_at DESC, n.id DESC
@@ -114,6 +114,7 @@ type ListNotificationsRow struct {
 	Title               string             `json:"title"`
 	Body                string             `json:"body"`
 	EventID             pgtype.UUID        `json:"event_id"`
+	ProgramChange       []byte             `json:"program_change"`
 	ActorID             pgtype.UUID        `json:"actor_id"`
 	FriendGroupID       pgtype.UUID        `json:"friend_group_id"`
 	OutingPlanID        pgtype.UUID        `json:"outing_plan_id"`
@@ -145,6 +146,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.Title,
 			&i.Body,
 			&i.EventID,
+			&i.ProgramChange,
 			&i.ActorID,
 			&i.FriendGroupID,
 			&i.OutingPlanID,

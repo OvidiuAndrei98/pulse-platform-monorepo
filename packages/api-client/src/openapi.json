@@ -9893,6 +9893,21 @@
           }
         }
       },
+      "EventChangeSummary": {
+        "type": "object",
+        "required": [
+          "ro",
+          "en"
+        ],
+        "properties": {
+          "ro": {
+            "type": "string"
+          },
+          "en": {
+            "type": "string"
+          }
+        }
+      },
       "EventFeedItem": {
         "type": "object",
         "required": [
@@ -11495,6 +11510,9 @@
           "activityVersion"
         ],
         "properties": {
+          "eventChange": {
+            "$ref": "#/components/schemas/EventChangeSummary"
+          },
           "groupId": {
             "type": "string"
           },

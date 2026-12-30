@@ -12,6 +12,8 @@ import (
 )
 
 type pushJob struct {
+	EventTitle                                                       string
+	ProgramChange                                                    []byte
 	ID, DeviceID, UserID, Lease, Token, Hash, Type, Language, Ticket string
 	Attempts                                                         int
 	Valid                                                            bool
@@ -106,9 +108,26 @@ func pushCopy(kind, language string) (string, string) {
 
 func pushMessage(job pushJob, now time.Time) map[string]any {
 	title, body := pushCopy(job.Type, job.Language)
+	if job.Type == "ticket_program_changed" || job.Type == "order_program_changed" {
+		if change := summarizeChange(job.ProgramChange); change != nil {
+			title, body = job.EventTitle, change.EN
+			if job.Language == "ro" {
+				body = change.RO
+			}
+			title, body = pushPreview(title, 100), pushPreview(body, 250)
+		}
+	}
 	ttl := max(0, min(3600, int(job.Expires.Sub(now).Seconds())))
 	return map[string]any{"to": job.Token, "title": title, "body": body, "sound": "default", "channelId": "spottr",
 		"ttl": ttl, "data": map[string]string{"kind": "spottr_notification", "notificationId": job.ID, "userId": job.UserID}}
+}
+
+func pushPreview(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 func (p *PushService) claim(ctx context.Context, state string) ([]pushJob, error) {
@@ -133,7 +152,8 @@ func (p *PushService) claim(ctx context.Context, state string) ([]pushJob, error
          AND ($1<>'queued' OR n.type<>'organizer_event'
               OR (event.id IS NOT NULL AND event.status='published' AND event.end_time>clock_timestamp()))
          AND (n.friend_group_id IS NULL OR EXISTS(SELECT 1 FROM friend_group_members gm WHERE gm.group_id=n.friend_group_id AND gm.user_id=n.user_id AND NOT gm.muted AND (gm.status='accepted' AND n.type<>'friend_group_invite' OR gm.status='pending' AND n.type='friend_group_invite')))),
-        least(n.expires_at,c.created_at+interval '24 hours',event.end_time)
+        least(n.expires_at,c.created_at+interval '24 hours',event.end_time),
+        CASE WHEN n.program_change IS NOT NULL THEN n.title ELSE '' END, n.program_change
     FROM claimed c JOIN notification_push_devices d ON d.id=c.device_id JOIN notifications n ON n.id=c.notification_id
     LEFT JOIN events event ON n.type='organizer_event' AND event.id=n.event_id`, state)
 	if err != nil {
@@ -143,7 +163,7 @@ func (p *PushService) claim(ctx context.Context, state string) ([]pushJob, error
 	jobs := []pushJob{}
 	for rows.Next() {
 		var j pushJob
-		if err := rows.Scan(&j.ID, &j.DeviceID, &j.UserID, &j.Lease, &j.Token, &j.Hash, &j.Type, &j.Language, &j.Ticket, &j.Attempts, &j.Valid, &j.Expires); err != nil {
+		if err := rows.Scan(&j.ID, &j.DeviceID, &j.UserID, &j.Lease, &j.Token, &j.Hash, &j.Type, &j.Language, &j.Ticket, &j.Attempts, &j.Valid, &j.Expires, &j.EventTitle, &j.ProgramChange); err != nil {
 			return nil, err
 		}
 		jobs = append(jobs, j)

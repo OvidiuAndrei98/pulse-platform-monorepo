@@ -165,6 +165,7 @@ func (p *PushService) HandleUnregister(w http.ResponseWriter, r *http.Request) {
 // Resolve taps against the authenticated account, including notifications older
 // than the first page. Never trust an arbitrary URL embedded in a push payload.
 func (p *PushService) HandleNotification(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	userID, ok := userIDFromRequest(r)
 	if !ok {
 		router.RespondWithError(w, 401, "Utilizator neautentificat")
@@ -177,14 +178,15 @@ func (p *PushService) HandleNotification(w http.ResponseWriter, r *http.Request)
 	}
 	var item NotificationResponse
 	var createdAt, activityAt time.Time
-	err := p.Pool.QueryRow(r.Context(), `SELECT n.id::text,n.type,n.title,n.body,coalesce(n.event_id::text,''),
+	var change []byte
+	err := p.Pool.QueryRow(r.Context(), `SELECT n.id::text,n.type,n.title,n.body,coalesce(n.target_event_id::text,''),
         coalesce(n.actor_id::text,''),coalesce(u.username,''),coalesce(u.avatar_url,''),n.read_at IS NOT NULL,n.created_at,
         coalesce(n.friend_group_id::text,''),coalesce(n.outing_plan_id::text,''),n.last_activity_at,n.activity_version,
-        coalesce(n.friendship_request_id::text,''),n.event_title,n.event_image_url,n.friend_count,n.friends
-        FROM notification_inbox n LEFT JOIN users u ON u.id=n.actor_id
+        coalesce(n.friendship_request_id::text,''),n.event_title,n.event_image_url,n.friend_count,n.friends,n.program_change
+        FROM notification_details n LEFT JOIN users u ON u.id=n.actor_id
         WHERE n.id=$1 AND n.user_id=$2`,
 		id, common.UUIDToString(userID)).Scan(&item.ID, &item.Type, &item.Title, &item.Body, &item.EventID, &item.ActorID, &item.ActorUsername, &item.ActorAvatarURL, &item.IsRead, &createdAt, &item.GroupID, &item.OutingPlanID,
-		&activityAt, &item.ActivityVersion, &item.FriendRequestID, &item.EventTitle, &item.EventImageURL, &item.FriendCount, &item.Friends)
+		&activityAt, &item.ActivityVersion, &item.FriendRequestID, &item.EventTitle, &item.EventImageURL, &item.FriendCount, &item.Friends, &change)
 	if errors.Is(err, pgx.ErrNoRows) {
 		router.RespondWithError(w, 404, "Notificarea nu mai este disponibila")
 		return
@@ -193,6 +195,7 @@ func (p *PushService) HandleNotification(w http.ResponseWriter, r *http.Request)
 		router.RespondWithError(w, 503, "Notificarea nu a putut fi incarcata")
 		return
 	}
+	item.applyEventChange(change)
 	item.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 	item.ActivityAt = activityAt.UTC().Format(time.RFC3339Nano)
 	router.RespondWithJSON(w, 200, item)

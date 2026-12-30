@@ -240,6 +240,47 @@ test('language update handles network errors, unlocks retry and prevents duplica
   assert.equal(h.render().props.disabled, false); assert.equal(errors.length, 1); assert.equal(changed, 0);
 });
 
+test('notification edits show the localized change and only link to available events', () => {
+  const h = hooks(), window = new EventTarget(), document = new EventTarget(), routes = [], read = [];
+  const base = { createdAt: new Date().toISOString(), isRead: false };
+  const notifications = [
+    { ...base, id: 'moved', type: 'ticket_program_changed', eventId: 'event-1', eventTitle: 'After Dark', eventImageUrl: '/after-dark.webp',
+      eventChange: { ro: 'Pe 1 noiembrie, evenimentul începe la 23:00 în loc de 22:00.', en: 'On 1 November, the event starts at 23:00 instead of 22:00.' } },
+    { ...base, id: 'cancelled', type: 'order_program_changed', eventTitle: 'Night Shift',
+      eventChange: { ro: 'Evenimentul a fost anulat.', en: 'The event was cancelled.' } },
+    { ...base, id: 'purchase', type: 'ticket_purchased', eventId: 'event-1' },
+    { ...base, id: 'legacy', type: 'ticket_program_changed' },
+  ];
+  const { NotificationsPopover } = modules({ react: h.react,
+    '@/lib/native/navigation': { routeForPlatform: path => path }, '@/lib/navigation/useBackLayer': { useBackLayer() {} },
+    '@/lib/visiblePolling': { startVisiblePolling() {} }, '@/components/ui/RequestFeedback': {},
+    'framer-motion': { motion: new Proxy({}, { get: (_, type) => type }), AnimatePresence: 'presence' },
+    'next/navigation': { useRouter: () => ({ push: route => routes.push(route) }) },
+    '@/core/DataProviderContext': { useDataProvider: () => ({ user: { properties: { id: 'user' } } }) },
+    '@/core/DataProvider': { User: { useNotifications: () => ({ notifications, refresh() {}, markRead: n => read.push(n.id) }) } },
+    '@/features/events/dateFormat': {}, 'react-i18next': { useTranslation: () => ({ t: key => key, i18n: { language: 'ro' } }) },
+  }, { window, document }).load('components/NotificationsPopover');
+  const open = () => find(h.render(NotificationsPopover), node => node.props?.['aria-label'] === 'notifications.title').props.onClick();
+  const row = id => find(h.render(NotificationsPopover), node => node.props?.['data-testid'] === 'notification-' + id);
+  open();
+  assert.ok(find(row('moved'), node => node.props?.children === 'After Dark'));
+  const icon = find(row('moved'), node => node.type?.name === 'NotificationIcon');
+  const cover = hooks().render(() => icon.type(icon.props));
+  assert.equal(cover.props.src, '/after-dark.webp');
+  assert.ok(find(row('moved'), node => node.props?.children === notifications[0].eventChange.ro));
+  assert.ok(find(row('cancelled'), node => node.props?.children === notifications[1].eventChange.ro));
+  assert.ok(find(row('legacy'), node => node.props?.children === 'notifications.programChangedLegacy'));
+  row('legacy').props.onClick();
+  row('cancelled').props.onClick();
+  assert.deepEqual(routes, []);
+  row('moved').props.onClick();
+  open();
+  row('purchase').props.onClick();
+  assert.deepEqual(read, ['legacy', 'cancelled', 'moved', 'purchase']);
+  assert.deepEqual(routes, ['/events/event-1', '/users/me/tickets']);
+  h.unmount();
+});
+
 test('notifications refresh on opening and coalesce visible polling; cleanup stops listeners', async () => {
   const h = hooks(), window = new EventTarget(), document = new EventTarget(), navigator = { onLine: true };
   let tick, calls = 0, armed = false;

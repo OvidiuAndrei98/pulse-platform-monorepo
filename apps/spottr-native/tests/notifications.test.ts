@@ -7,6 +7,27 @@ import { formatDate } from '../src/data/events';
 
 const notification = (extra: Record<string, unknown> = {}) => ({ id: 'notice-1', type: 'friend_request', title: 'New friend', body: 'Alex sent a request', createdAt: '2026-10-07T16:00:00Z', isRead: false, ...extra });
 
+test('schedule notices keep the event, the actual edit and the current language', () => {
+  const eventChange = { en: 'On 12 January, the event starts at 23:00 instead of 22:00.', ro: 'Pe 12 ianuarie, evenimentul începe la 23:00 în loc de 22:00.' };
+  for (const type of ['ticket_program_changed', 'order_program_changed']) {
+    const item = parseNotifications({ items: [notification({ type, eventTitle: 'After Dark', eventId: 'after-dark', eventChange })] }).items[0]!;
+    for (const language of ['ro', 'en'] as const) {
+      const message = notificationText(item, (key, values) => productCopy(language, key, values), language);
+      assert.equal(message.title, 'After Dark');
+      assert.equal(message.body, eventChange[language]);
+    }
+    assert.deepEqual(notificationDestination(item), { kind: 'event', id: 'after-dark' });
+    const legacy = parseNotifications({ items: [notification({ type, eventChange: { en: 123 } })] }).items[0]!;
+    assert.equal(legacy.eventChange, undefined);
+    assert.equal(notificationText(legacy, key => productCopy('en', key)).body, 'Event details are no longer available.');
+    assert.equal(notificationText(legacy, key => productCopy('ro', key), 'ro').body, 'Detaliile evenimentului nu mai sunt disponibile.');
+    assert.equal(notificationDestination(legacy), null);
+    const linked = { ...legacy, eventId: 'original', eventTitle: 'Before Midnight' };
+    assert.equal(notificationText(linked, key => productCopy('en', key)).title, 'Before Midnight');
+    assert.deepEqual(notificationDestination(linked), { kind: 'event', id: 'original' });
+  }
+});
+
 test('inbox periods use local calendar days, newest first, without changing cached notifications', () => {
   const now = new Date(2026, 10, 3, 12).getTime();
   const at = (days: number, hour = 12) => new Date(2026, 10, 3 - days, hour).toISOString();

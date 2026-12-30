@@ -13,12 +13,24 @@ withBrowser(async ({ base: staticOrigin, call, evaluate, until, delay, capture, 
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `(${function mock() {
     const original = fetch.bind(window), id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
     const user = { id: id(100), username: 'QA', role: 'user', email: 'qa@example.test', hasPassword: true, preferredLanguage: new URL(location.href).searchParams.get('lang') || 'en' };
+    localStorage.setItem('spottr.home.city.v1', 'Bucuresti');
     localStorage.setItem('spottr-native.session.v1', JSON.stringify({ version: 1, token: 'notifications-qa-only', user }));
     const item = (n, type, read = false, days = 0) => ({ id: id(n), type, title: 'Server title', body: 'A notification', actorId: id(101), actorUsername: 'Alex', friendRequestId: type === 'friend_request' ? id(n + 200) : undefined, eventId: type === 'friend_request' ? undefined : id(10), createdAt: new Date(Date.now() - days * 86400000).toISOString(), isRead: read });
+    const bannerUrl = location.origin + '/assets/assets/party-event.9ff7ef76614a79d5a475f57bf9f48fdb.webp';
     const qa = window.__qa = { items: [item(1, 'friend_request'), item(2, 'ticket_purchased'), item(3, 'organizer_event', true, 4), item(5, 'friend_accepted', true, 15),
       { ...item(6, 'friend_request'), actorId: id(102), actorUsername: 'Mara' }, { ...item(7, 'friend_request', true), actorId: id(103), actorUsername: 'Resolved' }],
       requests: [{ id: id(101), username: 'Alex', friendRequestId: id(201) }, { id: id(102), username: 'Mara', friendRequestId: id(206) }], friendFail: false, friendCalls: [],
       count: 9, calls: [], fail: false, hold: false, release: null };
+    if (location.search.includes('change=1')) {
+      qa.items = [
+        { ...item(20, 'ticket_program_changed'), actorId: undefined, actorUsername: undefined, eventTitle: 'After hours', eventImageUrl: bannerUrl,
+          eventChange: { en: 'On 1 November, the event starts at 23:00 instead of 22:00.', ro: 'Pe 1 noiembrie, evenimentul începe la 23:00 în loc de 22:00.' } },
+        { ...item(21, 'order_program_changed'), actorId: undefined, actorUsername: undefined, eventId: undefined, eventTitle: 'Night Shift',
+          eventChange: { en: 'The event was cancelled.', ro: 'Evenimentul a fost anulat.' } },
+        { ...item(22, 'ticket_program_changed', true, 1), actorId: undefined, actorUsername: undefined, eventId: undefined },
+      ];
+      qa.count = 2;
+    }
     const backendKey = 'notifications-qa-backend:' + location.search;
     const saved = sessionStorage.getItem(backendKey);
     if (saved) Object.assign(qa, JSON.parse(saved));
@@ -33,7 +45,7 @@ withBrowser(async ({ base: staticOrigin, call, evaluate, until, delay, capture, 
       if (route === '/users/me') return reply(user);
       if (route === '/notifications') return reply({ items: qa.items, unreadCount: qa.count });
       if (route === '/events/' + id(10)) return reply({ id: id(10), title: 'After hours', category: 'TECHNO',
-        bannerUrl: location.origin + '/assets/assets/party-event.9ff7ef76614a79d5a475f57bf9f48fdb.webp',
+        bannerUrl,
         startTime: '2030-11-01T20:00:00Z', endTime: '2030-11-02T04:00:00Z', ticketTypes: [], lineup: [] });
       if (route === '/friends/requests') return reply(qa.requests);
       if (route.startsWith('/friends/request/')) {
@@ -122,6 +134,18 @@ withBrowser(async ({ base: staticOrigin, call, evaluate, until, delay, capture, 
     const bounds = await evaluate(`{const r=${panel}.getBoundingClientRect();({left:r.left,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight})}`);
     assert.ok(bounds.left >= 0 && bounds.right <= bounds.width + 1 && bounds.bottom <= bounds.height + 1, JSON.stringify(bounds));
     await delay(250); await capture('notifications-new-' + name);
+    await call('Page.navigate', { url: base + '?change=1&lang=' + language });
+    await click('home-notifications');
+    await until(`${panel}?.textContent.includes('After hours') && ${panel}.textContent.includes('${language === 'ro' ? '23:00 în loc de 22:00' : '23:00 instead of 22:00'}')`);
+    await until(`${panel}.textContent.includes('Night Shift') && ${panel}.textContent.includes('${language === 'ro' ? 'a fost anulat' : 'was cancelled'}')`);
+    await until(`${panel}.textContent.includes('${language === 'ro' ? 'Detaliile evenimentului nu mai sunt disponibile.' : 'Event details are no longer available.'}')`);
+    await until(`document.querySelector('[data-testid="notification-${id(20)}"] [data-testid="event-artwork"]')`);
+    await delay(300); await capture('notifications-change-' + name);
+    await click('notification-open-' + id(21));
+    assert.equal(await evaluate('location.pathname'), '/notifications');
+    await click('notification-open-' + id(20));
+    await until(`window.__qa.calls.includes('/events/${id(10)}') && document.body.innerText.includes('TECHNO')`);
+    assert.ok((await evaluate('location.pathname')).startsWith('/events/' + id(10)));
   }
   assert.deepEqual(errors, []);
   console.log('PASS notifications: separate inbox, calendar groups, localized copy, mark-all errors/double-taps/concurrent arrivals, ticket/profile return navigation and responsive layouts');

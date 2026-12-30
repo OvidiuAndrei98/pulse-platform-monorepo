@@ -3152,6 +3152,10 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        EventChangeSummary: {
+            ro: string;
+            en: string;
+        };
         EventFeedItem: {
             id: string;
             organizerId: string;
@@ -3648,6 +3652,7 @@ export interface components {
             readSnapshot?: string;
         };
         NotificationResponse: {
+            eventChange?: components["schemas"]["EventChangeSummary"];
             groupId?: string;
             outingPlanId?: string;
             id: string;

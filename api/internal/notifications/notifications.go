@@ -30,25 +30,26 @@ func NewHandler(queries *db.Queries) *Handler {
 }
 
 type NotificationResponse struct {
-	ID              string          `json:"id"`
-	Type            string          `json:"type"`
-	Title           string          `json:"title"`
-	Body            string          `json:"body"`
-	EventID         string          `json:"eventId,omitempty"`
-	GroupID         string          `json:"groupId,omitempty"`
-	OutingPlanID    string          `json:"outingPlanId,omitempty"`
-	ActorID         string          `json:"actorId,omitempty"`
-	ActorUsername   string          `json:"actorUsername,omitempty"`
-	ActorAvatarURL  string          `json:"actorAvatarUrl,omitempty"`
-	IsRead          bool            `json:"isRead"`
-	CreatedAt       string          `json:"createdAt"`
-	ActivityAt      string          `json:"activityAt"`
-	ActivityVersion int64           `json:"activityVersion"`
-	FriendRequestID string          `json:"friendRequestId,omitempty"`
-	EventTitle      string          `json:"eventTitle,omitempty"`
-	EventImageURL   string          `json:"eventImageUrl,omitempty"`
-	FriendCount     int64           `json:"friendCount,omitempty"`
-	Friends         json.RawMessage `json:"friends,omitempty"`
+	EventChange     *EventChangeSummary `json:"eventChange,omitempty"`
+	ID              string              `json:"id"`
+	Type            string              `json:"type"`
+	Title           string              `json:"title"`
+	Body            string              `json:"body"`
+	EventID         string              `json:"eventId,omitempty"`
+	GroupID         string              `json:"groupId,omitempty"`
+	OutingPlanID    string              `json:"outingPlanId,omitempty"`
+	ActorID         string              `json:"actorId,omitempty"`
+	ActorUsername   string              `json:"actorUsername,omitempty"`
+	ActorAvatarURL  string              `json:"actorAvatarUrl,omitempty"`
+	IsRead          bool                `json:"isRead"`
+	CreatedAt       string              `json:"createdAt"`
+	ActivityAt      string              `json:"activityAt"`
+	ActivityVersion int64               `json:"activityVersion"`
+	FriendRequestID string              `json:"friendRequestId,omitempty"`
+	EventTitle      string              `json:"eventTitle,omitempty"`
+	EventImageURL   string              `json:"eventImageUrl,omitempty"`
+	FriendCount     int64               `json:"friendCount,omitempty"`
+	Friends         json.RawMessage     `json:"friends,omitempty"`
 }
 
 type ListResponse struct {
@@ -100,6 +101,7 @@ func userIDFromRequest(r *http.Request) (pgtype.UUID, bool) {
 }
 
 func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	userID, ok := userIDFromRequest(r)
 	if !ok {
 		router.RespondWithError(w, http.StatusUnauthorized, "Utilizator neautentificat")
@@ -129,7 +131,7 @@ func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]NotificationResponse, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, NotificationResponse{
+		item := NotificationResponse{
 			ID:              common.UUIDToString(row.ID),
 			Type:            row.Type,
 			Title:           row.Title,
@@ -149,7 +151,9 @@ func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
 			EventImageURL:   row.EventImageUrl,
 			FriendCount:     row.FriendCount,
 			Friends:         row.Friends,
-		})
+		}
+		item.applyEventChange(row.ProgramChange)
+		items = append(items, item)
 	}
 
 	router.RespondWithJSON(w, http.StatusOK, ListResponse{Items: items, UnreadCount: unreadCount,

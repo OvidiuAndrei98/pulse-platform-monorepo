@@ -61,8 +61,7 @@ function NotificationsInbox({ navigation }: Props) {
     else if (target?.kind === 'group') navigation.navigate('FriendGroup',{id:target.id});
     else if (target?.kind === 'outing') navigation.navigate('GroupOuting',{groupId:target.groupId,planId:target.id});
     else if (item.type.startsWith('outing_plan_')) navigation.navigate('Groups');
-    else if (item.type === 'ticket_purchased' || item.type === 'ticket_program_changed') openAccountPage(navigation, 'Tickets');
-    else if (item.type === 'order_program_changed') openAccountPage(navigation, 'Orders');
+    else if (item.type === 'ticket_purchased') openAccountPage(navigation, 'Tickets');
     else if (target?.kind === 'event') navigation.navigate('Event', { id: target.id, presentation: 'page' });
     else if (target?.kind === 'profile') navigation.navigate('PublicProfile', { id: target.id });
   };
@@ -141,7 +140,7 @@ function NotificationRow({ item, cachedEvent, onPress, copy, language, activeReq
   const content = !item.eventTitle && published && event?.title
     ? { title: copy('notifications.organizerEventTitle'), body: copy('notifications.organizerEventNamedBody', { name: item.actorUsername || 'SPOTTR', event: event.title }) }
     : !item.eventTitle && purchased && event?.title ? { title: copy('notifications.ticketPurchasedNamedTitle', { event: event.title }), body: copy('notifications.ticketPurchasedBody') }
-    : notificationText(item, copy);
+    : notificationText(item, copy, language);
   const time = formatNotificationTime(item.activityAt ?? item.createdAt, copy, value => formatDate(value, language, false, { deviceTime: true }));
   const social = friendTickets || ['friend_request', 'friend_accepted', 'organizer_event', 'ticket_transfer'].includes(item.type);
   const name = item.actorUsername, nameIndex = name ? content.body.indexOf(name) : -1;

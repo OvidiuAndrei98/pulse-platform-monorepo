@@ -31,7 +31,11 @@ export async function reconcileFriendRequestNotices(
   return items.length === inbox.items.length ? inbox : {...inbox, items, unreadCount: Math.max(0, inbox.unreadCount - unreadRemoved)};
 }
 
-export function notificationText(notification: Notification, t: Copy) {
+export function isEventChange(type: string) {
+  return type === 'ticket_program_changed' || type === 'order_program_changed';
+}
+
+export function notificationText(notification: Notification, t: Copy, language = 'en') {
   if (notification.type === 'friend_event_tickets') {
     const [first, second] = notification.friends?.slice(0, 2).map(friend => friend.username.trim()).filter(Boolean) ?? [];
     const count = notification.friendCount ?? 0;
@@ -66,10 +70,11 @@ export function notificationText(notification: Notification, t: Copy) {
   if (notification.type === "staff_access_changed") {
     return { title: t("studioFlow.editor.program"), body: t("notifications.staffAccessChanged") };
   }
-  if (notification.type === "ticket_program_changed" || notification.type === "order_program_changed") {
+  if (isEventChange(notification.type)) {
+    const summary = notification.eventChange?.[language.startsWith('ro') ? 'ro' : 'en'];
     return {
-      title: notification.eventTitle ? t('notifications.programChangedNamedTitle',{event:notification.eventTitle}) : t('notifications.programChangedTitle'),
-      body: t(notification.type === 'ticket_program_changed' ? 'notifications.programChangedTicketBody' : 'notifications.programChangedOrderBody'),
+      title: notification.eventTitle || t('notifications.programChangedTitle'),
+      body: summary || t(notification.eventId ? 'notifications.programChangedLegacyEvent' : 'notifications.programChangedLegacy'),
     };
   }
   if (notification.type === "ticket_purchased") {

@@ -1,5 +1,6 @@
 import type { components } from '@packages/api-client/schema';
 import {isOutingId} from '@packages/app-core/outings/model';
+import { isEventChange } from '@packages/app-core/notifications/content';
 export type Notification = components['schemas']['NotificationResponse'];
 export type NotificationList = components['schemas']['NotificationListResponse'];
 export type NotificationPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'earlier';
@@ -37,6 +38,7 @@ export function parseNotifications(value: unknown): NotificationList {
       activityAt: entry.activityAt && Number.isFinite(Date.parse(entry.activityAt)) ? entry.activityAt : entry.createdAt,
       activityVersion: version, friendRequestId: isOutingId(entry.friendRequestId) ? entry.friendRequestId : undefined,
       eventTitle: text(entry.eventTitle), eventImageUrl: text(entry.eventImageUrl),
+      eventChange: text(entry.eventChange?.ro) && text(entry.eventChange?.en) ? entry.eventChange : undefined,
       friendCount: Number.isSafeInteger(entry.friendCount) && entry.friendCount! > 0 ? entry.friendCount : undefined,
       friends: Array.isArray(entry.friends) ? entry.friends.filter(friend => friend && text(friend.id) && text(friend.username)).slice(0, 2) : undefined,
       actorId: text(entry.actorId), actorUsername: text(entry.actorUsername), actorAvatarUrl: text(entry.actorAvatarUrl), eventId: text(entry.eventId),groupId:isOutingId(entry.groupId)?entry.groupId:undefined,outingPlanId:isOutingId(entry.outingPlanId)?entry.outingPlanId:undefined });
@@ -63,5 +65,6 @@ export function notificationDestination(item: Notification) {
   if (item.groupId) return item.outingPlanId?{kind:'outing' as const,id:item.outingPlanId,groupId:item.groupId}:{kind:'group' as const,id:item.groupId};
   if (item.type.startsWith('safety_')) return null;
   if (item.eventId) return { kind:'event' as const,id:item.eventId };
+  if (isEventChange(item.type)) return null;
   return item.actorId ? { kind: 'profile' as const, id: item.actorId } : null;
 }

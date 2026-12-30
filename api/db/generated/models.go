@@ -815,6 +815,32 @@ type NativePaymentSheetOrders struct {
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 }
 
+type NotificationDetails struct {
+	ID                  pgtype.UUID        `json:"id"`
+	UserID              pgtype.UUID        `json:"user_id"`
+	Type                string             `json:"type"`
+	Title               string             `json:"title"`
+	Body                string             `json:"body"`
+	EventID             pgtype.UUID        `json:"event_id"`
+	ActorID             pgtype.UUID        `json:"actor_id"`
+	ReadAt              pgtype.Timestamptz `json:"read_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	FriendGroupID       pgtype.UUID        `json:"friend_group_id"`
+	OutingPlanID        pgtype.UUID        `json:"outing_plan_id"`
+	FriendshipRequestID pgtype.UUID        `json:"friendship_request_id"`
+	ActivityAt          pgtype.Timestamptz `json:"activity_at"`
+	ActivityVersion     int64              `json:"activity_version"`
+	ActivityXid         pgtype.Uint64      `json:"activity_xid"`
+	LastActivityAt      pgtype.Timestamptz `json:"last_activity_at"`
+	EventTitle          string             `json:"event_title"`
+	EventImageUrl       string             `json:"event_image_url"`
+	FriendCount         int64              `json:"friend_count"`
+	Friends             []byte             `json:"friends"`
+	ProgramChange       []byte             `json:"program_change"`
+	TargetEventID       pgtype.UUID        `json:"target_event_id"`
+}
+
 type NotificationInbox struct {
 	ID                  pgtype.UUID        `json:"id"`
 	UserID              pgtype.UUID        `json:"user_id"`
@@ -894,6 +920,7 @@ type Notifications struct {
 	ActivityAt          pgtype.Timestamptz `json:"activity_at"`
 	ActivityVersion     int64              `json:"activity_version"`
 	ActivityXid         pgtype.Uint64      `json:"activity_xid"`
+	ProgramChange       []byte             `json:"program_change"`
 }
 
 type OfflineTicketValidations struct {

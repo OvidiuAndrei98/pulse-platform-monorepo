@@ -10,6 +10,7 @@ import { usePreferences } from '../usePreferences';
 import { queryClient } from '../data/queries';
 import type { RootParamList } from '../navigation/types';
 import { notificationDestination, parseNotifications } from './data';
+import { isEventChange } from '@packages/app-core/notifications/content';
 import { pushNotificationID } from './pushRegistry';
 import { clearPresentedPush, getPushDevice, listenPush, onPushForeground, openPushSettings, pushProjectID, pushRegistry, pushSupported, type PushStatus } from './pushPlatform';
 import { Feedback } from '../ui/common';
@@ -109,8 +110,7 @@ export function PushNavigation({ navigation, state }: { navigation: NavigationCo
       const item = parseNotifications({ items: [raw] }).items[0];
       if (!item || item.id !== id) throw new Error('Invalid notification');
       consumeRef.current();
-      if (item.type === 'ticket_purchased' || item.type === 'ticket_program_changed') openAccountPage(navigation, 'Tickets');
-    else if (item.type === 'order_program_changed') openAccountPage(navigation, 'Orders');
+      if (item.type === 'ticket_purchased') openAccountPage(navigation, 'Tickets');
       else if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
       else {
         const target = notificationDestination(item);
@@ -118,6 +118,7 @@ export function PushNavigation({ navigation, state }: { navigation: NavigationCo
         else if (target?.kind === 'profile') navigation.navigate('PublicProfile', { id: target.id });
         else if (target?.kind === 'group') navigation.navigate('FriendGroup', { id: target.id });
         else if (target?.kind === 'outing') navigation.navigate('GroupOuting', { groupId:target.groupId,planId: target.id });
+        else if (isEventChange(item.type)) navigation.navigate('Notifications');
         else navigation.navigate('Tabs', { screen: 'Home' });
       }
       await accountApi('/notifications/' + id + '/read', { method: 'POST', token, body:{activityVersion:item.activityVersion ?? 0} }).catch(() => {});

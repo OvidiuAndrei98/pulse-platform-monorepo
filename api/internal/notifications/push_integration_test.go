@@ -45,7 +45,7 @@ func TestPushPostgresLifecycle(t *testing.T) {
         CREATE TABLE orders(id uuid PRIMARY KEY,event_id uuid,user_id uuid,status text);
         CREATE TABLE tickets(order_id uuid,user_id uuid);
         CREATE TABLE notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES users(id),
-        type text,title text,body text,event_id uuid,actor_id uuid,read_at timestamptz,created_at timestamptz DEFAULT now(),expires_at timestamptz,friend_group_id uuid,outing_plan_id uuid);
+        type text,title text,body text,event_id uuid,actor_id uuid,read_at timestamptz,created_at timestamptz DEFAULT now(),expires_at timestamptz,friend_group_id uuid,outing_plan_id uuid,program_change jsonb);
         CREATE TABLE friend_group_members(group_id uuid,user_id uuid,status text,muted boolean DEFAULT false);
         CREATE VIEW notification_inbox AS SELECT * FROM notifications;`)
 	defer pool.Exec(context.Background(), `DROP TABLE IF EXISTS friend_group_members,notification_push_revocations,notification_push_deliveries,notification_push_devices,notifications,tickets,orders,events,users CASCADE; DROP FUNCTION IF EXISTS enqueue_notification_push()`)
@@ -148,6 +148,18 @@ func TestPushPostgresLifecycle(t *testing.T) {
 	if count(`SELECT count(*) FROM notification_push_deliveries WHERE state='done'`) != 1 {
 		t.Fatal("receipt not completed")
 	}
+
+	exec(`INSERT INTO notifications(user_id,type,title,body,program_change)
+		VALUES($1,'ticket_program_changed','After Dark','legacy','{"venue":["Club A","Club B"]}')`, first)
+	changes, err := service.claim(ctx, "queued")
+	if err != nil || len(changes) != 1 || !changes[0].Valid {
+		t.Fatalf("event change not queued: %v", err)
+	}
+	message := pushMessage(changes[0], time.Now())
+	if message["title"] != "After Dark" || !strings.Contains(message["body"].(string), "Club B") {
+		t.Fatal("event change missing from push")
+	}
+	service.finish(ctx, changes[0], "done", "", 0)
 
 	// The event can be cancelled or end between the insert and push dispatch.
 	const eventID = "44444444-4444-4444-8444-444444444444"

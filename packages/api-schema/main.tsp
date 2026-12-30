@@ -241,7 +241,13 @@ model NotificationFriend {
   avatarUrl?: string | null;
 }
 
+model EventChangeSummary {
+  ro: string;
+  en: string;
+}
+
 model NotificationResponse {
+  eventChange?: EventChangeSummary;
   groupId?:string;
   outingPlanId?:string;
   id: string;
