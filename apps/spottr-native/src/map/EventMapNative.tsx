@@ -440,7 +440,7 @@ export function EventMapNative(props: EventMapProps) {
       const intent=cameraIntent.current,instance=map.current;
       if(!point||!instance||!clubs.ids.size||current.zoom<=16.5){latest.current.onSelect(null);return}
       const valid=()=>mounted.current&&nativeReady.current&&map.current===instance&&latest.current.events===catalogue&&cameraIntent.current===intent;
-      void instance.queryRenderedFeatures([point[0]!,point[1]!],{layers:['spottr-club-surfaces']}).then(features=>{
+      void instance.queryRenderedFeatures([point[0]!,point[1]!],{layers:['spottr-club-surfaces','spottr-club-glass']}).then(features=>{
         if(!valid())return;
         const surfaces=features.filter(f=>clubs.ids.has(f.properties?.venue));
         const specific=surfaces.filter(f=>!['host','roof'].includes(f.properties?.part));
@@ -506,7 +506,8 @@ export function EventMapNative(props: EventMapProps) {
       onRegionDidChange={event=>{if(!mounted.current||attempt!==activeAttempt.current)return;const view=event.nativeEvent;gesturing.current=false;trackCamera(view);props.onViewport({latitude:view.center[1],longitude:view.center[0]},view.zoom);}}>
       <Camera ref={camera} initialViewState={{center:[props.center.longitude,props.center.latitude],zoom:props.zoom,pitch:45}} minZoom={3} maxZoom={20}/>
       {ready&&clubs.ids.size>0&&<GeoJSONSource id="spottr-clubs" data={clubs.data}>
-        <Layer id="spottr-club-surfaces" type="fill-extrusion" minzoom={16.5} paint={{'fill-extrusion-color':['get','color'],'fill-extrusion-height':['get','top'],'fill-extrusion-base':['get','base'],'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],16.5,0,16.825,.15625,17.15,.5,17.475,.84375,17.8,1]}}/>
+        <Layer id="spottr-club-surfaces" type="fill-extrusion" minzoom={16.5} filter={['!=',['get','part'],'pane']} paint={{'fill-extrusion-color':['get','color'],'fill-extrusion-height':['get','top'],'fill-extrusion-base':['get','base'],'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],16.5,0,16.825,.15625,17.15,.5,17.475,.84375,17.8,1]}}/>
+        <Layer id="spottr-club-glass" type="fill-extrusion" minzoom={16.5} filter={['==',['get','part'],'pane']} paint={{'fill-extrusion-color':['get','color'],'fill-extrusion-height':['get','top'],'fill-extrusion-base':['get','base'],'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],16.5,0,17.8,.34]}}/>
       </GeoJSONSource>}
       {validCoordinate(props.location)&&<Marker id="user-location" lngLat={[props.location.longitude,props.location.latitude]}><View style={s.location}/></Marker>}
       {liveGroups.map(marker=>{

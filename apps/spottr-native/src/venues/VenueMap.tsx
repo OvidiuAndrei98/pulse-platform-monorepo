@@ -43,7 +43,7 @@ export function VenueMap(props: EditorMapProps) {
     const spec = { ...source, logo: source.logo && images.get(source.logo) };
     const state = JSON.stringify(spec);
     if (!force && sent.current === state) return;
-    const next = JSON.stringify([spec.anchor, spec.mode, spec.zone, spec.selected]);
+    const next = JSON.stringify([spec.session,spec.anchor, spec.mode, spec.zone, spec.selected,spec.roomId,spec.objectIds,spec.plan]);
     // Camera reports and intermediate drag points should not invalidate the next
     // point of the same gesture or reload the locally bundled MapLibre page.
     if (force || next !== context.current) revision.current++;

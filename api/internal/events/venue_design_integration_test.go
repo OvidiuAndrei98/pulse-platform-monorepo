@@ -156,6 +156,34 @@ func TestVenueDesignVersions(t *testing.T) {
 	if public()["designVersion"] != 6. || public()["design"].(object)["sign"] == spec.Sign {
 		t.Fatal("restore did not create an immutable version")
 	}
+	// A room supported by the roof must survive private edits, a public
+	// round trip, an old writer and an explicit historical restore.
+	next := spec
+	next.SchemaVersion = 3
+	room := venues.Space{ID: "salon", Footprint: venues.Polygon{Outer: []venues.Point{{X: 4, Y: 4}, {X: 18, Y: 4}, {X: 18, Y: 14}, {X: 4, Y: 14}}, Holes: [][]venues.Point{}}, Enclosure: "closed", Roof: "skylight", ClearHeight: 3.2, Walls: []venues.RoomWall{}, Door: &venues.RoomDoor{Segment: "4000,14000:4000,4000", Fraction: .5, Width: 2, Type: "sliding"}}
+	next.Zones = []venues.Zone{{Kind: "roof", ID: "roof", Level: next.Levels, Whole: true, Polygons: []venues.Polygon{}, Spaces: []venues.Space{room}}}
+	next.Appearance = &venues.Appearance{Objects: []venues.Decoration{{ID: "island", Kind: "bar", Bar: "island", ZoneID: "roof", Point: venues.Point{X: 11, Y: 9}, Scale: 1}}}
+	modern := func(action string, rev int, d *venues.Design) object {
+		cmd := request(action, rev, d)
+		cmd["designSchemaVersion"] = 3
+		return cmd
+	}
+	invoke(h.Change, owner, modern("draft", 6, &next), 200)
+	if public()["design"].(object)["schemaVersion"] != 2. {
+		t.Fatal("private room exposed")
+	}
+	invoke(h.Change, owner, request("draft", 7, &spec), 409)
+	invoke(h.Change, owner, request("publish", 7, &next), 409)
+	invoke(h.Change, owner, modern("publish", 7, &next), 200)
+	rendered := public()["design"].(object)
+	if rendered["zones"].([]any)[0].(object)["spaces"].([]any)[0].(object)["id"] != "salon" || rendered["appearance"].(object)["objects"].([]any)[0].(object)["id"] != "island" {
+		t.Fatal("room lost")
+	}
+	for i, version := range []int{3, 8} {
+		back := modern("restore", 8+i, nil)
+		back["version"] = version
+		invoke(h.Change, owner, back, 200)
+	}
 	t.Setenv("SPOTTR_VENUE_RENDER", "0")
 	if public()["design"] != nil {
 		t.Fatal("render disabled")
@@ -165,7 +193,7 @@ func TestVenueDesignVersions(t *testing.T) {
 	if public()["design"] != nil {
 		t.Fatal("design survived a material address change")
 	}
-	if scalar("select count(*)::text from venue_designs where venue_id=$1", venue) != "6" {
+	if scalar("select count(*)::text from venue_designs where venue_id=$1", venue) != "10" {
 		t.Fatal("history lost or duplicate retry")
 	}
 }

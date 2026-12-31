@@ -5672,15 +5672,7 @@ export interface components {
                 lights?: boolean;
                 facade?: string;
             }[];
-            objects?: {
-                kind: string;
-                zoneId: string;
-                point: components["schemas"]["VenuePoint"];
-                /** Format: double */
-                rotation: number;
-                /** Format: double */
-                scale: number;
-            }[];
+            objects?: components["schemas"]["VenueObject"][];
             /** Format: int32 */
             windowCount?: number;
             signBack?: boolean;
@@ -5818,6 +5810,25 @@ export interface components {
             estimated?: boolean;
             slopedRoof?: boolean;
         };
+        VenueObject: {
+            kind: string;
+            zoneId: string;
+            point: components["schemas"]["VenuePoint"];
+            /** Format: double */
+            rotation: number;
+            /** Format: double */
+            scale: number;
+            id?: string;
+            locked?: boolean;
+            groupId?: string;
+            /** @enum {string} */
+            finish?: "wood" | "stone" | "brass";
+            /** @enum {string} */
+            bar?: "straight" | "island" | "oval" | "u";
+            /** Format: int32 */
+            stools?: number;
+            lit?: boolean;
+        };
         VenuePoint: {
             /** Format: double */
             x: number;
@@ -5926,6 +5937,30 @@ export interface components {
                 reason: string;
             }[];
         } & components["schemas"]["VenueClaimInfo"];
+        VenueSpace: {
+            id: string;
+            footprint: components["schemas"]["VenuePolygon"];
+            /** @enum {string} */
+            enclosure: "open" | "covered" | "closed";
+            /** Format: double */
+            clearHeight: number;
+            /** @enum {string} */
+            roof: "solid" | "skylight";
+            walls: {
+                segment: string;
+                /** @enum {string} */
+                finish: "glass" | "solid" | "sill" | "open";
+            }[];
+            door?: {
+                segment: string;
+                /** Format: double */
+                fraction: number;
+                /** Format: double */
+                width: number;
+                /** @enum {string} */
+                type: "single" | "double" | "sliding";
+            };
+        };
         VenueWorkspace: {
             venue: components["schemas"]["SpottrVenueSummary"];
             role: string;
@@ -5950,6 +5985,7 @@ export interface components {
             level: number;
             whole: boolean;
             polygons: components["schemas"]["VenuePolygon"][];
+            spaces?: components["schemas"]["VenueSpace"][];
         };
         WardrobeAudit: {
             id: string;

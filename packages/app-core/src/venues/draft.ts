@@ -56,6 +56,7 @@ export class DraftSession {
       this.locked ||
       this.dirty ||
       expanded ||
+      this.editor.hasSelection ||
       (mode !== 'inspect' && (mode !== 'select' || !!design.footprint.length))
     );
   }
@@ -222,7 +223,7 @@ export class DraftSession {
             venueId: this.space.venue.id,
             revision: request.revision,
             design: request.design,
-            designSchemaVersion: 2,
+            designSchemaVersion: 3,
             idempotencyKey: request.key,
           },
           false,
@@ -245,7 +246,7 @@ export class DraftSession {
           action,
           venueId: this.space.venue.id,
           revision: this.space.designRevision,
-          designSchemaVersion: 2,
+          designSchemaVersion: 3,
           version: final.version,
           design: action === 'publish' ? this.editor.design : undefined,
           idempotencyKey: (this.finalKey ??= this.api.uuid()),
@@ -350,7 +351,7 @@ export class DraftSession {
           items.push({
             kind: 'preview',
             preview: {
-              spec: { ...spec, design: this.published, mode: 'visit', canUndo: false, canRedo: false },
+              spec: { ...spec, session:undefined,design: this.published, mode: 'visit', cut:false,interior:false,canUndo: false, canRedo: false },
               onAction,
             },
           });

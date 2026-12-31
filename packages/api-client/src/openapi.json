@@ -17803,33 +17803,7 @@
           "objects": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string"
-                },
-                "zoneId": {
-                  "type": "string"
-                },
-                "point": {
-                  "$ref": "#/components/schemas/VenuePoint"
-                },
-                "rotation": {
-                  "type": "number",
-                  "format": "double"
-                },
-                "scale": {
-                  "type": "number",
-                  "format": "double"
-                }
-              },
-              "required": [
-                "kind",
-                "zoneId",
-                "point",
-                "rotation",
-                "scale"
-              ]
+              "$ref": "#/components/schemas/VenueObject"
             }
           },
           "windowCount": {
@@ -18283,6 +18257,68 @@
           }
         }
       },
+      "VenueObject": {
+        "type": "object",
+        "required": [
+          "kind",
+          "zoneId",
+          "point",
+          "rotation",
+          "scale"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "point": {
+            "$ref": "#/components/schemas/VenuePoint"
+          },
+          "rotation": {
+            "type": "number",
+            "format": "double"
+          },
+          "scale": {
+            "type": "number",
+            "format": "double"
+          },
+          "id": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "groupId": {
+            "type": "string"
+          },
+          "finish": {
+            "type": "string",
+            "enum": [
+              "wood",
+              "stone",
+              "brass"
+            ]
+          },
+          "bar": {
+            "type": "string",
+            "enum": [
+              "straight",
+              "island",
+              "oval",
+              "u"
+            ]
+          },
+          "stools": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lit": {
+            "type": "boolean"
+          }
+        }
+      },
       "VenuePoint": {
         "type": "object",
         "required": [
@@ -18671,6 +18707,98 @@
           }
         ]
       },
+      "VenueSpace": {
+        "type": "object",
+        "required": [
+          "id",
+          "footprint",
+          "enclosure",
+          "clearHeight",
+          "roof",
+          "walls"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "footprint": {
+            "$ref": "#/components/schemas/VenuePolygon"
+          },
+          "enclosure": {
+            "type": "string",
+            "enum": [
+              "open",
+              "covered",
+              "closed"
+            ]
+          },
+          "clearHeight": {
+            "type": "number",
+            "format": "double"
+          },
+          "roof": {
+            "type": "string",
+            "enum": [
+              "solid",
+              "skylight"
+            ]
+          },
+          "walls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "segment": {
+                  "type": "string"
+                },
+                "finish": {
+                  "type": "string",
+                  "enum": [
+                    "glass",
+                    "solid",
+                    "sill",
+                    "open"
+                  ]
+                }
+              },
+              "required": [
+                "segment",
+                "finish"
+              ]
+            }
+          },
+          "door": {
+            "type": "object",
+            "properties": {
+              "segment": {
+                "type": "string"
+              },
+              "fraction": {
+                "type": "number",
+                "format": "double"
+              },
+              "width": {
+                "type": "number",
+                "format": "double"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "single",
+                  "double",
+                  "sliding"
+                ]
+              }
+            },
+            "required": [
+              "segment",
+              "fraction",
+              "width",
+              "type"
+            ]
+          }
+        }
+      },
       "VenueWorkspace": {
         "type": "object",
         "required": [
@@ -18772,6 +18900,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/VenuePolygon"
+            }
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueSpace"
             }
           }
         }

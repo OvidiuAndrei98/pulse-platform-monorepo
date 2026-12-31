@@ -96,25 +96,53 @@ const VenueMap = dynamic(() => import('./VenueMap'), { ssr: false });
 function Model({ preview }: { preview: EditorMapProps }) {
   return <VenueMap key={preview.spec.version} spec={preview.spec} onAction={preview.onAction} />;
 }
+function Range({ c }: { c: Extract<Control, { kind: 'range' }> }) {
+  const [value, setValue] = useState<number>();
+  const pending = useRef<number | undefined>(undefined);
+  const end = () => {
+    const v = pending.current;
+    pending.current = undefined;
+    setValue(undefined);
+    if (v !== undefined && v !== c.value) c.change(v);
+  };
+  return (
+    <label className={styles.range}>
+      <span>{c.text}</span>
+      <input
+        type="range"
+        min={c.min}
+        max={c.max}
+        value={value ?? c.value}
+        step={c.step}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          pending.current = c.value;
+        }}
+        onChange={(e) => {
+          const v = e.target.valueAsNumber;
+          if (pending.current === undefined) c.change(v);
+          else {
+            pending.current = v;
+            setValue(v);
+          }
+        }}
+        onPointerUp={end}
+        onBlur={end}
+        onPointerCancel={() => {
+          pending.current = undefined;
+          setValue(undefined);
+        }}
+      />
+      <output>{Number((value ?? c.value).toFixed(2))}</output>
+    </label>
+  );
+}
 export function Item({ item: c }: { item: Control }) {
   switch (c.kind) {
     case 'pin':
       return <Pin pin={c} />;
     case 'range':
-      return (
-        <label className={styles.range}>
-          <span>{c.text}</span>
-          <input
-            type="range"
-            min={c.min}
-            max={c.max}
-            value={c.value}
-            step={c.step}
-            onChange={(e) => c.change(e.target.valueAsNumber)}
-          />
-          <output>{Number(c.value.toFixed(2))}</output>
-        </label>
-      );
+      return <Range c={c} />;
     case 'heading':
       return <h2>{c.text}</h2>;
     case 'warning':

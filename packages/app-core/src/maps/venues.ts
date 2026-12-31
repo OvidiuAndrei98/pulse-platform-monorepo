@@ -79,7 +79,7 @@ export function validFootprint(p: Point[]) {
 
 export {fitEntrance,projectDoor} from './venueGeometry';
 export function validDesign(d?: Design): d is Design {
-  if(d?.schemaVersion===2)return !geometryError(d);
+  if(d && d.schemaVersion>=2)return !geometryError(d);
   return (
     !!d &&
     d.schemaVersion === 1 &&
@@ -113,7 +113,7 @@ export function buildingMix(zoom: number) {
   const t = Math.max(0, Math.min(1, (zoom - 16.5) / 1.3));
   return t * t * (3 - 2 * t);
 }
-export type Volume = { part:string; points:Point[]; holes?:Point[][]; base:number; top:number; color:string };
+export type Volume = { part:string; objectId?:string; spaceId?:string; points:Point[]; holes?:Point[][]; base:number; top:number; color:string };
 export function volumes(d: Design, live: boolean, detail = true) {
   return compileScene(d,live,detail).volumes;
 }
@@ -189,9 +189,9 @@ export function compileVenues(
     const e = rows.filter(row=>row.venueDesign).sort((a,b)=>
       (b.venueDesign!.geometryRevision??0)-(a.venueDesign!.geometryRevision??0))[0];
     const d = e?.venueDesign;
-    if (!e || !d?.confirmed || (d.schemaVersion===2 ? geometryError(d,true) : !validDesign(d))) continue;
+    if (!e || !d?.confirmed || (d.schemaVersion>=2 ? geometryError(d,true,d.schemaVersion===2) : !validDesign(d))) continue;
     const latitude=e.latitude!,longitude=e.longitude!;
-    if (d.schemaVersion===2 && (!d.anchor || Math.abs(d.anchor.latitude-latitude)>1e-7 ||
+    if (d.schemaVersion>=2 && (!d.anchor || Math.abs(d.anchor.latitude-latitude)>1e-7 ||
         Math.abs(d.anchor.longitude-longitude)>1e-7)) continue;
     const live=rows.some(row=>isEventLive(row,now));
     const key=sharedHostKey(d);

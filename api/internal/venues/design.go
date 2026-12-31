@@ -34,6 +34,20 @@ func (c *change) design() error {
 		return bad
 	}
 	published := c.Action != "draft"
+	// A restore is intentional only if the editor understands the newest
+	// document. An older client can also echo a v3 schema number unmodified.
+	if d.SchemaVersion == 3 && c.DesignSchemaVersion < 3 {
+		return fault{409, "DESIGN_UPGRADE_REQUIRED"}
+	}
+	if d.SchemaVersion < 3 && c.DesignSchemaVersion < 3 {
+		var upgraded bool
+		if err := c.row(`select exists(select 1 from venue_designs where venue_id=$1 and location_revision=$2 and spec->>'schemaVersion'='3')`, c.VenueId, c.locRev).Scan(&upgraded); err != nil {
+			return err
+		}
+		if upgraded {
+			return fault{409, "DESIGN_UPGRADE_REQUIRED"}
+		}
+	}
 	if c.Action == "restore" && c.DesignSchemaVersion < 2 || d.SchemaVersion == 1 && c.Action != "restore" {
 		var upgraded bool
 		if err := c.row(`select exists(select 1 from venue_designs where venue_id=$1 and location_revision=$2 and spec->>'schemaVersion'='2')`, c.VenueId, c.locRev).Scan(&upgraded); err != nil {
@@ -48,7 +62,7 @@ func (c *change) design() error {
 		if !d.validLegacy(published) {
 			return fault{400, "INVALID_FOOTPRINT"}
 		}
-	case 2:
+	case 2, 3:
 		if d.Anchor == nil || d.Anchor.LocationRevision != c.locRev || c.current.Latitude == nil || c.current.Longitude == nil ||
 			math.Abs(d.Anchor.Latitude-*c.current.Latitude) > 1e-8 || math.Abs(d.Anchor.Longitude-*c.current.Longitude) > 1e-8 {
 			return fault{409, "LOCATION_CHANGED"}
@@ -56,6 +70,10 @@ func (c *change) design() error {
 		d.Anchor.Latitude, d.Anchor.Longitude = *c.current.Latitude, *c.current.Longitude
 		if code := d.geometryError(published); code != "" {
 			return fault{400, code}
+		}
+		// New editors also advertise v3 when publishing an untouched v2 draft.
+		if d.SchemaVersion == 2 && c.DesignSchemaVersion >= 3 && c.Action == "publish" && !d.directEntry() {
+			return fault{400, "ENTRY_OUTSIDE"}
 		}
 		if d.Host != nil {
 			var previous *Host

@@ -1,12 +1,14 @@
+import { VectorTile } from '@mapbox/vector-tile';
+import { PbfReader } from 'pbf';
 import type { Map as MapLibre } from 'maplibre-gl';
 import {
   containsPoint,
+  geographicPoint,
   distance,
   localPoint,
   openRing,
   validPolygon,
   polygonArea,
-  unionArea,
   type Anchor,
   type Polygon,
 } from '@packages/app-core/maps/venueGeometry';
@@ -92,7 +94,12 @@ function simplify(p: Polygon) {
     ? result
     : p;
 }
-export function buildingCandidates(map: MapLibre, anchor: Anchor, p: Point) {
+export function buildingCandidates(
+  map: MapLibre,
+  anchor: Anchor,
+  p: Point,
+  native?: ReturnType<MapLibre['querySourceFeatures']>,
+) {
   const style = map.getStyle();
   const source = style.layers.find((layer) => layer.id === 'building');
   if (!source || !('source' in source) || typeof source.source !== 'string')
@@ -100,66 +107,127 @@ export function buildingCandidates(map: MapLibre, anchor: Anchor, p: Point) {
   if (map.isSourceLoaded && !map.isSourceLoaded(source.source)) throw Error('Building source not ready');
   const candidates = new Map<string, Candidate>(),
     ids = new Map<string, Candidate>();
-  for (const feature of map.querySourceFeatures(source.source, {
-    sourceLayer: source['source-layer'] ?? 'building',
-  })) {
+  for (const feature of native ??
+    map.querySourceFeatures(source.source, {
+      sourceLayer: source['source-layer'] ?? 'building',
+    })) {
     const g = feature.geometry;
     if (g.type !== 'Polygon' && g.type !== 'MultiPolygon') continue;
     const shapes: number[][][][] = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
     if (!shapes.length) continue;
-    const originals = shapes.map((coords) => {
-      const [outer, ...holes] = coords.map((ring) => openRing(ring.map((ll) => localPoint(anchor, ll))));
-      return { outer: outer ?? [], holes };
-    });
-    const distances = originals.map((shape) => perimeterDistance(shape, p));
-    const closest = Math.min(...distances);
-    const component = originals.findIndex((shape) => containsPoint(shape, p));
-    const inside = component >= 0 && closest > 0.15;
-    if (!inside && closest > 65) continue;
-    const { key, id } = fingerprint(shapes);
-    if (candidates.has(key)) continue;
-    const polygons = originals.map(simplify);
-    const simplified = polygons.some(
-      (shape, i) =>
-        shape.outer.length !== originals[i]!.outer.length ||
-        shape.holes.some((ring, j) => ring.length !== originals[i]!.holes[j]!.length),
-    );
+    const group = shapes.length <= 32 && shapes.length > 1 ? fingerprint(shapes).id : undefined;
     const properties = feature.properties ?? {};
     const height = Number(properties.render_height),
       base = Number(properties.render_min_height) || 0;
-    const tileId = feature.id == null ? undefined : String(feature.id);
     const zoom = Math.floor((feature as { tile?: { z: number } }).tile?.z ?? 14);
-    const item: Candidate = {
-      id,
-      polygons,
-      component: component >= 0 ? component : distances.indexOf(closest),
-      simplified,
-      height: Number.isFinite(height) && height > base && height !== 3 ? height : undefined,
-      base: base >= 0 && base <= 100 ? base : 0,
-      part: !!properties['building:part'] || base > 0,
-      distance: inside ? 0 : closest,
-      inside,
-      incomplete:
-        !polygons.every(validPolygon) ||
-        !Number.isFinite(unionArea(polygons)) ||
-        shapes.some((rings) => rings.some((ring) => tileEdge(ring, zoom))),
-      address: typeof properties['addr:street'] === 'string' ? properties['addr:street'] : undefined,
-    };
-    // Different fragments bearing the same tile-local id are not proof of a union.
-    if (tileId) {
-      const previous = ids.get(tileId);
-      if (previous) {
-        item.incomplete = true;
-        previous.incomplete = true;
+    for (const [component, coords] of shapes.entries()) {
+      const [outer, ...holes] = coords.map((ring) => openRing(ring.map((ll) => localPoint(anchor, ll))));
+      if (
+        !outer?.length ||
+        outer.every((v) => v.x < p.x - 65) ||
+        outer.every((v) => v.x > p.x + 65) ||
+        outer.every((v) => v.y < p.y - 65) ||
+        outer.every((v) => v.y > p.y + 65)
+      )
+        continue;
+      const shape = { outer, holes },
+        closest = perimeterDistance(shape, p),
+        inside = containsPoint(shape, p) && closest > 0.15;
+      if (!inside && closest > 65) continue;
+      const { key, id } = fingerprint([coords]);
+      if (candidates.has(key)) continue;
+      const polygon = simplify(shape);
+      const item: Candidate = {
+        id,
+        group,
+        component,
+        polygons: [polygon],
+        simplified:
+          polygon.outer.length !== outer.length ||
+          polygon.holes.some((r, i) => r.length !== holes[i]!.length),
+        height: Number.isFinite(height) && height > base && height !== 3 ? height : undefined,
+        base: base >= 0 && base <= 100 ? base : 0,
+        part: !!properties['building:part'] || base > 0,
+        distance: inside ? 0 : closest,
+        inside,
+        incomplete: !validPolygon(polygon) || coords.some((r) => tileEdge(r, zoom)),
+        address: typeof properties['addr:street'] === 'string' ? properties['addr:street'] : undefined,
+      };
+      if (feature.id != null && shapes.length === 1) {
+        const tileId = String(feature.id),
+          prev = ids.get(tileId);
+        if (prev && prev.inside && inside) {
+          prev.incomplete = true;
+          item.incomplete = true;
+        }
+        ids.set(tileId, item);
       }
-      ids.set(tileId, item);
+      candidates.set(key, item);
     }
-    candidates.set(key, item);
   }
   return [...candidates.values()]
     .sort(
       (a, b) =>
-        a.distance - b.distance || Number(b.inside) - Number(a.inside) || Number(a.part) - Number(b.part),
+        a.distance - b.distance ||
+        Number(b.inside) - Number(a.inside) ||
+        Number(a.part) - Number(b.part) ||
+        Number(a.incomplete) - Number(b.incomplete) ||
+        a.id!.localeCompare(b.id!),
     )
     .slice(0, 8);
+}
+
+type TileIndex = { tiles: string[]; maxzoom: number; scheme?: string };
+const cache = new Map<string, ArrayBuffer>();
+// Use the configured TileJSON, independently of overscaled display tiles.
+// A partial tile is never joined to a neighbour using its local numeric id.
+export async function nativeCandidates(map: MapLibre, anchor: Anchor, p: Point, signal: AbortSignal) {
+  const style = map.getStyle(),
+    layer = style.layers.find((l) => l.id === 'building');
+  if (!layer || !('source' in layer) || typeof layer.source !== 'string') return [];
+  const source = style.sources[layer.source];
+  if (source?.type !== 'vector' || !source.url) return [];
+  const response = await fetch(source.url, { signal });
+  if (!response.ok) throw Error('Tile index unavailable');
+  const index: TileIndex = await response.json();
+  const z = index.maxzoom,
+    n = 2 ** z,
+    template = index.tiles[0];
+  if (
+    !Number.isInteger(z) ||
+    z < 0 ||
+    z > 22 ||
+    !template ||
+    new URL(template).origin !== new URL(source.url).origin
+  )
+    return [];
+  const [lon, lat] = geographicPoint(anchor, p);
+  const x = Math.floor(((lon + 180) / 360) * n),
+    y = Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) * n) / 2);
+  const url = template
+    .replace('{z}', String(z))
+    .replace('{x}', String(x))
+    .replace('{y}', String(index.scheme === 'tms' ? n - y - 1 : y));
+  let bytes = cache.get(url);
+  if (!bytes) {
+    const tile = await fetch(url, { signal });
+    if (!tile.ok) throw Error('Building tile unavailable');
+    bytes = await tile.arrayBuffer();
+    if (bytes.byteLength > 8 * 1024 * 1024) throw Error('Oversized tile');
+    if (cache.size >= 6) cache.delete(cache.keys().next().value!);
+    cache.set(url, bytes);
+  }
+  const buildings = new VectorTile(new PbfReader(bytes)).layers[layer['source-layer'] ?? 'building'];
+  if (!buildings) return [];
+  const features = [];
+  for (let i = 0; i < buildings.length; i++) {
+    const feature = buildings.feature(i);
+    if (feature.type === 3) features.push({ ...feature.toGeoJSON(x, y, z), tile: { z } });
+  }
+  return buildingCandidates(
+    map,
+    anchor,
+    p,
+    features as unknown as ReturnType<MapLibre['querySourceFeatures']>,
+  );
 }

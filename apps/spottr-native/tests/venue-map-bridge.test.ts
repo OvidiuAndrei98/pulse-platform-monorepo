@@ -4,6 +4,17 @@ import { readVenueMessage } from '../src/venues/mapBridge';
 
 const parse = (action: unknown, revision = 2) => readVenueMessage(JSON.stringify({ revision, action }), 2);
 
+test('only current bounded object and room gestures cross the WebView bridge',()=>{
+  const action={kind:'object',session:'venue.8',id:'bar-1',zone:'roof',point:{x:1,y:2}};
+  assert.deepEqual(parse(action),action);
+  assert.equal(parse(action,1),null);
+  assert.equal(parse({...action,rotation:Infinity}),null);
+  assert.equal(parse({...action,id:''}),null);
+  assert.equal(parse({...action,extra:'a'.repeat(3000)}),null);
+  assert.equal(parse({...action,kind:'room',edge:256}),null);
+  assert.equal(parse({...action,kind:'room',door:{x:3}}),null);
+});
+
 test('venue WebView only accepts recognized editor actions from the current revision', () => {
   const point = { kind: 'point', point: { x: 1, y: -3.2 }, index: 0 };
   assert.deepEqual(parse(point), point);

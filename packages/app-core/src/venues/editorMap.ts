@@ -4,6 +4,7 @@ import type { Anchor, Polygon } from '../maps/venueGeometry';
 export type Candidate = {
   polygons: Polygon[];
   component?: number;
+  group?: string;
   simplified?: boolean;
   id?: string;
   height?: number;
@@ -48,6 +49,12 @@ export type EditorMap = {
   candidate?: Candidate;
   selected?: number;
   zone?: string;
+  objectIds?: string[];
+  roomId?: string;
+  interior?: boolean;
+  alternatives?: Polygon[];
+  session?: string;
+  placementKind?: string;
   cut?: boolean;
   snap?: boolean;
   canUndo?: boolean;
@@ -58,6 +65,21 @@ export type EditorMap = {
   logo?: string;
 };
 export type EditorAction =
+  | {
+      kind: 'object';
+      session: string;
+      zone: string;
+      id: string;
+      point?: Point;
+      rotation?: number;
+      scale?: number;
+      multi?: boolean;
+    }
+  | { kind: 'room'; session: string; zone: string; id: string; edge?: number; door?: Point }
+  | {
+      kind: 'command';
+      action: 'cancel' | 'delete' | 'duplicate' | 'add' | 'objects' | 'live' | 'select' | 'room' | 'preview';
+    }
   | { kind: 'point'; point: Point; index?: number }
   | { kind: 'candidates'; items: Candidate[]; tapped: boolean }
   | { kind: 'status'; status: 'loading' | 'ready' | 'error' | 'graphics' }

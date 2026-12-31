@@ -72,6 +72,16 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors, onCDPE
  window.ReactNativeWebView={postMessage:s=>qa.messages.push(JSON.parse(s))};
  const gl=WebGL2RenderingContext.prototype,source=gl.shaderSource,attach=gl.attachShader,use=gl.useProgram,draw=gl.drawArrays,upload=gl.texImage2D;
  const shaders=new WeakSet(), programs=new WeakSet(), active=new WeakSet();
+ const find=gl.getUniformLocation,set=gl.uniformMatrix4fv,projections=new WeakSet();
+ gl.getUniformLocation=function(program,name){
+  const u=find.apply(this,arguments);
+  if(name==="projection"&&u&&programs.has(program))projections.add(u);
+  return u;
+ };
+ gl.uniformMatrix4fv=function(u,transpose,m){
+  if(qa.room&&projections.has(u))qa.matrix=Array.from(m);
+  return set.apply(this,arguments)
+ };
  const bind=gl.bindVertexArray,dispose=gl.deleteVertexArray;
  gl.bindVertexArray=function(vao){if(vao&&active.has(this))qa.meshes.add(vao);return bind.apply(this,arguments)};
  gl.deleteVertexArray=function(vao){qa.meshes.delete(vao);return dispose.apply(this,arguments)};
@@ -85,11 +95,12 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors, onCDPE
  gl.texImage2D=function(){if(arguments[5] instanceof HTMLCanvasElement&&arguments[5].width===1024)qa.uploads++;return upload.apply(this,arguments)};
  qa.patch=patch=>{qa.state={...qa.state,...patch,dataRevision:(qa.state?.dataRevision??0)+1};qa.sent=performance.now();qa.first=null;
   window.postMessage(JSON.stringify(qa.state),'*')};
- qa.start=()=>{qa.samples=[];qa.measuring=true;qa.last=performance.now();
+ qa.start=()=>{qa.samples=[];qa.triangles=0;qa.measuring=true;qa.last=performance.now();
   function frame(t){if(!qa.measuring)return;if(t>qa.last)qa.samples.push(t-qa.last);qa.last=t;requestAnimationFrame(frame)}
   requestAnimationFrame(frame)};
  qa.stop=()=>{qa.measuring=false;const values=qa.samples.sort((a,b)=>a-b),p=x=>values[Math.min(values.length-1,Math.floor(values.length*x))];
- return {frames:values.length,slow:values.filter(t=>t>17).length,p50:p(.5),p95:p(.95),heap:performance.memory?.usedJSHeapSize,
+ return {frames:values.length,slow:values.filter(t=>t>17).length,p50:p(.5),p95:p(.95),p99:p(.99),over33:values.filter(t=>t>33.3).length,
+ over50:values.filter(t=>t>50).length,triangles:qa.triangles,heap:performance.memory?.usedJSHeapSize,
  firstDrawMs:qa.first?qa.first-qa.sent:null,detailUploads:qa.uploads,drawCalls:qa.draws,modelCount:qa.meshes.size,elapsed:performance.now()-qa.sent}};
  `,
   });
@@ -259,7 +270,7 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors, onCDPE
           },
         });
       });
-      for (const count of [1, 10, 30, 100])
+      for (const count of [1, 8, 24, 30, 100])
         for (const enabled of [false, true]) {
           const events = silhouettes
             .slice(0, count)
@@ -292,6 +303,23 @@ withBrowser(async ({ base, call, evaluate, until, delay, capture, errors, onCDPE
           save();
         }
     }
+    // Use the same v3 snapshot accepted by the API and reopened in Studio.
+    // Aim at the skylight in the actual shader projection, not the street pin.
+    const room = require('../../../api/internal/venues/testdata/venue_room_v3.json');
+    const focus = { latitude: room.anchor.latitude + 9 / 111111, longitude: room.anchor.longitude + 11 / 79500 };
+    const published = edition(3, {latitude:room.anchor.latitude,longitude:room.anchor.longitude},room);
+    await evaluate('qa.room=true');
+    await patch({ events: [published], center: focus, zoom: 19, selected: null });
+    await until('qa.matrix && qa.first && qa.meshes.size === 1');
+    await delay(1900);
+    const matrix = await evaluate('qa.matrix');
+    const project = i => matrix[i]*15 + matrix[i+4]*14.4 + matrix[i+8]*25.7 + matrix[i+12];
+    const x = 195 * (1 + project(0)/project(3));
+    const y = 422 * (1 - project(1)/project(3));
+    await capture('venue-public-room');
+    assert.ok(x > 0 && x < 390 && y > 0 && y < 844, 'room in view ' + [x,y]);
+    results.room = await tap(x,y);
+    assert.deepEqual(results.room, ['edition-3']);
     assert.deepEqual(errors, []);
     console.log('PASS public venue WebView document', JSON.stringify(results));
   } finally {

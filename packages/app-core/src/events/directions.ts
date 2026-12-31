@@ -35,7 +35,7 @@ export function eventDirections(event?: Destination, now = Date.now()): string |
     (!event.association || event.association.status === 'confirmed') &&
     event.endTime &&
     Date.parse(event.endTime) > now &&
-    design?.schemaVersion === 2 &&
+    (design?.schemaVersion === 2 || design?.schemaVersion === 3) &&
     design.confirmed &&
     design.entrance &&
     design.anchor &&

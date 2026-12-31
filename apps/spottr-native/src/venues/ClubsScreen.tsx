@@ -151,12 +151,18 @@ function Pin({ pin }: { pin: Extract<Control, { kind: 'pin' }> }) {
 }
 function Range({ control: c }: { control: Extract<Control, { kind: 'range' }> }) {
   const width = useRef(1);
-  const fraction = (c.value - c.min) / (c.max - c.min);
+  const [preview, setPreview] = useState<number>();
+  const fraction = ((preview ?? c.value) - c.min) / (c.max - c.min);
   const change = (x: number) => c.change(Number(Math.max(c.min, Math.min(c.max, x)).toFixed(2)));
-  const move = (e: GestureResponderEvent) =>
-    change(
-      c.min + Math.round(((e.nativeEvent.locationX / width.current) * (c.max - c.min)) / c.step) * c.step,
+  const value = (e: GestureResponderEvent) =>
+    Math.min(
+      c.max,
+      Math.max(
+        c.min,
+        c.min + Math.round(((e.nativeEvent.locationX / width.current) * (c.max - c.min)) / c.step) * c.step,
+      ),
     );
+  const move = (e: GestureResponderEvent) => setPreview(value(e));
   return (
     <View style={s.row}>
       <Text style={[s.label, { flex: 1, fontSize: 13 }]}>{c.text}</Text>
@@ -175,6 +181,11 @@ function Range({ control: c }: { control: Extract<Control, { kind: 'range' }> })
         onStartShouldSetResponder={() => true}
         onResponderGrant={move}
         onResponderMove={move}
+        onResponderRelease={(e) => {
+          setPreview(undefined);
+          change(value(e));
+        }}
+        onResponderTerminate={() => setPreview(undefined)}
         onResponderTerminationRequest={() => false}
       >
         <View pointerEvents="none" style={{ height: 6, borderRadius: 4, backgroundColor: '#69696f' }}>
@@ -201,7 +212,7 @@ function Range({ control: c }: { control: Extract<Control, { kind: 'range' }> })
         </View>
       </View>
       <Text style={[s.label, { fontVariant: ['tabular-nums'], textAlign: 'right', width: 42 }]}>
-        {Number(c.value.toFixed(2))}
+        {Number((preview ?? c.value).toFixed(2))}
       </Text>
     </View>
   );
@@ -575,12 +586,15 @@ function Content({ navigation, route, uid, admin }: Props & { uid: string; admin
     !!preview &&
     (width - insets.left - insets.right >= 840 ||
       (width - insets.left - insets.right >= 660 && windowSize.height < 510));
-  const panelWidth = Math.min(440, Math.max(width < 820 ? 300 : 348, Math.round(width * 0.33)));
+  const panelWidth = Math.min(380, Math.max(width < 820 ? 300 : 348, Math.round(width * 0.3)));
+  const [sheet, setSheet] = useState(1);
+  const dragStart = useRef(0);
+  const focus = preview?.preview.spec;
   const steps = controls.find((c) => c.kind === 'chips' && c.variant === 'steps');
   const label = steps?.kind === 'chips' ? steps.items.find((item) => item.active)?.label : undefined;
   useEffect(() => {
     if (label) scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [label]);
+  }, [label, focus?.roomId, focus?.mode, focus?.objectIds?.join(','), focus?.zone]);
   const full = preview?.kind === 'preview' && preview.preview.spec.expanded;
   return (
     <KeyboardAvoidingView
@@ -651,7 +665,7 @@ function Content({ navigation, route, uid, admin }: Props & { uid: string; admin
               testID="club-map-area"
               style={[
                 { minWidth: 0, borderRadius: 24, overflow: 'hidden', backgroundColor: '#1c1c1e' },
-                full || wide ? { flex: 1 } : { height: '46%' },
+                full || wide ? { flex: 1 } : { height: sheet === 0 ? '79%' : sheet === 2 ? '22%' : '55%' },
                 full && !wide && { marginBottom: insets.bottom },
               ]}
             >
@@ -673,6 +687,32 @@ function Content({ navigation, route, uid, admin }: Props & { uid: string; admin
               full && { display: 'none' },
             ]}
           >
+            {preview && !wide && !full && (
+              <View
+                accessible
+                accessibilityRole="adjustable"
+                accessibilityLabel={ro ? 'Înălțimea panoului' : 'Panel height'}
+                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                onAccessibilityAction={(e) =>
+                  setSheet((n) =>
+                    Math.max(0, Math.min(2, n + (e.nativeEvent.actionName === 'increment' ? 1 : -1))),
+                  )
+                }
+                onStartShouldSetResponder={() => true}
+                onResponderGrant={(e) => {
+                  dragStart.current = e.nativeEvent.pageY;
+                }}
+                onResponderRelease={(e) => {
+                  const dy = dragStart.current - e.nativeEvent.pageY;
+                  setSheet((n) =>
+                    Math.abs(dy) < 18 ? (n + 1) % 3 : Math.max(0, Math.min(2, n + Math.sign(dy))),
+                  );
+                }}
+                style={{ height: 24, justifyContent: 'center', alignItems: 'center' }}
+              >
+                <View style={{ width: 42, height: 5, borderRadius: 4, backgroundColor: '#69696f' }} />
+              </View>
+            )}
             {steps && (
               <View style={{ paddingBottom: 12 }}>
                 <Item item={steps} />

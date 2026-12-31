@@ -12,11 +12,22 @@ import {
   geographicPoint,
   localPoint,
   zonePolygons,
+  zoneHeights,
+  containsPoint,
   projectDoor,
   distance,
   type Polygon,
 } from '@packages/app-core/maps/venueGeometry';
-import { buildingCandidates } from './venueCandidates';
+import { buildingCandidates, nativeCandidates } from './venueCandidates';
+import { venueObjects } from '@packages/app-core/maps/venueScene';
+import {
+  footprint,
+  objectIssue,
+  doorway,
+  normalize,
+  nearestEdge,
+  type Furniture,
+} from '@packages/app-core/maps/venueLayout';
 import { venueRenderer } from './venueDetail';
 
 export function mountVenueEditor(
@@ -86,6 +97,8 @@ export function mountVenueEditor(
     },
   );
   function paint() {
+    bar.style.display = spec.session && spec.zone && spec.mode === 'inspect' ? 'flex' : 'none';
+    lower.style.bottom = element.clientWidth < 760 && bar.style.display !== 'none' ? '92px' : '42px';
     const scale = Math.min(3, devicePixelRatio || 1),
       w = element.clientWidth,
       h = element.clientHeight;
@@ -206,6 +219,98 @@ export function mountVenueEditor(
       else if (d?.entrance) dot(d.entrance.point, spec.mode === 'door' ? 9 : 5, '#ff0050');
       if (!d?.footprint.length || spec.mode === 'select') dot({ x: 0, y: 0 }, 6, '#ff0050');
     } else if (!d?.footprint.length || failed) dot({ x: 0, y: 0 }, 7, '#ff0050');
+    if (d && spec.mode !== 'visit' && spec.mode !== 'select') {
+      const zone = d.zones?.find((z) => z.id === spec.zone);
+      if (zone) {
+        const { base, top } = zoneHeights(d, zone),
+          z = zone.kind === 'indoor' ? base : top;
+        const project = (v: Point) => (spec.plan ? toScreen(v) : renderer.project(v, z));
+        const poly = (ring: Point[], fill: string, stroke: string, width: number) => {
+          const pts = ring.map(project);
+          if (pts.some((v) => !v)) return;
+          ctx.beginPath();
+          pts.forEach((v, i) => (i ? ctx.lineTo(v!.x, v!.y) : ctx.moveTo(v!.x, v!.y)));
+          ctx.closePath();
+          ctx.fillStyle = fill;
+          ctx.fill();
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = width;
+          ctx.stroke();
+        };
+        if (spec.plan) {
+          for (const [i, p] of (spec.alternatives ?? []).entries())
+            poly(p.outer, i ? '#ff306c60' : '#86bdff6b', '#fff', 2);
+          for (const room of zone.spaces ?? []) {
+            const active = spec.roomId === room.id;
+            poly(
+              room.footprint.outer,
+              room.enclosure === 'open' ? '#27223144' : '#36262ff0',
+              active ? '#ff5186' : '#ead5bc',
+              room.enclosure === 'closed' ? 4 : 1.5,
+            );
+            const gap = doorway(room);
+            if (gap && room.enclosure === 'closed') {
+              const a = toScreen(gap.start),
+                b = toScreen(gap.end);
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.strokeStyle = '#493039';
+              ctx.lineWidth = 7;
+              ctx.stroke();
+              dot(gap.point, active ? 6 : 3, '#ffb366');
+            }
+          }
+        }
+        handles = [];
+        for (const item of venueObjects(d)) {
+          if (item.zoneId !== zone.id) continue;
+          const selected = spec.objectIds?.includes(item.id!);
+          const moving = motion && motion.ids.includes(item.id!) && motion.moved;
+          if (!spec.plan && !selected && !moving) continue;
+          const ghost = moving
+            ? {
+                ...item,
+                point: { x: item.point.x + motion!.delta.x, y: item.point.y + motion!.delta.y },
+                rotation: motion!.rotation ?? item.rotation,
+                scale: motion!.scale ?? item.scale,
+              }
+            : item;
+          const ring = footprint(ghost).outer;
+          const border = moving && !motion!.valid ? '#ff553e' : selected ? '#ff3276' : '#edd5c1';
+          poly(
+            ring,
+            spec.plan ? (item.kind === 'pool' ? '#287787' : selected ? '#a82b57' : '#775240') : '#ff005018',
+            border,
+            selected ? 2.3 : 1.1,
+          );
+          if (selected && !item.locked && spec.objectIds?.length === 1) {
+            const pivot = project(ghost.point);
+            if (!pivot) continue;
+            for (const [i, action] of [
+              [1, 'rotate'],
+              [2, 'scale'],
+            ] as const) {
+              const p = project(ring[i]!);
+              if (!p) continue;
+              const k = 1 + 16 / Math.max(1, distance(p, pivot));
+              const x = pivot.x + (p.x - pivot.x) * k,
+                y = pivot.y + (p.y - pivot.y) * k;
+              handles.push({ x, y, id: item.id!, action });
+              ctx.beginPath();
+              ctx.arc(x, y, 10, 0, Math.PI * 2);
+              ctx.fillStyle = '#ff2263';
+              ctx.fill();
+              ctx.fillStyle = '#fff';
+              ctx.font = '600 14px system-ui';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(action === 'rotate' ? '↻' : '↗', x, y);
+            }
+          }
+        }
+      }
+    }
   }
   function camera(): CameraState {
     return {
@@ -291,7 +396,12 @@ export function mountVenueEditor(
   }
   function center(pitch = map.getPitch(), bearing = map.getBearing(), ms = duration) {
     fitOnResize = true;
-    const pts = spec.candidate?.polygons.flatMap((p) => p.outer) ?? spec.design?.footprint;
+    const d = spec.design,
+      zone = d?.zones?.find((z) => z.id === spec.zone),
+      room = zone?.spaces?.find((r) => r.id === spec.roomId);
+    const focus = spec.mode !== 'visit' && spec.interior && room && zone && d ? room : undefined;
+    const pts =
+      focus?.footprint.outer ?? spec.candidate?.polygons.flatMap((p) => p.outer) ?? spec.design?.footprint;
     if (!pts?.length) {
       map.easeTo({ center: origin, zoom: 18.2, pitch, duration });
       return;
@@ -300,7 +410,16 @@ export function mountVenueEditor(
       ys = pts.map((p) => p.y);
     const x = (Math.min(...xs) + Math.max(...xs)) / 2,
       y = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const height = spec.plan ? 0 : (spec.design?.host?.levelHeights.reduce((s, n) => s + n, 0) ?? 0);
+    const height =
+      spec.plan || focus
+        ? 0
+        : (spec.design?.host?.levelHeights.reduce((s, n) => s + n, spec.design.host.base) ?? 0);
+    const lift =
+      focus && zone && d && !spec.plan
+        ? (zone.kind === 'indoor' ? zoneHeights(d, zone).base : zoneHeights(d, zone).top) + 0.8
+        : 0;
+    const correction = lift * Math.tan((pitch * Math.PI) / 180),
+      angle = (bearing * Math.PI) / 180;
     const span = Math.max(
       Math.max(...xs) - Math.min(...xs),
       Math.max(...ys) - Math.min(...ys),
@@ -309,10 +428,18 @@ export function mountVenueEditor(
     );
     const pixels = Math.max(100, Math.min(element.clientWidth * 0.68, element.clientHeight * 0.65));
     map.easeTo({
-      center: geographicPoint(spec.anchor, { x, y }),
+      center: geographicPoint(spec.anchor, {
+        x: x + correction * Math.sin(angle),
+        y: y + correction * Math.cos(angle),
+      }),
       zoom: Math.min(
         21,
-        Math.log2((pixels / span) * 78271.5 * Math.cos((spec.anchor.latitude * Math.PI) / 180)),
+        Math.log2(
+          (pixels /
+            (span + (lift * pixels) / (element.clientHeight * 1.5 * Math.cos((pitch * Math.PI) / 180)))) *
+            78271.5 *
+            Math.cos((spec.anchor.latitude * Math.PI) / 180),
+        ),
       ),
       offset: [0, height ? ((pixels * height) / span) * 0.38 : 0],
       pitch,
@@ -320,9 +447,15 @@ export function mountVenueEditor(
       duration: ms,
     });
   }
-  const north = nav('↑', ro ? 'Nord' : 'North', () => map.resetNorth({ duration }));
+  // A rooftop room is above the ground point used as MapLibre's pivot.
+  // Recompute the horizontal camera offset for the new bearing.
+  function turn(bearing: number) {
+    if (spec.interior && spec.roomId && !spec.plan && spec.mode !== 'visit') center(map.getPitch(), bearing);
+    else map.rotateTo(bearing, { duration });
+  }
+  const north = nav('↑', ro ? 'Nord' : 'North', () => turn(0));
   nav('◎', ro ? 'Centrează' : 'Recenter', () => center());
-  nav('⟳', ro ? 'Rotește' : 'Rotate', () => map.rotateTo(map.getBearing() + 45, { duration }));
+  nav('⟳', ro ? 'Rotește' : 'Rotate', () => turn(map.getBearing() + 45));
   const near = nav('⇥', ro ? 'Intrare' : 'Entrance', () => {
     const door = spec.design?.entrance;
     if (!door) return;
@@ -337,14 +470,46 @@ export function mountVenueEditor(
   zoom('−', ro ? 'Micșorează' : 'Zoom out', () => map.zoomOut({ duration }));
   zoom('+', ro ? 'Mărește' : 'Zoom in', () => map.zoomIn({ duration }));
 
-  function query(p: Point, tapped: boolean) {
-    if (!loaded || !map.isSourceLoaded('openmaptiles')) return;
+  let pending: { p: Point; tapped: boolean } | undefined, request: AbortController | undefined;
+  const actions = group();
+  const bar = buttons.lastElementChild as HTMLDivElement;
+  bar.style.cssText +=
+    ';position:absolute;left:50%;transform:translateX(-50%);bottom:0;white-space:nowrap;box-shadow:0 3px 14px #0006,inset 0 0 0 1px #ffffff28';
+  element.appendChild(bar);
+  bar.style.zIndex = '2';
+  bar.style.bottom = '42px';
+  const action = (a: Extract<EditorAction, { kind: 'command' }>['action']) => () =>
+    send({ kind: 'command', action: a });
+  actions(ro ? '+ Piesă' : '+ Item', ro ? 'Adaugă mobilier' : 'Add furniture', action('add'));
+  actions(ro ? 'Încăpere' : 'Room', ro ? 'Adaugă încăpere' : 'Add room', action('room'));
+  actions(ro ? 'Obiecte' : 'Objects', ro ? 'Lista obiectelor' : 'Object list', action('objects'));
+  const event = right('Live', ro ? 'Simulează eveniment' : 'Simulate event', action('live'));
+  const preview = left('◉', ro ? 'Previzualizare publică' : 'Public preview', action('preview'));
+  async function query(p: Point, tapped: boolean) {
+    if (spec.mode !== 'select' || stopped) return;
+    if (!loaded || !map.isSourceLoaded('openmaptiles')) {
+      if (!pending?.tapped || tapped) pending = { p, tapped };
+      return;
+    }
+    pending = undefined;
+    queried = true;
+    request?.abort();
+    const current = (request = new AbortController());
+    const timeout = setTimeout(() => current.abort(), 6000);
     try {
-      queried = true;
-      const items = buildingCandidates(map, spec.anchor, p);
+      let items = buildingCandidates(map, spec.anchor, p);
+      if (!items.some((c) => c.inside && !c.incomplete) && items.some((c) => c.incomplete)) {
+        status('loading');
+        const native = await nativeCandidates(map, spec.anchor, p, current.signal);
+        if (native.some((c) => c.inside && !c.incomplete)) items = native;
+      }
+      if (request !== current || stopped || spec.mode !== 'select') return;
+      status('ready');
       send({ kind: 'candidates', items, tapped });
     } catch {
-      status('error');
+      if (request === current && !stopped) status('error');
+    } finally {
+      clearTimeout(timeout);
     }
   }
   function render() {
@@ -360,7 +525,8 @@ export function mountVenueEditor(
             latitude: spec.anchor.latitude,
             live: spec.live,
             detail: true,
-            section: spec.cut ? zone?.level : undefined,
+            section: spec.cut && spec.mode !== 'visit' ? zone?.level : undefined,
+            interior: spec.interior && spec.mode !== 'visit' ? spec.roomId : undefined,
             logo: spec.logo,
           }
         : undefined;
@@ -374,7 +540,16 @@ export function mountVenueEditor(
   }
   function update(next: EditorMap) {
     const was = spec;
-    if (next.mode !== was.mode || next.plan !== was.plan) releaseDrag();
+    if (
+      next.mode !== was.mode ||
+      next.plan !== was.plan ||
+      next.zone !== was.zone ||
+      next.session !== was.session ||
+      next.roomId !== was.roomId
+    ) {
+      releaseDrag();
+      stopMotion();
+    }
     spec = next;
     for (const [button, enabled] of [
       [undo, next.canUndo],
@@ -384,6 +559,19 @@ export function mountVenueEditor(
       button.disabled = !enabled;
       button.style.opacity = enabled ? '1' : '.37';
     }
+    const sim = next.mode === 'visit' && !!next.session;
+    preview.hidden = !next.session || (!sim && (!next.zone || next.mode !== 'inspect'));
+    preview.textContent = sim ? (ro ? 'Înapoi' : 'Back') : '◉';
+    preview.setAttribute(
+      'aria-label',
+      sim ? (ro ? 'Înapoi la editare' : 'Back to editing') : ro ? 'Previzualizare publică' : 'Public preview',
+    );
+    event.hidden = !next.session;
+    event.textContent = next.live ? 'Live' : ro ? 'Stins' : 'Off';
+    if (sim) event.textContent = (ro ? 'Simulare · ' : 'Preview · ') + event.textContent;
+    plan.hidden = sim;
+    event.style.color = next.live ? '#ff92ab' : '#c6c5cc';
+    event.setAttribute('aria-pressed', String(next.live));
     plan.textContent = next.plan ? '3D' : ro ? 'Plan' : 'Plan';
     near.hidden = !next.design?.entrance;
     if (next.plan !== was.plan) {
@@ -405,7 +593,29 @@ export function mountVenueEditor(
       map.touchPitch.disable();
       map.setMaxPitch(0);
     }
+    if (sim && was.mode !== 'visit' && loaded) {
+      // Preview frames the complete building even when the editor was zoomed
+      // into a raised room or the inspector resized the map before this update.
+      center(52, map.getBearing());
+    } else if (was.mode === 'visit' && was.session && next.mode !== 'visit' && next.camera) {
+      fitOnResize = false;
+      map.easeTo({ ...next.camera, duration });
+    } else if (next.plan && !was.plan && loaded) center(0, map.getBearing());
+    else if (
+      next.interior &&
+      next.roomId &&
+      (!was.interior || was.plan !== next.plan || was.roomId !== next.roomId) &&
+      loaded
+    )
+      center(next.plan ? 0 : 48, map.getBearing());
+    if (!sim && !next.interior && was.interior && loaded && !next.plan) center(52, map.getBearing());
+    if (next.candidate && next.candidate.id !== was.candidate?.id && loaded) center(0, 0);
     map.doubleClickZoom[next.mode === 'draw' ? 'disable' : 'enable']();
+    if (next.mode !== 'select') {
+      request?.abort();
+      request = undefined;
+      pending = undefined;
+    }
     if (next.mode !== was.mode && next.mode === 'select') {
       queried = false;
       query({ x: 0, y: 0 }, false);
@@ -427,6 +637,7 @@ export function mountVenueEditor(
   });
   map.on('idle', () => {
     if (failed || !loaded) return;
+    if (pending) return void query(pending.p, pending.tapped);
     if (!queried && spec.mode === 'select') query({ x: 0, y: 0 }, false);
   });
   map.on('style.load', () => {
@@ -446,28 +657,255 @@ export function mountVenueEditor(
     if (loaded) send({ kind: 'camera', camera: camera() });
   });
   map.on('click', (e) => {
-    if (!spec.plan || drag || performance.now() - dropped < 280) return;
+    if (drag || dropped) {
+      dropped = false;
+      return;
+    }
     const pt = localPoint(spec.anchor, e.lngLat.toArray());
+    if (spec.mode === 'inspect' && spec.session && spec.zone) {
+      const hit = motionTarget(e.point);
+      if (hit?.obj)
+        return send({
+          kind: 'object',
+          id: hit.obj.id!,
+          zone: spec.zone,
+          session: spec.session,
+          multi: e.originalEvent.shiftKey,
+        });
+      if (hit?.room)
+        return send({
+          kind: 'room',
+          id: hit.room.id,
+          zone: spec.zone,
+          session: spec.session,
+          edge: nearestEdge(hit.room.footprint.outer, hit.pt).i,
+        });
+      if (spec.objectIds?.length || spec.roomId) return send({ kind: 'command', action: 'cancel' });
+    }
+    if (spec.mode === 'furnish' && spec.design) {
+      const zone = spec.design.zones?.find((z) => z.id === spec.zone);
+      if (!zone) return;
+      const h = zoneHeights(spec.design, zone);
+      const point = local(e.point, zone.kind === 'indoor' ? h.base : h.top);
+      if (point) send({ kind: 'point', point });
+      return;
+    }
     if (spec.mode === 'select') query(pt, true);
-    else if (['draw', 'door', 'furnish'].includes(spec.mode)) send({ kind: 'point', point: pt });
+    else if (spec.plan && ['draw', 'door', 'furnish'].includes(spec.mode)) send({ kind: 'point', point: pt });
   });
-  let dropped = -Infinity;
+  let dropped = false;
   const target = map.getCanvas();
   function pixel(e: PointerEvent) {
     const r = target.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  type Handle = Point & { action: 'rotate' | 'scale'; id: string };
+  let handles: Handle[] = [];
+  type Motion = {
+    id: number;
+    start: Point;
+    origin: Point;
+    z: number;
+    item: Furniture;
+    ids: string[];
+    action: 'move' | 'rotate' | 'scale' | 'door';
+    session: string;
+    zone: string;
+    delta: Point;
+    scale?: number;
+    rotation?: number;
+    valid: boolean;
+    moved: boolean;
+    pan: boolean;
+    zoom: boolean;
+  };
+  let motion: Motion | undefined;
+  function local(p: Point, z: number) {
+    return spec.plan ? fromScreen(p.x, p.y) : renderer.plane(p, z);
+  }
+  function motionTarget(p: Point) {
+    const d = spec.design,
+      zone = d?.zones?.find((z) => z.id === spec.zone);
+    if (!d || !zone || spec.mode !== 'inspect') return;
+    const heights = zoneHeights(d, zone),
+      z = zone.kind === 'indoor' ? heights.base : heights.top;
+    const pt = local(p, z);
+    if (!pt) return;
+    const handle = handles.find((h) => distance(p, h) < 14);
+    const all = venueObjects(d).filter((o) => o.zoneId === zone.id);
+    const hit = spec.plan ? undefined : renderer.pick(p.x, p.y);
+    const obj = handle
+      ? all.find((o) => o.id === handle.id)
+      : spec.plan
+        ? [...all].reverse().find((o) => containsPoint(footprint(o), pt))
+        : all.find((o) => o.id === hit?.objectId);
+    const room = zone.spaces?.find((r) =>
+      spec.plan ? containsPoint(r.footprint, pt) : r.id === hit?.spaceId,
+    );
+    return { pt, obj, handle, zone, room, z };
+  }
+  function stopMotion() {
+    const m = motion;
+    if (!m) return;
+    motion = undefined;
+    if (m.moved && !spec.plan) renderer.move(m.ids, { x: 0, y: 0 });
+    if (target.hasPointerCapture(m.id)) target.releasePointerCapture(m.id);
+    if (m.pan) map.dragPan.enable();
+    if (m.zoom) map.touchZoomRotate.enable();
+    dropped = true;
+    if (!stopped) paint();
+  }
+  function objectPointer(e: PointerEvent, p: Point) {
+    if (e.type === 'pointerdown' && motion && motion.id !== e.pointerId) {
+      stopMotion();
+      return false;
+    }
+    const d = spec.design;
+    if (!d || spec.mode !== 'inspect' || !spec.session || !spec.zone) return false;
+    if (e.type === 'pointerdown' && !motion && e.button === 0) {
+      const hit = motionTarget(p);
+      if (!hit) return false;
+      const active = hit.zone.spaces?.find((r) => r.id === spec.roomId);
+      const gap = active && doorway(active);
+      const door = spec.plan && active && gap && distance(toScreen(gap.point), p) < 15;
+      const item = door
+        ? { id: active!.id, kind: 'door', point: gap!.point, zoneId: hit.zone.id, rotation: 0, scale: 1 }
+        : hit.obj;
+      if (!item || item.locked || (!door && !spec.objectIds?.includes(item.id!))) return false;
+      motion = {
+        item,
+        id: e.pointerId,
+        start: p,
+        origin: hit.pt,
+        z: hit.z,
+        ids: door ? [] : spec.objectIds!,
+        action: door ? 'door' : (hit.handle?.action ?? 'move'),
+        session: spec.session,
+        zone: spec.zone,
+        delta: { x: 0, y: 0 },
+        valid: true,
+        moved: false,
+        pan: map.dragPan.isEnabled(),
+        zoom: map.touchZoomRotate.isEnabled(),
+      };
+      map.stop();
+      map.dragPan.disable();
+      map.touchZoomRotate.disable();
+      target.setPointerCapture(e.pointerId);
+    }
+    const m = motion;
+    if (!m || m.id !== e.pointerId) return false;
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.type === 'pointermove' && (m.moved || distance(p, m.start) > (e.pointerType === 'touch' ? 8 : 4))) {
+      const pt = local(p, m.z);
+      if (!pt) return true;
+      const pivot = m.item.point;
+      m.moved = true;
+      if (m.action === 'rotate') {
+        const angle = (a: Point) => Math.atan2(a.y - pivot.y, a.x - pivot.x);
+        m.rotation = normalize(
+          Math.round((m.item.rotation + ((angle(pt) - angle(m.origin)) * 180) / Math.PI) / 5) * 5,
+        );
+      } else if (m.action === 'scale') {
+        m.scale = Math.max(
+          0.4,
+          Math.min(2, (m.item.scale * distance(pt, pivot)) / Math.max(0.01, distance(m.origin, pivot))),
+        );
+      } else {
+        m.delta = { x: pt.x - m.origin.x, y: pt.y - m.origin.y };
+      }
+      const objects = venueObjects(d),
+        others = objects.filter((o) => !m.ids.includes(o.id!));
+      m.valid = objects
+        .filter((o) => m.ids.includes(o.id!))
+        .every(
+          (o) =>
+            !o.locked &&
+            !objectIssue(
+              d,
+              {
+                ...o,
+                point: { x: o.point.x + m.delta.x, y: o.point.y + m.delta.y },
+                rotation: m.rotation ?? o.rotation,
+                scale: m.scale ?? o.scale,
+              },
+              others,
+            ),
+        );
+      if (!spec.plan && m.action === 'move') renderer.move(m.ids, m.delta);
+      paint();
+    }
+    if (e.type === 'pointerup' || e.type === 'pointercancel') {
+      stopMotion();
+      if (e.type === 'pointerup' && m.moved) {
+        const point = { x: m.item.point.x + m.delta.x, y: m.item.point.y + m.delta.y };
+        if (m.action === 'door')
+          send({ kind: 'room', session: m.session, id: m.item.id!, zone: m.zone, door: point });
+        else
+          send({
+            kind: 'object',
+            session: m.session,
+            id: m.item.id!,
+            zone: m.zone,
+            point,
+            rotation: m.rotation,
+            scale: m.scale,
+          });
+      }
+    }
+    return true;
+  }
+  function keyboard(e: KeyboardEvent) {
+    if (spec.mode === 'visit' && e.key === 'Escape' && spec.session) {
+      send({ kind: 'command', action: 'cancel' });
+      return;
+    }
+    if (
+      spec.mode === 'visit' ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLElement && e.target.isContentEditable)
+    )
+      return;
+    const mod = e.ctrlKey || e.metaKey,
+      key = e.key.toLowerCase(),
+      id = spec.objectIds?.[0];
+    if (key === 'escape') send({ kind: 'command', action: 'cancel' });
+    else if (mod && key === 'z') control(e.shiftKey ? 'redo' : 'undo')();
+    else if (id && mod && key === 'd') send({ kind: 'command', action: 'duplicate' });
+    else if (id && key === 'delete') send({ kind: 'command', action: 'delete' });
+    else if (id && spec.design && spec.session && spec.zone && key.startsWith('arrow')) {
+      const obj = venueObjects(spec.design).find((o) => o.id === id);
+      if (!obj) return;
+      const step = e.shiftKey ? 0.5 : 0.05;
+      send({
+        kind: 'object',
+        session: spec.session,
+        zone: spec.zone,
+        id,
+        point: {
+          x: obj.point.x + step * (key === 'arrowleft' ? -1 : key === 'arrowright' ? 1 : 0),
+          y: obj.point.y + step * (key === 'arrowdown' ? -1 : key === 'arrowup' ? 1 : 0),
+        },
+      });
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
   }
   function releaseDrag() {
     if (!drag) return;
     const { id } = drag;
     drag = undefined;
     if (target.hasPointerCapture(id)) target.releasePointerCapture(id);
-    dropped = performance.now();
+    dropped = true;
     map.dragPan.enable();
     map.touchZoomRotate.enable();
     if (!stopped) paint();
   }
   function pointer(e: PointerEvent) {
+    if (e.type === 'pointerdown') dropped = false;
+    if (objectPointer(e, pixel(e))) return;
     if (drag && e.type === 'pointerdown' && e.pointerId !== drag.id) {
       releaseDrag();
       return;
@@ -509,6 +947,9 @@ export function mountVenueEditor(
   const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const;
   for (const type of events) target.addEventListener(type, pointer, true);
   window.addEventListener('blur', releaseDrag);
+  window.addEventListener('keydown', keyboard, true);
+  window.addEventListener('blur', stopMotion);
+  target.addEventListener('lostpointercapture', stopMotion);
   target.addEventListener('lostpointercapture', releaseDrag);
   const observer = new ResizeObserver(() => {
     if (stopped || !element.clientWidth || !element.clientHeight) return;
@@ -522,14 +963,20 @@ export function mountVenueEditor(
     update,
     dispose() {
       stopped = true;
+      request?.abort();
       observer.disconnect();
       window.removeEventListener('blur', releaseDrag);
+      window.removeEventListener('keydown', keyboard, true);
+      window.removeEventListener('blur', stopMotion);
+      target.removeEventListener('lostpointercapture', stopMotion);
+      stopMotion();
       target.removeEventListener('lostpointercapture', releaseDrag);
       releaseDrag();
       for (const type of events) target.removeEventListener(type, pointer, true);
       canvas.remove();
       buttons.remove();
       lower.remove();
+      bar.remove();
       map.remove();
       element.classList.remove('spottr-venue-editor');
     },

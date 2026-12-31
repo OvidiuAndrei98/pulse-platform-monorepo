@@ -1,5 +1,34 @@
 # Cluburi și ediții în SPOTTR
 
+## Amenajări cu încăperi (schema 3)
+
+O zonă ocupă un nivel fizic. Încăperile din `zone.spaces` sunt partiții în acea zonă.
+Suprafața nepartiționată rămâne utilizabilă. Podeaua unui acoperiș se află la cota
+clădirii plus 0,35 m. O sală pe acoperiș păstrează `kind: roof` și nivelul zonei,
+independent de pereți și de înălțimea liberă. `entrance` este accesul la locație.
+Ușa unei încăperi indică segmentul local și fracția pe muchia ordonată canonic.
+
+Prima editare de mobilier sau creare de încăpere materializează amenajarea într-o
+listă explicită în `appearance.objects`. Pozițiile se măsoară în metri ENU relativ
+la ancoră. Rotația v3 se măsoară în grade de la est, în sens trigonometric.
+Lista goală înseamnă amenajare goală. Catalogul de dimensiuni este în
+`packages/app-core/src/maps/venueCatalog.json`. Copia inclusă în Go se verifică prin
+`TestRoomAndFurniture`. Proiectul comun `api/internal/venues/testdata/venue_room_v3.json`
+este fictiv. Conturul de referință și atribuirea OpenStreetMap sunt în `roof_fragment.json`.
+
+Ordinea de lansare este migrarea Goose `20261231030000_venue_spaces.sql`, API, apoi
+clienții. O comandă de editare indică `designSchemaVersion: 3`. După salvarea unei
+versiuni v3 la acea revizie a locației, un editor anterior primește 409
+`DESIGN_UPGRADE_REQUIRED` la încercarea de suprascriere. Proiectele vechi rămân
+în istoric. Migrarea inversă retrage constrângerea și păstrează datele v3. La
+revenirea la o versiune anterioară a aplicației păstrați un API compatibil cu v3.
+Validarea pe telefon fizic rămâne necesară pentru stratul nativ și WebView.
+
+În Studio → Cont → Editor 3D selectați terasa. În Spațiu → Împarte spațiul,
+atingeți două puncte pe margine și apoi partea de închis. Alegeți peretele,
+ușa, înălțimea și acoperișul. Bar central propune mutările necesare înainte de
+confirmare. Folosiți Verificare pentru confirmarea geometriei și publicare.
+
 ## Probă cu două sesiuni
 
 1. Ana folosește un cont de organizator. Din Studio → Cont (Setări pe desktop) → Organizație → Înregistrează un club caută numele, orașul și adresa și revendică locația găsită sau înregistrează un club. Pentru un pin manual apropie harta, mută punctul în centru și confirmă coordonatele. Folosește date de test.

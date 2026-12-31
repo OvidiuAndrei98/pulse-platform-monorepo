@@ -422,6 +422,9 @@ importers:
 
   packages/browser-core:
     dependencies:
+      '@mapbox/vector-tile':
+        specifier: 3.0.0
+        version: 3.0.0
       '@packages/app-core':
         specifier: workspace:*
         version: link:../app-core
@@ -434,6 +437,9 @@ importers:
       maplibre-gl:
         specifier: 6.16.0
         version: 6.16.0
+      pbf:
+        specifier: 5.1.2
+        version: 5.1.2
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4

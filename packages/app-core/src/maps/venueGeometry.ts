@@ -1,4 +1,5 @@
 import type { components } from '@packages/api-client/schema';
+import { intervals, subtractSpans, layoutError } from './venueLayout';
 import type { Design, Point } from './venues';
 import {
   AREA_EPSILON,
@@ -206,7 +207,17 @@ export function exteriorFacades(d: Design, zone: Zone): Facade[] {
         if (last && last[1] >= span[0] - 1e-9) last[1] = Math.max(last[1], span[1]);
         else merged.push(span);
       }
-      for (const [x, y] of merged)
+      const adjacent =
+        zone.kind === 'indoor'
+          ? hosts.filter((_, i) => i !== polygon)
+          : [
+              ...(d.zones ?? [])
+                .filter((z) => z !== zone && z.kind === zone.kind && z.level === zone.level)
+                .flatMap((z) => zonePolygons(d, z)),
+              ...shapes.filter((_, i) => i !== polygon),
+              ...(zone.spaces ?? []).filter((r) => r.enclosure === 'closed').map((r) => r.footprint),
+            ];
+      for (const [x, y] of subtractSpans(merged, intervals(a, b, adjacent)))
         result.push({
           start: mix(a, b, x),
           end: mix(a, b, y),
@@ -279,7 +290,7 @@ export function syncGeometry(
   polygon = d.entrance?.polygon ?? 0,
   zoneId = d.entrance?.zoneId,
 ): Design {
-  if (d.schemaVersion !== 2) return d;
+  if (d.schemaVersion !== 2 && d.schemaVersion !== 3) return d;
   const shell = perimeter(d, zoneId);
   const ring = shell.polygons[polygon]?.outer ?? [];
   const previous = d.entrance;
@@ -399,6 +410,8 @@ const allowedDecor = new Set([
   'chairs',
   'lamps',
   'skylight',
+  'floorTiles',
+  'stool',
   'stage',
   'fence',
 ]);
@@ -512,12 +525,41 @@ function entranceError(d: Design, publish: boolean) {
     return 'INVALID_ENTRANCE';
 }
 
-export function geometryError(d: Design, publish = false): string | undefined {
+export function accessError(d: Design) {
+  const e = d.entrance;
+  if (!e || e.zoneId || !d.host) return;
+  const length = distance(e.start, e.end),
+    margin = e.width / 2 / length;
+  if (
+    intervals(
+      e.start,
+      e.end,
+      d.host.polygons.filter((_, i) => i !== e.polygon),
+    ).some(([a, b]) => a < e.fraction + margin && b > e.fraction - margin)
+  )
+    return 'ENTRY_OUTSIDE';
+  const ground = d.zones?.filter((z) => z.kind === 'indoor' && z.level === 0) ?? [];
+  if (!ground.length || d.appearance?.shared) return;
+  if (
+    !ground.some((z) =>
+      exteriorFacades(d, z).some(
+        (f) =>
+          f.polygon === e.polygon &&
+          f.segment === e.segment &&
+          Math.abs(cross(f.start, f.end, e.point)) < 0.001 * distance(f.start, f.end) &&
+          Math.abs(position(f.start, f.end, e.point) - 0.5) * distance(f.start, f.end) + e.width / 2 <=
+            distance(f.start, f.end) / 2 + 0.00001,
+      ),
+    )
+  )
+    return 'ENTRY_OUTSIDE';
+}
+export function geometryError(d: Design, publish = false, historical = false): string | undefined {
   const a = d?.anchor,
     h = d?.host,
     zones = d?.zones;
   if (
-    d?.schemaVersion !== 2 ||
+    (d?.schemaVersion !== 2 && d?.schemaVersion !== 3) ||
     !a ||
     a.axes !== 'ENU' ||
     a.units !== 'm' ||
@@ -571,6 +613,11 @@ export function geometryError(d: Design, publish = false): string | undefined {
   const ids = new Set<string>();
   for (const zone of zones) {
     if (!zone || !idPattern.test(zone.id) || ids.has(zone.id)) return 'INVALID_ZONE';
+    if (zone.spaces !== undefined) {
+      if (!Array.isArray(zone.spaces)) return 'INVALID_SPACE';
+      for (const room of zone.spaces)
+        if ((n += room?.footprint?.outer?.length ?? Infinity) > MAX_POINTS) return 'DESIGN_TOO_COMPLEX';
+    }
     ids.add(zone.id);
     const error = zoneError(d, zone);
     if (error) return error;
@@ -580,4 +627,8 @@ export function geometryError(d: Design, publish = false): string | undefined {
   const error = entranceError(d, publish);
   if (error) return error;
   if (!validAppearance(d, publish)) return 'INVALID_APPEARANCE';
+  if (!historical) {
+    if (publish && d.schemaVersion === 3 && accessError(d)) return 'ENTRY_OUTSIDE';
+    return layoutError(d, publish);
+  }
 }

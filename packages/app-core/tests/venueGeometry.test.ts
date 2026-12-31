@@ -188,7 +188,8 @@ test('G13, G18–G20 ambiguous street, disconnected components, courtyard and so
   assert.equal(hit.state, 'candidate');
   assert.equal(hit.autoConfirm, false);
   assert.equal(hit.selected?.component, isolated.expected.selectedComponentIndex);
-  eq(polygonArea(hit.selected!.polygons[hit.selected!.component!]!), isolated.expected.componentArea!);
+  assert.equal(hit.selected!.polygons.length,1);
+  eq(polygonArea(hit.selected!.polygons[0]!), isolated.expected.componentArea!);
   assert.equal(
     hit.selected!.polygons.some((p) => containsPoint(p, { x: 40, y: 8 })),
     false,
@@ -201,7 +202,7 @@ test('G13, G18–G20 ambiguous street, disconnected components, courtyard and so
   assert.equal(classifyBuildings([], 'unavailable').state, example('G20').expected.state);
   assert.equal(classifyBuildings([], 'ready').state, 'empty');
 });
-test('source rings deduplicate without losing holes, fragmented ids stay unconfirmed', () => {
+test('source rings deduplicate and disjoint buildings reusing a tile id stay independent', () => {
   const first = polygon(input.host.outer),
     p = { x: 3, y: 4 };
   const reversed = { outer: [...first.outer].reverse(), holes: [] };
@@ -214,8 +215,9 @@ test('source rings deduplicate without losing holes, fragmented ids stay unconfi
     anchor,
     p,
   );
-  assert.ok(partial.every((c) => c.incomplete));
-  assert.equal(classifyBuildings(partial).state, 'incomplete');
+  assert.equal(partial.length,2);
+  assert.equal(classifyBuildings(partial).selected?.id,results[0]?.id);
+  assert.equal(classifyBuildings(partial).autoConfirm,false);
 });
 
 for (const id of ['G14', 'G15'])

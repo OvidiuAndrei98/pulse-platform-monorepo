@@ -39,6 +39,7 @@
     "./maps/venueScene": "./src/maps/venueScene.ts",
     "./venues/editorMap": "./src/venues/editorMap.ts",
     "./maps/venueGeometry": "./src/maps/venueGeometry.ts",
+    "./maps/venueLayout": "./src/maps/venueLayout.ts",
     "./maps/discoveryMarkers": "./src/maps/discoveryMarkers.ts",
     "./maps/eventPin": "./src/maps/eventPin.ts",
     "./checkout/presentation": "./src/checkout/presentation.ts",

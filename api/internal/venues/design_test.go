@@ -1,6 +1,7 @@
 package venues
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"os"
@@ -8,6 +9,89 @@ import (
 	"slices"
 	"testing"
 )
+
+func TestRoomAndFurniture(t *testing.T) {
+	source, err := os.ReadFile("../../../packages/app-core/src/maps/venueCatalog.json")
+	if err != nil || !bytes.Equal(bytes.ReplaceAll(source, []byte("\r"), nil), bytes.ReplaceAll(catalogJSON, []byte("\r"), nil)) {
+		t.Fatal("sync venueCatalog.json from app-core before shipping", err)
+	}
+	d := designFixture(t)
+	d.SchemaVersion = 3
+	d.Appearance.Objects = []Decoration{}
+	if got := d.geometryError(true); got != "ENTRY_OUTSIDE" {
+		t.Fatal("partial frontage", got)
+	}
+	room := Space{ID: "salon", Footprint: Polygon{Outer: []Point{{9, 10}, {21, 12}, {21, 18}, {9, 17 + 9./21}}, Holes: [][]Point{}}, Enclosure: "closed", ClearHeight: 3.2, Roof: "skylight", Walls: []RoomWall{}, Door: &RoomDoor{Segment: "9000,10000:9000,17429", Fraction: 3.3 / (7 + 9./21), Width: 2.3, Type: "sliding"}}
+	d.Zones = []Zone{{ID: "roof", Kind: "roof", Level: 3, Whole: true, Polygons: []Polygon{}, Spaces: []Space{room}}}
+	bar := Decoration{ID: "bar", Kind: "bar", Bar: "island", ZoneID: "roof", Point: Point{15, 14.4}, Rotation: 5.2, Scale: 1}
+	d.Appearance.Objects = []Decoration{bar}
+	check := func(want string) {
+		t.Helper()
+		if got := d.geometryError(true); got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	check("")
+	slices.Reverse(room.Footprint.Outer)
+	check("")
+	d.Zones[0].Spaces[0].Door = nil
+	check("ROOM_ACCESS")
+	d.Zones[0].Spaces[0].Door = room.Door
+	second := room
+	second.ID = "extra"
+	d.Zones[0].Spaces = append(d.Zones[0].Spaces, second)
+	check("ROOM_ACCESS")
+	d.Zones[0].Spaces = nil
+	pool := Decoration{ID: "pool", Kind: "pool", ZoneID: "roof", Point: Point{4, 2.55}, Scale: 1}
+	d.Appearance.Objects = []Decoration{pool}
+	check("")
+	d.Appearance.Objects[0].Rotation = 90
+	check("OBJECT_OUTSIDE")
+	d.Host.Polygons[0].Holes = [][]Point{{{4.5, 2}, {4.5, 3}, {5, 3}, {5, 2}}}
+	d.Appearance.Objects[0].Rotation = 0
+	check("OBJECT_OUTSIDE")
+	d.Host.Polygons[0].Holes = [][]Point{}
+	bar.Rotation = 0
+	bar.Point = Point{6, 10}
+	d.Appearance.Objects = []Decoration{bar, bar}
+	check("INVALID_OBJECT")
+	d.Appearance.Objects[1].ID = "other"
+	d.Appearance.Objects[1].Point.X = 10.2
+	check("OBJECT_COLLISION")
+	d.Appearance.Objects[1].Point.X = 14
+	check("")
+}
+
+// Synthetic Studio snapshot. The host outline is from roof_fragment.json
+// (OpenStreetMap contributors, ODbL). All occupation and furniture are fictional.
+func TestStudioRoomSnapshot(t *testing.T) {
+	data, err := os.ReadFile("testdata/venue_room_v3.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Design
+	if err = json.Unmarshal(data, &d); err != nil {
+		t.Fatal(err)
+	}
+	if code := d.geometryError(true); code != "" {
+		t.Fatal(code)
+	}
+	if len(d.Zones) != 1 || len(d.Zones[0].Spaces) != 1 || len(d.Appearance.Objects) != 12 {
+		t.Fatal("lost partition or furniture")
+	}
+	encoded, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var copy Design
+	if err = json.Unmarshal(encoded, &copy); err != nil || !reflect.DeepEqual(d, copy) {
+		t.Fatal("snapshot changed on round trip", err)
+	}
+	copy.Appearance.Objects[0].Point = Point{9, 13.7}
+	if code := copy.geometryError(true); code != "BLOCKED_DOOR" {
+		t.Fatal("accepted a table in the opening", code)
+	}
+}
 
 func designFixture(t *testing.T) Design {
 	t.Helper()

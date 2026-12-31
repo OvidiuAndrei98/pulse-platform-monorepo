@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useHydratedTranslation } from '@/lib/useHydratedTranslation';
 import { ArrowLeft, RotateCw } from 'lucide-react';
@@ -119,6 +119,13 @@ function Clubs() {
   const footer = flow.footer;
   const full = preview?.kind === 'preview' && preview.preview.spec.expanded;
   const screen = flow.key;
+  const [sheet, setSheet] = useState(1);
+  const dragStart = useRef(0);
+  const focus = preview?.preview.spec;
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    section.current?.scrollTo(0, 0);
+  }, [focus?.mode, focus?.roomId, focus?.objectIds?.join(','), focus?.zone]);
   const scroll = useRef(new Map<string, number>());
   useEffect(() => {
     const key = uid + '/' + screen;
@@ -155,15 +162,38 @@ function Clubs() {
             <span>SPOTTR</span>
           )}
         </header>
-        <div className={preview ? styles.workbench : undefined} data-expanded={full || undefined}>
+        <div
+          className={preview ? styles.workbench : undefined}
+          data-expanded={full || undefined}
+          data-sheet={sheet}
+        >
           {preview && (
             <div className={styles.viewport}>
               <Item item={preview} />
             </div>
           )}
           <div className={preview ? styles.panel : undefined}>
+            {preview && !full && (
+              <button
+                type="button"
+                className={styles.handle}
+                aria-label={ro ? 'Redimensionează panoul' : 'Resize panel'}
+                onPointerDown={(e) => {
+                  dragStart.current = e.clientY;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerUp={(e) => {
+                  const dy = dragStart.current - e.clientY;
+                  if (Math.abs(dy) > 18) setSheet((n) => Math.max(0, Math.min(2, n + Math.sign(dy))));
+                }}
+                onClick={(e) => {
+                  if (!e.detail || Math.abs(e.clientY - dragStart.current) <= 18)
+                    setSheet((n) => (n + 1) % 3);
+                }}
+              />
+            )}
             {steps && <Item item={steps} />}
-            <section key={screen} aria-busy={flow.busy}>
+            <section ref={section} key={screen} aria-busy={flow.busy}>
               {controls
                 .filter((c) => c.kind !== 'preview' && c !== steps)
                 .map((c, i) => (

@@ -1,7 +1,10 @@
 import { defaultDesign, type Design, type Point } from '../maps/venues';
-import { compileScene, finishes, schemes } from '../maps/venueScene';
+import { venueObjects, explicitLayout, finishes, schemes } from '../maps/venueScene';
 import {
   distance,
+  containsPoint,
+  unionArea,
+  accessError,
   fitEntrance,
   projectDoor,
   geometryError,
@@ -23,6 +26,20 @@ import {
   type EditorMap,
   type EditorAction,
 } from './editorMap';
+import {
+  splitFootprint,
+  makeSpace,
+  edges,
+  objectIssue,
+  findFree,
+  normalize,
+  relocateSpace,
+  sizes,
+  box,
+  nearestEdge,
+  type Furniture,
+  type Space,
+} from '../maps/venueLayout';
 import type { Control, Workspace } from './domain';
 
 export type SaveAction = 'draft' | 'publish' | 'restore' | 'unpublish';
@@ -58,6 +75,8 @@ const furniture = [
   'umbrellas',
   'chairs',
   'plants',
+  'floorTiles',
+  'stool',
 ];
 const labels = [
   'Copertină',
@@ -66,9 +85,9 @@ const labels = [
   'Bar',
   'Mese',
   'Piscină',
-  'DJ',
+  'Pupitru DJ',
   'Covor',
-  'Delimitatoare',
+  'Cordoane de acces',
   'Pergolă',
   'Canapele',
   'Palmieri',
@@ -77,7 +96,46 @@ const labels = [
   'Lămpi',
   'Luminator',
 ];
-type Drawing = 'building' | 'part' | 'outdoor' | 'hole' | 'annex' | 'extend';
+const english = [
+  'Canopy',
+  'Plants',
+  'Steps',
+  'Bar',
+  'Tables',
+  'Pool',
+  'DJ booth',
+  'Carpet',
+  'Queue ropes',
+  'Pergola',
+  'Sofas',
+  'Palms',
+  'Umbrellas',
+  'Sun loungers',
+  'Lamps',
+  'Skylight',
+];
+const label = (kind: string, ro: boolean) =>
+  kind === 'floorTiles'
+    ? ro
+      ? 'Ring de dans'
+      : 'Dance floor'
+    : kind === 'stool'
+      ? ro
+        ? 'Scaun'
+        : 'Stool'
+      : ((ro ? labels : english)[names.indexOf(kind)] ?? (ro ? 'Obiect' : 'Object'));
+type Drawing =
+  | 'room'
+  | 'rectangle'
+  | 'split'
+  | 'keep'
+  | 'front'
+  | 'building'
+  | 'part'
+  | 'outdoor'
+  | 'hole'
+  | 'annex'
+  | 'extend';
 export class VenueStudio {
   design: Design;
   past: Design[] = [];
@@ -95,6 +153,22 @@ export class VenueStudio {
   snap = true;
   mode: EditorMap['mode'] = 'select';
   status: 'ready' | 'loading' | 'error' | 'graphics' = 'loading';
+  private objectIds: string[] = [];
+  private multiple = false;
+  private roomId?: string;
+  private interior = false;
+  private wallIndex = 0;
+  private sequence = 0;
+  private parts?: Polygon[];
+  private pendingBuilding?: Candidate;
+  private removeZone?: string;
+  private proposal?: Furniture[];
+  private proposedId?: string;
+  private viewLevel?: number;
+  private previewing = false;
+  get hasSelection() {
+    return !!this.roomId || !!this.objectIds.length || this.previewing;
+  }
   private warning = '';
   private ro = false;
   private retry = 0;
@@ -155,6 +229,7 @@ export class VenueStudio {
     return this.shapes[this.polygon] ?? this.shapes[0];
   }
   private get ring() {
+    if (this.room && this.tab === 3 && this.mode === 'adjust') return this.room.footprint.outer;
     return this.shape?.holes[this.hole] ?? this.shape?.outer ?? [];
   }
   get view(): ViewState {
@@ -176,7 +251,224 @@ export class VenueStudio {
       this.mode = 'inspect';
     }
   }
+  private get session() {
+    return this.space.venue.id + '.' + this.sequence;
+  }
+  private get room() {
+    return this.active?.spaces?.find((r) => r.id === this.roomId);
+  }
+  private fresh(prefix: string) {
+    const used = new Set([
+      ...venueObjects(this.design).map((o) => o.id),
+      ...this.design.zones!.flatMap((z) => [z.id, ...(z.spaces ?? []).map((r) => r.id)]),
+    ]);
+    let n = 1;
+    while (used.has(prefix + n) || [...used].some((id) => id?.startsWith(prefix + n + '-'))) n++;
+    return prefix + n;
+  }
+  private selectObject(id: string, multi = false) {
+    const obj = venueObjects(this.design).find((o) => o.id === id && o.zoneId === this.active?.id);
+    if (!obj) return;
+    const ids = this.objectIds;
+    this.objectIds =
+      multi || this.multiple ? (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]) : [id];
+    this.mode = 'inspect';
+    this.tab = 0;
+    this.styleTab = 3;
+    this.cut = this.active?.kind === 'indoor';
+    this.roomId = this.active?.spaces?.find((r) => containsPoint(r.footprint, obj.point))?.id;
+    this.interior = !!this.roomId;
+    this.warning = '';
+    this.update();
+  }
+  private chooseRoom(id?: string) {
+    this.roomId = id;
+    this.objectIds = [];
+    this.interior = !!id;
+    this.wallIndex = 0;
+    this.mode = 'inspect';
+    this.tab = 3;
+    this.cut = this.active?.kind === 'indoor';
+    this.warning = '';
+    this.update();
+  }
+  private saveRoom(room: Space) {
+    const z = this.active!;
+    const spaces = [...(z.spaces ?? [])];
+    const index = spaces.findIndex((r) => r.id === room.id);
+    if (index < 0) spaces.push(room);
+    else spaces[index] = room;
+    const d = explicitLayout(this.design);
+    if (this.edit({ ...d, zones: d.zones!.map((v) => (v === z ? { ...z, spaces } : v)) }, true)) {
+      this.line = [];
+      this.drawing = undefined;
+      this.parts = undefined;
+      if (index < 0) this.chooseRoom(room.id);
+      else this.wallIndex = Math.min(this.wallIndex, room.footprint.outer.length - 1);
+      return true;
+    }
+    return false;
+  }
+  private createRoom(p: Polygon) {
+    const z = this.active!,
+      d = this.design;
+    if (!validPolygon(p) || p.holes.length)
+      return this.message('Alege o parte fără goluri.', 'Choose a section without holes.');
+    const height = z.kind === 'indoor' ? Math.min(3.2, d.host!.levelHeights[z.level]! - 0.1) : 3.2;
+    const room = makeSpace(this.fresh('room-'), p, zonePolygons(d, z), height);
+    if (this.saveRoom(room) && !room.door)
+      this.message('Alege un perete pentru acces.', 'Choose a wall for access.');
+  }
+  private commitObjects(objects: Furniture[], selection = this.objectIds) {
+    const d = explicitLayout(this.design);
+    if (objects.length > 128) return this.message('Maximum 128 de obiecte.', 'Maximum 128 objects.');
+    for (const obj of objects.filter((o) => selection.includes(o.id!))) {
+      const issue = objectIssue(d, obj, objects);
+      if (issue) {
+        const [code, id] = issue.split(':');
+        const other = objects.find((o) => o.id === id);
+        const title = (v: Furniture) => label(v.kind, this.ro) + ' ' + (objects.indexOf(v) + 1);
+        return this.message(
+          title(obj) + ' · ' + reason(code!, true) + (other ? ' ' + title(other) : ''),
+          title(obj) + ' · ' + reason(code!, false) + (other ? ' ' + title(other) : ''),
+        );
+      }
+    }
+    if (this.edit({ ...d, appearance: { ...d.appearance, objects } })) {
+      this.objectIds = selection;
+      this.tab = 0;
+      this.styleTab = 3;
+      this.mode = 'inspect';
+      if (this.roomId && objects.some((o) => o.kind === 'bar' && selection.includes(o.id!)))
+        this.plan = false;
+      this.update();
+    }
+  }
+  private transform(patch: Partial<Furniture>, pivot = this.objectIds[0]) {
+    const all = venueObjects(this.design),
+      item = all.find((o) => o.id === pivot);
+    if (!item || !this.objectIds.includes(pivot!)) return;
+    if (patch.locked === undefined && all.some((o) => o.locked && this.objectIds.includes(o.id!)))
+      return this.message('Deblochează selecția.', 'Unlock the selection.');
+    const dx = (patch.point?.x ?? item.point.x) - item.point.x,
+      dy = (patch.point?.y ?? item.point.y) - item.point.y;
+    const angle = (((patch.rotation ?? item.rotation) - item.rotation) * Math.PI) / 180;
+    this.commitObjects(
+      all.map((o) => {
+        if (!this.objectIds.includes(o.id!)) return o;
+        const x = o.point.x - item.point.x,
+          y = o.point.y - item.point.y;
+        return {
+          ...o,
+          ...patch,
+          rotation: normalize(o.rotation + (angle * 180) / Math.PI),
+          point: {
+            x: item.point.x + dx + x * Math.cos(angle) - y * Math.sin(angle),
+            y: item.point.y + dy + y * Math.cos(angle) + x * Math.sin(angle),
+          },
+        };
+      }),
+    );
+  }
+  private objectCommand(action: 'duplicate' | 'delete') {
+    const all = venueObjects(this.design),
+      selected = all.filter((o) => this.objectIds.includes(o.id!));
+    if (!selected.length || selected.some((o) => o.locked)) return;
+    if (action === 'delete')
+      return this.commitObjects(
+        all.filter((o) => !selected.includes(o)),
+        [],
+      );
+    const id = this.fresh('copy-');
+    for (let i = 1; i <= 180; i++) {
+      const r = 1.35 * Math.sqrt(i),
+        dx = r * Math.cos(i * 2.4),
+        dy = r * Math.sin(i * 2.4);
+      const copies = selected.map((o, j) => ({
+        ...o,
+        id: id + '-' + j,
+        point: { x: o.point.x + dx, y: o.point.y + dy },
+      }));
+      if (copies.every((o) => !objectIssue(this.design, o, all)))
+        return this.commitObjects(
+          [...all, ...copies],
+          copies.map((o) => o.id),
+        );
+    }
+    this.message('Nu există spațiu liber în apropiere.', 'No free space nearby.');
+  }
+  private centralBar() {
+    const area = this.room?.footprint ?? this.shape;
+    if (!area) return;
+    const longest = edges(area).sort((a, b) => b.len - a.len)[0]!;
+    const axis = Math.atan2(longest.b.y - longest.a.y, longest.b.x - longest.a.x);
+    const parallel = edges(area).filter(
+      (e) => Math.abs(((e.b.x - e.a.x) * Math.cos(axis) + (e.b.y - e.a.y) * Math.sin(axis)) / e.len) > 0.93,
+    );
+    const radians =
+      Math.atan2(
+        parallel.reduce((s, e) => s + Math.sin(2 * Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x)) * e.len, 0),
+        parallel.reduce((s, e) => s + Math.cos(2 * Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x)) * e.len, 0),
+      ) / 2;
+    const rotation = (radians * 180) / Math.PI;
+    const objects = venueObjects(this.design);
+    const bar: Furniture = {
+      id: this.fresh('bar-'),
+      kind: 'bar',
+      bar: 'island',
+      rotation,
+      scale: 1,
+      zoneId: this.active!.id,
+      point: longest.at(0.5),
+    };
+    // Prefer the actual centre before proposing a different position. Objects
+    // already clear of that spot must keep both their coordinates and IDs.
+    const center = findFree(this.design, bar, [], area);
+    if (!center)
+      return this.message(
+        'Nu încape un bar central. Alege alt loc.',
+        'A central bar won’t fit. Choose another spot.',
+      );
+    if (!objectIssue(this.design, center, objects))
+      return this.commitObjects([...objects, center], [center.id!]);
+    const fixed = objects.filter((o) => o.locked || !containsPoint(area, o.point));
+    const proposal = findFree(this.design, bar, fixed, area);
+    if (proposal) {
+      const conflicts = objects.filter((o) => objectIssue(this.design, o, [proposal]));
+      const next = objects.filter((o) => !conflicts.includes(o));
+      next.push(proposal);
+      for (const o of conflicts) {
+        const replacement = findFree(this.design, o, next);
+        if (!replacement)
+          return this.message('Nu încape. Mută întâi mobilierul.', 'Move furniture to make room.');
+        next.push(replacement);
+      }
+      if (!conflicts.length) return this.commitObjects(next, [proposal.id!]);
+      this.proposal = [...objects.map((o) => next.find((v) => v.id === o.id)!), proposal];
+      this.proposedId = proposal.id;
+      this.update();
+      return;
+    }
+    this.message('Nu încape un bar central. Alege alt loc.', 'A central bar won’t fit. Choose another spot.');
+  }
+  private beginFurniture() {
+    this.mode = 'furnish';
+    this.tab = 0;
+    this.styleTab = 3;
+    this.objectIds = [];
+    this.cut = this.active?.kind === 'indoor';
+    this.warning = '';
+    this.update();
+  }
   private go(tab: number) {
+    this.objectIds = [];
+    this.interior = false;
+    this.roomId = undefined;
+    this.multiple = false;
+    this.parts = undefined;
+    this.removeZone = undefined;
+    this.pendingBuilding = undefined;
+    this.proposal = undefined;
     this.warning = '';
     this.candidate = undefined;
     this.tab = tab;
@@ -203,7 +495,10 @@ export class VenueStudio {
     });
     if (geometric && next.appearance?.faces) {
       const keys = new Set(next.footprint.map((_, i) => segmentKey(next.footprint, i)));
-      next.appearance.faces = next.appearance.faces.filter((f) => keys.has(f.segment));
+      next.appearance = {
+        ...next.appearance,
+        faces: next.appearance.faces.filter((f) => keys.has(f.segment)),
+      };
     }
     const problem = geometryError(next);
     if (problem) {
@@ -214,6 +509,7 @@ export class VenueStudio {
     this.past = [...this.past.slice(-39), old];
     this.future = [];
     this.design = next;
+    this.sequence++;
     this.dirty = true;
     this.warning = '';
     if (old.entrance && !next.entrance)
@@ -227,6 +523,7 @@ export class VenueStudio {
   private look = (patch: Appearance) => this.edit({ appearance: { ...this.design.appearance, ...patch } });
   private undo(redo = false) {
     if (this.mode === 'draw') {
+      this.parts = undefined;
       if (redo) {
         const line = this.drawHistory.pop();
         if (line) this.line = line;
@@ -237,10 +534,17 @@ export class VenueStudio {
       this.update();
       return;
     }
+    this.removeZone = undefined;
+    this.proposal = undefined;
+    this.pendingBuilding = undefined;
     const next = (redo ? this.future : this.past).pop();
     if (!next) return;
     (redo ? this.past : this.future).push(this.design);
     this.design = next;
+    this.sequence++;
+    this.objectIds = [];
+    this.roomId = undefined;
+    this.interior = false;
     this.dirty = true;
     this.warning = '';
     this.selected = 0;
@@ -249,6 +553,26 @@ export class VenueStudio {
     else this.update();
   }
   cancelMode() {
+    if (this.previewing) {
+      this.previewing = false;
+      this.update();
+      return true;
+    }
+    if (this.removeZone || this.proposal || this.pendingBuilding || this.parts) {
+      this.removeZone = undefined;
+      this.proposal = undefined;
+      this.pendingBuilding = undefined;
+      this.parts = undefined;
+      this.update();
+      return true;
+    }
+    if (this.mode === 'inspect' && (this.roomId || this.objectIds.length)) {
+      this.objectIds = [];
+      this.roomId = undefined;
+      this.interior = false;
+      this.update();
+      return true;
+    }
     if (this.expanded) {
       this.expanded = false;
       this.update();
@@ -270,7 +594,14 @@ export class VenueStudio {
     this.candidate = undefined;
     this.update();
   }
-  private building(c: Candidate) {
+  private building(c: Candidate, confirmed = false) {
+    const old = this.design.host?.polygons;
+    if (old && unionArea(old, c.polygons) < 1e-5 && unionArea(c.polygons, old) < 1e-5) return this.go(1);
+    if (!confirmed && (old || this.design.zones?.length)) {
+      this.pendingBuilding = c;
+      this.update();
+      return;
+    }
     const h = c.height ? c.height - c.base : 3.6;
     const levels = Math.min(60, Math.max(1, Math.round(h / 3.6))),
       height = Math.max(2.5, Math.min(8, h / levels));
@@ -281,6 +612,7 @@ export class VenueStudio {
             polygons: c.polygons,
             source: c === this.candidate ? 'map' : 'manual',
             id: c.id,
+            reference: c.group,
             revision: (this.design.host?.revision ?? 0) + 1,
             levelHeights: Array(levels).fill(height),
             base: c.base,
@@ -305,6 +637,8 @@ export class VenueStudio {
     const d = this.design;
     const objects = d.appearance?.objects?.filter((o) => zones.some((z) => z.id === o.zoneId));
     const drop = d.entrance?.zoneId && !zones.some((z) => z.id === d.entrance?.zoneId);
+    const removed = (d.zones ?? []).find((z) => !zones.some((v) => v.id === z.id));
+    if (removed && zones.length === d.zones!.length) return false;
     this.zone = zones.at(-1)?.id;
     return this.edit(
       {
@@ -325,18 +659,35 @@ export class VenueStudio {
     }
     if (!d.host) return this.go(1);
     const level = kind === 'upper' ? floor : kind === 'top' ? d.levels - 1 : kind === 'roof' ? d.levels : 0;
-    const zones = Array.from({ length: kind === 'whole' ? d.levels : 1 }, (_, i): Zone => ({
-      kind: kind === 'roof' ? 'roof' : 'indoor',
-      level: level + i,
-      id: 'level-' + (level + i),
-      whole: true,
-      polygons: [],
-    }));
-    this.setZones(
-      append ? [...(d.zones ?? []).filter((z) => !zones.some((v) => v.id === z.id)), ...zones] : zones,
-      kind,
-      level,
-    );
+    const existing = d.zones ?? [];
+    const additions: Zone[] = [];
+    for (let i = level; i < (kind === 'whole' ? d.levels : level + 1); i++) {
+      const type = kind === 'roof' ? 'roof' : 'indoor';
+      const current = existing.find((z) => z.kind === type && z.level === i);
+      if (current) {
+        this.zone = current.id;
+        continue;
+      }
+      additions.push({
+        id: this.fresh(type + '-' + i + '-'),
+        kind: type,
+        level: i,
+        whole: true,
+        polygons: [],
+      });
+    }
+    if (!additions.length) {
+      this.viewLevel = undefined;
+      this.update();
+      return;
+    }
+    if (existing.length && !append) {
+      this.viewLevel = kind === 'whole' ? -1 : level;
+      this.update();
+      return;
+    }
+    this.viewLevel = undefined;
+    this.setZones([...existing, ...additions], kind, level);
   }
   private reshape(polygons: Polygon[]) {
     const d = this.design,
@@ -361,6 +712,8 @@ export class VenueStudio {
   private replaceRing(ring: Point[]) {
     const p = this.shape;
     if (!p) return;
+    if (this.room && this.mode === 'adjust' && this.tab === 3)
+      return this.saveRoom(relocateSpace(this.room, { outer: ring, holes: [] }));
     return this.reshape(
       this.shapes.map((s) =>
         p !== s
@@ -379,6 +732,7 @@ export class VenueStudio {
         'Închide un contur valid, fără laturi încrucișate.',
         'Close a valid outline without crossing edges.',
       );
+    if (this.drawing === 'room') return this.createRoom(polygon);
     if (this.drawing === 'building')
       return this.building({
         polygons: [polygon],
@@ -460,6 +814,90 @@ export class VenueStudio {
   private point(pt: Point, index?: number) {
     const d = this.design;
     if (this.mode === 'draw') {
+      if (this.parts) {
+        const part = this.parts.find((p) => containsPoint(p, pt));
+        if (!part) return;
+        if (this.drawing === 'keep') {
+          if (this.reshape([part])) this.go(3);
+          return;
+        }
+        return this.createRoom(part);
+      }
+      if (this.shape && (this.drawing === 'split' || this.drawing === 'keep')) {
+        const hit = nearestEdge(this.shape.outer, pt);
+        if (this.snap) {
+          const vertex = this.shape.outer.find((v) => distance(v, hit.q) < 0.35);
+          if (vertex) hit.q = vertex;
+          else if (this.line.length) {
+            // Snap nearly horizontal and vertical chords to a true intersection
+            // with the chosen edge, including a sloping outer perimeter.
+            const origin = this.line[0]!,
+              ring = this.shape.outer;
+            const a = ring[hit.i]!,
+              b = ring[(hit.i + 1) % ring.length]!;
+            for (const axis of ['x', 'y'] as const) {
+              if (Math.abs(origin[axis] - hit.q[axis]) > 0.35 || Math.abs(b[axis] - a[axis]) < 1e-6) continue;
+              const t = (origin[axis] - a[axis]) / (b[axis] - a[axis]);
+              if (t >= 0 && t <= 1) hit.q = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+            }
+          }
+        }
+        if (!this.line.length) {
+          this.line = [hit.q];
+          this.update();
+          return;
+        }
+        this.parts = splitFootprint(this.shape, this.line[0]!, hit.q);
+        if (!this.parts)
+          return this.message(
+            'Linia trebuie să separe două părți valide.',
+            'Choose a cut that separates two valid parts.',
+          );
+        this.line.push(hit.q);
+        this.warning = '';
+        this.update();
+        return;
+      }
+      if (this.drawing === 'rectangle' && this.line.length === 2) {
+        const [a, b] = this.line as [Point, Point],
+          l = distance(a, b);
+        if (l < 1) return;
+        const x = (a.y - b.y) / l,
+          y = (b.x - a.x) / l,
+          h = (pt.x - a.x) * x + (pt.y - a.y) * y;
+        return this.createRoom(
+          box(
+            { x: (a.x + b.x + x * h) / 2, y: (a.y + b.y + y * h) / 2 },
+            (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+            l,
+            Math.abs(h),
+          ),
+        );
+      }
+      if (this.drawing === 'front' && this.shape) {
+        const r = this.shape.outer;
+        if (this.line.length < 2) {
+          const i = nearestEdge(r, this.line[0] ?? pt).i;
+          const a = r[i]!,
+            b = r[(i + 1) % r.length]!;
+          const near = nearestEdge([a, b], pt);
+          this.line.push(near.q);
+          this.update();
+          return;
+        }
+        const [a, b] = this.line as [Point, Point],
+          len = distance(a, b);
+        if (len < 1) return;
+        const nx = (a.y - b.y) / len,
+          ny = (b.x - a.x) / len,
+          h = (pt.x - a.x) * nx + (pt.y - a.y) * ny;
+        const shape = {
+          outer: [a, b, { x: b.x + nx * h, y: b.y + ny * h }, { x: a.x + nx * h, y: a.y + ny * h }],
+          holes: [],
+        };
+        if (this.reshape([shape])) this.go(3);
+        return;
+      }
       const next = this.snapped(pt);
       if (this.line.length > 2 && distance(next, this.line[0]!) < 0.6) return this.finish();
       this.line = [...this.line, next];
@@ -488,26 +926,103 @@ export class VenueStudio {
       else
         this.message('Atinge o latură exterioară suficient de lungă.', 'Choose a long enough exterior edge.');
     } else if (this.mode === 'furnish' && this.active) {
-      const z = this.active;
-      const objects = [
-        ...(d.appearance?.objects ?? []),
-        { point: pt, kind: this.object, zoneId: z.id, rotation: 0, scale: 1 },
-      ];
-      const trial = { ...d, appearance: { ...d.appearance, objects } };
-      if (geometryError(trial) || compileScene(trial, false).unplaced.includes(this.object))
-        return this.message('Nu încape aici. Alege alt loc.', 'Not enough clearance. Choose another spot.');
-      if (this.look({ objects })) this.go(0);
+      const obj = {
+        id: this.fresh('item-'),
+        kind: this.object,
+        point: pt,
+        zoneId: this.active.id,
+        rotation: 0,
+        scale: 1,
+      };
+      this.commitObjects([...venueObjects(d), obj], [obj.id]);
     }
   }
   onAction = (a: EditorAction) => {
+    if (this.previewing && a.kind !== 'camera' && a.kind !== 'status' && a.kind !== 'command') return;
+    if (
+      (this.proposal || this.pendingBuilding || this.removeZone) &&
+      a.kind !== 'camera' &&
+      a.kind !== 'status'
+    ) {
+      if (a.kind === 'command' && a.action === 'cancel') this.cancelMode();
+      return;
+    }
+    if (a.kind === 'command') {
+      if (this.previewing && !['preview', 'live', 'cancel'].includes(a.action)) return;
+      switch (a.action) {
+        case 'preview':
+          this.previewing = !this.previewing;
+          this.update();
+          break;
+        case 'cancel':
+          this.cancelMode();
+          break;
+        case 'delete':
+        case 'duplicate':
+          this.objectCommand(a.action);
+          break;
+        case 'add':
+          if (this.active) this.beginFurniture();
+          break;
+        case 'objects':
+          this.go(0);
+          this.styleTab = 3;
+          this.update();
+          break;
+        case 'live':
+          this.live = !this.live;
+          this.update();
+          break;
+        case 'room':
+          if (this.active) {
+            this.tab = 3;
+            this.draw('room');
+          }
+          break;
+        case 'select':
+          this.go(0);
+          break;
+      }
+      return;
+    }
+    if (a.kind === 'object' || a.kind === 'room') {
+      if (a.session !== this.session || a.zone !== this.active?.id || this.mode === 'visit' || this.proposal)
+        return;
+      if (a.kind === 'object') {
+        if (!a.point && a.rotation === undefined && a.scale === undefined)
+          return this.selectObject(a.id, a.multi);
+        if (!this.objectIds.includes(a.id)) return;
+        return this.transform(
+          {
+            ...(a.point ? { point: a.point } : {}),
+            ...(a.rotation !== undefined ? { rotation: a.rotation } : {}),
+            ...(a.scale !== undefined ? { scale: a.scale } : {}),
+          },
+          a.id,
+        );
+      }
+      const room = this.active?.spaces?.find((r) => r.id === a.id);
+      if (!room) return;
+      if (a.door && room.door) {
+        const edge = edges(room.footprint).find((e) => e.segment === room.door!.segment);
+        if (edge) this.saveRoom({ ...room, door: { ...room.door, fraction: edge.fraction(a.door) } });
+        return;
+      }
+      this.chooseRoom(a.id);
+      this.wallIndex = a.edge ?? 0;
+      this.update();
+      return;
+    }
     if (a.kind === 'camera') {
-      this.camera = a.camera;
+      if (!this.previewing) this.camera = a.camera;
       return;
     }
     if (a.kind === 'point') return this.point(a.point, a.index);
     if (a.kind === 'candidates') {
       this.candidates = a.items;
-      this.candidate = classifyBuildings(a.items).selected;
+      this.candidate =
+        classifyBuildings(a.items).selected ??
+        (a.tapped ? a.items.find((i) => !i.incomplete && i.distance < 1) : undefined);
     } else if (a.kind === 'status') this.status = a.status;
     else if (a.control === 'undo' || a.control === 'redo') return this.undo(a.control === 'redo');
     else if (a.control === 'plan') this.plan = !this.plan;
@@ -516,9 +1031,15 @@ export class VenueStudio {
     this.update();
   };
   get canPublish() {
-    return this.space.role !== 'designer' && !geometryError(this.design, true);
+    return (
+      this.space.role !== 'designer' &&
+      !geometryError(this.design, true) &&
+      !accessError(this.design) &&
+      !this.proposal
+    );
   }
   primary() {
+    if (this.proposal || this.pendingBuilding || this.removeZone) return;
     if (this.space.role === 'designer') return this.save('draft');
     if (this.tab !== 4) return this.go(4);
     if (this.canPublish) this.save('publish');
@@ -564,12 +1085,18 @@ export class VenueStudio {
     const spec: EditorMap = {
       showEdges: this.tab === 2,
       anchor: d.anchor!,
-      design: d,
+      design: this.proposal ? { ...explicitLayout(d), appearance: { ...ap, objects: this.proposal } } : d,
+      session: this.session,
+      objectIds: this.objectIds,
+      roomId: this.roomId,
+      interior: this.interior,
+      alternatives: this.parts,
+      placementKind: this.mode === 'furnish' ? this.object : undefined,
       ro,
-      plan: this.plan,
-      mode: this.mode,
+      plan: this.previewing ? false : this.plan,
+      mode: this.previewing ? 'visit' : this.mode,
       zone: z?.id,
-      expanded: this.expanded,
+      expanded: this.expanded || this.previewing,
       live: this.live,
       camera: this.camera,
       ring: this.ring,
@@ -602,6 +1129,102 @@ export class VenueStudio {
       });
     }
     if (this.warning) out.push({ kind: 'warning', text: this.warning });
+    const removedZone = d.zones?.find((v) => v.id === this.removeZone);
+    if (removedZone) {
+      const count = venueObjects(d).filter((o) => o.zoneId === removedZone.id).length;
+      hint(
+        t('Elimini zona cu ', 'Remove area including ') +
+          count +
+          t(' obiecte și ', ' items and ') +
+          (removedZone.spaces?.length ?? 0) +
+          t(' încăperi?', ' rooms?'),
+      );
+      row(t('Anulează', 'Cancel'), () => {
+        this.removeZone = undefined;
+        this.update();
+      });
+      row(t('Confirmă eliminarea', 'Confirm removal'), () => {
+        const remaining = d.zones!.filter((v) => v !== removedZone);
+        const last = remaining.at(-1)!;
+        this.removeZone = undefined;
+        this.setZones(
+          remaining,
+          last.kind === 'indoor' ? (last.level ? 'upper' : 'ground') : last.kind,
+          last.level,
+        );
+      });
+      return out;
+    }
+    if (this.pendingBuilding) {
+      const pending = this.pendingBuilding;
+      hint(
+        t(
+          'Schimbarea clădirii va elimina zonele, intrarea și mobilierul.',
+          'Replacing the building clears its areas, entrance and furniture.',
+        ),
+      );
+      hint(
+        (d.zones?.length ?? 0) +
+          t(' zone · ', ' areas · ') +
+          venueObjects(d).length +
+          t(' obiecte', ' objects'),
+      );
+      row(t('Înapoi', 'Back'), () => {
+        this.pendingBuilding = undefined;
+        this.update();
+      });
+      row(t('Aplică schimbarea', 'Apply change'), () => this.building(pending, true));
+      return out;
+    }
+    if (this.proposal) {
+      const next = this.proposal,
+        old = venueObjects(d);
+      const moved = old.filter((v) => !next.includes(v));
+      const n = moved.length;
+      const noun = moved.every((v) => v.kind === 'lounge')
+        ? n === 1
+          ? t(' canapea', ' sofa')
+          : t(' canapele', ' sofas')
+        : n === 1
+          ? t(' obiect', ' item')
+          : t(' obiecte', ' objects');
+      row(t('Repoziționează ', 'Reposition ') + n + noun, () => {
+        this.proposal = undefined;
+        this.commitObjects(next, [this.proposedId!]);
+      });
+      row(t('Aleg eu locul', 'Choose a spot'), () => {
+        this.proposal = undefined;
+        this.object = 'bar';
+        this.beginFurniture();
+      });
+      row(t('Anulează', 'Cancel'), () => {
+        this.proposal = undefined;
+        this.update();
+      });
+      return out;
+    }
+    if (this.mode === 'draw' && ['split', 'rectangle', 'keep', 'front'].includes(this.drawing ?? '')) {
+      hint(
+        this.parts
+          ? t('Atinge partea dorită.', 'Tap the section to keep.')
+          : this.drawing === 'front' || this.drawing === 'rectangle'
+            ? t('Atinge capetele laturii, apoi adâncimea.', 'Tap both ends of a side, then set the depth.')
+            : t('Atinge două puncte pe contur.', 'Tap two points on the outline.'),
+      );
+      this.parts?.forEach((part, i) =>
+        row(
+          t('Partea ', 'Part ') + (i + 1),
+          () => {
+            if (this.drawing === 'keep') {
+              if (this.reshape([part])) this.go(3);
+            } else this.createRoom(part);
+          },
+          unit(polygonArea(part)) + ' m²',
+        ),
+      );
+      row(t('Anulează desenul', 'Cancel drawing'), () => this.go(3));
+      return out;
+    }
     if (this.mode === 'draw') {
       hint(
         t(
@@ -624,14 +1247,14 @@ export class VenueStudio {
     }
     if (this.mode === 'furnish') {
       chips(
-        furniture.map((k) => (ro ? labels[names.indexOf(k)]! : k)),
+        furniture.map((k) => label(k, ro)),
         furniture.indexOf(this.object),
         (i) => {
           this.object = furniture[i]!;
           this.update();
         },
       );
-      hint(t('Atinge locul pe plan. Lasă accesul liber.', 'Tap to place on the plan. Keep access clear.'));
+      hint(t('Atinge locul dorit. Lasă accesul liber.', 'Tap to place. Keep access clear.'));
       row(t('Anulează', 'Cancel'), () => this.go(0));
       return out;
     }
@@ -674,6 +1297,10 @@ export class VenueStudio {
             ),
           );
         });
+      if (this.tab === 3 && this.room) {
+        row(t('Gata', 'Done'), () => this.chooseRoom(this.roomId));
+        return;
+      }
       if (this.shapes.length > 1)
         chips(
           this.shapes.map((_, j) => t('Corp ', 'Part ') + (j + 1)),
@@ -733,6 +1360,7 @@ export class VenueStudio {
           : v.level
             ? t('Etaj ', 'Floor ') + v.level
             : t('Parter', 'Ground');
+    const titleZone = title;
     const summary = (v: Zone) => {
       const area = occupancy(d, v.level, v.kind);
       if (area)
@@ -768,7 +1396,7 @@ export class VenueStudio {
           hint(
             t('Clădire selectată', 'Building selected') +
               ' · ' +
-              (c.address ?? this.space.venue.address) +
+              (c.address ?? t('Adresa căutată · ', 'Search address · ') + this.space.venue.address) +
               ' · ≈ ' +
               unit(c.polygons.reduce((n, p) => n + polygonArea(p), 0)) +
               ' m² · OpenMapTiles' +
@@ -776,6 +1404,17 @@ export class VenueStudio {
           );
           if (c.simplified)
             hint(t('Contur simplificat. Verifică fiecare latură.', 'Simplified outline. Check each edge.'));
+          const group = c.group && this.candidates.filter((v) => v.group === c.group && !v.incomplete);
+          if (group && group.length > 1) {
+            const polygons = group.flatMap((v) => v.polygons),
+              area = unionArea(polygons);
+            if (Math.abs(area - polygons.reduce((n, p) => n + polygonArea(p), 0)) < 1e-5)
+              row(
+                t('Toate corpurile', 'All sections'),
+                () => this.building({ ...c, id: c.group, polygons }),
+                unit(area) + ' m²',
+              );
+          }
           row(t('Folosește această clădire', 'Use this building'), () => this.building(c));
         }
         for (const [i, item] of this.candidates.entries())
@@ -809,6 +1448,11 @@ export class VenueStudio {
             ' m²',
         );
         range(t('Niveluri cu parter', 'Levels including ground'), d.levels, 1, 60, 1, (n) => {
+          if (d.zones?.some((z) => z.kind === 'indoor' && z.level >= n))
+            return this.message(
+              'Elimină întâi zonele de pe nivelurile respective.',
+              'Remove occupied areas on those floors first.',
+            );
           const levels = Array.from({ length: n }, (_, i) => h.levelHeights[i] ?? d.height);
           const zones = d.zones
             ?.filter((v) => v.kind !== 'indoor' || v.level < n)
@@ -867,16 +1511,41 @@ export class VenueStudio {
           ro
             ? ['Toată clădirea', 'Parter', 'Etaj', 'Ultimul etaj', 'Terasă', 'Exterior']
             : ['Entire building', 'Ground', 'Floor', 'Top floor', 'Rooftop', 'Outside'],
-          choices.indexOf(d.placement),
+          choices.indexOf(
+            z?.kind === 'roof'
+              ? 'roof'
+              : z?.kind === 'outdoor'
+                ? 'outdoor'
+                : z?.level === 0
+                  ? 'ground'
+                  : d.placement,
+          ),
           (i) => this.placement(choices[i]!, i === 2 ? Math.min(1, d.levels - 1) : d.level),
         );
         if (d.levels > 1)
           chips(
             h.levelHeights.map((_, i) => (i ? String(i) : t('P', 'G'))),
             z?.level ?? -1,
-            (i) => this.placement(i ? 'upper' : 'ground', i, true),
+            (i) => this.placement(i ? 'upper' : 'ground', i),
           );
-        if (d.zones?.length)
+        if (this.viewLevel !== undefined) {
+          const level = this.viewLevel;
+          row(
+            t('Adaugă nivel', 'Add level'),
+            () =>
+              this.placement(
+                level < 0 ? 'whole' : level === d.levels ? 'roof' : level ? 'upper' : 'ground',
+                level,
+                true,
+              ),
+            level < 0
+              ? t('Toate nivelurile', 'All floors')
+              : level === d.levels
+                ? t('Terasă', 'Roof')
+                : String(level),
+          );
+        }
+        if (d.zones?.length && !d.zones.some((v) => v.kind === 'roof'))
           row(t('Adaugă terasă', 'Add rooftop'), () => this.placement('roof', d.level, true));
       } else row(t('Adaugă o zonă exterioară', 'Add outside area'), () => this.draw('outdoor'));
       if (z) {
@@ -887,6 +1556,148 @@ export class VenueStudio {
             this.go(3);
           });
         summary(z);
+        const rooms = z.spaces ?? [],
+          room = this.room;
+        if (rooms.length)
+          chips(
+            [t('Spațiu principal', 'Main area'), ...rooms.map((_, i) => t('Sală ', 'Room ') + (i + 1))],
+            room ? rooms.indexOf(room) + 1 : 0,
+            (i) => this.chooseRoom(rooms[i - 1]?.id),
+          );
+        if (room) {
+          const sides = edges(room.footprint),
+            edge = sides[this.wallIndex] ?? sides[0]!;
+          const perimeter = sides.reduce((sum, w) => sum + w.len, 0);
+          hint(
+            t('Suprafață', 'Area') +
+              ' · ' +
+              unit(polygonArea(room.footprint)) +
+              ' m²' +
+              (room.enclosure === 'closed'
+                ? t(' · utilă ≈ ', ' · usable ≈ ') +
+                  unit(Math.max(0, polygonArea(room.footprint) - perimeter * 0.07)) +
+                  ' m²'
+                : ''),
+          );
+          const types = ['open', 'covered', 'closed'] as const;
+          chips(
+            ro
+              ? ['Terasă deschisă', 'Terasă acoperită', 'Sală închisă']
+              : ['Open terrace', 'Covered terrace', 'Enclosed room'],
+            types.indexOf(room.enclosure),
+            (i) => this.saveRoom({ ...room, enclosure: types[i]! }),
+          );
+          if (room.enclosure !== 'open') {
+            row(
+              this.interior ? t('Arată acoperișul', 'Show roof') : t('Vezi interiorul', 'View interior'),
+              () => {
+                this.plan = false;
+                this.interior = !this.interior;
+                this.update();
+              },
+            );
+            range(
+              t('Înălțime · m', 'Height · m'),
+              room.clearHeight,
+              2.4,
+              z.kind === 'indoor' ? h!.levelHeights[z.level]! - 0.1 : 6,
+              0.1,
+              (clearHeight) => this.saveRoom({ ...room, clearHeight }),
+            );
+            chips(
+              ro ? ['Luminator', 'Acoperiș opac'] : ['Skylight', 'Solid roof'],
+              room.roof === 'solid' ? 1 : 0,
+              (i) => this.saveRoom({ ...room, roof: i ? 'solid' : 'skylight' }),
+            );
+          }
+          row(t('Bar central', 'Central bar'), () => this.centralBar());
+          row(t('Așază mobilier', 'Place furniture'), () => this.beginFurniture());
+          if (room.enclosure === 'closed') {
+            hint(t('Perete', 'Wall') + ' · ' + unit(edge.len) + ' m');
+            chips(
+              sides.map((_, i) => String(i + 1)),
+              this.wallIndex,
+              (i) => {
+                this.wallIndex = i;
+                this.update();
+              },
+            );
+            const finishes = ['solid', 'glass', 'sill', 'open'] as const;
+            chips(
+              ro ? ['Zid', 'Geam', 'Parapet', 'Deschidere'] : ['Solid', 'Glass', 'Sill', 'Open'],
+              finishes.indexOf(room.walls.find((w) => w.segment === edge.segment)?.finish ?? 'glass'),
+              (i) =>
+                this.saveRoom({
+                  ...room,
+                  walls: [
+                    ...room.walls.filter((w) => w.segment !== edge.segment),
+                    { segment: edge.segment, finish: finishes[i]! },
+                  ],
+                }),
+            );
+            row(
+              room.door
+                ? t('Mută ușa pe acest perete', 'Move door to this wall')
+                : t('Adaugă intrare', 'Add door'),
+              () =>
+                this.saveRoom({
+                  ...room,
+                  door: {
+                    segment: edge.segment,
+                    fraction: 0.5,
+                    width: Math.min(2, edge.len - 0.25),
+                    type: 'sliding',
+                  },
+                }),
+            );
+            const door = room.door;
+            if (door) {
+              hint(
+                (z.kind === 'roof' ? t('Terasă', 'Terrace') : t('Spațiu principal', 'Main area')) +
+                  ' ↔ ' +
+                  t('Sala ', 'Room ') +
+                  (rooms.indexOf(room) + 1),
+              );
+              const types = ['single', 'double', 'sliding'] as const;
+              chips(
+                ro ? ['Simplă', 'Dublă', 'Glisantă'] : ['Single', 'Double', 'Sliding'],
+                types.indexOf(door.type),
+                (i) => this.saveRoom({ ...room, door: { ...door, type: types[i]! } }),
+              );
+              range(t('Lățime ușă · m', 'Door width · m'), door.width, 0.9, 4, 0.1, (width) =>
+                this.saveRoom({ ...room, door: { ...door, width } }),
+              );
+              range(t('Poziție ușă · %', 'Door position · %'), door.fraction * 100, 1, 99, 1, (n) =>
+                this.saveRoom({ ...room, door: { ...door, fraction: n / 100 } }),
+              );
+            } else hint(reason('ROOM_ACCESS', ro));
+          }
+          row(t('Ajustează încăperea', 'Adjust room'), () => mode('adjust'));
+          row(t('Elimină delimitarea', 'Remove partition'), () => {
+            if (
+              this.edit(
+                {
+                  zones: zones.map((v) => (v === z ? { ...z, spaces: rooms.filter((r) => r !== room) } : v)),
+                },
+                true,
+              )
+            )
+              this.chooseRoom();
+          });
+          return out;
+        }
+        row(t('Împarte spațiul', 'Split space'), () => this.draw('split'));
+        row(t('Adaugă încăpere', 'Add room'), () => this.draw('room'));
+        row(t('Dreptunghi rotit', 'Rotated rectangle'), () => this.draw('rectangle'));
+        row(t('Taie și păstrează', 'Cut and keep'), () => this.draw('keep'));
+        if (z.kind === 'indoor' && z.level === 0)
+          row(t('Vitrină la stradă', 'Street frontage'), () => this.draw('front'));
+        row(t('Amenajează', 'Furnish'), () => {
+          this.go(0);
+          this.styleTab = 3;
+          this.cut = z.kind === 'indoor';
+          this.update();
+        });
         if (z.kind !== 'outdoor')
           chips(ro ? ['Tot nivelul', 'Doar o parte'] : ['Whole floor', 'Part only'], z.whole ? 0 : 1, (i) => {
             if (i) this.draw('part');
@@ -899,13 +1710,10 @@ export class VenueStudio {
         row(t('Ajustează spațiul', 'Adjust space'), () => mode('adjust'));
         if (!z.whole) row(t('Adaugă o porțiune', 'Add another part'), () => this.draw('extend'));
         if (zones.length > 1)
-          row(t('Elimină zona', 'Remove zone'), () =>
-            this.setZones(
-              zones.filter((v) => v !== z),
-              'upper',
-              d.level,
-            ),
-          );
+          row(t('Elimină zona', 'Remove zone'), () => {
+            this.removeZone = z.id;
+            this.update();
+          });
         if (h)
           toggle(t('Secțiune 3D', '3D cutaway'), this.cut, (v) => {
             this.cut = v;
@@ -993,8 +1801,13 @@ export class VenueStudio {
                 light: s.light,
                 intensity: s.intensity,
                 material: finishes[Math.min(i, 4)]!,
-                decor: [...new Set([...s.decor, ...(ap.objects ?? []).map((o) => o.kind)])],
-                appearance: { ...ap, windowCount: s.windows },
+                decor: s.decor,
+                ...(d.schemaVersion === 3 || venueObjects(d).length
+                  ? {
+                      schemaVersion: 3,
+                      appearance: { ...ap, objects: venueObjects(d), windowCount: s.windows },
+                    }
+                  : { appearance: { ...ap, windowCount: s.windows } }),
               });
             },
             false,
@@ -1070,30 +1883,107 @@ export class VenueStudio {
           break;
         }
         case 3: {
-          const outside = d.zones?.some((v) => v.kind !== 'indoor');
+          if (z) {
+            const all = venueObjects(d);
+            const items = all.filter((o) => o.zoneId === z.id);
+            const selected = items.filter((o) => this.objectIds.includes(o.id!));
+            const obj = selected[0];
+            const title = (o: Furniture) =>
+              label(o.kind, ro) +
+              ' ' +
+              String(items.filter((item) => item.kind === o.kind).indexOf(o) + 1).padStart(2, '0');
+            if (obj) {
+              hint(
+                (selected.length === 1 ? title(obj) : selected.length + t(' selectate', ' selected')) +
+                  ' · ' +
+                  titleZone(z),
+              );
+              const locked = selected.some((o) => o.locked);
+              toggle(t('Blochează', 'Lock'), locked, (locked) => this.transform({ locked }));
+              if (!locked) {
+                const [w, h] = sizes[obj.kind] ?? [0, 0];
+                hint(unit(w! * obj.scale) + ' × ' + unit(h! * obj.scale) + ' m');
+                range(t('Rotire', 'Rotate'), obj.rotation, -180, 180, 1, (rotation) =>
+                  this.transform({ rotation }),
+                );
+                range(t('Mărime', 'Scale'), obj.scale, obj.kind === 'bar' ? 0.7 : 0.4, 2, 0.05, (scale) =>
+                  this.transform({ scale }),
+                );
+                if (['bar', 'tables', 'lounge'].includes(obj.kind)) {
+                  const finishes = ['wood', 'stone', 'brass'] as const;
+                  chips(
+                    ro ? ['Lemn', 'Piatră', 'Alamă'] : ['Wood', 'Stone', 'Brass'],
+                    obj.finish ? finishes.indexOf(obj.finish) : -1,
+                    (i) => this.transform({ finish: finishes[i] }),
+                  );
+                }
+                if (obj.kind === 'bar' && selected.length === 1) {
+                  const bars = ['island', 'straight', 'oval', 'u'] as const;
+                  chips(
+                    ro ? ['Insulă', 'Drept', 'Oval', 'În U'] : ['Island', 'Straight', 'Oval', 'U-shaped'],
+                    bars.indexOf(obj.bar ?? 'straight'),
+                    (i) => this.transform({ bar: bars[i] }),
+                  );
+                  range(t('Scaune', 'Stools'), obj.stools ?? 6, 0, 10, 1, (stools) =>
+                    this.transform({ stools }),
+                  );
+                  toggle(t('Iluminat', 'Lighting'), obj.lit !== false, (lit) => this.transform({ lit }));
+                }
+                row(t('Duplică', 'Duplicate'), () => this.objectCommand('duplicate'));
+                row(t('Elimină obiectul', 'Remove object'), () => this.objectCommand('delete'));
+              }
+              row(t('Gata', 'Done'), () => {
+                this.objectIds = [];
+                this.multiple = false;
+                this.update();
+              });
+            }
+            row(t('Așază mobilier', 'Place furniture'), () => this.beginFurniture());
+            row(t('Bar central', 'Central bar'), () => this.centralBar());
+            if (this.room) row(t('Înapoi la sală', 'Back to room'), () => this.chooseRoom(this.roomId));
+            if (items.length) {
+              toggle(t('Selectează mai multe', 'Select multiple'), this.multiple, (v) => {
+                this.multiple = v;
+                this.update();
+              });
+              hint(titleZone(z) + ' · ' + items.length + t(' obiecte', ' objects'));
+              for (const o of items)
+                row(
+                  title(o),
+                  () => this.selectObject(o.id!),
+                  this.objectIds.includes(o.id!) ? '✓' : o.locked ? t('Blocat', 'Locked') : '',
+                );
+            }
+            chips(
+              ro ? ['Social', 'Dans', 'Lounge'] : ['Social', 'Dance', 'Lounge'],
+              ap.layout ?? -1,
+              (layout) => {
+                const decor = [
+                  ['tables', 'plants'],
+                  ['dj', 'tables'],
+                  ['lounge', 'plants'],
+                ][layout]!;
+                const generated = venueObjects({
+                  ...d,
+                  schemaVersion: 2,
+                  appearance: { ...ap, layout, objects: [] },
+                  decor,
+                });
+                const next = [...all];
+                for (const o of generated)
+                  if (o.zoneId === z.id && next.length < 128 && !objectIssue(d, o, next))
+                    next.push({ ...o, id: this.fresh('fill-') + '-' + next.length });
+                if (next.length === all.length)
+                  return this.message('Nu mai este loc liber.', 'No more free space.');
+                this.edit({ schemaVersion: 3, appearance: { ...ap, objects: next, layout } });
+              },
+            );
+          }
           for (const [i, name] of names.entries())
-            if (outside || !furniture.includes(name) || name === 'plants')
-              toggle(ro ? labels[i]! : name, d.decor.includes(name), (on) =>
+            if (!furniture.includes(name) || name === 'plants')
+              toggle(ro ? labels[i]! : english[i]!, d.decor.includes(name), (on) =>
                 this.edit({ decor: on ? [...d.decor, name] : d.decor.filter((v) => v !== name) }),
               );
-          if (outside) {
-            chips(['A', 'B', 'C'], ap.layout ?? 0, (layout) => this.look({ layout }));
-            if (z?.kind !== 'indoor') row(t('Așază mobilier', 'Place furniture'), () => mode('furnish'));
-            const obj = ap.objects?.at(-1);
-            if (obj) {
-              const prior = ap.objects!.slice(0, -1);
-              range(t('Rotire', 'Rotate'), obj.rotation, -180, 180, 5, (rotation) =>
-                this.look({ objects: [...prior, { ...obj, rotation }] }),
-              );
-              range(t('Mărime', 'Scale'), obj.scale, 0.4, 2, 0.1, (scale) =>
-                this.look({ objects: [...prior, { ...obj, scale }] }),
-              );
-              row(t('Elimină obiectul', 'Remove object'), () => this.look({ objects: prior }));
-            }
-            const missed = compileScene(d, false).unplaced;
-            if (missed.length)
-              hint(t('Spațiu insuficient pentru ', 'Insufficient room for ') + missed.join(', '));
-          }
           break;
         }
         case 4: {
@@ -1125,7 +2015,7 @@ export class VenueStudio {
         toggle(t('Confirm spațiul și intrarea', 'Confirm area and entrance'), d.confirmed, (confirmed) =>
           this.edit({ confirmed }),
         );
-      const error = geometryError(d, true);
+      const error = geometryError(d, true) ?? accessError(d);
       if (error) hint(reason(error, ro));
       if (this.space.role !== 'designer') {
         for (const v of this.space.versions)
@@ -1144,6 +2034,25 @@ export class VenueStudio {
 }
 export function reason(code: string, ro: boolean) {
   const messages: Record<string, string[]> = {
+    INVALID_SPACE: [
+      'Verifică forma, înălțimea și limitele încăperii.',
+      'Check room shape, height and boundaries.',
+    ],
+    SPACE_OVERLAP: ['Încăperile se suprapun.', 'Rooms overlap.'],
+    ROOM_ACCESS: [
+      'Alege o ușă cu spațiu liber pe ambele părți.',
+      'Choose a door with clearance on both sides.',
+    ],
+    OBJECT_WALL: ['Obiectul traversează peretele.', 'The object crosses a wall.'],
+    OBJECT_HEIGHT: ['Obiectul nu încape pe acest nivel.', 'This object does not fit on this level.'],
+    BLOCKED_DOOR: ['Lasă ușa liberă.', 'Keep the doorway clear.'],
+    OBJECT_OUTSIDE: ['Obiectul depășește spațiul.', 'Object extends outside the area.'],
+    OBJECT_COLLISION: ['Se suprapune cu alt obiect.', 'Overlaps another object.'],
+    INVALID_OBJECT: ['Verifică obiectele și dimensiunile.', 'Check objects and dimensions.'],
+    ENTRY_OUTSIDE: [
+      'Intrarea trebuie să încapă pe fațada ta. Poți alege acces comun.',
+      'Fit the entrance on your frontage or choose shared access.',
+    ],
     INVALID_HOST: ['Verifică imobilul și nivelurile.', 'Check building and levels.'],
     INVALID_ZONE: ['Verifică nivelul și forma spațiului.', 'Check the level and area.'],
     ZONE_OUTSIDE_HOST: ['Spațiul depășește clădirea.', 'Area extends outside the building.'],

@@ -28,6 +28,7 @@ type Host struct {
 	SlopedRoof   *bool     `json:"slopedRoof,omitempty"`
 }
 type Zone struct {
+	Spaces   []Space   `json:"spaces,omitempty"`
 	ID       string    `json:"id"`
 	Kind     string    `json:"kind"`
 	Level    int       `json:"level"`
@@ -72,6 +73,13 @@ type Face struct {
 	Facade  string `json:"facade,omitempty"`
 }
 type Decoration struct {
+	ID       string  `json:"id,omitempty"`
+	Locked   bool    `json:"locked,omitempty"`
+	GroupID  string  `json:"groupId,omitempty"`
+	Finish   string  `json:"finish,omitempty"`
+	Bar      string  `json:"bar,omitempty"`
+	Stools   *int    `json:"stools,omitempty"`
+	Lit      *bool   `json:"lit,omitempty"`
 	Kind     string  `json:"kind"`
 	ZoneID   string  `json:"zoneId"`
 	Point    Point   `json:"point"`
@@ -170,6 +178,14 @@ func (d *Design) geometryError(publish bool) string {
 			}
 		}
 		zones[z.ID] = z
+		if len(z.Spaces) > 24 || (d.SchemaVersion != 3 && len(z.Spaces) > 0) {
+			return "INVALID_SPACE"
+		}
+		for _, room := range z.Spaces {
+			if len(room.Footprint.Holes) != 0 || check([]Polygon{room.Footprint}) != "" {
+				return "INVALID_SPACE"
+			}
+		}
 	}
 	if publish && (!d.Confirmed || h != nil && !h.Confirmed) {
 		return "CONFIRM_GEOMETRY"
@@ -183,7 +199,7 @@ func (d *Design) geometryError(publish bool) string {
 	if !d.validAppearance(publish, zones) {
 		return "INVALID_APPEARANCE"
 	}
-	return ""
+	return d.layoutError(zones, publish)
 }
 
 func (d *Design) validAppearance(publish bool, zones map[string]Zone) bool {
@@ -227,7 +243,7 @@ func (d *Design) validAppearance(publish bool, zones map[string]Zone) bool {
 	}
 	for _, o := range a.Objects {
 		z, ok := zones[o.ZoneID]
-		if !ok || !slices.Contains(decor, o.Kind) || !between(o.Scale, 0.1, 10) || !between(o.Rotation, -360, 360) || !(math.Hypot(o.Point.X, o.Point.Y) <= 500) {
+		if !ok || (!slices.Contains(decor, o.Kind) && o.Kind != "floorTiles" && o.Kind != "stool") || !between(o.Scale, 0.1, 10) || !between(o.Rotation, -360, 360) || !(math.Hypot(o.Point.X, o.Point.Y) <= 500) {
 			return false
 		}
 		if publish {

@@ -22,6 +22,21 @@ model VenueZone {
   id:string; kind:"indoor"|"roof"|"outdoor"; level:int32;
   // Whole zones reference the host footprint, including its holes.
   whole:boolean; polygons:VenuePolygon[];
+  spaces?:VenueSpace[];
+}
+// V3. The supporting zone includes the open remainder. Edge keys are
+// direction independent. Door fractions start at the lesser ENU endpoint.
+model VenueSpace {
+  id:string; footprint:VenuePolygon; enclosure:"open"|"covered"|"closed";
+  clearHeight:float64; roof:"solid"|"skylight";
+  walls:{segment:string; finish:"glass"|"solid"|"sill"|"open";}[];
+  door?:{segment:string; fraction:float64; width:float64; type:"single"|"double"|"sliding";};
+}
+model VenueObject {
+  kind:string; zoneId:string; point:VenuePoint; rotation:float64; scale:float64;
+  id?:string; locked?:boolean; groupId?:string;
+  finish?:"wood"|"stone"|"brass"; bar?:"straight"|"island"|"oval"|"u";
+  stools?:int32; lit?:boolean;
 }
 model VenueEntrance {
   point:VenuePoint; normal:VenuePoint; start:VenuePoint; end:VenuePoint;
@@ -31,7 +46,7 @@ model VenueEntrance {
 model VenueAppearance {
   frame?:string; signSegment?:string;
   faces?:{segment:string; windows?:boolean; lights?:boolean; facade?:string;}[];
-  objects?:{kind:string; zoneId:string; point:VenuePoint; rotation:float64; scale:float64;}[];
+  objects?:VenueObject[];
   windowCount?:int32; signBack?:boolean; signFont?:string; signLit?:boolean; signPanel?:boolean;
   logoEventId?:string; entryWidth?:float64; layout?:int32; lightSides?:int32[];
   instructions?:string; shared?:boolean;

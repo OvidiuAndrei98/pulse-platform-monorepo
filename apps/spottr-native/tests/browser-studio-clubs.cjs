@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { withBrowser } = require('./browser-harness.cjs');
 
-function setup() {
+function setup(rooms) {
   // The Next dev toolbar otherwise sits directly on the last tab at phone widths.
   document.addEventListener('DOMContentLoaded', () => {
     const style = document.createElement('style');
@@ -26,8 +26,8 @@ function setup() {
     city: 'București',
     address: 'Strada Test 7',
     category: 'Club',
-    latitude: 44.43,
-    longitude: 26.09,
+    latitude: rooms?.anchor.latitude ?? 44.43,
+    longitude: rooms?.anchor.longitude ?? 26.09,
     status: 'active',
     locationRevision: 1,
     revision: 1,
@@ -72,12 +72,19 @@ function setup() {
   window.fetch = async (input, options = {}) => {
     const url = new URL(input.url || input, location.origin);
     const path = url.pathname.split('/api/v1')[1];
-    if (!path && url.origin === location.origin) return local(input, options);
+    if (!path && (url.origin === location.origin || (rooms && url.origin === 'https://tiles.openfreemap.org' && (!options.method || options.method === 'GET')))) return local(input, options);
     const reply = (data, status = 200) =>
       new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
     if (path) window.venueQA.requests.push(path);
     if (path === '/users/me/venues' && url.searchParams.get('summary') === 'true') window.venueQA.summary = true;
     if (options.method === 'POST' && path?.includes('venues')) window.venueQA.writes.push(path);
+    if (rooms && path === '/users/me/venues' && options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      if (body.action !== 'draft' || body.venueId !== venue.id) return reply({}, 400);
+      window.venueQA.last = body;
+      rooms = body.design;
+      return reply({ id: venue.id, revision: body.revision + 1 });
+    }
     if (path === '/users/me' || path === '/auth/me')
       return mode === 'anonymous' ? reply({}, 401) : reply(user);
     if (path === '/dashboard/events') return reply([event]);
@@ -120,7 +127,8 @@ function setup() {
         pending: 0,
         team: [{ id: user.id, role, name: user.username, kind: 'member' }],
         partners: [],
-        designRevision: 0,
+        draft: rooms ?? undefined,
+        designRevision: rooms ? 1 : 0,
         versions: [],
       });
     if (path === '/venues') return reply({ items: [], management: true });
@@ -136,19 +144,34 @@ function setup() {
 }
 
 withBrowser(
-  async ({ base, call, evaluate, until, errors, capture, delay, input }) => {
+  async ({ base, call, evaluate, until, errors, capture, delay, input, onCDPEvent }) => {
     const next = !!process.env.STUDIO_CLUBS_URL;
     const origin = process.env.STUDIO_CLUBS_URL || process.env.STUDIO_EXPO_URL || base;
     assert.match(origin, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
     await call('Network.enable');
+    const tiles = process.argv.includes('--rooms') && process.argv.includes('--tiles');
+    if (tiles) {
+      onCDPEvent(({ method, params }) => {
+        if (method !== 'Fetch.requestPaused') return;
+        const { requestId, request } = params;
+        const allowed = request.method === 'GET' && new URL(request.url).origin === 'https://tiles.openfreemap.org';
+        void call(allowed ? 'Fetch.continueRequest' : 'Fetch.failRequest', allowed ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch(() => {});
+      });
+      await call('Fetch.enable', { patterns: [{urlPattern:'https://*'}] });
+    }
     await call('Network.setBlockedURLs', {
-      urls: ['https://*', 'http://localhost:8080/*', 'http://127.0.0.1:8080/*'],
+      urls: [...(tiles ? [] : ['https://*']), 'http://localhost:8080/*', 'http://127.0.0.1:8080/*'],
     });
-    await call('Page.addScriptToEvaluateOnNewDocument', { source: '(' + setup.toString() + ')()' });
-    async function size(width) {
+    const rooms = process.argv.includes('--rooms') ? {
+      ...require('../../../api/internal/venues/testdata/venue_v2.json'),
+      placement: 'roof', level: 2, decor: ['tables'],
+      zones: [{ id: 'patio', kind: 'roof', level: 3, whole: true, polygons: [] }],
+    } : null;
+    await call('Page.addScriptToEvaluateOnNewDocument', { source: '(' + setup.toString() + ')(' + JSON.stringify(rooms) + ')' });
+    async function size(width, height = 844) {
       await call('Emulation.setDeviceMetricsOverride', {
         width,
-        height: 844,
+        height,
         deviceScaleFactor: 1,
         mobile: width < 600,
       });
@@ -255,6 +278,40 @@ withBrowser(
     await size(1370);
     await shot('desktop');
     await press('club-design');
+    if (rooms) {
+      const button = (label) => `[...document.querySelectorAll('button,[role=button],[role=tab],[role=switch]')].find(el=>el.offsetWidth && el.innerText.trim().startsWith(${JSON.stringify(label)}))`;
+      const choose = async (label) => {
+        await until(button(label));
+        await evaluate(button(label) + '.click()');
+      };
+      await choose('Decor');
+      if (tiles) await delay(2400);
+      await choose('Tables 02');
+      await choose('Duplicate');
+      await until('venueQA.last?.design?.schemaVersion === 3');
+      const items = await evaluate('venueQA.last.design.appearance.objects');
+      assert.ok(items.length >= 4);
+      assert.equal(new Set(items.map(item => item.id)).size, items.length);
+      assert.equal(await evaluate('venueQA.last.designSchemaVersion'), 3);
+      await choose('Lock');
+      await until('venueQA.last.design.appearance.objects.some(o=>o.locked)');
+      assert.equal(await evaluate('venueQA.last.design.appearance.objects.find(o=>o.locked).id'), items.at(-1).id);
+      for (const [width, height] of [[1366,768],[1440,900],[360,800],[390,844],[430,932],[844,390]]) {
+        await size(width, height);
+        await until(visible('venue-editor-map'));
+        assert.equal(await evaluate('document.querySelectorAll("[data-testid=venue-editor-map]").length'), 1);
+        await shot('roof-' + width);
+      }
+      await choose('Done');
+      await evaluate("document.querySelector('[aria-label=Back]').click()");
+      await until(visible('club-design'));
+      await press('club-design');
+      await choose('Decor');
+      await until(title('Locked'));
+      assert.deepEqual(errors.filter(e => !/props.pointerEvents|React DevTools|Failed to load resource|favicon/.test(e)), []);
+      console.log('PASS',next?'Next':'Expo Web','roof, second table, duplicate, lock, draft and reopen at 6 sizes');
+      return;
+    }
     await until('venueQA.requests.some(p=>p.startsWith("/users/me/venues/")) && ' + title('Pin only'));
     await until('!' + visible('club-team'));
     // Keep the editor mounted while rotating. A phone-width parent used to
