@@ -6,6 +6,9 @@ import QRCode from 'qrcode';
 import {useTranslation} from 'react-i18next';
 import {hasTicketCode,walletDisplayCode,walletStatusLabel,type WalletStatus} from '@packages/app-core/tickets/wallet';
 import {formatTicketDate} from '@packages/app-core/tickets/design';
+import {eventDirections} from '@packages/app-core/events/directions';
+import {User, type Event} from '@/core/DataProvider';
+import {useClientQuery} from '@/lib/useClientQuery';
 import {accessHours} from '@packages/app-core/events/accessSchedule';
 import {RequestError} from '@/components/ui/RequestFeedback';
 import type {UserTicket} from './useWallet';
@@ -13,6 +16,10 @@ import s from './ticketPass.module.css';
 
 export function TicketPass({ticket,status}:{ticket:UserTicket;status:WalletStatus}) {
   const {t,i18n}=useTranslation(), [result,setResult]=useState({key:'',image:'',failed:false}),[attempt,setAttempt]=useState(0);
+  const keyForLocation = ticket.locationName === 'Locație în curs de confirmare' ? null : 'ticket-location:'+ticket.eventId;
+  const location = useClientQuery<Event | undefined>(keyForLocation, () => User.getPublicEventById(ticket.eventId), undefined);
+  const directions = location.pending || location.error ? undefined : eventDirections(location.data);
+  const locationName = location.data?.locationDisputed ? location.data.locationName : ticket.locationName;
   const hours=accessHours(ticket,i18n.language);
   const viewport=useRef<HTMLDivElement>(null),pass=useRef<HTMLElement>(null);
   const key=ticket.id+':'+ticket.validationHash,hasCode=status==='active'&&hasTicketCode(ticket);
@@ -62,7 +69,8 @@ export function TicketPass({ticket,status}:{ticket:UserTicket;status:WalletStatu
       <code className={s.codeValue} data-testid="ticket-code" style={status==='active' && ticket.manualCode ? {fontSize:'1rem',letterSpacing:1}:undefined}>{walletDisplayCode(ticket,status)}</code>
     </div>:!hint&&<p className={s.passDate}>{t('wallet.unavailableHint')}</p>}
     <footer className={s.passDetails}>
-      <a className={s.location} href={'https://maps.google.com/?q='+encodeURIComponent(ticket.locationName)} target="_blank" rel="noreferrer"><MapPin size={14} aria-hidden/>{ticket.locationName}</a>
+      {directions ? <a className={s.location} href={directions} target="_blank" rel="noreferrer"><MapPin size={14} aria-hidden/>{locationName}</a>
+        : <span className={s.location}>{locationName}</span>}
       {hint&&<p className={s.validationHint}>{t(hint)}</p>}
     </footer>
   </article></div>;

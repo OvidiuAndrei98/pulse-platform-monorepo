@@ -1,9 +1,9 @@
-import { ClubPicker } from "../venues/ClubsScreen";
-import { studioVenueOptions, venuePatch, type Venue } from "@packages/app-core/venues/domain";
+import type { Venue } from "@packages/app-core/venues/domain";
+import { locationLabel } from "@packages/app-core/venues/picker";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, Clock3, MapPin, Mic2, Pencil, Ticket } from "lucide-react-native";
-import { eventCities, eventVibes } from "@packages/app-core/events/constants";
+import { CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, Clock3, Mic2, Pencil, Ticket } from "lucide-react-native";
+import { eventVibes } from "@packages/app-core/events/constants";
 import { shiftCalendarDay } from "@packages/app-core/events/discoveryFilters";
 import { accessSummary } from "@packages/app-core/events/accessSchedule";
 import { normalizeStudioSearch } from "@packages/app-core/studio/filters";
@@ -96,7 +96,7 @@ export function Templates({ events, selected, change }: {
 }
 
 export function VenueStep({ draft, update, error, venues }: StepProps & { venues: Venue[] }) {
-  const { selected, options } = studioVenueOptions(venues, draft.locationSelection, draft.googlePlaceId);
+
   const locationError = error("locationName") || error("city") || error("latitude") || error("longitude");
   const { copy, language, t } = useEditorText();
   const { wide, desktop } = useFlowLayout();
@@ -134,32 +134,10 @@ export function VenueStep({ draft, update, error, venues }: StepProps & { venues
       <Text style={[e.label, { color: c.ink, fontSize: 14 }]}>{summary(durationText, nextDay ? t("tomorrow") : "")}</Text>
     </View>}
     <StudioProgram draft={draft} update={update} error={error}/>
-    <Text style={[e.section, { marginTop: 8, marginBottom: 2 }]}>{t("where")}</Text>
-    {options.length ? <EditorTarget field="locationName" style={{ gap: 7 }}>
-      {options.length === 1 && selected ?
-        <EditorCard id="studio-venue" icon={MapPin} label={selected.name} hint={summary(selected.address, selected.city)} /> :
-        <StudioPicker testID="studio-venue" label={copy("eventForm.venue")} value={selected?.id ?? ""}
-          placeholder={copy("eventForm.venue")} triggerStyle={e.control} options={options}
-          onChange={id => {
-            const venue = venues.find(v => v.id === id);
-            if (venue) update(venuePatch(venue));
-          }} />}
-      {!!locationError && <Text style={e.error}>{locationError}</Text>}
-    </EditorTarget> : <>
-      <EditorTarget field="city" style={{ gap: 7 }}>
-        <Text style={e.label}>{copy("eventForm.city")}</Text>
-        <StudioPicker testID="flow-city" hideLabel label={copy("eventForm.city")} value={draft.city}
-          placeholder={copy("eventForm.cityPlaceholder")} triggerStyle={e.control}
-          options={pickerOptions(draft.city, eventCities)}
-          onChange={city => update({ city })} error={error("city")} />
-      </EditorTarget>
-      <EditorTarget field="locationName" style={{ gap: 7 }}>
-        <Text style={e.label}>{copy("eventForm.venue")}</Text>
-        <ClubPicker choose={update}/>
-        <PlacesField value={draft.locationName} error={error("locationName") || error("latitude") || error("longitude")}
-          onSelect={place => update({locationSelection:{kind:"google",googlePlaceId:place.placeId},locationAddress:undefined, locationName: place.name, googlePlaceId: place.placeId, latitude: place.lat, longitude: place.lng })} />
-      </EditorTarget>
-    </>}
+    <Text style={[e.section, { marginTop: 8, marginBottom: 2 }]}>{locationLabel(language === "ro")}</Text>
+    <EditorTarget field="locationName" style={{ gap: 7 }}>
+      <PlacesField value={draft} venues={venues} error={locationError} onSelect={update} />
+    </EditorTarget>
     <Text style={[e.label, { marginTop: -6 }]}>{t("zone")}</Text>
   </View>;
 }

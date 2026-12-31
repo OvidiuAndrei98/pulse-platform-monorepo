@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { EventBrief, Trail, brief as b } from "./EventBrief";
+import { VenueStatus } from "./VenueStatus";
 import { SummaryPane } from "./SummaryPane";
 import { MobileEventNav } from "./MobileEventNav";
 import { EventOrders } from "./EventOrders";
@@ -265,6 +266,7 @@ export function DesktopEvent({ event, state, now, data, retry, refreshOperations
         ))}
       {dialog === "details" && (
         <AppModal open title={event.title} onClose={() => show(undefined)}>
+          <VenueStatus event={event} edit={readOnly ? undefined : () => { show(undefined); open("edit", "date"); }} />
           <FlowEditionSummary event={event} section="overview"
             summary={editionSummary(event, "overview", language, t, now)}
             edit={readOnly ? undefined : () => { show(undefined); open("edit", "details"); }} />

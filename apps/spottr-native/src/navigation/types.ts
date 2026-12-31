@@ -26,7 +26,7 @@ export type RootParamList = {
   Tabs: NavigatorScreenParams<TabsParamList>;
   Event: { id: string; presentation?: "sheet" | "page" };
   EventDetails: { id: string; presentation?: "sheet" | "page" };
-  Clubs: { id?: string; workspace?: string; tool?: string; from?: "studio" } | undefined;
+  Clubs: { id?: string; workspace?: string; tool?: string; object?: string; inbox?: string; from?: "studio" } | undefined;
   Search: undefined;
   Notifications: undefined;
   Groups: {eventId?:string;new?:boolean}|undefined;

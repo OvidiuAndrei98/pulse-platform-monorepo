@@ -430,7 +430,16 @@ SELECT
         '[]'::json
     ) AS lineup
 FROM events e
-WHERE e.id = $2 LIMIT 1
+WHERE e.id = $2 AND (
+  e.status='published' OR (e.was_published AND e.status='completed')
+  OR e.organizer_id=$1
+  OR (e.status NOT IN ('draft','scheduled') AND (
+    EXISTS(SELECT FROM event_validation_staff s WHERE s.event_id=e.id AND s.user_id=$1)
+    OR EXISTS(SELECT FROM wardrobe_staff s WHERE s.event_id=e.id AND s.user_id=$1)
+    OR EXISTS(SELECT FROM orders o WHERE o.event_id=e.id AND o.user_id=$1)
+    OR EXISTS(SELECT FROM tickets t JOIN orders o ON o.id=t.order_id WHERE o.event_id=e.id AND t.user_id=$1)
+  ))
+) LIMIT 1
 `
 
 type GetEventByIDParams struct {
@@ -822,7 +831,7 @@ SELECT id, organizer_id, title, description, category, status, banner_url, googl
 FROM events 
 WHERE status='published' AND start_time<=now() AND end_time>now()
  AND (coalesce(program->>'mode','single')<>'daily' OR EXISTS(SELECT FROM event_night_sessions(events) s WHERE s.start_time<=now() AND s.end_time>now()))
- AND NOT EXISTS (SELECT FROM event_venue_links b WHERE b.event_id=events.id AND b.status='disputed' AND b.superseded_at IS NULL)
+ AND NOT venue_location_hidden(events.id)
   AND latitude BETWEEN $1 AND $2 
   AND longitude BETWEEN $3 AND $4
 `
@@ -987,9 +996,12 @@ WHERE ($2::VARCHAR = '' OR $2 IS NULL OR e.category = ANY(string_to_array($2::VA
          AND e.start_time < ($9::date + time '06:00') AT TIME ZONE 'Europe/Bucharest'
          AND e.end_time > ($9::date + time '06:00') AT TIME ZONE 'Europe/Bucharest'
          AND (e.end_time AT TIME ZONE 'Europe/Bucharest')::date > $9::date))
+  AND (($11::FLOAT IS NULL AND $12::FLOAT IS NULL
+        AND coalesce($3::text,'')='' AND $4::text='')
+        OR NOT venue_location_hidden(e.id))
   -- Filtre geolocație cu nume clare
-  AND ($11::FLOAT IS NULL OR e.latitude BETWEEN $11 AND $12)
-  AND ($13::FLOAT IS NULL OR e.longitude BETWEEN $13 AND $14)
+  AND ($11::FLOAT IS NULL OR e.latitude BETWEEN $11 AND $13)
+  AND ($12::FLOAT IS NULL OR e.longitude BETWEEN $12 AND $14)
   -- Filtru ID specific
   AND ($15::UUID IS NULL OR e.id = $15)
   -- Filtru organizator pentru profilul public
@@ -1007,7 +1019,7 @@ WHERE ($2::VARCHAR = '' OR $2 IS NULL OR e.category = ANY(string_to_array($2::VA
       )
   )
   AND ($17::TEXT = '' OR
-      lower(e.title || ' ' || e.location_name || ' ' || e.city || ' ' || e.category || ' ' || e.id::text) LIKE $17)
+      lower(e.title || ' ' || CASE WHEN venue_location_hidden(e.id) THEN '' ELSE e.location_name || ' ' || e.city END || ' ' || e.category || ' ' || e.id::text) LIKE $17)
 ORDER BY ($10::boolean AND e.program IS NULL AND
           e.start_time < ($9::date + time '06:00') AT TIME ZONE 'Europe/Bucharest') ASC,
          e.start_time DESC, e.id ASC
@@ -1026,8 +1038,8 @@ type ListEventsParams struct {
 	NightDate          pgtype.Date        `json:"night_date"`
 	IncludeUnconfirmed bool               `json:"include_unconfirmed"`
 	LatMin             pgtype.Float8      `json:"lat_min"`
-	LatMax             pgtype.Float8      `json:"lat_max"`
 	LonMin             pgtype.Float8      `json:"lon_min"`
+	LatMax             pgtype.Float8      `json:"lat_max"`
 	LonMax             pgtype.Float8      `json:"lon_max"`
 	EventID            pgtype.UUID        `json:"event_id"`
 	OrganizerID        pgtype.UUID        `json:"organizer_id"`
@@ -1085,8 +1097,8 @@ func (q *Queries) ListEvents(ctx context.Context, arg ListEventsParams) ([]ListE
 		arg.NightDate,
 		arg.IncludeUnconfirmed,
 		arg.LatMin,
-		arg.LatMax,
 		arg.LonMin,
+		arg.LatMax,
 		arg.LonMax,
 		arg.EventID,
 		arg.OrganizerID,

@@ -30,6 +30,9 @@ func NewHandler(queries *db.Queries) *Handler {
 }
 
 type NotificationResponse struct {
+	VenueID         string              `json:"venueId,omitempty"`
+	VenueObjectID   string              `json:"venueObjectId,omitempty"`
+	VenueAction     string              `json:"venueAction,omitempty"`
 	EventChange     *EventChangeSummary `json:"eventChange,omitempty"`
 	ID              string              `json:"id"`
 	Type            string              `json:"type"`
@@ -132,6 +135,7 @@ func (h *Handler) HandleList(w http.ResponseWriter, r *http.Request) {
 	items := make([]NotificationResponse, 0, len(rows))
 	for _, row := range rows {
 		item := NotificationResponse{
+			VenueAction: row.VenueAction.String, VenueID: common.UUIDToString(row.VenueID), VenueObjectID: common.UUIDToString(row.VenueObjectID),
 			ID:              common.UUIDToString(row.ID),
 			Type:            row.Type,
 			Title:           row.Title,

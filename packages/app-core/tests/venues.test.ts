@@ -111,10 +111,11 @@ test('door is invariant under winding reversal, cannot exceed its edge or move f
 });
 test('manual coordinates require explicit selection and allow zeros', () => {
   const form: Record<string, string> = { name: 'Club', city: 'City', address: 'Address' };
-  const pin = pinControl(form, true, () => {});
+  const point = { latitude: 0, longitude: 0 };
+  const pin = pinControl(point, true);
   assert.equal(readProfile(form), undefined);
   assert.equal(pin.kind, 'pin');
-  if (pin.kind === 'pin') pin.select(0, 0);
-  assert.equal(venuePatch(readProfile(form)!).locationSelection.kind, 'manual');
-  assert.equal(readProfile({ ...form, longitude: '181' }), undefined);
+  if (pin.kind === 'pin') assert.equal(pin.select, undefined);
+  assert.equal(venuePatch(readProfile(form, point)!).locationSelection.kind, 'manual');
+  assert.equal(readProfile(form, { ...point, longitude: 181 }), undefined);
 });

@@ -1,7 +1,5 @@
 package venues
 
-import "strings"
-
 func (c *change) claim() error {
 	if !c.Profile.valid() || Clean(c.Contact) == "" || Clean(c.Channel) == "" || Clean(c.Relation) == "" {
 		return bad
@@ -33,6 +31,15 @@ func (c *change) claim() error {
 
 func (c *change) review() error {
 	switch c.Action {
+	case "confirm_location", "deny_location":
+		var locked bool
+		if err := c.row(`select true from events e join event_venue_links b on b.event_id=e.id where b.id=$1 and b.venue_id=$2 for update of e`, c.ID, c.VenueId).Scan(&locked); err != nil {
+			return stale
+		}
+		if err := c.row("select true from venues where id=$1 for update", c.VenueId).Scan(&locked); err != nil {
+			return stale
+		}
+		return c.decide()
 	case "suspend", "archive", "restore":
 		state := map[string]string{"suspend": "suspended", "archive": "archived", "restore": "active"}[c.Action]
 		c.out.Status = state
@@ -89,6 +96,9 @@ func (c *change) review() error {
 			return stale
 		}
 		if kind == "location" {
+			if err := c.checkDuplicate(p, target); err != nil {
+				return err
+			}
 			if err := c.update(`update venues v set profile=$2,candidate=$3,location_revision=location_revision+1,revision=revision+1,published_version=null where id=$1 and status='active'
  and exists(select from venue_memberships where venue_id=v.id and role='owner' and user_id=$4)`, target, p, p.key(), applicant); err != nil {
 				return err
@@ -115,8 +125,8 @@ func (c *change) review() error {
   where id<>$1 and status in ('pending','needs_info') and
   ((venue_id=$2 and kind='claim') or (venue_id is null and candidate=$3 and
    proposal->'latitude'=($4::jsonb)->'latitude' and proposal->'longitude'=($4::jsonb)->'longitude'))
-  returning applicant)
- select venue_notify(applicant) from resolved`, c.ID, target, p.key(), p); err != nil {
+  returning applicant,id)
+ select venue_alert(applicant,'claim',$2,id) from resolved`, c.ID, target, p.key(), p); err != nil {
 				return err
 			}
 			if err := c.exec("insert into venue_memberships(venue_id,user_id,role) values($1,$2,'owner')", target, applicant); err != nil {
@@ -127,20 +137,35 @@ func (c *change) review() error {
 	if err := c.update(`update venue_claims set reviewer=$2,reason=$3,internal_reason=$4,status=$5,revision=revision+1,changed_at=now(),venue_id=nullif($6,'')::uuid,kind=$7 where id=$1`, c.ID, c.user, c.Reason, c.InternalReason, c.out.Status, target, kind); err != nil {
 		return err
 	}
-	return c.notify(applicant)
+	c.VenueId = target
+	return c.alert(applicant, "claim", c.ID, "")
 }
-func (c *change) createVenue(p Profile, status string, id *string) error {
-	if err := c.exec("select pg_advisory_xact_lock(hashtextextended($1,1))", p.key()); err != nil {
+
+// Serialize editorial creation and reviewed address changes by normalized
+// identity. A different floor or punctuation must not create another copy
+// of the same club. Distinct club names at the same address remain valid.
+func (c *change) checkDuplicate(p Profile, except string) error {
+	if err := c.exec(`select pg_advisory_xact_lock(hashtextextended(
+ outing_location_key($1)||'|'||outing_location_key($2)||'|'||outing_location_key($3),1))`, p.City, p.Address, p.Name); err != nil {
 		return err
 	}
 	var duplicate bool
-	if err := c.row("select exists(select from venues where candidate=$1 and status<>'archived')", p.key()).Scan(&duplicate); err != nil {
+	if err := c.row(`select exists(select from venues where status<>'archived' and id is distinct from nullif($4,'')::uuid
+ and outing_location_key(profile->>'city')=outing_location_key($1)
+ and outing_location_key(profile->>'address')=outing_location_key($2)
+ and outing_location_key(profile->>'name')=outing_location_key($3))`, p.City, p.Address, p.Name, except).Scan(&duplicate); err != nil {
 		return err
 	}
 	if duplicate {
 		return fault{409, "VENUE_DUPLICATE_REVIEW"}
 	}
-	return c.row("insert into venues(profile,candidate,status) values($1,$2,$3) returning id::text", p, strings.ToLower(p.key()), status).Scan(id)
+	return nil
+}
+func (c *change) createVenue(p Profile, status string, id *string) error {
+	if err := c.checkDuplicate(p, ""); err != nil {
+		return err
+	}
+	return c.row("insert into venues(profile,candidate,status) values($1,$2,$3) returning id::text", p, p.key(), status).Scan(id)
 }
 func (c *change) clearOwnership(target string) error {
 	for _, sql := range []string{

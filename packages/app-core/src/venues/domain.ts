@@ -1,5 +1,8 @@
 import type { components } from '@packages/api-client/schema';
-import type { Preview } from './preview';
+import type { createVenueApi } from '../events/places';
+import type { Coordinate } from '../maps/geometry';
+import type { EditorMapProps } from './editorMap';
+import type { Design } from '../maps/venues';
 type S = components['schemas'];
 export type Venue = S['SpottrVenueSummary'];
 export type Account = S['VenueAccount'];
@@ -23,9 +26,12 @@ export function clubEntry(account: Account | undefined, userId: string, ro: bool
   if (valid?.hasInvitations || valid?.invitations?.length) return ro ? 'Invitații la cluburi' : 'Club invitations';
   if (valid?.hasApplications || valid?.claims?.some(claim => claim.status === 'pending' || claim.status === 'needs_info'))
     return ro ? 'Cereri de înregistrare' : 'Club applications';
+  if (valid?.hasDisputes) return ro ? 'Contestații la cluburi' : 'Club disputes';
+  if (valid?.hasPendingActions) return ro ? 'Cereri la cluburi' : 'Club requests';
   if (valid?.memberships?.length) return organizer
     ? (ro ? 'Cluburile mele' : 'My clubs')
     : (ro ? 'Acces la cluburi' : 'Club access');
+  if (valid?.hasPartnerships || valid?.partnerships?.length) return ro ? 'Cluburi partenere' : 'Partner clubs';
   if (organizer && !valid) return ro ? 'Cluburi' : 'Clubs';
   if (organizer && valid?.management !== false) return ro ? 'Înregistrează un club' : 'Register a club';
 }
@@ -59,11 +65,21 @@ export type Directory = {
   management: boolean;
   render: boolean;
 };
+export type Bounds = { west: number; east: number; north: number; south: number };
+export type Places = { api: ReturnType<typeof createVenueApi>; nonce: () => string };
 export type Transport = {
-  directory: (q: string, cursor?: string) => Promise<Directory>;
+  drafts?: {
+    read:(key:string)=>Promise<string|null>;
+    write:(key:string,value:string|null)=>Promise<void>;
+  };
+  invalidate?:()=>void;
+  directory: (q: string, cursor?: string, signal?: AbortSignal, bounds?: Bounds) => Promise<Directory>;
+  places?: Places;
+  contact?: string;
   public: (id: string) => Promise<Public>;
   mine: () => Promise<Account>;
-  space: (id: string, cursor?: string) => Promise<Workspace>;
+  space: (id: string, cursor?: string, programCursor?: string) => Promise<Workspace>;
+  reloadSession?: () => Promise<unknown>;
   reviews: () => void;
   change: (input: Command, admin: boolean) => Promise<Response>;
   uuid: () => string;
@@ -72,7 +88,7 @@ export type Transport = {
   organize: (venue: Venue) => void;
   remember: (id: string) => void;
 };
-export type Control =
+export type Control = { testID?: string } & (
   | { kind: 'heading' | 'hint' | 'status' | 'warning'; text: string }
   | {
       kind: 'row' | 'action' | 'danger' | 'plain';
@@ -81,9 +97,10 @@ export type Control =
       press: () => void;
       picture?: string;
       active?: boolean;
+      toggle?:boolean;
     }
-  | { kind: 'field'; text: string; value: string; change: (v: string) => void }
-  | { kind: 'chips'; compact?: boolean; items: { label: string; active: boolean; press: () => void }[] }
+  | { kind: 'field'; text: string; placeholder?: string; value: string; change: (v: string) => void }
+  | { kind: 'chips'; variant?: 'steps' | 'styles'; compact?: boolean; items: { label: string; active: boolean; press: () => void }[] }
   | {
       kind: 'range';
       text: string;
@@ -96,32 +113,26 @@ export type Control =
   | {
       kind: 'pin';
       ro: boolean;
-      center: { latitude: number; longitude: number };
+      center: Coordinate;
       zoom: number;
-      select: (lat: number, lng: number) => void;
+      select?: (point: Coordinate, zoom: number) => void;
     }
-  | { kind: 'preview'; preview: Preview };
+  | { kind: 'preview'; preview: EditorMapProps & {design?:Design;commit?:(design:Design)=>void} });
 export const profileFields = {
   name: ['Nume', 'Name'],
   category: ['Categorie', 'Category'],
   city: ['Oraș', 'City'],
   address: ['Adresă', 'Street address'],
   floor: ['Etaj sau zonă', 'Floor or area'],
-  latitude: ['Latitudine', 'Latitude'],
-  longitude: ['Longitudine', 'Longitude'],
   description: ['Descriere', 'Description'],
   directions: ['Acces public', 'How to get in'],
 };
-export function readProfile(v: Record<string, string>): Profile | undefined {
-  const lat = Number(v.latitude?.replace(',', '.')),
-    lng = Number(v.longitude?.replace(',', '.'));
+export function readProfile(v: Record<string, string>, point?: Coordinate): Profile | undefined {
   if (
     !v.name?.trim() ||
     !v.address?.trim() ||
     !v.city?.trim() ||
-    !v.latitude?.trim() ||
-    !v.longitude?.trim() ||
-    !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)
+    !point || !(Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180)
   )
     return;
   return {
@@ -132,8 +143,8 @@ export function readProfile(v: Record<string, string>): Profile | undefined {
     floor: v.floor || '',
     description: v.description || '',
     directions: v.directions || '',
-    latitude: lat,
-    longitude: lng,
+    latitude: point.latitude,
+    longitude: point.longitude,
     ...(v.coverEventId && { coverEventId: v.coverEventId }),
   };
 }
@@ -163,34 +174,23 @@ export function venuePatch(v: Venue | Profile): LocationPatch {
   };
 }
 // Only for new editions. Existing editions keep their original location and revision.
-export function withStudioVenue<T extends { locationSelection?: Selection; googlePlaceId?: string }>(
+export function withStudioVenue<T extends { locationSelection?: Selection; googlePlaceId?: string; locationName?: string }>(
   draft: T,
   venues: readonly Venue[],
   preferred?: string | null,
   restoring = false,
 ): T {
-  if (!venues.length) return draft;
-  const selection = draft.locationSelection;
-  const previous = selection?.kind === 'venue' ? selection.venueId : undefined;
-  const saved = venues.find(v => v.id === previous);
-  if (restoring && !saved && (selection || draft.googlePlaceId)) return draft;
-  const venue = (restoring ? saved : venues.find(v => v.id === preferred) ?? saved)
-    ?? (venues.length === 1 ? venues[0] : undefined);
-  if (venue) return { ...draft, ...venuePatch(venue) };
-  // No default for multiple clubs, including a template from an unrelated location.
-  return {
-    ...draft, locationName: '', locationAddress: undefined, locationSelection: undefined,
-    googlePlaceId: '', city: '', latitude: 0, longitude: 0,
-  };
+  if (restoring || draft.locationSelection || draft.googlePlaceId || draft.locationName) return draft;
+  const venue = venues.find(v => v.id === preferred) ?? (venues.length === 1 ? venues[0] : undefined);
+  return venue ? { ...draft, ...venuePatch(venue) } : draft;
 }
 
-export function studioVenueOptions(venues: readonly Venue[], selection?: Selection, googlePlaceId?: string) {
+export function studioVenueOptions(venues: readonly Venue[], selection?: Selection, _googlePlaceId?: string) {
   const selected = selection?.kind === 'venue' ? venues.find(v => v.id === selection.venueId) : undefined;
-  // A local draft may predate club ownership. Keep its explicit location editable.
-  const visible = selected || (!selection && !googlePlaceId) ? venues : [];
   return {
     selected,
-    options: visible.map(v => ({ value: v.id, label: [v.name, v.city, v.address].join(' · ') })),
+    changed: !!selected && selection?.kind === 'venue' && selected.locationRevision !== selection.expectedLocationRevision,
+    options: venues.map(v => ({ value: v.id, label: [v.name, v.city, v.address].join(' · ') })),
   };
 }
 
@@ -224,20 +224,6 @@ export function message(e: unknown, ro: boolean) {
   );
 }
 
-export function pinControl(form: Record<string, string>, ro: boolean, refresh: () => void): Control {
-  const lat = Number(form.latitude?.replace(',', '.')),
-    lng = Number(form.longitude?.replace(',', '.'));
-  const known =
-    form.latitude?.trim() && form.longitude?.trim() && Math.abs(lat) <= 85 && Math.abs(lng) <= 180;
-  return {
-    kind: 'pin',
-    ro,
-    center: known ? { latitude: lat, longitude: lng } : { latitude: 45.94, longitude: 24.96 },
-    zoom: known ? 17 : 5,
-    select: (lat, lng) => {
-      form.latitude = lat.toFixed(6);
-      form.longitude = lng.toFixed(6);
-      refresh();
-    },
-  };
+export function pinControl(center: Coordinate, ro: boolean): Control {
+  return { kind: 'pin', ro, center, zoom: 17 };
 }

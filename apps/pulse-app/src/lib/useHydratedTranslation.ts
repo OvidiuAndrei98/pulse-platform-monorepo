@@ -13,5 +13,5 @@ const serverSnapshot = () => false;
 export function useHydratedTranslation() {
   const translation = useTranslation();
   const hydrated = useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot);
-  return { ...translation, t: hydrated ? translation.t : translation.i18n.getFixedT('en') };
+  return { ...translation, hydrated, t: hydrated ? translation.t : translation.i18n.getFixedT('en') };
 }

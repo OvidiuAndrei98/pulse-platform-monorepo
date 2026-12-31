@@ -130,7 +130,9 @@ export function EventsMapPanel({ events, cityCenter, distance, filterKey, onOpen
         if (carousel && !id) return;
         if (id && !mapEvents.some(event => event.id === id)) return;
         if(id && !carousel){setCollapsed(false);setDesktopDeck(true);}
-        setLocal(null);selectPin(id);
+        const venue = id && mapEvents.find(event => event.id === id)?.venueId;
+        setLocal(id && venue ? selectMapGroup(mapEvents,[id],filterKey,Date.now()) : null);
+        selectPin(id);
       }}
       onViewport={(center, zoom) => { viewport.current = { center, zoom }; }}
       onSelectedPoint={carousel ? () => {} : setPoint}

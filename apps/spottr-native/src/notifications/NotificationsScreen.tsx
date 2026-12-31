@@ -18,7 +18,7 @@ import { Button, EventImage, Feedback, Loading } from '../ui/common';
 import { GlassPressable } from '../ui/GlassPressable';
 import { ActionIcon } from '../ui/ActionIcon';
 import { colors, tokens } from '../ui/theme';
-import { notificationText, formatNotificationTime } from '@packages/app-core/notifications/content';
+import { venueDestination, notificationText, formatNotificationTime } from '@packages/app-core/notifications/content';
 import { groupNotifications, notificationDestination, type Notification } from './data';
 import { useNotifications } from './useNotifications';
 import { PushPreference } from './PushProvider';
@@ -57,7 +57,11 @@ function NotificationsInbox({ navigation }: Props) {
   const select = (item: Notification) => {
     void query.markRead(item);
     const target = notificationDestination(item);
-    if(item.type==='venue_update')navigation.navigate('Clubs');
+    if (item.type === 'venue_update') {
+      const venue = venueDestination(item);
+      if (venue.kind === 'edition') navigation.navigate('Dashboard', { section:'event', eventId:venue.eventId });
+      else navigation.navigate('Clubs', venue.params);
+    }
     else if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
     else if (target?.kind === 'group') navigation.navigate('FriendGroup',{id:target.id});
     else if (target?.kind === 'outing') navigation.navigate('GroupOuting',{groupId:target.groupId,planId:target.id});

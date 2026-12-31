@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { sameEditorValues } from "../src/events/editorSections";
+import { sameEditorLocation, sameEditorValues } from "../src/events/editorSections";
+
+test("location identity includes the organizer's public address and ignores provider field order", () => {
+  const saved = { locationSelection: { kind: "google", googlePlaceId: "test" }, locationAddress: "Gate A" };
+  assert.equal(sameEditorLocation(saved, { ...saved, locationSelection: { googlePlaceId: "test", kind: "google" } }), true);
+  assert.equal(sameEditorLocation(saved, { ...saved, locationAddress: "Gate B" }), false);
+});
 
 const original = {
   title: "After Dark",

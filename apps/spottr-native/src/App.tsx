@@ -737,7 +737,7 @@ const MainNavigationScreens = React.memo(function MainNavigationScreens() {
         component={PublicProfileScreen}
         options={{ animation: "slide_from_right" }}
       />
-      <Root.Screen name="Clubs" component={ClubsScreen} options={{...nativeBackOptions,presentation:"card"}} />
+      <Root.Screen name="Clubs" component={ClubsScreen} options={{...nativeBackOptions,presentation:"card",headerBackButtonMenuEnabled:false}} />
       <Root.Screen name="Legal" component={LegalScreen} />
       <Root.Screen name="SafetyGroup" component={SafetyRoute} />
       <Root.Screen name="Outings" component={OutingsRoute} />
@@ -839,7 +839,7 @@ function Navigator() {
     diagnosticScreen(navigator.getCurrentRoute()?.name);
     const name = state?.routes[state.index]?.name;
     setDashboardWorkspace(
-      name === "Dashboard" || name === "Scanner" || name === "ScannerHistory",
+      name === "Dashboard" || name === "Clubs" || name === "Scanner" || name === "ScannerHistory",
     );
   };
 

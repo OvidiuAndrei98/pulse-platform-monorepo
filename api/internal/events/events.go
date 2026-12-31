@@ -1014,7 +1014,7 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 	// Personalized fields must never be shared between accounts.
 	cacheKey, _ := json.Marshal([]any{h.editorVersion.Load(), params})
 	listCache := h.lists
-	if nightDate.Valid || strings.Contains(r.Header.Get("Cache-Control"), "no-cache") {
+	if nightDate.Valid || params.LatMin.Valid || searchPattern != "" || homeCity != "" || city != "" || strings.Contains(r.Header.Get("Cache-Control"), "no-cache") {
 		listCache = nil
 	}
 	dbEvents, err := listCache.Get(r.Context(), string(cacheKey), func(ctx context.Context) ([]db.ListEventsRow, error) {
@@ -1028,7 +1028,7 @@ func (h *Handler) HandleListEvents(w http.ResponseWriter, r *http.Request) {
 
 	result := make([]EventResponse, 0, len(dbEvents))
 	for _, row := range dbEvents {
-		row.IsLive = pgtype.Bool{Bool: eventLive(row.Program, row.StartTime.Time, row.EndTime.Time, time.Now()), Valid: true}
+		row.IsLive = pgtype.Bool{Bool: row.Status == "published" && eventLive(row.Program, row.StartTime.Time, row.EndTime.Time, time.Now()), Valid: true}
 		event := MapFromDBListEvents(row)
 		event.CheckProgram = params.IncludeUnconfirmed && len(row.Program) == 0 && row.StartTime.Time.Before(nightDate.Time)
 		result = append(result, event)
@@ -1079,7 +1079,7 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 	}
 	cacheKey, _ := json.Marshal([]any{h.editorVersion.Load(), params})
 	detailCache := h.details
-	if strings.Contains(r.Header.Get("Cache-Control"), "no-cache") {
+	if h.DB != nil || strings.Contains(r.Header.Get("Cache-Control"), "no-cache") {
 		detailCache = nil
 	}
 	dbRow, err := detailCache.Get(r.Context(), string(cacheKey), func(ctx context.Context) (db.GetEventByIDRow, error) {
@@ -1090,7 +1090,7 @@ func (h *Handler) HandleGetEventByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dbRow.IsLive = pgtype.Bool{Bool: eventLive(dbRow.Program, dbRow.StartTime.Time, dbRow.EndTime.Time, time.Now()), Valid: true}
+	dbRow.IsLive = pgtype.Bool{Bool: dbRow.Status == "published" && eventLive(dbRow.Program, dbRow.StartTime.Time, dbRow.EndTime.Time, time.Now()), Valid: true}
 
 	// Event content is cached briefly, but checkout pricing must reflect the latest
 	// admin settings, including immediately after a stale quote was rejected.

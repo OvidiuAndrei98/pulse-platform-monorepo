@@ -27,6 +27,7 @@ export function ClubReviews({ ro, username }: { ro: boolean; username: string })
         {
           list: (status, city, cursor) =>
             accountApi('/admin/venues?' + new URLSearchParams({ status, city, cursor: cursor ?? '' })),
+          cases: (cursor) => accountApi('/admin/venues/cases?' + new URLSearchParams({cursor:cursor??''})),
           candidates: (q) => accountApi('/venues?' + new URLSearchParams({ q })),
           decide: (body) => accountApi('/admin/venues', { method: 'POST', body }),
           uuid: randomUUID,

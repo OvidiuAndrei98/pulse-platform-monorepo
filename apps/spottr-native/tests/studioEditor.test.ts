@@ -19,6 +19,20 @@ const source = {
 } as DashboardEvent;
 const now = Date.parse("2026-12-15T12:00:00Z");
 
+test("unchanged locations retain server identity, while changed addresses and revisions are explicit", () => {
+  const saved: DashboardEvent = { ...source, locationAddress: "Gate A", locationSelection: { kind: "google", googlePlaceId: "venue" } };
+  const draft = editorDraft(saved);
+  assert.equal(editionPayload({ ...draft, title: "Test show 2" }, false, saved, now).locationSelection, undefined);
+  const changed = editionPayload({ ...draft, locationAddress: "Gate B" }, false, saved, now);
+  assert.deepEqual(changed.locationSelection, saved.locationSelection);
+  assert.equal(changed.locationAddress, "Gate B");
+  const club: DashboardEvent = { ...saved, googlePlaceId: "", locationSelection: { kind: "venue", venueId: "one", expectedLocationRevision: 4 } };
+  assert.deepEqual(editorDraft(club, true).locationSelection, club.locationSelection);
+  assert.equal(editionPayload(editorDraft(club), false, club, now).locationSelection, undefined);
+  const selection = { kind:"venue", venueId:"one", expectedLocationRevision:5 } as const;
+  assert.deepEqual(editionPayload({ ...editorDraft(club), locationSelection:selection }, false, club, now).locationSelection, selection);
+});
+
 test("the keyboard only displaces the visible form, with one measured action bar and one safe inset", () => {
   for (const [height, top, safe, bar, keyboard] of [[844, 146, 44, 55, 345], [568, 111, 20, 75, 265], [834, 148, 48, 96, 330]] as const) {
     const formHeight = height - top - safe - bar;

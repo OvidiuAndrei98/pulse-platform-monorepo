@@ -11,6 +11,8 @@ import { isMapCredit, isMapDocument, parseMapMessage, type WebMapState } from '.
 import type { EventMapProps } from './types';
 import { writeMapTrace } from './mapTransitionTrace';
 import { useIosMapPinVisibility } from './useIosMapPinVisibility';
+import { mapVenueLogos } from './venueLogo';
+import { useVenueLogos } from './useVenueLogos';
 
 let documentPromise: Promise<string> | undefined;
 function loadDocument() {
@@ -44,9 +46,21 @@ export function EventMapExpoGo(props: EventMapProps) {
     const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
     return () => { disposed = true; listener.remove(); };
   }, []);
-  const events = useMemo(() => props.events.filter(event => !event.locationDisputed && validCoordinate(event as Coordinate)).map(event => ({
+  const catalogue = useMemo(() => props.events.filter(event => !event.locationDisputed && validCoordinate(event as Coordinate)).map(event => ({
     id: event.id, title: event.title, program:event.program, venueId:event.venueId, venueDesign:event.venueDesign, googlePlaceId:event.googlePlaceId, locationName:event.locationName, latitude: event.latitude!, longitude: event.longitude!, live: isLive(event), startTime:event.startTime,endTime:event.endTime,status:event.status,
   })), [props.events]);
+  const sources = useMemo(() => JSON.stringify([...mapVenueLogos(
+    props.events,props.center,props.zoom,props.now??Date.now(),props.selected
+  )].sort()), [props.events,props.center.latitude,props.center.longitude,props.zoom,props.now,props.selected]);
+  const links = useMemo(() => new Map<string,string>(JSON.parse(sources)),[sources]);
+  const images = useVenueLogos([...links.values()]);
+  const events = useMemo(() => {
+    if(!links.size||!images.size)return catalogue;
+    return catalogue.map(row => {
+      const source=links.get(row.id),bannerUrl=source&&images.get(source);
+      return bannerUrl?{...row,bannerUrl}:row;
+    });
+  },[catalogue,links,images]);
   const view = useMemo<Omit<WebMapState, 'events' | 'dataRevision'>>(() => ({
     center: props.center, zoom: props.zoom, scope: props.scope, slotContext:props.slotContext, selected: props.selected, location: props.location,
     attributionBottom: props.attributionBottom ?? 112, layoutBottom: props.layoutBottom, obstacles:props.obstacles, focus: props.focus ?? null, reducedMotion,

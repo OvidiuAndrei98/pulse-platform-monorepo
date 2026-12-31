@@ -4,14 +4,14 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import type { UseFormReturn } from "react-hook-form";
-import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, ImagePlus, MapPin, MicVocal, Pencil, Send, Ticket } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, Copy, ImagePlus, MicVocal, Pencil, Send, Ticket } from "lucide-react";
 import { venueTime } from "@packages/app-core/events/dateTimeValues";
 import { eventCategories } from "@packages/app-core/events/categories";
-import { eventCities, eventVibes } from "@packages/app-core/events/constants";
+import { eventVibes } from "@packages/app-core/events/constants";
 import type { Event } from "@/core/DataProvider";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
-import { ClubPicker } from "@/app/clubs/Controls";
-import { studioVenueOptions, venuePatch, type Venue, type LocationPatch } from "@packages/app-core/venues/domain";
+import type { Venue, LocationPatch } from "@packages/app-core/venues/domain";
+import { locationLabel } from "@packages/app-core/venues/picker";
 import { StudioVenue } from "./StudioVenue";
 import { EventBannerUpload } from "@/features/events/form/EventBannerUpload";
 import { StudioLineup } from "./StudioLineup";
@@ -54,7 +54,7 @@ export function EditorFields({venues, initial, form, original, editing, source, 
   const [selected, select] = useState(templates[0]?.id);
   const [active, open] = useState<number|"fees">();
   const {errors} = form.formState;
-  const { selected: selectedVenue, options } = studioVenueOptions(venues, values.locationSelection, values.googlePlaceId);
+
   const locationError = errors.locationName?.message || errors.city?.message || errors.latitude?.message || errors.longitude?.message;
   const chooseVenue = (patch: LocationPatch) => {
     for (const key of Object.keys(patch) as Array<keyof LocationPatch>) form.setValue(key, patch[key], { shouldDirty: true });
@@ -198,36 +198,11 @@ export function EditorFields({venues, initial, form, original, editing, source, 
             {[unit(Math.floor(elapsed/60),"hour"),unit(Math.floor(elapsed%60),"minute")].filter(Boolean).join(" ")}
             {tomorrow && "　·　"+t("tomorrow")}</p>}
           <StudioProgram form={form} values={values}/>
-          <h2>{t("where")}</h2>
-          {options.length ? <>
-            {options.length === 1 && selectedVenue ?
-              <div className={s.card} data-testid="studio-venue"><MapPin size={20}/>
-                <span>{selectedVenue.name}<small>{selectedVenue.address} · {selectedVenue.city}</small></span>
-              </div> :
-              <StudioChoice testId="studio-venue" label={copy("eventForm.venue")} placeholder={copy("eventForm.venue")}
-                value={selectedVenue?.id ?? ""} options={options} invalid={!!locationError}
-                onChange={id => {
-                  const venue = venues.find(v => v.id === id);
-                  if (venue) chooseVenue(venuePatch(venue));
-                }} />}
+          <h2>{locationLabel(i18n.language.startsWith("ro"))}</h2>
+          <div className={s.choice}>
+            <StudioVenue value={values} venues={venues} invalid={!!locationError} onSelect={chooseVenue}/>
             {locationError && <small role="alert">{locationError}</small>}
-          </> : <>
-            {field("city",eventCities,copy("eventForm.city"))}
-            <div className={s.choice}>{copy("eventForm.venue")}
-              <ClubPicker ro={i18n.language.startsWith("ro")} choose={chooseVenue}/>
-              <StudioVenue value={values.locationName} invalid={!!(errors.locationName || errors.latitude || errors.longitude || errors.googlePlaceId)}
-                onSelect={location=>{
-                  form.setValue("locationName",location.name,{shouldDirty:true});
-                  form.setValue("locationSelection",{kind:"google",googlePlaceId:location.placeId},{shouldDirty:true});
-                  form.setValue("locationAddress",undefined);
-                  form.setValue("googlePlaceId",location.placeId,{shouldDirty:true});
-                  form.setValue("latitude",location.lat,{shouldDirty:true});
-                  form.setValue("longitude",location.lng,{shouldDirty:true});
-                  form.clearErrors(["locationName","googlePlaceId","latitude","longitude"]);
-                }}/>
-              <small role="alert">{errors.locationName?.message || errors.latitude?.message || errors.longitude?.message || errors.googlePlaceId?.message}</small>
-            </div>
-          </>}
+          </div>
           <p>{t("zone")}</p>
         </>}
         {panel === "tickets" && <EditorTickets form={form} values={values} active={active} open={switchTier}

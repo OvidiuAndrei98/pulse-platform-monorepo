@@ -77,6 +77,7 @@ export function dragPreview(preview: Preview, start: Point, target: Point) {
   const d = preview.design,
     p = projection(preview),
     a = p.local(target.x, target.y);
+  if (Math.hypot(target.x-start.x,target.y-start.y)<3) return d;
   const vertex = p.vertices.findIndex((v) => Math.hypot(v.x - start.x, v.y - start.y) < 12);
   if (vertex >= 0) {
     const footprint = d.footprint.map((v, i) =>
@@ -84,6 +85,7 @@ export function dragPreview(preview: Preview, start: Point, target: Point) {
     );
     return { ...d, footprint, confirmed: false };
   }
+  if (!p.door||Math.hypot(p.door.x-start.x,p.door.y-start.y)>14) return d;
   const hit = projectDoor(d.footprint, a, d.width);
   return hit ? { ...d, side: hit.side, fraction: hit.fraction } : d;
 }

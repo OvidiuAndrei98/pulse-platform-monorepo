@@ -1,0 +1,31 @@
+{
+  "host": {"id":"B1","outer":[[0,0],[24,0],[24,20],[0,20]],"holes":[],"floors":[{"name":"P","base":0,"top":4},{"name":"1","base":4,"top":7.5},{"name":"2","base":7.5,"top":11}],"roofZ":11},
+  "cases": [
+    {"id":"G01","zone":[[[0,0],[12,0],[12,10],[0,10]]],"level":0,"expected":{"valid":true,"area":120,"denominator":480,"percent":25,"z":[0,4],"visibleFrontM":12,"hostHeight":11}},
+    {"id":"G02","zone":[[[0,0],[12,0],[12,10],[0,10]],[[6,0],[18,0],[18,10],[6,10]]],"level":1,"expected":{"valid":true,"unionArea":180,"percent":37.5,"z":[4,7.5]}},
+    {"id":"G03","zone":[[[0,0],[24,0],[24,20],[0,20]]],"level":2,"expected":{"valid":true,"area":480,"percent":100,"z":[7.5,11],"doorZ":0}},
+    {"id":"G04","zone":[[[2,2],[22,2],[22,18],[2,18]]],"level":"roof","expected":{"valid":true,"area":320,"percent":66.66666666666667,"baseZ":11,"doorZ":0}},
+    {"id":"G05","outer":[[0,0],[24,0],[24,8],[12,8],[12,20],[0,20]],"level":0,"zone":[[[0,0],[12,0],[12,10],[0,10]]],"expected":{"valid":true,"area":120,"denominator":336,"percent":35.714285714285715}},
+    {"id":"G06","outer":[[0,0],[24,0],[24,8],[12,8],[12,20],[0,20]],"level":0,"zone":[[[1,1],[23,7],[11,19]]],"expected":{"valid":false,"reason":"outside"}},
+    {"id":"G07","holes":[[[8,15],[16,15],[16,5],[8,5]]],"level":1,"wholeLevel":true,"expected":{"valid":true,"area":400,"denominator":400,"percent":100}},
+    {"id":"G08","holes":[[[8,15],[16,15],[16,5],[8,5]]],"level":0,"zone":[[[3,8],[21,8],[21,12],[3,12]]],"expected":{"valid":false,"reason":"hole"}},
+    {"id":"G09","zone":[[[1,1],[7,7],[1,7],[7,1]]],"level":0,"expected":{"valid":false,"reason":"self-intersection"}},
+    {"id":"G10","zone":[[[4,4],[10,4],[10,9],[4,9]]],"level":1,"expected":{"valid":true,"area":30,"percent":6.25,"outerFacadeLength":0}},
+    {"id":"G11","host":null,"level":"outdoor","zone":[[[0,0],[20,0],[20,20],[0,20]]],"expected":{"valid":true,"area":400,"baseZ":0,"hostVolumes":0}},
+    {"id":"G12","host":null,"mode":"pin","expected":{"hostVolumes":0,"clubModels":0,"regularPins":1}},
+    {"id":"G13","host":null,"candidates":[[[0,0],[24,0],[24,20],[0,20]],[[28,0],[44,0],[44,20],[28,20]]],"pin":[26,10],"expected":{"autoConfirm":false,"askUser":true}},
+    {"id":"G14","edge":[[0,0],[28,0]],"t":0.08,"width":3,"splitAt":[14,0],"expected":{"door":[2.24,0],"tFirstSubedge":0.16,"tReverseOriginal":0.92,"driftMax":0.01}},
+    {"id":"G15","edge":[[0,0],[28,0]],"t":0.5,"width":3,"splitAt":[14,0],"expected":{"door":[14,0],"driftMax":0.01,"alternative":"solicită explicit altă poziție dacă segmentul compus nu este suportat"}},
+    {"id":"G16","clubs":[{"id":"A","level":0,"zone":[[[0,0],[12,0],[12,10],[0,10]]],"live":true},{"id":"B","level":"roof","zone":[[[0,0],[24,0],[24,20],[0,20]]],"live":false}],"expected":{"hostVolumes":1,"models":2,"lit":["A"],"groundSelection":["A"],"roofSelection":["B"],"ambiguousOptions":["A","B"]}},
+    {"id":"G17","level":1,"zone":[[[0,0],[6,0],[6,10],[0,10]],[[18,10],[24,10],[24,20],[18,20]]],"expected":{"valid":true,"area":120,"percent":25}},
+    {"id":"G18","host":null,"components":[[[0,0],[24,0],[24,20],[0,20]],[[60,0],[70,0],[70,10],[60,10]]],"pin":[65,5],"expected":{"selectedComponentIndex":1,"componentArea":100,"filledBridge":false}},
+    {"id":"G19","holes":[[[8,15],[16,15],[16,5],[8,5]]],"pin":[12,10],"expected":{"containsPin":false,"autoConfirm":false}},
+    {"id":"G20","host":null,"sourceState":"unavailable","expected":{"state":"retry","autoCreate":false,"autoConfirm":false}}
+  ],
+  "access": [
+    {"a":[0,0],"b":[20,0],"drag":[5,0.4],"width":2,"margin":0.5,"t":0.25,"point":[5,0]},
+    {"a":[20,0],"b":[0,0],"drag":[5,0.4],"width":2,"margin":0.5,"t":0.75,"point":[5,0]},
+    {"a":[0,0],"b":[20,0],"drag":[0.02,0.2],"width":2,"margin":0.5,"t":0.075,"point":[1.5,0]},
+    {"a":[0,0],"b":[2,0],"drag":[1,0.1],"width":2,"margin":0.5,"error":"EDGE_TOO_SHORT"}
+  ]
+}

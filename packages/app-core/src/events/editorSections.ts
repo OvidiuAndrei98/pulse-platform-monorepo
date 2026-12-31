@@ -31,6 +31,15 @@ export function sameEditorValues(initial: unknown, current: unknown): boolean {
     Object.keys(after).every(key => Object.prototype.hasOwnProperty.call(before, key) || after[key] === undefined);
 }
 
+const locationKeys = ["locationSelection", "locationName", "city", "locationAddress", "latitude", "longitude", "googlePlaceId"] as const;
+type EditionLocation = Partial<Record<(typeof locationKeys)[number], unknown>>;
+
+// Two edits may keep the same provider ID but change the organizer's arrival instructions.
+// The API accepts an omitted selection only when the original location is unchanged.
+export function sameEditorLocation(initial: EditionLocation, current: EditionLocation) {
+  return locationKeys.every(key => sameEditorValues(initial[key], current[key]));
+}
+
 // Route validation errors to visible controls, including errors in collapsed sections.
 export function getErrorDestination(
   errors: Partial<Record<(typeof basicsFields)[number] | (typeof scheduleFields)[number] | 'lineup' | 'ticketingMode' | 'externalTicketUrl' | 'ticketTypes' | 'organizerAbsorbsServiceFee' | 'vatPercentage' | 'status' | 'publishAt', unknown>>,

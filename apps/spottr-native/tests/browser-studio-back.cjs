@@ -149,9 +149,13 @@ withBrowser(async ({call, evaluate, until, delay, errors, capture}) => {
     const menuTop = await scroll("flow-edit-1", 150);
     await act("flow-edit-1");
     await wait("event-venue-trigger");
-    await act("flow-city");
-    await wait("flow-city-option-Bucuresti");
-    await act("flow-city-option-Bucuresti");
+    await act("event-venue-trigger");
+    await wait("venue-adjust");
+    await delay(420);
+    await act("venue-adjust");
+    await wait("venue-address");
+    await field("venue-address", "Strada Test 7");
+    await act("venue-confirm");
     await delay(450);
     await wait("event-venue-trigger");
     await back(true);

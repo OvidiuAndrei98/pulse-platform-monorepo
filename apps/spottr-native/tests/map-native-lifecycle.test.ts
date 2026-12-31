@@ -14,7 +14,7 @@ import * as pinRules from '../src/map/liveEventPin';
 // before it returns a promise, just like MapLibre's findNodeHandle(ref).
 const cameraEvent={nativeEvent:{zoom:18,center:[26,44],bounds:[25,43,27,45]}};
 
-function mount(project: (coordinate: number[]) => Promise<number[]>, options: { ios?: boolean; unproject?:(pixel:number[])=>Promise<number[]> } = {}) {
+function mount(project: (coordinate: number[]) => Promise<number[]>, options: { ios?: boolean; unproject?:(pixel:number[])=>Promise<number[]>; hitVenues?: string[]; initialZoom?:number } = {}) {
   const slots: any[] = [], effects: (() => void)[] = [], points: any[] = [];
   const frames=new Map<number,()=>unknown>();let sequence=0,clock=0;
   const checks = new Set<() => void>(), cameraStops: any[] = [], groups: string[][] = [], fronts:(string|undefined)[]=[];
@@ -28,9 +28,9 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
     interpolate(){const source=this;return {get value(){return Math.max(0,Math.min(1,(source.value-.5)/.38));}};}
   }
   const animated={View:'AnimLayer',Value:Scalar};
-  const native = { project, unproject:options.unproject }, camera = { easeTo(stop:unknown) {eases.push(stop);}, flyTo(stop: unknown) { cameraStops.push(stop); }, async setStop(stop: unknown) { cameraStops.push(stop); } };
+  const native = { project, unproject:options.unproject, queryRenderedFeatures:async()=>options.hitVenues?.map(venue=>({properties:{venue,part:'facade'}}))??[] }, camera = { easeTo(stop:unknown) {eases.push(stop);}, flyTo(stop: unknown) { cameraStops.push(stop); }, async setStop(stop: unknown) { cameraStops.push(stop); } };
   const props: any = { events: [{id:'a',latitude:44,longitude:26}, {id:'b',latitude:45,longitude:27}],
-    center:{latitude:44,longitude:26}, zoom:18, location:null, selected:'a',
+    center:{latitude:44,longitude:26}, zoom:options.initialZoom??18, location:null, selected:'a',
     onGroup:(ids:string[],front?:string)=>{groups.push(ids);fronts.push(front);}, onSelect:(id:string|null)=>selections.push(id), onViewport() {}, onSelectedPoint:(point: any)=>points.push(point) };
   function hookMemo(factory:()=>unknown, deps: unknown[]) {
     const i=cursor++, old=slots[i];
@@ -50,7 +50,7 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
       },
     },
     'react-native':{Animated:animated,useWindowDimensions:()=>({fontScale:1}),Platform:{OS:options.ios?'ios':'android'},AccessibilityInfo:{isReduceMotionEnabled:async()=>false,addEventListener:(_name:string,handler:typeof motionChanged)=>{motionChanged=handler;return{remove(){}};}},StyleSheet:{absoluteFill:{},create:(v:any)=>v},View:'View'},
-    '@maplibre/maplibre-react-native':{Map:'Map',Camera:'Camera',Marker:'Marker'},
+    '@maplibre/maplibre-react-native':{Map:'Map',Camera:'Camera',Marker:'Marker',GeoJSONSource:'Source',Layer:'Layer'},
     'lucide-react-native':{MapPin:'MapPin'},
     '@packages/app-core/events/map/openFreeMapDark.json':{},
     '@packages/app-core/maps/venues':venueGeometry, '@packages/app-core/maps/geometry':geometry, '@packages/app-core/maps/discoveryMarkers':discoveryMarkers,
@@ -82,6 +82,7 @@ function mount(project: (coordinate: number[]) => Promise<number[]>, options: { 
   const unmount=()=>{for(const slot of slots)if(typeof slot?.cleanup==='function')slot.cleanup();};
   render();
   return{render,map,load,retry,selections,nativeMoves,
+    models:()=>elements(tree).find(el=>el.type==='Source')?.props.data.features??[],
     touch:(x:number,y:number)=>tree.props.onTouchStartCapture({nativeEvent:{touches:[{}],pageX:x,pageY:y}}),fronts,ghosts:()=>elements(tree).filter(el=>el.props.testID==="map-retiring-marker"),active:()=>elements(tree).filter(el=>el.type==='Marker'&&el.props.id!=='user-location').map(el=>el.props),layers:()=>elements(tree).filter(el=>el.type==='AnimLayer'),unmount,points,cameraStops,eases,groups,frame,runFocusChecks:()=>{for(const check of [...checks]){checks.delete(check);check();}},
     marker:(id:string)=>{const marker=elements(tree).find(el=>el.type==='Marker'&&el.props.id===id)?.props;
       return marker && {...marker,children:marker.children.props.children,artwork:marker.children};},
@@ -397,4 +398,36 @@ test('iOS ambiguous touches use actual finger position and expose only local eve
   local[0].onPress({stopPropagation(){},nativeEvent:{point:screen(local[0].lngLat)}});
   assert.deepEqual(Array.from(ui.groups[0]!).sort(),['a','b','c']);assert.equal(ui.cameraStops.length,0);
   ui.unmount();
+});
+
+test('gesture camera 12 → 18 → pan → 12 compiles only visible clubs and gives pins back without another ease',async()=>{
+ const ui=mount(async([lon])=>[(lon!-26)*200,40],{hitVenues:['west'],initialZoom:12});
+ const design={...venueGeometry.defaultDesign(),confirmed:true};
+ const rows=['west','east'].map((venueId,i)=>({
+  id:'event-'+venueId,venueId,latitude:44,longitude:26+i,title:venueId,venueDesign:design,
+  startTime:'2026-01-01T00:00:00Z',endTime:'2026-01-03T00:00:00Z',status:'published'
+ }));
+ ui.render({events:rows,zoom:12,now:Date.parse('2026-01-02T00:00:00Z'),selected:null});
+ ui.load();ui.frame();await flush();ui.render();
+ const commands=ui.eases.length;
+ const update=async(zoom:number,lon:number)=>{
+  ui.map().onRegionIsChanging({nativeEvent:{center:[lon,44],zoom,bounds:[lon-.05,43.95,lon+.05,44.05]}});
+  ui.frame();await flush();ui.render();
+ };
+ assert.equal(ui.models().length,0);
+ await update(18,26);
+ assert.ok(ui.models().length>0);
+ assert.ok(ui.models().every((f:any)=>f.properties.venue==='west'));
+ assert.ok(ui.marker('venue:west'),'pin remains available while source loads');
+ ui.map().onDidFinishRenderingFrameFully();ui.render();
+ assert.equal(ui.marker('venue:west'),undefined);
+ ui.map().onPress({nativeEvent:{point:[0,40]}});await flush();
+ assert.deepEqual(ui.selections,['event-west']);
+ await update(18,27);
+ assert.ok(ui.models().length>0&&ui.models().every((f:any)=>f.properties.venue==='east'));
+ await update(12,27);
+ assert.equal(ui.models().length,0);
+ assert.ok(ui.marker('venue:east'));
+ assert.equal(ui.eases.length,commands);
+ ui.unmount();
 });

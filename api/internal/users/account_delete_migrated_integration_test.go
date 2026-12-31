@@ -72,10 +72,25 @@ VALUES($1,'General',50,10,2,now()-interval '1 day',now()+interval '1 day') RETUR
 	senderTicket := newID(`INSERT INTO tickets(order_id,ticket_type_id,user_id,validation_hash) VALUES($1,$2,$3,$4) RETURNING id::text`, senderOrder, tier, sender, strings.Repeat(strings.ReplaceAll(sender, "-", ""), 2))
 	exec(`INSERT INTO ticket_transfers(ticket_id,sender_id,recipient_email,request_id,expires_at) VALUES($1,$2,$3,$4,now()+interval '1 hour')`, senderTicket, sender, buyerEmail, randomTestID(t))
 
+	club := newID(`INSERT INTO venues(status,profile,candidate) VALUES('unclaimed','{"name":"QA","latitude":44,"longitude":26}',$1) RETURNING id::text`, owner)
+	defer func() {
+		exec("UPDATE venues SET status='archived' WHERE id=$1", club)
+		exec("DELETE FROM venue_invitations WHERE venue_id=$1", club)
+		exec("DELETE FROM venue_memberships WHERE venue_id=$1", club)
+		exec("DELETE FROM venues WHERE id=$1", club)
+	}()
+	exec("INSERT INTO venue_memberships(venue_id,user_id,role) VALUES($1,$2,'owner'),($1,$3,'designer')", club, owner, buyer)
+	exec("UPDATE venues SET status='active' WHERE id=$1", club)
+	exec("INSERT INTO venue_invitations(venue_id,sender,recipient,role,kind) VALUES($1,$2,$3,'owner','transfer')", club, owner, buyer)
 	handler := NewHandler(db.New(pool), pool)
 	w := performDeleteAccountRequest(handler.HandleDeleteMe, buyer, `{"confirmation":"`+buyerEmail+`","currentPassword":"test-delete-password"}`)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("migrated delete: status=%d body=%s", w.Code, w.Body.String())
+	}
+	if got := newID(`SELECT (EXISTS(SELECT FROM venue_memberships WHERE venue_id=$1 AND role='owner' AND user_id=$2)
+ AND NOT EXISTS(SELECT FROM venue_memberships WHERE venue_id=$1 AND user_id=$3)
+ AND NOT EXISTS(SELECT FROM venue_invitations WHERE venue_id=$1 AND recipient=$3))::text`, club, owner, buyer); got != "true" {
+		t.Fatal("club access survived account deletion or owner changed")
 	}
 	var users, tickets, transfers int
 	var detached, retained bool

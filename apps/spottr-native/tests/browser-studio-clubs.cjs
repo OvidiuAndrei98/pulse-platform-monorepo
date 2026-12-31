@@ -14,7 +14,7 @@ function setup() {
   const user = {
     id: '11111111-1111-4111-8111-111111111111',
     username: 'Venue QA',
-    preferredLanguage: 'en',
+    preferredLanguage: mode === 'claim-ro' ? 'ro' : 'en',
     email: 'venue@example.invalid',
     hasPassword: true,
     createdAt: '2026-01-01T00:00:00Z',
@@ -67,8 +67,8 @@ function setup() {
   localStorage.setItem('spottr.home.city.v1', 'Bucuresti');
   localStorage.setItem('spottr:home-city', 'Bucuresti');
   sessionStorage.setItem('spottr:home-location-requested', '1');
-  localStorage.setItem('i18nextLng', 'en');
-  window.venueQA = { requests: [], writes: [] };
+  localStorage.setItem('i18nextLng', user.preferredLanguage);
+  window.venueQA = { requests: [], writes: [], claims: [] };
   window.fetch = async (input, options = {}) => {
     const url = new URL(input.url || input, location.origin);
     const path = url.pathname.split('/api/v1')[1];
@@ -82,6 +82,21 @@ function setup() {
       return mode === 'anonymous' ? reply({}, 401) : reply(user);
     if (path === '/dashboard/events') return reply([event]);
     if (path === '/dashboard/events/' + event.id) return reply(event);
+    if (mode.startsWith('claim-') && path === '/venues')
+      return reply({ items: [{ ...venue, status: 'unclaimed' }], management: true, selection: true });
+    if (mode.startsWith('claim-') && path === '/users/me/venues' && options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      window.venueQA.last = body;
+      window.venueQA.claims = [{
+        id: 'claim', proposal: body.profile, venueId: venue.id, status: body.action === 'claim' ? 'needs_info' : 'pending',
+        reason: body.action === 'claim' ? 'QA page?' : '', channel: body.channel, relation: body.relation,
+        contact: body.contact, revision: 3, kind: 'claim',
+      }];
+      return reply({id:'claim', status:'pending', revision:3});
+    }
+    if (mode.startsWith('claim-') && path === '/users/me/venues')
+      return reply({userId:user.id, organizer:user.role, memberships:[], claims:window.venueQA.claims,
+        invitations:[], partnerships:[], selection:true, management:true});
     if (path === '/users/me/venues')
       return reply({
         userId: user.id,
@@ -121,9 +136,9 @@ function setup() {
 }
 
 withBrowser(
-  async ({ base, call, evaluate, until, errors, capture, delay }) => {
+  async ({ base, call, evaluate, until, errors, capture, delay, input }) => {
     const next = !!process.env.STUDIO_CLUBS_URL;
-    const origin = process.env.STUDIO_CLUBS_URL || base;
+    const origin = process.env.STUDIO_CLUBS_URL || process.env.STUDIO_EXPO_URL || base;
     assert.match(origin, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
     await call('Network.enable');
     await call('Network.setBlockedURLs', {
@@ -173,6 +188,51 @@ withBrowser(
       await capture('club-studio-' + (next ? 'next' : 'expo') + '-' + label);
     };
     await size(390);
+    if (process.argv.includes('--claims')) {
+      for (const language of ['ro', 'en']) {
+        await go('/clubs', 'claim-' + language);
+        const row = 'venue-club-22222222-2222-4222-8222-222222222222';
+        await until(visible(row), 45000);
+        await press(row);
+        await until(visible('club-submit'));
+        assert.equal(await evaluate(node('club-input-contact') + '.value'), 'venue@example.invalid');
+        assert.equal(await evaluate(node('club-input-channel') + '.value'), '');
+        assert.equal(await evaluate('document.body.innerText.includes("44.43")'), false);
+        const role = language === 'ro' ? 'Proprietar' : 'Owner';
+        await evaluate(`[...document.querySelectorAll('button,[role=button]')].find(el=>el.innerText.trim()===${JSON.stringify(role)}).click()`);
+        await input('club-input-channel', 'https://club.example.test');
+        await shot('claim-' + language);
+        if (language === 'ro') {
+          for (const width of [834, 1370]) {
+            await size(width);
+            await until(visible('club-submit'));
+            assert.equal(await evaluate(node('club-input-channel') + '.value'), 'https://club.example.test');
+            await shot('claim-' + width);
+          }
+          await size(390);
+        }
+        await press('club-submit');
+        await until('venueQA.writes.length === 1 && ' + visible(row));
+        assert.equal(await evaluate('venueQA.last.action'), 'claim');
+        assert.equal(await evaluate('venueQA.last.profile.latitude'), 44.43);
+        assert.equal(await evaluate('venueQA.last.profile.longitude'), 26.09);
+        assert.equal(await evaluate('venueQA.last.relation'), role);
+        await press(row);
+        await until(visible('club-submit'));
+        await until(title('QA page?'));
+        assert.equal(await evaluate(node('club-input-channel') + '.value'), 'https://club.example.test');
+        await input('club-input-channel', 'https://new.example.test');
+        await press('club-submit');
+        await until('venueQA.writes.length === 2 && ' + visible(row));
+        assert.equal(await evaluate('venueQA.last.action'), 'resubmit');
+        assert.equal(await evaluate('venueQA.last.revision'), 3);
+        assert.equal(await evaluate('venueQA.last.relation'), role);
+        assert.equal(await evaluate('venueQA.last.channel'), 'https://new.example.test');
+      }
+      assert.deepEqual(errors.filter(e => !/props.pointerEvents|React DevTools|Failed to load resource|favicon/.test(e)), []);
+      console.log('PASS',next?'Next':'Expo Web','RO + EN claim, exact inherited pin, needs_info, resubmit');
+      return;
+    }
     await go('/users/me', 'owner');
     await until(visible('profile-studio'));
     assert.ok(!(await evaluate(visible('profile-club-access'))));
@@ -195,11 +255,21 @@ withBrowser(
     await size(1370);
     await shot('desktop');
     await press('club-design');
-    await until('venueQA.requests.some(p=>p.startsWith("/users/me/venues/")) && ' + title('3D studio'));
+    await until('venueQA.requests.some(p=>p.startsWith("/users/me/venues/")) && ' + title('Pin only'));
     await until('!' + visible('club-team'));
-    await delay(350);
+    // Keep the editor mounted while rotating. A phone-width parent used to
+    // leave just 190px for the map beside a desktop-sized inspector.
+    for (const width of [1920, 1024, 834, 390, 1370]) {
+      await size(width);
+      const mapWidth = visible('venue-editor-map');
+      await until(`(${mapWidth} ?? 0) >= innerWidth * ${width >= 1024 ? 0.5 : 0.85}`);
+      assert.equal(await evaluate('document.querySelectorAll("[data-testid=venue-editor-map]").length'), 1);
+      assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'));
+      assert.ok(await evaluate(title('Pin only')));
+    }
     await evaluate("document.querySelector('[aria-label=Back]').click()");
     await until(visible('club-team'));
+    await until('!(' + visible('venue-editor-map') + ')');
     assert.equal(await evaluate('venueQA.writes.length'), 0);
     const settings = '/studio/account';
     await go(settings, 'designer');
@@ -217,14 +287,11 @@ withBrowser(
     await until(node('studio-clubs') + '.innerText.includes("Register a club")');
     await press('studio-clubs');
     await until(title('Find a club'));
-    await until(
-      `[...document.querySelectorAll('button,[role=button]')].some(el=>el.offsetWidth && !el.closest('[aria-hidden=true]') && el.innerText.trim()==='Register a club')`,
-    );
-    await evaluate(
-      `[...document.querySelectorAll('button,[role=button]')].reverse().find(el=>el.offsetWidth && !el.closest('[aria-hidden=true]') && el.innerText.trim()==='Register a club').click()`,
-    );
-    await until(title('Public details'));
-    await evaluate("document.querySelector('[aria-label=Back]').click()");
+    await press('venue-map');
+    await until(visible('venue-name'));
+    await until(visible('venue-cancel'));
+    await press('venue-cancel');
+    await until(visible('event-venue-input'));
     await until(title('Find a club'));
     await evaluate("document.querySelector('[aria-label=Back]').click()");
     await until(visible('studio-clubs'));
@@ -266,8 +333,14 @@ withBrowser(
     await delay(500);
     await press(next ? 'studio-editor-next' : 'flow-advance');
     await until(visible('studio-venue'));
+    assert.match(await evaluate(node('studio-venue') + '.innerText'), /Old place/);
+    await press('event-venue-trigger');
+    await until(visible('event-venue-input'));
+    await delay(550);
+    await press('venue-club-22222222-2222-4222-8222-222222222222');
+    await until('!' + visible('event-venue-input'));
     assert.match(await evaluate(node('studio-venue') + '.innerText'), /Atelier Nocturn/);
-    assert.ok(!(await evaluate(visible('event-venue-trigger'))));
+    assert.ok(await evaluate(visible('event-venue-trigger')));
     await evaluate(node('studio-venue') + '.scrollIntoView({block:"center"})');
     assert.equal(await evaluate('venueQA.summary'), true);
     await shot('creation');
@@ -282,7 +355,7 @@ withBrowser(
       'organizer Studio, venue settings, back, roles, pending, template, phone/tablet/desktop',
     );
   },
-  { port: process.env.STUDIO_CLUBS_URL ? 0 : 8083 },
+  { port: process.env.STUDIO_CLUBS_URL || process.env.STUDIO_EXPO_URL ? 0 : 8083 },
 ).catch((e) => {
   console.error(e);
   process.exitCode = 1;

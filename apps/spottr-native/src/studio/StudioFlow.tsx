@@ -90,7 +90,7 @@ export function StudioFlow(props: FlowProps) {
         route.detail.collection = invoiceCollection(params.get("collection"));
       }
       const step = params.get("step");
-      if (route.detail.page === "edit" && (step === "lineup" || step === "tickets" || step === "details")) {
+      if (route.detail.page === "edit" && (step === "lineup" || step === "tickets" || step === "details" || step === "date")) {
         route.detail.initialStep = step;
       }
     }

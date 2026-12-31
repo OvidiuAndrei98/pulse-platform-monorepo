@@ -310,6 +310,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Post("/admin/access", func(w http.ResponseWriter, r *http.Request) { fail(w, 403, "ADMIN_REQUIRED") })
 	v := venues.Handler{Pool: h.Pool}
 	r.Get("/admin/venues", v.Queue)
+	r.Get("/admin/venues/cases", v.Cases)
 	r.Post("/admin/venues", v.Review)
 	r.Post("/admin/inspect", h.inspect)
 	r.Post("/admin/transition", h.transition)

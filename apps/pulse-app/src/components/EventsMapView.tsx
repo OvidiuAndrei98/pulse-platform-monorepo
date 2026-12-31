@@ -150,7 +150,9 @@ export function EventsMapView({
         if (carousel && !id) return;
         if (id && !mapEvents.some(event => event.id === id)) return;
         if (id && !carousel) {setCollapsed(false);setDesktopDeck(true);}
-        setFocus(null);setLocal(null);setClosed(false);setSelectedId(id);
+        const venue = id && mapEvents.find(event => event.id === id)?.venueId;
+        setLocal(id && venue ? selectMapGroup(mapEvents,[id],filterKey,Date.now()) : null);
+        setFocus(null);setClosed(false);setSelectedId(id);
         if (id) setPinRevision(revision => revision + 1);
       }}
       onSelectedPoint={carousel ? () => {} : setPoint}

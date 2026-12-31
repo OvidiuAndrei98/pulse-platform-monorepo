@@ -1,4 +1,4 @@
-import {compileVenues,buildingMix} from '@packages/app-core/maps/venues';
+import {compileVenues,buildingMix,confirmedVenueId} from '@packages/app-core/maps/venues';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { MapRef, CameraRef, MarkerRef, StyleSpecification, ViewState } from '@maplibre/maplibre-react-native';
@@ -138,7 +138,6 @@ export function EventMapNative(props: EventMapProps) {
     return()=>{disposed=true;mounted.current=false;nativeReady.current=false;revision.current++;listener.remove();};
   },[ios]);
   const catalogue=props.events;
-  const clubs=useMemo(()=>compileVenues(props.zoom>=16.35?catalogue.filter(e=>e.latitude!=null&&e.longitude!=null&&Math.abs(e.latitude-props.center.latitude)<.04&&Math.abs(e.longitude-props.center.longitude)<.05):[],props.now??Date.now(),props.center),[catalogue,props.now,props.zoom,props.center]);
   const slots=useMemo(()=>createMapDisplaySlots(),[props.slotContext]);
   const sites=useMemo(()=>mapSites(catalogue,slots),[catalogue,slots]);
   const visibleSites=useMemo(()=>indexMapSites(sites),[sites]);
@@ -154,6 +153,23 @@ export function EventMapNative(props: EventMapProps) {
   const drawn=useRef<{scope?:string;slotContext?:string;sites:NativeSite[];groups:Map<string,DiscoveryMarker<NativeEvent>>;visibleLive:Set<string>;sample:Awaited<ReturnType<typeof sampleCamera>>;projectMarker:(marker:NativeMarker)=>Pixel|undefined;zoom:number}|undefined>(undefined);
   const projectionEpoch=useRef(0),lastZoomDirection=useRef(0);
   const cameraState=useRef({center:props.center,zoom:props.zoom,bounds:undefined as PinViewport|undefined});
+  // Only the SDK may update the observed viewport. Gesture samples must
+  // never turn into new camera commands or rebuild unchanged venue meshes.
+  const [coverage,setCoverage]=useState(cameraState.current);
+  const [mix,setMix]=useState(()=>buildingMix(cameraState.current.zoom));
+  const clubs=useMemo(()=>{
+    const area=paddedViewport(coverage.bounds);
+    const rows=coverage.zoom>=16.35 ? visibleSites(area).flatMap(site=>site.events) : [];
+    return compileVenues(rows,props.now??Date.now(),coverage.center,props.selected);
+  },[coverage,visibleSites,props.now,props.selected]);
+  const [rendered,setRendered]=useState<Set<string>>(()=>new Set());
+  const pinAlpha=(marker:NativeMarker)=>{
+    if(!marker.events.length||!marker.events.every(event=>{
+      const id=confirmedVenueId(event);
+      return id&&rendered.has(id)&&clubs.ids.has(id);
+    }))return 1;
+    return 1-mix;
+  };
   drawMotion.current=()=>{
     if(!nativeReady.current || !mounted.current)return;
     const state=motion.sample(cameraState.current.zoom,performance.now(),gesturing.current);
@@ -270,7 +286,7 @@ export function EventMapNative(props: EventMapProps) {
     // Keep eligible annotations mounted through a metadata refresh. Removed
     // events disappear immediately, even when the new projection is in flight.
     return markers.filter(marker=>marker.events.every(event=>
-      activeSites.get('event:'+event.id)?.events.some(row=>row.id===event.id)));
+      activeSites.get(confirmedVenueId(event)?'venue:'+event.venueId:'event:'+event.id)?.events.some(row=>row.id===event.id)));
   },[markers,sites,activeSites]);
   const selectedGroup=liveGroups.find(marker=>marker.events.some(event=>event.id===props.selected));
   const fallback=props.events.find(event=>event.id===props.selected);
@@ -372,13 +388,24 @@ export function EventMapNative(props: EventMapProps) {
       lastZoomDirection.current=direction;
     }
     cameraState.current={center:{longitude:view.center[0],latitude:view.center[1]},zoom:view.zoom,bounds:view.bounds};
+    setMix(buildingMix(view.zoom));
+    const observed=cameraState.current;
+    setCoverage(previous=>{
+      if ((previous.zoom>=16.35)!==(view.zoom>=16.35))return observed;
+      if(view.zoom<16.35)return previous;
+      const bounds=previous.bounds;
+      if(!bounds || !gesturing.current || Math.abs(previous.zoom-view.zoom)>.25)return observed;
+      const [west,south,east,north]=bounds;
+      return Math.abs(observed.center.longitude-previous.center.longitude)>Math.abs(east-west)*.12 ||
+        Math.abs(observed.center.latitude-previous.center.latitude)>Math.abs(north-south)*.12 ? observed : previous;
+    });
     refreshLayout.current();
   };
   function hitTargets(point:readonly number[]): NativeMarker[] {
     const current=drawn.current;
     if(!current || point.length!==2 || !point.every(Number.isFinite))return [];
     const owners:NativeMarker[]=[];
-    for(const entry of bindings.current.values())if(entry.frame.active)owners.push(entry.frame.marker);
+    for(const entry of bindings.current.values())if(entry.frame.active&&pinAlpha(entry.frame.marker)>0)owners.push(entry.frame.marker);
     const hits=mapHitEvents(owners,marker=>{
       const frame=bindings.current.get(marker.key)?.frame;
       if(!frame)return;
@@ -415,8 +442,14 @@ export function EventMapNative(props: EventMapProps) {
       const valid=()=>mounted.current&&nativeReady.current&&map.current===instance&&latest.current.events===catalogue&&cameraIntent.current===intent;
       void instance.queryRenderedFeatures([point[0]!,point[1]!],{layers:['spottr-club-surfaces']}).then(features=>{
         if(!valid())return;
-        const venue=features.map(f=>f.properties?.venue).find(id=>clubs.ids.has(id));
-        const hits=venue?catalogue.filter(row=>row.venueId===venue&&!row.locationDisputed):[];
+        const surfaces=features.filter(f=>clubs.ids.has(f.properties?.venue));
+        const specific=surfaces.filter(f=>!['host','roof'].includes(f.properties?.part));
+        const venues=new Set((specific.length?specific:surfaces).map(f=>f.properties?.venue));
+        if(!specific.length)for(const model of clubs.models){
+          if(model.hostKey && clubs.models.some(other=>venues.has(other.id)&&other.hostKey===model.hostKey))
+            venues.add(model.id);
+        }
+        const hits=sites.flatMap(site=>site.events).filter(row=>venues.has(confirmedVenueId(row)));
         if(hits.length>1)latest.current.onGroup(hits.map(row=>row.id),frontMapEvent(hits,latest.current.selected,undefined,event=>isLive(event,latest.current.now))?.id);
         else latest.current.onSelect(hits[0]?.id??null);
       }).catch(()=>{if(valid())latest.current.onSelect(null)});
@@ -462,6 +495,10 @@ export function EventMapNative(props: EventMapProps) {
       mapStyle={darkStyle as unknown as StyleSpecification} attribution={true} attributionPosition={{left:4,bottom:props.attributionBottom??112}} logo={false}
       onLayout={event=>{size.current=event.nativeEvent.layout;refreshLayout.current();}}
       onPress={event=>press(event.nativeEvent.point)}
+      onDidFinishLoadingStyle={()=>{if(mounted.current&&attempt===activeAttempt.current)setRendered(new Set());}}
+      onDidFinishRenderingFrameFully={rendered===clubs.ids?undefined:()=>{
+        if(mounted.current&&nativeReady.current&&attempt===activeAttempt.current)setRendered(clubs.ids);
+      }}
       onDidFinishLoadingMap={()=>{if(!mounted.current||attempt!==activeAttempt.current)return;nativeReady.current=true;setReady(true);setFailed(false);void updatePoint();}}
       onDidFailLoadingMap={()=>{if(!mounted.current||attempt!==activeAttempt.current)return;nativeReady.current=false;revision.current++;setReady(false);setFailed(true);latest.current.onSelectedPoint(null);}}
       onRegionWillChange={event=>{if(event.nativeEvent.userInteraction&&attempt===activeAttempt.current){cameraIntent.current++;if(nativeTouch.current)nativeTouch.current.cancelled=true;}}}
@@ -474,7 +511,8 @@ export function EventMapNative(props: EventMapProps) {
       {validCoordinate(props.location)&&<Marker id="user-location" lngLat={[props.location.longitude,props.location.latitude]}><View style={s.location}/></Marker>}
       {liveGroups.map(marker=>{
         const entry=bindings.current.get(marker.key);
-        if(!entry)return null;
+        const alpha=pinAlpha(marker);
+        if(!entry || alpha===0)return null;
         const {frame}=entry,cluster=marker.events.length>1,event=marker.events[0]!;
         const count=marker.events.length,liveCount=marker.liveCount,chosen=marker.events.some(row=>row.id===props.selected);
         const title=event.title+(isLive(event,props.now)?', '+copy('common.liveNow'):'');
@@ -490,7 +528,7 @@ export function EventMapNative(props: EventMapProps) {
             press(ios ? undefined : click.nativeEvent?.point,marker);
           }}>
           <Animated.View pointerEvents="none" style={[s.artFrame,{opacity:entry.opacity}]}
-            accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>{!cluster&&event.venueId&&clubs.ids.has(event.venueId)?<View style={{opacity:1-buildingMix(props.zoom)}}>{artwork(marker,true)}</View>:artwork(marker,true)}</Animated.View>
+            accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>{alpha<1?<View style={{opacity:alpha}}>{artwork(marker,true)}</View>:artwork(marker,true)}</Animated.View>
         </Marker>;
       })}
     </MapView>

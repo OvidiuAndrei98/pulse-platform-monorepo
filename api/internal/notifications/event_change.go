@@ -12,7 +12,7 @@ import (
 // Use the original edit for both the inbox and push, even if the organizer has
 // since changed the event again. Only public schedule and venue data belongs here.
 type eventChange struct {
-	Status                       string
+	Status, LocationStatus       string
 	Start, End, Doors, LastEntry [2]string
 	Sessions                     [3]struct{ Start, End, Entry [2]string }
 	SessionCount                 int
@@ -115,6 +115,14 @@ func (c eventChange) describe(ro bool) string {
 	}
 	if c.LastEntry != c.End {
 		times(c.LastEntry, local("ultima intrare este", "last entry is"), local("S-a eliminat ora limită de intrare din ", "The last entry time was removed for "))
+	}
+	switch c.LocationStatus {
+	case "hidden":
+		parts = append(parts, local("Locație în curs de confirmare.", "Location pending confirmation."))
+	case "confirmed":
+		parts = append(parts, local("Locația a fost confirmată. Verifică detaliile evenimentului.", "The location was confirmed. Check the event details."))
+	case "refused":
+		parts = append(parts, local("Așteaptă confirmarea noii locații înainte de plecare.", "Wait for the new location to be confirmed before leaving."))
 	}
 	place := func(pair [2]string, action, removed string) {
 		oldValue, newValue := strings.TrimSpace(pair[0]), strings.TrimSpace(pair[1])

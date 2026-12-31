@@ -943,6 +943,9 @@ type Notifications struct {
 	ActivityVersion     int64              `json:"activity_version"`
 	ActivityXid         pgtype.Uint64      `json:"activity_xid"`
 	ProgramChange       []byte             `json:"program_change"`
+	VenueAction         pgtype.Text        `json:"venue_action"`
+	VenueID             pgtype.UUID        `json:"venue_id"`
+	VenueObjectID       pgtype.UUID        `json:"venue_object_id"`
 }
 
 type OfflineTicketValidations struct {
@@ -1696,12 +1699,32 @@ type VenueAudit struct {
 	At       pgtype.Timestamptz `json:"at"`
 }
 
+type VenueBlockedLocations struct {
+	EventID      pgtype.UUID        `json:"event_id"`
+	VenueID      pgtype.UUID        `json:"venue_id"`
+	ID           pgtype.UUID        `json:"id"`
+	LinkID       pgtype.UUID        `json:"link_id"`
+	OpenedAt     pgtype.Timestamptz `json:"opened_at"`
+	Reason       string             `json:"reason"`
+	ResolvedAt   pgtype.Timestamptz `json:"resolved_at"`
+	AppealReason string             `json:"appeal_reason"`
+	Refused      bool               `json:"refused"`
+	PinLat       pgtype.Float8      `json:"pin_lat"`
+	PinLng       pgtype.Float8      `json:"pin_lng"`
+	AddressKey   pgtype.Text        `json:"address_key"`
+}
+
 type VenueCases struct {
-	ID         pgtype.UUID        `json:"id"`
-	LinkID     pgtype.UUID        `json:"link_id"`
-	OpenedAt   pgtype.Timestamptz `json:"opened_at"`
-	Reason     string             `json:"reason"`
-	ResolvedAt pgtype.Timestamptz `json:"resolved_at"`
+	ID           pgtype.UUID        `json:"id"`
+	LinkID       pgtype.UUID        `json:"link_id"`
+	OpenedAt     pgtype.Timestamptz `json:"opened_at"`
+	Reason       string             `json:"reason"`
+	ResolvedAt   pgtype.Timestamptz `json:"resolved_at"`
+	AppealReason string             `json:"appeal_reason"`
+	Refused      bool               `json:"refused"`
+	PinLat       pgtype.Float8      `json:"pin_lat"`
+	PinLng       pgtype.Float8      `json:"pin_lng"`
+	AddressKey   pgtype.Text        `json:"address_key"`
 }
 
 type VenueClaims struct {

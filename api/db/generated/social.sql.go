@@ -211,7 +211,7 @@ WITH friend_ids AS (
            MAX(o.created_at) AS occurred_at,
            u.id AS actor_id, u.username AS actor_username, u.avatar_url AS actor_avatar_url,
            e.id AS event_id, e.title AS event_title, e.banner_url AS event_banner_url,
-           e.start_time AS event_start_time, e.end_time AS event_end_time, e.location_name AS event_location, e.city AS event_city, ''::text AS organizer_name,
+           e.start_time AS event_start_time, e.end_time AS event_end_time, public_venue_name(e.id,e.location_name)::text AS event_location, (CASE WHEN venue_location_hidden(e.id) THEN '' ELSE e.city END)::text AS event_city, ''::text AS organizer_name,
            NULL::uuid AS organizer_update_id, ''::text AS organizer_update_image_url,
            ''::text AS organizer_update_caption
     FROM tickets t
@@ -232,7 +232,7 @@ WITH friend_ids AS (
            r.updated_at AS occurred_at,
            u.id AS actor_id, u.username AS actor_username, u.avatar_url AS actor_avatar_url,
            e.id AS event_id, e.title AS event_title, e.banner_url AS event_banner_url,
-           e.start_time AS event_start_time, e.end_time AS event_end_time, e.location_name AS event_location, e.city AS event_city, ''::text AS organizer_name,
+           e.start_time AS event_start_time, e.end_time AS event_end_time, public_venue_name(e.id,e.location_name)::text AS event_location, (CASE WHEN venue_location_hidden(e.id) THEN '' ELSE e.city END)::text AS event_city, ''::text AS organizer_name,
            NULL::uuid AS organizer_update_id, ''::text AS organizer_update_image_url,
            ''::text AS organizer_update_caption
     FROM event_rsvps r
@@ -256,7 +256,7 @@ WITH friend_ids AS (
            e.created_at AS occurred_at,
            u.id AS actor_id, u.username AS actor_username, u.avatar_url AS actor_avatar_url,
            e.id AS event_id, e.title AS event_title, e.banner_url AS event_banner_url,
-           e.start_time AS event_start_time, e.end_time AS event_end_time, e.location_name AS event_location, e.city AS event_city, op.company_name AS organizer_name,
+           e.start_time AS event_start_time, e.end_time AS event_end_time, public_venue_name(e.id,e.location_name)::text AS event_location, (CASE WHEN venue_location_hidden(e.id) THEN '' ELSE e.city END)::text AS event_city, op.company_name AS organizer_name,
            NULL::uuid AS organizer_update_id, ''::text AS organizer_update_image_url,
            ''::text AS organizer_update_caption
     FROM organizer_follows follows
@@ -271,7 +271,7 @@ WITH friend_ids AS (
            eu.created_at AS occurred_at,
            u.id AS actor_id, u.username AS actor_username, u.avatar_url AS actor_avatar_url,
            e.id AS event_id, e.title AS event_title, e.banner_url AS event_banner_url,
-           e.start_time AS event_start_time, e.end_time AS event_end_time, e.location_name AS event_location, e.city AS event_city, op.company_name AS organizer_name,
+           e.start_time AS event_start_time, e.end_time AS event_end_time, public_venue_name(e.id,e.location_name)::text AS event_location, (CASE WHEN venue_location_hidden(e.id) THEN '' ELSE e.city END)::text AS event_city, op.company_name AS organizer_name,
            eu.id AS organizer_update_id, eu.image_url AS organizer_update_image_url,
            COALESCE(eu.caption, '')::text AS organizer_update_caption
     FROM organizer_follows follows

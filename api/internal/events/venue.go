@@ -55,7 +55,7 @@ func parseSelection(w http.ResponseWriter, r *http.Request, raw json.RawMessage,
 		router.RespondWithError(w, 400, "INVALID_LOCATION")
 		return
 	}
-	if !venues.Enabled("SELECTION") && s.Kind != "google" {
+	if !venues.Enabled("SELECTION") && s.Kind == "venue" {
 		router.RespondWithError(w, 409, "VENUE_READ_ONLY")
 		return s, false
 	}
@@ -77,7 +77,7 @@ func (s *selection) resolve(w http.ResponseWriter, ctx context.Context, tx pgx.T
 			return address, false
 		}
 		changed := *dst.Name != old.LocationName || *dst.Lat != old.Latitude || *dst.Lng != old.Longitude
-		if source == "venue" || source == "manual" {
+		if source == "venue" || source == "manual" || source == "google" {
 			if changed || *dst.City != old.City || (*dst.Google != "" && *dst.Google != old.GooglePlaceID) || (dst.Address != nil && *dst.Address != old.LocationAddress.String) {
 				router.RespondWithError(w, 409, "LOCATION_SELECTION_REQUIRED")
 				return address, false
@@ -116,6 +116,17 @@ func (s *selection) resolve(w http.ResponseWriter, ctx context.Context, tx pgx.T
 		address.Valid = true
 		if dst.Address != nil {
 			address.String = venues.Clean(*dst.Address)
+		}
+	}
+	if old != nil && (s.Kind == "manual" || s.Kind == "google") {
+		var blocked bool
+		if err := tx.QueryRow(ctx, "select venue_pin_blocked($1,$2,$3,$4,$5)", old.ID, *dst.Lat, *dst.Lng, *dst.City, address.String).Scan(&blocked); err != nil {
+			venues.Fail(w, err)
+			return address, false
+		}
+		if blocked {
+			router.RespondWithError(w, 409, "LOCATION_DISPUTED")
+			return address, false
 		}
 	}
 	return address, true
@@ -164,17 +175,22 @@ func (h *Handler) hydrate(w http.ResponseWriter, r *http.Request, items []EventR
 		ids[i] = e.ID
 		index[e.ID] = i
 	}
-	rows, err := h.DB.Query(r.Context(), `select e.id::text,coalesce(e.location_address,''),coalesce(b.status='disputed',false),
- case when b.status='confirmed' and v.status='active' and v.location_revision=l.location_revision and e.status='published' and e.end_time>now() then v.id::text else '' end,
- case when $3 and d.published and d.location_revision=l.location_revision then d.spec end,
+	rows, err := h.DB.Query(r.Context(), `select e.id::text,coalesce(e.location_address,''),venue_location_hidden(e.id),
+ case when b.status='confirmed' and not venue_location_hidden(e.id) and v.status='active' and v.location_revision=l.location_revision and e.status='published' and e.end_time>now() then v.id::text else '' end,
+ case when $3 and b.status='confirmed' and d.published and d.location_revision=l.location_revision and v.location_revision=l.location_revision and v.status='active' and e.status='published' and e.end_time>now() and not venue_location_hidden(e.id) then `+venues.PublicDesign+` end,
  case when $2 then case l.source
  when 'venue' then jsonb_build_object('kind','venue','venueId',l.venue_id,'expectedLocationRevision',l.location_revision)
  when 'manual' then jsonb_build_object('kind','manual','name',e.location_name,'city',e.city,'latitude',e.latitude,'longitude',e.longitude,'address',e.location_address)
  when 'google' then jsonb_build_object('kind','google','googlePlaceId',e.google_place_id) end end,
- case when $2 and b.id is not null then jsonb_build_object('id',b.id,'eventId',e.id,'venueId',b.venue_id,'revision',b.revision,'origin',b.origin,'reason',b.reason,'status',case when v.location_revision<>l.location_revision then 'unavailable' else b.status end) end,
+ case when $2 and b.id is not null then jsonb_build_object('id',b.id,'eventId',e.id,'venueId',b.venue_id,'venueName',v.profile->>'name','revision',b.revision,
+ 'origin',b.origin,'reason',coalesce(x.reason,b.reason),'status',case when x.id is not null then 'disputed' when v.location_revision<>l.location_revision or v.status not in ('active','unclaimed') then 'unavailable' else b.status end,
+ 'reviewRequested',coalesce(x.appeal_reason<>'',false),'appealReason',coalesce(x.appeal_reason,''),
+ 'canAppeal',x.id is not null and x.appeal_reason='' and not x.refused and v.status='active' and l.location_revision=v.location_revision and e.status='published' and e.end_time>now()) end,
  e.location_name,e.city,e.latitude,e.longitude,e.google_place_id
- from events e join event_locations l on e.id=l.event_id left join venues v on v.id=l.venue_id left join venue_designs d on d.venue_id=v.id and d.version=v.published_version
- left join event_venue_links b on b.event_id=e.id and b.superseded_at is null where e.id=any($1::uuid[])`, ids, private, venues.Enabled("RENDER"))
+ from events e left join event_locations l on e.id=l.event_id left join venues v on v.id=l.venue_id left join venue_designs d on d.venue_id=v.id and d.version=v.published_version
+ left join event_venue_links b on b.event_id=e.id and b.superseded_at is null and b.venue_id=l.venue_id
+ left join venue_blocked_locations x on x.event_id=e.id and x.venue_id=l.venue_id
+ where e.id=any($1::uuid[])`, ids, private, venues.Enabled("RENDER") && !strings.HasSuffix(r.URL.Path, "/event-feed"))
 	if err != nil {
 		venues.Fail(w, err)
 		return false
@@ -189,6 +205,7 @@ func (h *Handler) hydrate(w http.ResponseWriter, r *http.Request, items []EventR
 			return false
 		}
 		item := &items[index[id]]
+		delete(index, id)
 		if f.VenueID == "" {
 			f.VenueDesign = nil
 		}
@@ -196,6 +213,9 @@ func (h *Handler) hydrate(w http.ResponseWriter, r *http.Request, items []EventR
 			f.LocationDisputed = false
 		}
 		if f.LocationDisputed {
+			f.VenueID = ""
+			f.VenueDesign = nil
+			item.IsLive = false
 			f.LocationAddress = ""
 			name = "Locație în curs de confirmare"
 			city = ""
@@ -203,11 +223,19 @@ func (h *Handler) hydrate(w http.ResponseWriter, r *http.Request, items []EventR
 		}
 		item.venueFields = f
 		item.LocationName, item.City, item.GooglePlaceID, item.Latitude, item.Longitude = name, city, place, lat, lng
-		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	if err = rows.Err(); err != nil {
 		venues.Fail(w, err)
 		return false
+	}
+	// A cached row can disappear between the catalog and projection reads.
+	// Never return the old, unprojected address in that case.
+	if len(index) > 0 {
+		venues.Fail(w, pgx.ErrNoRows)
+		return false
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	return true
 }

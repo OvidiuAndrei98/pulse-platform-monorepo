@@ -182,11 +182,12 @@ func (p *PushService) HandleNotification(w http.ResponseWriter, r *http.Request)
 	err := p.Pool.QueryRow(r.Context(), `SELECT n.id::text,n.type,n.title,n.body,coalesce(n.target_event_id::text,''),
         coalesce(n.actor_id::text,''),coalesce(u.username,''),coalesce(u.avatar_url,''),n.read_at IS NOT NULL,n.created_at,
         coalesce(n.friend_group_id::text,''),coalesce(n.outing_plan_id::text,''),n.last_activity_at,n.activity_version,
-        coalesce(n.friendship_request_id::text,''),n.event_title,n.event_image_url,n.friend_count,n.friends,n.program_change
-        FROM notification_details n LEFT JOIN users u ON u.id=n.actor_id
+        coalesce(n.friendship_request_id::text,''),n.event_title,n.event_image_url,n.friend_count,n.friends,public_location_snapshot(n.event_id,n.program_change),
+        coalesce(src.venue_action,''),coalesce(src.venue_id::text,''),coalesce(src.venue_object_id::text,'')
+        FROM notification_details n join notifications src on src.id=n.id LEFT JOIN users u ON u.id=n.actor_id
         WHERE n.id=$1 AND n.user_id=$2`,
 		id, common.UUIDToString(userID)).Scan(&item.ID, &item.Type, &item.Title, &item.Body, &item.EventID, &item.ActorID, &item.ActorUsername, &item.ActorAvatarURL, &item.IsRead, &createdAt, &item.GroupID, &item.OutingPlanID,
-		&activityAt, &item.ActivityVersion, &item.FriendRequestID, &item.EventTitle, &item.EventImageURL, &item.FriendCount, &item.Friends, &change)
+		&activityAt, &item.ActivityVersion, &item.FriendRequestID, &item.EventTitle, &item.EventImageURL, &item.FriendCount, &item.Friends, &change, &item.VenueAction, &item.VenueID, &item.VenueObjectID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		router.RespondWithError(w, 404, "Notificarea nu mai este disponibila")
 		return

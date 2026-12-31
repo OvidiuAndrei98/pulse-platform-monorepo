@@ -1,5 +1,7 @@
 import type { components } from '@packages/api-client/schema';
 import { isEventLive, type TimedEvent } from '../events/live';
+import {compileScene,schemes} from './venueScene';
+import {fitEntrance, geographicPoint,geometryError,localPoint} from './venueGeometry';
 type Schema = components['schemas'];
 export type Design = Schema['VenueRenderSpec'];
 export type Point = Schema['VenuePoint'];
@@ -7,18 +9,13 @@ export type VenueEvent = TimedEvent & {
   id: string;
   venueId?: string;
   venueDesign?: Design;
+  bannerUrl?: string | null;
+  association?: { status: string };
   locationDisputed?: boolean;
   latitude?: number | null;
   longitude?: number | null;
 };
-export const presets = [
-  ['Luxury', '#49374f', '#302435', '#ffc777'],
-  ['Underground', '#252031', '#1c1720', '#ff0050'],
-  ['Industrial', '#595962', '#292a31', '#ff9938'],
-  ['Classic', '#866858', '#4e3630', '#ffd988'],
-  ['Rooftop', '#50456c', '#211a35', '#b990ff'],
-  ['Beach club', '#a07954', '#77533b', '#48e7ce'],
-] as const;
+export const presets = schemes.map(s=>[s.style,s.facade,s.roof,s.light] as const);
 export function defaultDesign(): Design {
   return {
     schemaVersion: 1,
@@ -52,7 +49,6 @@ export function defaultDesign(): Design {
 }
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const cross = (a: Point, b: Point, c: Point) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-const mix = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 const area = (p: Point[]) =>
   p.reduce((sum, a, i) => sum + a.x * p[(i + 1) % p.length]!.y - a.y * p[(i + 1) % p.length]!.x, 0);
 export function validFootprint(p: Point[]) {
@@ -81,38 +77,9 @@ export function validFootprint(p: Point[]) {
   });
 }
 
-export function fitEntrance(p: Point[], side: number, t: number, width: number) {
-  const a = p[side],
-    b = p[(side + 1) % p.length];
-  if (!a || !b || !Number.isFinite(width) || width < 1 || width > 12 || !Number.isFinite(t)) return;
-  const length = distance(a, b),
-    margin = (width / 2 + 0.5) / length;
-  if (margin > 0.5) return;
-  const fraction = Math.min(1 - margin, Math.max(margin, t)),
-    point = mix(a, b, fraction);
-  const sign = Math.sign(area(p));
-  return {
-    side,
-    fraction,
-    point,
-    normal: { x: ((b.y - a.y) * sign) / length, y: ((a.x - b.x) * sign) / length },
-  };
-}
-export function projectDoor(p: Point[], target: Point, width: number) {
-  let best: ReturnType<typeof fitEntrance>,
-    min = Infinity;
-  p.forEach((a, i) => {
-    const b = p[(i + 1) % p.length]!;
-    const t = ((target.x - a.x) * (b.x - a.x) + (target.y - a.y) * (b.y - a.y)) / distance(a, b) ** 2;
-    const candidate = fitEntrance(p, i, t, width);
-    if (candidate && distance(candidate.point, target) < min) {
-      best = candidate;
-      min = distance(candidate.point, target);
-    }
-  });
-  return best;
-}
+export {fitEntrance,projectDoor} from './venueGeometry';
 export function validDesign(d?: Design): d is Design {
+  if(d?.schemaVersion===2)return !geometryError(d);
   return (
     !!d &&
     d.schemaVersion === 1 &&
@@ -146,170 +113,107 @@ export function buildingMix(zoom: number) {
   const t = Math.max(0, Math.min(1, (zoom - 16.5) / 1.3));
   return t * t * (3 - 2 * t);
 }
-export type Volume = { part: string; points: Point[]; base: number; top: number; color: string };
+export type Volume = { part:string; points:Point[]; holes?:Point[][]; base:number; top:number; color:string };
 export function volumes(d: Design, live: boolean, detail = true) {
-  const p = d.footprint,
-    items: Volume[] = [];
-  const add = (part: string, points: Point[], base: number, top: number, color: string) =>
-    items.push({ part, points, base, top, color });
-  const level =
-    d.placement === 'upper'
-      ? d.level
-      : d.placement === 'top'
-        ? d.levels - 1
-        : d.placement === 'roof'
-          ? d.levels
-          : 0;
-  const bottom = level * d.height,
-    out = d.placement === 'outdoor' || d.placement === 'roof';
-  const top = out ? bottom + 0.35 : d.placement === 'whole' ? d.levels * d.height : bottom + d.height;
-  const lit = live && d.lights && d.intensity > 0;
-  const accent = lit
-    ? '#' +
-      [1, 3, 5]
-        .map((i) =>
-          Math.round(parseInt(d.light.slice(i, i + 2), 16) * (0.5 + 0.5 * d.intensity))
-            .toString(16)
-            .padStart(2, '0'),
-        )
-        .join('')
-    : '#585564';
-  if (bottom) add('support', p, 0, bottom, '#292933');
-  add('facade', p, bottom, top, d.facade);
-  if (!out && top < d.height * d.levels) add('upper', p, top, d.height * d.levels, '#343441');
-  const cap = Math.max(top, out ? 0 : d.levels * d.height);
-  add('roof', p, cap, cap + 0.12, d.roof);
-  const edge = (
-    side: number,
-    t: number,
-    width: number,
-    depth: number,
-    base: number,
-    end: number,
-    color: string,
-    part: string,
-  ) => {
-    const a = p[side]!,
-      b = p[(side + 1) % p.length]!,
-      l = distance(a, b);
-    const v = Math.min(width / l / 2, t, 1 - t),
-      u = mix(a, b, t - v),
-      w = mix(a, b, t + v);
-    const extrude = (pt: Point) => ({
-      x: pt.x + ((b.y - a.y) / l) * Math.sign(area(p)) * depth,
-      y: pt.y - ((b.x - a.x) / l) * Math.sign(area(p)) * depth,
-    });
-    add(part, [u, w, extrude(w), extrude(u)], base, end, color);
+  return compileScene(d,live,detail).volumes;
+}
+
+export type VenueModel = {
+  id: string;
+  design: Design;
+  live: boolean;
+  latitude: number;
+  longitude: number;
+  detail: boolean;
+  sharedHost: boolean;
+  hostKey?: string;
+  logo?: string;
+};
+
+// Host names come from independent venues. Compare the actual footprint
+// in geographic coordinates before coalescing any neutral support or hit.
+function sharedHostKey(d: Design) {
+  const { host, anchor } = d;
+  if (!host?.id || !anchor) return;
+  const ringKey = (ring: Point[]) => {
+    const coordinates = ring.map(p => geographicPoint(anchor, p).map(c => c.toFixed(7)).join(','));
+    const start = coordinates.indexOf([...coordinates].sort()[0]!);
+    const rotated = coordinates.slice(start).concat(coordinates.slice(0, start));
+    const reversed = [rotated[0], ...rotated.slice(1).reverse()];
+    return [rotated.join('/'), reversed.join('/')].sort()[0]!;
   };
-  p.forEach((a, i) => {
-    const l = distance(a, p[(i + 1) % p.length]!);
-    edge(i, 0.5, l, 0.12, top - 0.24, top + (out ? 0.75 : 0), accent, 'trim');
-    if (detail && d.windows && !out && i !== d.side)
-      for (let k = 1, n = Math.min(6, Math.floor(l / 3)); k <= n; k++)
-        edge(i, k / (n + 1), 1.35, 0.08, bottom + 1, bottom + 2.25, lit ? '#e7c495' : '#141321', 'window');
-  });
-  edge(d.side, d.fraction, d.width, 0.38, 0, 2.4, accent, 'door');
-  if (detail) {
-    if (d.sign)
-      edge(
-        d.signSide,
-        0.5,
-        Math.min(10, d.sign.length * d.signSize * 0.5),
-        0.32,
-        top + 0.15,
-        top + 0.15 + d.signSize,
-        accent,
-        'sign',
-      );
-    if (d.decor.includes('canopy')) edge(d.side, d.fraction, d.width + 0.8, 1.8, 2.4, 2.65, d.roof, 'canopy');
-    if (d.decor.includes('steps')) edge(d.side, d.fraction, d.width + 0.4, 1.2, 0, 0.2, '#78747f', 'steps');
-    if (d.decor.includes('plants'))
-      for (const t of [0.12, 0.88]) edge(d.side, t, 0.8, 0.8, 0, 1.4, '#22735b', 'plant');
-    const center = p.reduce((c, a) => ({ x: c.x + a.x / p.length, y: c.y + a.y / p.length }), { x: 0, y: 0 });
-    for (const [i, name] of ['bar', 'tables', 'pool', 'dj'].entries())
-      if (d.decor.includes(name)) {
-        const x = center.x + (i % 2 ? 2 : -2),
-          y = center.y + (i < 2 ? 2 : -2);
-        const corners = [
-          { x: x - 1, y: y - 1 },
-          { x: x + 1, y: y - 1 },
-          { x: x + 1, y: y + 1 },
-          { x: x - 1, y: y + 1 },
-        ];
-        if (
-          corners.every((v) =>
-            p.every((a, j) => cross(a, p[(j + 1) % p.length]!, v) * Math.sign(area(p)) > 0),
-          )
-        )
-          add(
-            name,
-            corners,
-            cap + 0.12,
-            cap + (name === 'pool' ? 0.22 : 1.3),
-            name === 'pool' ? '#1787a9' : accent,
-          );
-      }
-  }
-  return items;
+  const parts = host.polygons.map(p => [ringKey(p.outer), ...p.holes.map(ringKey).sort()].join('|')).sort();
+  return JSON.stringify([host.id, host.revision, host.base, host.levelHeights, parts]);
+}
+
+export function confirmedVenueId(event: VenueEvent) {
+  if (event.locationDisputed || (event.association && event.association.status !== 'confirmed')) return;
+  return event.venueId || undefined;
 }
 
 export function compileVenues(
   events: readonly VenueEvent[],
   now: number,
   center?: { latitude: number; longitude: number },
+  selectedEventId?: string | null,
+  buildVolumes = true,
 ) {
-  const groups = new Map<string, VenueEvent[]>(),
-    features: {
-      type: 'Feature';
-      id: string;
-      properties: { base: number; top: number; color: string; venue: string; part: string };
-      geometry: { type: 'Polygon'; coordinates: number[][][] };
-    }[] = [];
+  const groups = new Map<string, VenueEvent[]>();
+  const features: {
+    type: 'Feature';
+    id: string;
+    properties: { base: number; top: number; color: string; venue: string; part: string };
+    geometry: { type: 'Polygon'; coordinates: number[][][] };
+  }[] = [];
+  let selectedVenue: string | undefined;
   for (const e of events) {
-    if (
-      !e.venueId ||
-      !e.venueDesign?.confirmed ||
-      e.locationDisputed ||
-      (e.status && e.status !== 'published') ||
-      e.latitude == null ||
-      e.longitude == null ||
-      !Number.isFinite(e.latitude) ||
-      !Number.isFinite(e.longitude) ||
-      Math.abs(e.latitude) > 85 ||
-      Math.abs(e.longitude) > 180 ||
-      !(Date.parse(e.endTime ?? '') > now)
-    )
-      continue;
-    const group = groups.get(e.venueId) ?? [];
+    const id = confirmedVenueId(e);
+    if (!id || (e.status && e.status !== 'published') ||
+        e.latitude == null || e.longitude == null ||
+        !(Math.abs(e.latitude) <= 85 && Math.abs(e.longitude) <= 180) ||
+        !(Date.parse(e.endTime ?? '') > now)) continue;
+    if (e.id === selectedEventId) selectedVenue = id;
+    const group = groups.get(id) ?? [];
     group.push(e);
-    groups.set(e.venueId, group);
+    groups.set(id, group);
   }
-  const dist = (e: VenueEvent) =>
-    center ? Math.hypot(e.latitude! - center.latitude, e.longitude! - center.longitude) : 0;
-  const ids = new Set<string>();
-  for (const [id, rows] of [...groups.entries()].sort((a, b) => dist(a[1][0]!) - dist(b[1][0]!))) {
-    const e = rows[0]!,
-      d = e.venueDesign;
-    if (!validDesign(d)) continue;
-    const lat = e.latitude!,
-      lng = e.longitude!,
-      scale = 111320 * Math.cos((lat * Math.PI) / 180);
-    const parts = volumes(
-      d,
-      rows.some((v) => isEventLive(v, now)),
-      ids.size < 8,
-    );
+  const score = ([id, rows]: [string, VenueEvent[]]) => {
+    if (id === selectedVenue) return -1;
+    if (!center) return 0;
+    const {x,y} = localPoint(center,[rows[0]!.longitude!,rows[0]!.latitude!]);
+    return Math.hypot(x,y);
+  };
+  const ids = new Set<string>(), hosts = new Set<string>(), models: VenueModel[] = [];
+  for (const [id, rows] of [...groups.entries()].sort((a,b)=>score(a)-score(b))) {
+    // A group can carry one copy of the published design for all of its editions.
+    const e = rows.filter(row=>row.venueDesign).sort((a,b)=>
+      (b.venueDesign!.geometryRevision??0)-(a.venueDesign!.geometryRevision??0))[0];
+    const d = e?.venueDesign;
+    if (!e || !d?.confirmed || (d.schemaVersion===2 ? geometryError(d,true) : !validDesign(d))) continue;
+    const latitude=e.latitude!,longitude=e.longitude!;
+    if (d.schemaVersion===2 && (!d.anchor || Math.abs(d.anchor.latitude-latitude)>1e-7 ||
+        Math.abs(d.anchor.longitude-longitude)>1e-7)) continue;
+    const live=rows.some(row=>isEventLive(row,now));
+    const key=sharedHostKey(d);
+    const sharedHost = !!key && hosts.has(key);
+    if (key) hosts.add(key);
+    const detail = ids.size<8;
+    const parts = buildVolumes ? volumes(d,live,detail) : [];
+    if(buildVolumes && !parts.length) continue;
     ids.add(id);
-    parts.forEach(({ points, part, ...props }, index) => {
-      const coords = [...points, points[0]!].map((pt) => [lng + pt.x / scale, lat + pt.y / 111320]);
+    const logo = rows.find(row=>row.id === d.appearance?.logoEventId)?.bannerUrl ?? undefined;
+    models.push({id,design:d,live,latitude,longitude,detail,sharedHost,hostKey:key,logo});
+    const anchor=d.anchor??{longitude,latitude};
+    const toGeoJSON=(ring:Point[])=>[...ring,ring[0]!].map(pt=>geographicPoint(anchor,pt));
+    parts.forEach(({points,holes,part,...props},index)=>{
+      if(sharedHost && (part==='host'||part==='roof'))return;
       features.push({
-        type: 'Feature',
-        id: id + '-' + index,
-        geometry: { type: 'Polygon', coordinates: [coords] },
-        properties: { ...props, part, venue: id },
+        type:'Feature', id:id+'-'+index,
+        properties:{...props,part,venue:id},
+        geometry:{type:'Polygon',coordinates:[points,...(holes??[])].map(toGeoJSON)},
       });
     });
-    if (ids.size >= 24) break;
+    if(ids.size>=24) break;
   }
-  return { ids, data: { type: 'FeatureCollection' as const, features } };
+  return { ids, models, data: {type:'FeatureCollection' as const,features} };
 }

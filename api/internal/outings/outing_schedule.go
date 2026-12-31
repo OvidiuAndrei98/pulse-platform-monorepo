@@ -58,7 +58,7 @@ const outingScheduleSQL = `
   SELECT p.id,g.id group_id,g.name,p.outing_date,p.city,p.chosen_event_id,p.destination_session_id,
    p.decision_round,p.revision,p.decision_at,p.owner_id,p.closed_at,p.expires_at,p.destination_invalid,
    gm.membership_id,COALESCE(a.answer,'unanswered') answer,
-   e.location_name,e.external_ticket_url,e.title,e.banner_url,
+   public_venue_name(e.id,e.location_name) as location_name,e.external_ticket_url,e.title,e.banner_url,
    session.start_time,session.end_time,session.last_entry_at,
    ((p.outing_date + 1)+time '06:00') AT TIME ZONE 'Europe/Bucharest' night_end,
    dates.first_open_date,dates.date_transition,options.eligible,options.total,options.option_transition,

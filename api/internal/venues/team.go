@@ -24,11 +24,24 @@ func (c *change) team() error {
 			if c.role != "owner" {
 				return denied
 			}
-			return c.invite(sender, "invite", "designer")
+			if c.Role == "" {
+				c.Role = "designer"
+			}
+			if c.Role != "designer" && c.Role != "manager" {
+				return bad
+			}
+			return c.invite(sender, "invite", c.Role)
 		}
 		if kind == "transfer" {
 			if !c.recent() {
 				return fault{403, "VENUE_REAUTH"}
+			}
+			var eligible bool
+			if err := c.row(`select role in ('organizer','admin') from users where id=$1 and is_active for share`, c.user).Scan(&eligible); err != nil || !eligible {
+				return fault{403, "VENUE_ORGANIZER_REQUIRED"}
+			}
+			if err := c.row("select true from venue_memberships where user_id=$1 and venue_id=$2 and role='owner' for share", sender, c.VenueId).Scan(&eligible); err != nil {
+				return stale
 			}
 			if err := c.clearOwnership(c.VenueId); err != nil {
 				return err
@@ -73,53 +86,5 @@ func (c *change) invite(target, kind, role string) error {
 	if err := c.row("insert into venue_invitations(venue_id,sender,recipient,role,kind) values($1,$2,$3,$4,$5) returning id::text", c.VenueId, c.user, target, role, kind).Scan(&c.out.ID); err != nil {
 		return err
 	}
-	return c.notify(target)
-}
-
-func (c *change) decide() error {
-	var status, org string
-	if err := c.row(`select b.status,e.organizer_id::text from event_venue_links b join events e on e.id=b.event_id join event_locations l on l.event_id=e.id
- where b.id=$1 and b.venue_id=$2 and b.revision=$3 and b.superseded_at is null and e.status='published' and e.end_time>now()
- and l.venue_id=b.venue_id and l.location_revision=$4 for update of b`, c.ID, c.VenueId, c.Revision, c.locRev).Scan(&status, &org); err != nil {
-		return fault{409, "ASSOCIATION_STALE"}
-	}
-	if (c.Action == "appeal") != (org == c.user) {
-		return denied
-	}
-	state := "confirmed"
-	switch c.Action {
-	case "appeal":
-		if status != "disputed" || c.Reason == "" {
-			return stale
-		}
-		state = "pending"
-		if err := c.exec("select venue_notify(user_id) from venue_memberships where venue_id=$1 and role<>'designer' and user_id<>$2", c.VenueId, c.user); err != nil {
-			return err
-		}
-	case "decline", "dispute":
-		if c.Reason == "" || status != "pending" && status != "confirmed" {
-			return bad
-		}
-		state = "disputed"
-		if err := c.exec("insert into venue_cases(link_id,reason) values($1,$2) on conflict(link_id) do update set resolved_at=null,reason=excluded.reason", c.ID, c.Reason); err != nil {
-			return err
-		}
-	default:
-		if status != "pending" {
-			return stale
-		}
-		if c.Action == "accept_partner" {
-			if err := c.exec("insert into venue_organizer_partners(venue_id,organizer_id) values($1,$2) on conflict(venue_id,organizer_id) do update set active=true,revision=venue_organizer_partners.revision+1", c.VenueId, org); err != nil {
-				return err
-			}
-		}
-		if err := c.exec("update venue_cases set resolved_at=now() where link_id=$1", c.ID); err != nil {
-			return err
-		}
-	}
-	c.out.Status = state
-	if err := c.update("update event_venue_links set revision=revision+1,status=$2,origin=$3,decided_by=$4,decided_at=now(),reason=$5 where id=$1", c.ID, state, c.Action, c.user, c.Reason); err != nil {
-		return err
-	}
-	return c.notify(org)
+	return c.alert(target, "invitation", c.out.ID, "")
 }

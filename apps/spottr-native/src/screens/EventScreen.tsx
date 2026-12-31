@@ -43,6 +43,7 @@ import { EventSocial } from "../ui/EventSocial";
 import { checkoutTotals, validSelection, parseBooking, type Quantities } from "../checkout/data";
 import { changeTicketQuantity, retainAvailableTickets,ticketSelectionMode } from '@packages/app-core/checkout/ticketAvailability';
 import { publicProgram } from '@packages/app-core/events/program';
+import { eventDirections } from '@packages/app-core/events/directions';
 import { accessHours } from '@packages/app-core/events/accessSchedule';
 import { randomUUID } from "expo-crypto";
 import { changeGroups, checkoutItem, groupKey } from "@packages/app-core/checkout/offers";
@@ -78,6 +79,7 @@ export function EventScreen({
     ownerToken=controller.getToken(),
     event=React.useMemo(()=>withUnlocks(query.data,unlocked,ownerToken,now),[query.data,unlocked,ownerToken,now]),
     { height } = useWindowDimensions();
+  const directions = query.isError || query.isFetching ? undefined : eventDirections(event, now);
   const organizer = useQuery({
     queryKey: ["profile", event?.organizerId],
     enabled: !!event?.organizerId,
@@ -357,10 +359,10 @@ export function EventScreen({
               {event.venueId && !event.locationDisputed && <Pressable accessibilityRole="link" style={{minHeight:44,justifyContent:'center'}} onPress={()=>navigation.navigate('Clubs',{id:event.venueId})}>
                 <Text style={{color:colors.accent,fontWeight:'600'}}>{language==='ro'?'Vezi clubul':'View club'} · {event.locationName}</Text>
               </Pressable>}
-              {!event.locationDisputed && !isSheet && <Pressable testID="event-page-location" accessibilityRole="link"
-                onPress={() => void link.open('https://maps.google.com/?q=' + encodeURIComponent(event.latitude !== null && event.longitude !== null ? `${event.latitude},${event.longitude}` : `${event.locationName} ${event.city}`))}
+              {directions && !isSheet && <Pressable testID="event-page-location" accessibilityRole="link"
+                onPress={() => void link.open(directions)}
                 style={{flexDirection:'row',gap:10,alignItems:'center',minHeight:44}}>
-                <MapPin color={colors.accent} size={18}/><Text style={{flex:1,color:colors.text,fontSize:14,lineHeight:21}}>{event.locationName} · {event.city}</Text>
+                <MapPin color={colors.accent} size={18}/><Text style={{flex:1,color:colors.text,fontSize:14,lineHeight:21}}>{language === 'ro' ? 'Navighează' : 'Directions'} · {event.locationName} · {event.city}</Text>
               </Pressable>}
               {query.isError && (
                 <Feedback

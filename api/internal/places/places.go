@@ -84,7 +84,7 @@ func (h *Handler) Autocomplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	params.Set("input", query)
-	params.Set("types", "establishment")
+	// Leave types unrestricted so the same search can find addresses and venues.
 	var payload struct {
 		Status      string `json:"status"`
 		Predictions []struct {

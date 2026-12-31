@@ -72,8 +72,9 @@ export function seedEvent(event: EventPage["items"][number]) {
   }
 }
 
-export function useEvent(id: string) {
+export function useEvent(id: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["event", id],
     queryFn: ({ signal }) => eventsApi.event(id, signal),
     staleTime: 0,

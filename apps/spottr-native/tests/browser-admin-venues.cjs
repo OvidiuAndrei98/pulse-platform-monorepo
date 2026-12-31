@@ -59,6 +59,15 @@ function fixture() {
       qa.mine++;
       return reply({ code: 'VENUE_UNAVAILABLE' }, 503);
     }
+    if (path === '/admin/venues/cases') {
+      return reply({items: qa.writes.some(item=>item.action==='confirm_location') ? [] : [{
+        id:'33333333-3333-4333-8333-333333333333',venueId:'44444444-4444-4444-8444-444444444444',
+        openedAt:claim.createdAt,venueName:proposal.name,revision:7,canConfirm:true,urgent:true,tickets:12,
+        reason:'Incorrect venue',appealReason:'Booking verified',
+        event:{title:'Night QA',startTime:'2027-01-02T18:00:00Z',organizer:'dan'},
+        history:[{at:claim.createdAt,action:'appeal',reason:'Evidence received'}],
+      }]});
+    }
     if (path === '/admin/venues') {
       if (options.method === 'POST') {
         const body = JSON.parse(options.body);
@@ -94,7 +103,7 @@ withBrowser(
         'Array.from(document.querySelectorAll(\'button,a,[role="button"],[role="tab"]\')).find(b=>b.getBoundingClientRect().width && b.textContent.includes(' +
         JSON.stringify(text) +
         '))';
-      await until(button, 5000);
+      await until(button);
       await evaluate(button + '.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"})');
       const { x, y, reachable } = await evaluate(`(() => {
         const el = ${button}, rect = el.getBoundingClientRect();
@@ -143,6 +152,26 @@ withBrowser(
     await press('Try again');
     await until(visible('No pending requests'));
     assert.equal(await evaluate('venueQA.writes.length'), 1);
+    await press('Location disputes');
+    await until(visible('Night QA'));
+    await size(390);
+    await press('Night QA');
+    await until(visible('Booking verified'));
+    await press('Confirm location');
+    await until(visible('Enter a reason'));
+    const reasonInput = `[...document.querySelectorAll('input,textarea')].find(el=>el.getBoundingClientRect().width && (el.getAttribute('aria-label')==='Reason for organizer' || el.closest('label')?.textContent.includes('Reason for organizer')))`;
+    await until(reasonInput);
+    await evaluate(`(() => {const el=${reasonInput}; el.scrollIntoView({block:'center'});el.focus();})()`);
+    await call('Input.insertText',{text:'Verified by owner'});
+    await until(reasonInput + '.value==="Verified by owner"');
+    await press('Confirm location','admin-venues-'+(next?'web':'native')+'-case');
+    await until(visible('Verified by owner'));
+    await press('Confirm');
+    await until(visible('No open disputes'));
+    const decision=await evaluate('venueQA.writes.at(-1)');
+    assert.equal(decision.action,'confirm_location');
+    assert.equal(decision.revision,7);
+    assert.equal(decision.reason,'Verified by owner');
     await open('venues', true);
     await until(visible('This section is restricted'));
     assert.deepEqual(await evaluate('venueQA.reads'), []);
@@ -153,10 +182,10 @@ withBrowser(
     console.log(
       'PASS',
       next ? 'Next' : 'Expo web',
-      'admin menu, queue, decision, history, retry, restricted role',
+      'admin menu, queue, decision, history, retry, edition dispute, restricted role',
     );
   },
-  { port: 8083 },
+  { port: Number(process.env.ADMIN_TEST_PORT || 8083) },
 ).catch((e) => {
   console.error(e);
   process.exitCode = 1;

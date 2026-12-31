@@ -18,7 +18,7 @@ export type Detail = {
   fromFeatured?: boolean;
   template?: boolean;
   method?: boolean;
-  initialStep?: "details" | "tickets" | "lineup";
+  initialStep?: "details" | "date" | "tickets" | "lineup";
   id?: string;
   collection?: "buyer" | "commission" | "promotion";
   parent?: Detail;

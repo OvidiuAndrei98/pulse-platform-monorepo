@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "anchor": { "longitude": 26.1025, "latitude": 44.4268, "locationRevision": 1, "axes": "ENU", "units": "m" },
+  "host": {
+    "id": "B1", "source": "manual", "base": 0, "revision": 1, "confirmed": true, "levelHeights": [4,3.5,3.5],
+    "polygons": [{"outer":[{"x":0,"y":0},{"x":24,"y":0},{"x":24,"y":20},{"x":0,"y":20}],"holes":[]}]
+  },
+  "zones": [{
+    "id":"P", "kind":"indoor", "level":0, "whole":false,
+    "polygons":[{"outer":[{"x":0,"y":0},{"x":12,"y":0},{"x":12,"y":10},{"x":0,"y":10}],"holes":[]}]
+  }],
+  "entrance": {
+    "point":{"x":12,"y":0}, "normal":{"x":0,"y":-1}, "start":{"x":0,"y":0}, "end":{"x":24,"y":0},
+    "segment":"0,0:24000,0", "polygon":0, "side":0, "fraction":0.5, "width":3,
+    "longitude":26.102650698860767, "latitude":44.4268
+  },
+  "appearance":{"signSegment":"0,0:24000,0","lightSides":[0]},
+  "footprint":[{"x":0,"y":0},{"x":24,"y":0},{"x":24,"y":20},{"x":0,"y":20}],
+  "door":{"x":12,"y":0}, "normal":{"x":0,"y":-1}, "segment":"0,0:24000,0",
+  "placement":"ground", "levels":3, "level":0, "height":4, "side":0, "fraction":0.5, "width":3,
+  "style":"Classic", "facade":"#806359", "roof":"#493734", "light":"#ff3760", "material":"stone",
+  "windows":true, "lights":true, "intensity":0.84, "sign":"Căsuță", "signSize":1.5, "signSide":0,
+  "decor":["canopy","steps"], "confirmed":true
+}

@@ -33,7 +33,7 @@ func resolveGroupSession(ctx context.Context, q queryer, event pgtype.UUID, day,
 			return selected, invalid("INVALID_PLAN_CONTEXT")
 		}
 	}
-	rows, err := q.Query(ctx, `SELECT s.session_id,s.night_date::text,e.city,e.location_name,s.start_time,s.end_time
+	rows, err := q.Query(ctx, `SELECT s.session_id,s.night_date::text,e.city,public_venue_name(e.id,e.location_name),s.start_time,s.end_time
  FROM events e CROSS JOIN LATERAL event_night_sessions(e,NULLIF($2,'')::date) s
  WHERE e.id=$1 AND e.status='published' AND LEAST(s.end_time,s.last_entry_at)>clock_timestamp()
  AND ($3::uuid IS NULL OR s.session_id=$3) LIMIT 2 FOR SHARE OF e NOWAIT`, event, day, requested)

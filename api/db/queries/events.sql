@@ -10,7 +10,7 @@ SELECT id, organizer_id, title, description, category, status, banner_url, googl
 FROM events 
 WHERE status='published' AND start_time<=now() AND end_time>now()
  AND (coalesce(program->>'mode','single')<>'daily' OR EXISTS(SELECT FROM event_night_sessions(events) s WHERE s.start_time<=now() AND s.end_time>now()))
- AND NOT EXISTS (SELECT FROM event_venue_links b WHERE b.event_id=events.id AND b.status='disputed' AND b.superseded_at IS NULL)
+ AND NOT venue_location_hidden(events.id)
   AND latitude BETWEEN $1 AND $2 
   AND longitude BETWEEN $3 AND $4;
 
@@ -104,6 +104,9 @@ WHERE (sqlc.arg(category)::VARCHAR = '' OR sqlc.arg(category) IS NULL OR e.categ
          AND e.start_time < (sqlc.narg(night_date)::date + time '06:00') AT TIME ZONE 'Europe/Bucharest'
          AND e.end_time > (sqlc.narg(night_date)::date + time '06:00') AT TIME ZONE 'Europe/Bucharest'
          AND (e.end_time AT TIME ZONE 'Europe/Bucharest')::date > sqlc.narg(night_date)::date))
+  AND ((sqlc.narg(lat_min)::FLOAT IS NULL AND sqlc.narg(lon_min)::FLOAT IS NULL
+        AND coalesce(sqlc.arg(city)::text,'')='' AND sqlc.arg(home_city)::text='')
+        OR NOT venue_location_hidden(e.id))
   -- Filtre geolocație cu nume clare
   AND (sqlc.narg(lat_min)::FLOAT IS NULL OR e.latitude BETWEEN sqlc.narg(lat_min) AND sqlc.narg(lat_max))
   AND (sqlc.narg(lon_min)::FLOAT IS NULL OR e.longitude BETWEEN sqlc.narg(lon_min) AND sqlc.narg(lon_max))
@@ -124,7 +127,7 @@ WHERE (sqlc.arg(category)::VARCHAR = '' OR sqlc.arg(category) IS NULL OR e.categ
       )
   )
   AND (sqlc.arg(search_pattern)::TEXT = '' OR
-      lower(e.title || ' ' || e.location_name || ' ' || e.city || ' ' || e.category || ' ' || e.id::text) LIKE sqlc.arg(search_pattern))
+      lower(e.title || ' ' || CASE WHEN venue_location_hidden(e.id) THEN '' ELSE e.location_name || ' ' || e.city END || ' ' || e.category || ' ' || e.id::text) LIKE sqlc.arg(search_pattern))
 -- Keep unconfirmed legacy overlaps after confirmed sessions across all pages.
 ORDER BY (sqlc.arg(include_unconfirmed)::boolean AND e.program IS NULL AND
           e.start_time < (sqlc.narg(night_date)::date + time '06:00') AT TIME ZONE 'Europe/Bucharest') ASC,
@@ -353,7 +356,16 @@ SELECT
         '[]'::json
     ) AS lineup
 FROM events e
-WHERE e.id = $2 LIMIT 1;
+WHERE e.id = $2 AND (
+  e.status='published' OR (e.was_published AND e.status='completed')
+  OR e.organizer_id=$1
+  OR (e.status NOT IN ('draft','scheduled') AND (
+    EXISTS(SELECT FROM event_validation_staff s WHERE s.event_id=e.id AND s.user_id=$1)
+    OR EXISTS(SELECT FROM wardrobe_staff s WHERE s.event_id=e.id AND s.user_id=$1)
+    OR EXISTS(SELECT FROM orders o WHERE o.event_id=e.id AND o.user_id=$1)
+    OR EXISTS(SELECT FROM tickets t JOIN orders o ON o.id=t.order_id WHERE o.event_id=e.id AND t.user_id=$1)
+  ))
+) LIMIT 1;
 
 -- name: GetEventWithStats :one
 SELECT

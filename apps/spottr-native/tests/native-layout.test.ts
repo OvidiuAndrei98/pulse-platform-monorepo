@@ -6,6 +6,7 @@ import { createPromotionCheckoutGuard } from '@packages/app-core/promotions/chec
 import * as studioPromotions from '@packages/app-core/studio/promotions';
 import { promotionDates } from '@packages/app-core/promotions/promotionDates';
 import * as eventConstants from '@packages/app-core/events/constants';
+import { eventDirections } from '@packages/app-core/events/directions';
 import * as dashboardEvents from '@packages/app-core/events/dashboardEvents';
 import * as documentFilters from '@packages/app-core/studio/documents';
 import * as studioPayments from '@packages/app-core/studio/payments';
@@ -237,6 +238,7 @@ test('long native event sheets expose fixed actions and reserve scroll space for
   const event = { id: 'event', organizerId: 'other', title: 'Long event', description: 'Description. '.repeat(300), endTime: '2099-01-01', ticketTypes: [], lineup: [] };
   const dependencies = {
     '../data/queries': { useEvent: () => ({ data: event }) },
+    '@packages/app-core/events/directions': { eventDirections },
     '../checkout/data': {checkoutTotals,validSelection:()=>false},
     '../auth/AuthProvider': {useAuth:()=>({user:{id:"viewer"},controller:{getToken:()=>null}})},
     '../checkout/privateTickets': {withUnlocks:(event:unknown)=>event},
@@ -256,6 +258,8 @@ test('long native event sheets expose fixed actions and reserve scroll space for
     const tree = ui.EventScreen({ route: { params: { id: event.id, presentation } }, navigation: {} });
     const scroller = elements(tree).find(el => el.props.testID === 'event-content');
     assert.ok(scroller);
+    assert.ok(!elements(tree).some(el => el.props.testID === 'event-page-location'),
+      'An event without coordinates must not display a directions link');
     const nativeSheet = platform !== 'web' && presentation === 'sheet';
     assert.equal(scroller.props.enableFooterMarginAdjustment === true, nativeSheet, 'Only native sheets reserve space for their overlaid footer');
     if (nativeSheet) {

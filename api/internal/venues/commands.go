@@ -45,6 +45,7 @@ func (p Profile) key() string {
 }
 
 type command struct {
+	DesignSchemaVersion                                                                                                       int `json:",omitempty"`
 	Action, IdempotencyKey, VenueId, ID, Reason, InternalReason, Role, Username, Contact, Relation, Channel, Cui, CompanyName string
 	Revision, Version                                                                                                         int
 	Profile                                                                                                                   *Profile
@@ -78,7 +79,10 @@ func (c *change) update(sql string, args ...any) error {
 	}
 	return err
 }
-func (c *change) notify(user string) error { return c.exec("select venue_notify($1)", user) }
+func (c *change) notify(user string) error { return c.alert(user, "club", c.out.ID, "") }
+func (c *change) alert(user, kind, objectID, eventID string) error {
+	return c.exec("select venue_alert($1,$2,nullif($3,'')::uuid,nullif($4,'')::uuid,nullif($5,'')::uuid)", user, kind, c.VenueId, objectID, eventID)
+}
 func (c *change) recent() bool {
 	at, err := auth.GetIssuedAtFromContext(c.ctx)
 	return err == nil && !at.After(time.Now()) && time.Since(at) < 10*time.Minute
@@ -94,7 +98,7 @@ func (h *Handler) perform(w http.ResponseWriter, r *http.Request, admin bool) {
 		return
 	}
 	var input command
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 144<<10))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&input) != nil || dec.Decode(&struct{}{}) != io.EOF || !uuid.MatchString(input.IdempotencyKey) || (input.ID != "" && !uuid.MatchString(input.ID)) || (input.VenueId != "" && !uuid.MatchString(input.VenueId)) || len(input.Reason) > 600 || len(input.InternalReason) > 1200 || len(input.Username) > 120 || len(input.Channel) > 260 || len(input.Contact) > 200 || len(input.Relation) > 200 {
 		Fail(w, bad)
@@ -105,7 +109,7 @@ func (h *Handler) perform(w http.ResponseWriter, r *http.Request, admin bool) {
 		Fail(w, bad)
 		return
 	}
-	if !Enabled("MANAGEMENT") && input.Action != "withdraw" && input.Action != "dispute" && input.Action != "appeal" && input.Action != "unlink" && input.Action != "revoke" && input.Action != "suspend" {
+	if !Enabled("MANAGEMENT") && input.Action != "withdraw" && input.Action != "dispute" && input.Action != "appeal" && input.Action != "unlink" && input.Action != "revoke" && input.Action != "suspend" && input.Action != "unpublish" && input.Action != "confirm_location" && input.Action != "deny_location" {
 		Fail(w, fault{409, "VENUE_READ_ONLY"})
 		return
 	}
@@ -152,17 +156,21 @@ func (c *change) apply() error {
 			}
 		}
 		if c.VenueId != "" {
-			if err := c.row(`select v.status,v.revision,v.location_revision,v.design_revision,v.profile,coalesce(m.role,'') from venues v left join venue_memberships m on m.venue_id=v.id and m.user_id=$2 where v.id=$1 for update of v`, c.VenueId, c.user).Scan(&c.status, &c.venueRev, &c.locRev, &c.designRev, &c.current, &c.role); err != nil {
+			if err := c.row(`select status,revision,location_revision,design_revision,profile from venues where id=$1 for update`, c.VenueId).Scan(&c.status, &c.venueRev, &c.locRev, &c.designRev, &c.current); err != nil {
+				return err
+			}
+			// A lock wait may have changed membership. Use the next statement's snapshot.
+			if err := c.row("select coalesce((select role from venue_memberships where venue_id=$1 and user_id=$2),'')", c.VenueId, c.user).Scan(&c.role); err != nil {
 				return err
 			}
 		}
 		switch c.Action {
-		case "claim", "withdraw", "resubmit", "accept", "reject", "access", "appeal", "unlink":
+		case "claim", "withdraw", "resubmit", "accept", "reject", "access", "appeal", "unlink", "organize":
 		case "draft":
 			if c.role == "" {
 				return denied
 			}
-		case "profile", "publish", "restore", "accept_once", "decline", "dispute":
+		case "profile", "publish", "restore", "unpublish", "accept_once", "decline", "dispute":
 			if c.role != "owner" && c.role != "manager" {
 				return denied
 			}
@@ -230,7 +238,7 @@ func (c *change) mutate() error {
 	switch c.Action {
 	case "invite", "accept", "reject", "revoke", "access", "transfer", "role", "remove":
 		return c.team()
-	case "draft", "publish", "restore":
+	case "draft", "publish", "restore", "unpublish":
 		return c.design()
 	case "profile":
 		if !c.Profile.valid() || c.Revision != c.venueRev {
@@ -244,7 +252,7 @@ func (c *change) mutate() error {
 		}
 		if c.Profile.Cover != "" {
 			var ok bool
-			if err := c.row(`select true from event_venue_links where venue_id=$1 and event_id=$2 and status='confirmed' and superseded_at is null`, c.VenueId, c.Profile.Cover).Scan(&ok); err != nil {
+			if err := c.row(`select true from event_venue_links b join events e on e.id=b.event_id join event_locations l on l.event_id=e.id and b.venue_id=l.venue_id join users u on u.id=e.organizer_id and u.is_active where b.venue_id=$1 and e.id=$2 and b.status='confirmed' and b.superseded_at is null and l.location_revision=$3 and e.status='published' and e.end_time>now() and btrim(e.banner_url)<>'' and not venue_location_hidden(e.id)`, c.VenueId, c.Profile.Cover, c.locRev).Scan(&ok); err != nil {
 				return denied
 			}
 		}
@@ -252,6 +260,12 @@ func (c *change) mutate() error {
 	case "accept_once", "accept_partner", "decline", "appeal", "dispute":
 		return c.decide()
 	case "organize":
+		if c.role != "owner" {
+			var allowed bool
+			if err := c.row(`select true from venue_invitations where id=$1 and venue_id=$2 and recipient=$3 and kind='transfer' and closed_at is null and expires>now() for share`, c.ID, c.VenueId, c.user).Scan(&allowed); err != nil {
+				return denied
+			}
+		}
 		cui, name, err := common.NormalizeOrganizerDetails(c.Cui, c.CompanyName)
 		if err != nil {
 			return bad

@@ -4,7 +4,7 @@ import Image from "next/image";
 import { Clock, MapPin } from "lucide-react";
 import { Event } from "@/core/DataProvider";
 import { Coordinates } from "@packages/app-core/events/types";
-import { formatDistance, getDistanceKm } from "@/features/events/utils";
+import { hasEventLocation, formatDistance, getDistanceKm } from "@/features/events/utils";
 import { EventStatusBadge } from "@/features/events/components/EventStatusBadge";
 import { formatEventTime } from "@/features/events/dateFormat";
 import { useTranslation } from "react-i18next";
@@ -72,7 +72,7 @@ export function EventMapSidebar({
                     {formatEventTime(event.startTime)}
                   </span>
 
-                  {userLocation && (
+                  {userLocation && hasEventLocation(event) && (
                     <span className="inline-flex items-center gap-1.5 text-zinc-400">
                       <MapPin className="h-3.5 w-3.5 shrink-0" />
                       {formatDistance(getDistanceKm(userLocation, event))}

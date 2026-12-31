@@ -1,6 +1,6 @@
 import type { FieldPath } from "react-hook-form";
 import { orderedPerformers, venueTime, wallTime } from "@packages/app-core/events/dateTimeValues";
-import { basicsFields, scheduleFields } from "@packages/app-core/events/editorSections";
+import { basicsFields, sameEditorLocation, scheduleFields } from "@packages/app-core/events/editorSections";
 import { validateProgram } from "@packages/app-core/events/program";
 import { resolveAccess } from "@packages/app-core/events/accessSchedule";
 import { editableOffers, resolveOffers } from "@packages/app-core/events/ticketOffers";
@@ -82,7 +82,7 @@ export function editorValidation(values: Draft, original?: Event) {
 
 export function editorPayload(data: Draft, original?: Event): UpdateEventPayload {
   const payload = eventSubmission(data,!original);
-  if(original?.locationSelection&&JSON.stringify(payload.locationSelection)===JSON.stringify(original.locationSelection))delete payload.locationSelection;
+  if (original?.locationSelection && sameEditorLocation(original, payload)) delete payload.locationSelection;
   const {status,vatPercentage} = payload;
   if (status === "completed" || (vatPercentage != null && vatPercentage !== 0 && vatPercentage !== 11 && vatPercentage !== 21)) throw new Error("INVALID_EDITION");
   return { ...payload, status, vatPercentage, ...(original && { expectedUpdatedAt:original.updatedAt ?? null }) };

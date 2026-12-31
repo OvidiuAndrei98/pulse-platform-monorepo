@@ -18,7 +18,7 @@ func (h *Handler) HandleSaveEvent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := h.Queries.GetEventWithStats(r.Context(), eventID); err != nil {
+	if _, err := h.Queries.GetEventByID(r.Context(), db.GetEventByIDParams{ID: eventID, UserID: userID}); err != nil {
 		router.RespondWithError(w, http.StatusNotFound, "Evenimentul nu a fost gasit")
 		return
 	}
@@ -64,7 +64,9 @@ func (h *Handler) HandleListSavedEvents(w http.ResponseWriter, r *http.Request) 
 		event.IsLive = pgtype.Bool{Bool: eventLive(event.Program, event.StartTime.Time, event.EndTime.Time, time.Now()), Valid: true}
 		result = append(result, MapFromDBSavedEvent(event))
 	}
-	router.RespondWithJSON(w, http.StatusOK, result)
+	if h.hydrate(w, r, result, false) {
+		router.RespondWithJSON(w, http.StatusOK, result)
+	}
 }
 
 func favoriteIDs(w http.ResponseWriter, r *http.Request) (pgtype.UUID, pgtype.UUID, bool) {

@@ -35,7 +35,33 @@ export function isEventChange(type: string) {
   return type === 'ticket_program_changed' || type === 'order_program_changed';
 }
 
+// Push taps arrive as a notification ID. Only use identifiers returned by
+// the authenticated inbox, never URLs or navigation parameters from the push.
+export function venueDestination(item: Pick<Notification, 'venueAction'|'venueId'|'venueObjectId'|'eventId'>) {
+  const valid = (id?: string): id is string =>
+    typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
+  const object = valid(item.venueObjectId) ? item.venueObjectId : undefined;
+  if (item.venueAction === 'edition' && valid(item.eventId)) {
+    return { kind: 'edition', eventId: item.eventId } as const;
+  }
+  if ((item.venueAction === 'request' || item.venueAction === 'club') && valid(item.venueId)) {
+    return { kind: 'clubs', params: { workspace:item.venueId, tool:'requests', object } } as const;
+  }
+  return { kind:'clubs', params: { inbox:'1', object } } as const;
+}
+
 export function notificationText(notification: Notification, t: Copy, language = 'en') {
+  if (notification.type === 'venue_update' && notification.venueAction) {
+    const ro=language.startsWith('ro');
+    const copy={
+      claim:['Verifică răspunsul la cererea de club.','Review the response to your club application.'],
+      invitation:['Ai o invitație sau o cerere de acces.','You have an invitation or an access request.'],
+      request:['O ediție așteaptă confirmarea locației.','An edition needs location confirmation.'],
+      edition:['Verifică starea locației în Studio.','Review the location status in Studio.'],
+      club:['Verifică activitatea clubului.','Check your club activity.'],
+    }[notification.venueAction];
+    return {title:ro?'Cluburi':'Clubs',body:copy?.[ro?0:1]??notification.body};
+  }
   if (notification.type === 'friend_event_tickets') {
     const [first, second] = notification.friends?.slice(0, 2).map(friend => friend.username.trim()).filter(Boolean) ?? [];
     const count = notification.friendCount ?? 0;

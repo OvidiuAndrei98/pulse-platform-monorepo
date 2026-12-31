@@ -17,6 +17,7 @@ function createApiProxy(apiUrl, { timeoutMs = 15000 } = {}) {
     [/^\/users\/me\/venues$/, ['GET', 'POST']],
     [/^\/users\/me\/venues\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, ['GET']],
     [/^\/admin\/venues$/, ['GET', 'POST']],
+    [/^\/admin\/venues\/cases$/, ['GET']],
     [/^\/outings\/groups$/, ['GET', 'POST']],
     [/^\/outings\/friends-summary$/, ['GET']],
     [/^\/outings\/groups\/[0-9a-f-]{36}$/i, ['GET']],

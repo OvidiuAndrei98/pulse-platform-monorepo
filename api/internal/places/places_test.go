@@ -44,7 +44,7 @@ func TestAutocompleteValidatedBoundedAndEncoded(t *testing.T) {
 	calls := 0
 	h := fakeHandler(t, `{"status":"OK","predictions":[{"place_id":"ChIJ-one","description":"Club & Co, Bucuresti","structured_formatting":{"main_text":"Club & Co"}}]}`, func(r *http.Request) {
 		calls++
-		if r.URL.Query().Get("input") != "Club & Co" || r.URL.Query().Get("types") != "establishment" || r.URL.Query().Get("sessiontoken") != testSession || r.URL.Query().Get("language") != "ro" {
+		if r.URL.Query().Get("input") != "Club & Co" || r.URL.Query().Has("types") || r.URL.Query().Get("sessiontoken") != testSession || r.URL.Query().Get("language") != "ro" {
 			t.Fatal("incorrect provider query")
 		}
 	})

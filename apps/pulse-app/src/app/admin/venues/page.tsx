@@ -21,6 +21,7 @@ function ClubReviews({ username, ro }: { username: string; ro: boolean }) {
       {
         list: (status, city, cursor) =>
           api.get('/admin/venues', { params: { query: { status, city, cursor } }, cache: 'no-store' }),
+        cases: (cursor) => api.get('/admin/venues/cases', {params:{query:{cursor}},cache:'no-store'}),
         candidates: (q) => api.get('/venues', { params: { query: { q } }, cache: 'no-store' }),
         decide: (body) => api.post('/admin/venues', { body }),
         uuid: () => crypto.randomUUID(),

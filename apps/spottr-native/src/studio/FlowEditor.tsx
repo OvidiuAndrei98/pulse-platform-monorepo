@@ -3,6 +3,7 @@ import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleShee
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQuery } from "@tanstack/react-query";
 import { withStudioVenue, type Venue } from "@packages/app-core/venues/domain";
+import { changedLocationError } from "@packages/app-core/venues/association";
 import { useStudioClubs } from "./useStudioClubs";
 import {
   ArrowRight, CalendarClock, CalendarDays, Check, ChevronLeft, ChevronRight, FileText,
@@ -38,7 +39,7 @@ type Props = {
   events?: readonly DashboardEvent[];
   template?: boolean;
   active?: boolean;
-  initialStep?: "details" | "tickets" | "lineup";
+  initialStep?: "details" | "date" | "tickets" | "lineup";
   fromPreparation?: boolean;
   exit(): void;
   previous?(): void;
@@ -97,7 +98,7 @@ function useEditorSession({ identity, event, template, account, venues: availabl
   const [original] = useState(template ? undefined : event);
   const source = template ? event?.title : undefined;
   const [venues] = useState(available);
-  const [initial] = useState(() => withStudioVenue(editorDraft(event, template), venues, preferred));
+  const [initial] = useState(() => withStudioVenue(editorDraft(event, template), venues, preferred, !!event || !!template));
   const [draft, setDraft] = useState(initial);
   const [external, setExternal] = useState(!!draft.externalTicketUrl);
   const now = Date.now();
@@ -137,7 +138,7 @@ function EditorWorkspace(props: WorkspaceProps) {
   const { initialStep } = props;
   if (!session.original || session.original.status === "draft" || session.locked)
     return <EditorPage {...props} session={session} />;
-  const initial = { step: initialStep === "tickets" ? 2 : 0 };
+  const initial = { step: initialStep === "tickets" ? 2 : initialStep === "date" ? 1 : 0 };
   const child: EditPage | undefined = initialStep === "lineup" ? { step: 0, panel: "lineup" } : undefined;
   return <StudioPages<EditPage> initial={initial} child={child} exit={props.exit}>
     {pages => <EditorPage {...props} session={session} pages={pages} active={props.active !== false && pages.focused} />}
@@ -152,7 +153,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
     dialog, show, loading, uploading, setUploading, picking, saved, pendingTier, setPendingTier, action, profile, completed } = session;
   const editing = !!original && original.status !== "draft";
   const [creation, setCreation] = useState<EditPage>(() => ({
-    step: initialStep === "tickets" ? 2 : 0,
+    step: initialStep === "tickets" ? 2 : initialStep === "date" ? 1 : 0,
     panel: initialStep === "lineup" ? "lineup" : undefined,
   }));
   const { step, panel } = pages?.current ?? creation;
@@ -246,7 +247,7 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
       (compact ? scroll : sidebarScroll).current?.scrollTo({ y: 0, animated: false });
     }
     requestFocus({
-      field: ticket ? key.split(".")[2]! : key === "latitude" || key === "longitude" ? "locationName" : key,
+      field: ticket ? key.split(".")[2]! : ["latitude", "longitude", "city"].includes(key) ? "locationName" : key,
       reveal(view) {
         const parent = content.current;
         if (!parent) return;
@@ -290,7 +291,9 @@ function EditorPage({ identity, event, exit, previous, open, onSaved, initialSte
       } catch (reason) {
         const code = (reason as { code?: string })?.code;
         const inventory = inventoryErrorKey(code);
-        if (inventory) setFailed(copy(inventory));
+        const location = changedLocationError(reason, language === "ro");
+        if (location) { go(1); setFailed(location); }
+        else if (inventory) setFailed(copy(inventory));
         else setFailed(t(code === "EVENT_CONFIGURATION_CHANGED" ? "changed" : "error"));
         throw reason;
       }

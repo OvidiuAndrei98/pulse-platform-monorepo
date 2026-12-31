@@ -1457,7 +1457,7 @@ func (q *Queries) GetScannerAccessByID(ctx context.Context, id pgtype.UUID) (Get
 
 const getScannerAccessByTokenHash = `-- name: GetScannerAccessByTokenHash :one
 SELECT a.id, a.event_id, a.label, e.access_starts_at, e.access_ends_at, GREATEST(a.starts_at,COALESCE(e.access_starts_at - interval '24 hours',e.start_time))::timestamptz AS starts_at,
-       LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at, e.title AS event_title, e.location_name,
+       LEAST(a.ends_at,e.end_time)::timestamptz AS ends_at, a.revoked_at, e.title AS event_title, public_venue_name(e.id,e.location_name)::text AS location_name,
        (e.status='published' AND e.external_ticket_url IS NULL)::boolean AS eligible
 FROM event_scanner_access a
 JOIN events e ON e.id = a.event_id
@@ -1667,7 +1667,7 @@ SELECT t.id, t.order_id, t.ticket_type_id, t.user_id, t.validation_hash, t.is_va
        CASE WHEN NOT t.is_validated AND e.status IN ('published','scheduled') AND e.end_time > now()
          AND o.stripe_refund_status='none' AND o.stripe_amount_refunded_bani=0 AND NOT o.stripe_refund_needs_attention
          THEN COALESCE(c.code, '') ELSE '' END::text AS manual_code,
-       e.location_name, COALESCE((SELECT min(s.start_time) FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)),e.start_time)::timestamptz AS start_time,
+       public_venue_name(e.id,e.location_name)::text AS location_name, COALESCE((SELECT min(s.start_time) FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)),e.start_time)::timestamptz AS start_time,
        COALESCE((SELECT max(s.end_time) FROM event_night_sessions(e) s WHERE s.session_id=ANY(tt.session_ids)),e.end_time)::timestamptz AS end_time,
        COALESCE(oi.unit_price_ron, tt.price_ron) AS unit_price_ron,
        COALESCE(op.company_name, '') AS organizer_company_name,
@@ -1951,7 +1951,7 @@ func (q *Queries) ListOfflineValidationTickets(ctx context.Context, eventID pgty
 
 const listOrderTicketEmailDetails = `-- name: ListOrderTicketEmailDetails :many
 SELECT o.email, o.user_id, o.ticket_email_sent_at, e.title AS event_title,
-       e.location_name, tt.name AS ticket_type_name, t.validation_hash,
+       public_venue_name(e.id,e.location_name)::text AS location_name, tt.name AS ticket_type_name, t.validation_hash,
        COALESCE((SELECT c.code FROM ticket_entry_codes c WHERE c.ticket_id=t.id),'')::text AS manual_code,
        t.id AS ticket_id, e.start_time, o.total_amount
 FROM orders o
@@ -2416,7 +2416,7 @@ SELECT o.id, o.status, o.total_amount,
        o.stripe_amount_refunded_bani AS refunded_amount_bani,
        o.stripe_refund_status,
        o.created_at, o.stripe_payment_intent_id, o.invoice_requested,
-       e.id AS event_id, e.title AS event_title, e.location_name, e.start_time,
+       e.id AS event_id, e.title AS event_title, public_venue_name(e.id,e.location_name)::text AS location_name, e.start_time,
        invoice.status AS invoice_status,
        invoice.external_series AS invoice_series,
        invoice.external_number AS invoice_number,
@@ -2513,7 +2513,7 @@ func (q *Queries) ListUserOrders(ctx context.Context, userID pgtype.UUID) ([]Lis
 }
 
 const listValidationEvents = `-- name: ListValidationEvents :many
-SELECT e.id, e.title, e.start_time, e.end_time, e.access_starts_at, e.access_ends_at, e.status, e.location_name,
+SELECT e.id, e.title, e.start_time, e.end_time, e.access_starts_at, e.access_ends_at, e.status, public_venue_name(e.id,e.location_name)::text AS location_name,
        COALESCE(e.banner_url, '') AS banner_url,
        (e.organizer_id = $1) AS can_manage
 FROM events e

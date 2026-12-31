@@ -1,4 +1,5 @@
 import {venueLayer} from './venueLayer';
+import { confirmedVenueId } from '@packages/app-core/maps/venues';
 import { LngLat, MercatorCoordinate, Marker, type Map as LibreMap } from 'maplibre-gl';
 import {
   createMarkerMotion,
@@ -137,7 +138,7 @@ export function createDiscoveryScene<T extends Row>(
   active = () => true,
 ) {
   type Group = DiscoveryMarker<T>;
-  const clubs=venueLayer(map);
+  const clubs = venueLayer(map, () => draw(false));
   const observed = observeMapMarkerMotion(host, active);
   let slots = createMapDisplaySlots();
   let slotContext: string | undefined;
@@ -358,14 +359,17 @@ export function createDiscoveryScene<T extends Row>(
       const item = items.get(group.key) ?? add(group);
       item.group = group;
       keep.add(group.key);
+      const markerMix = clubs.markerOpacity(group.events);
+      const opacity = visual.opacity * markerMix;
+      const activeMarker = visual.active && markerMix > 0;
       if (visual.active) {
-        interactive.push(group);
+        if (activeMarker) interactive.push(group);
         if (p.selected && group.events.some(row => row.id === p.selected)) selectedCoordinate = group;
       }
-      if (item.active !== visual.active) {
-        item.active = visual.active;
+      if (item.active !== activeMarker) {
+        item.active = activeMarker;
         item.signature = '';
-        if (visual.active) {
+        if (activeMarker) {
           release.delete(item.button);
           item.button.tabIndex = 0;
           item.button.style.pointerEvents = '';
@@ -390,7 +394,6 @@ export function createDiscoveryScene<T extends Row>(
         item.button.style.translate = '0 ' + visual.offsetY + 'px';
         item.offsetY = visual.offsetY;
       }
-      const opacity=visual.opacity*clubs.markerOpacity(group.events);
       if (opacity !== item.opacity) {
         // MapLibre reapplies marker opacity while moving its camera. Give it
         // the complete symbol alpha instead of competing for the inline style.
@@ -471,7 +474,7 @@ export function createDiscoveryScene<T extends Row>(
         dy = (north - south) * 0.25;
       candidates = nearby([west - dx, south - dy, east + dx, north + dy]);
     }
-    clubs.update(p.events,lives,refresh);
+    clubs.update(p.events, lives, refresh, p.selected ?? undefined);
     const layout = layoutMarkers(
       candidates,
       project,
@@ -520,9 +523,10 @@ export function createDiscoveryScene<T extends Row>(
   return {
     draw,
     selectBuilding: (x:number,y:number) => {
-      const venue=clubs.hit(x,y);
-      if(!venue)return false;
-      const p=options(),matches=p.events.filter(e=>e.venueId===venue&&!e.locationDisputed);
+      const venues = new Set(clubs.hits(x,y));
+      if (!venues.size) return false;
+      const p = options();
+      const matches = sites.flatMap(site => site.events).filter(e => venues.has(confirmedVenueId(e) ?? ''));
       if(!matches.length)return false;
       if(matches.length===1)p.select(matches[0]!.id);
       else p.group(matches.map(e=>e.id),frontMapEvent(matches,p.selected,undefined,p.live)?.id);

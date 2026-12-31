@@ -645,6 +645,48 @@
         }
       }
     },
+    "/admin/venues/cases": {
+      "get": {
+        "operationId": "VenueAdministration_cases",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VenueCase"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/forgot-password": {
       "post": {
         "operationId": "AuthOperations_forgotPassword",
@@ -7522,6 +7564,15 @@
               "type": "string"
             },
             "explode": false
+          },
+          {
+            "name": "programCursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -10381,8 +10432,6 @@
           "city",
           "vibe",
           "organizerAbsorbsServiceFee",
-          "latitude",
-          "longitude",
           "startTime",
           "endTime",
           "isLive",
@@ -11961,6 +12010,22 @@
           "activityVersion"
         ],
         "properties": {
+          "venueAction": {
+            "type": "string",
+            "enum": [
+              "claim",
+              "invitation",
+              "request",
+              "edition",
+              "club"
+            ]
+          },
+          "venueId": {
+            "type": "string"
+          },
+          "venueObjectId": {
+            "type": "string"
+          },
           "eventChange": {
             "$ref": "#/components/schemas/EventChangeSummary"
           },
@@ -17525,6 +17590,18 @@
           "management": {
             "type": "boolean"
           },
+          "render": {
+            "type": "boolean"
+          },
+          "hasPartnerships": {
+            "type": "boolean"
+          },
+          "hasPendingActions": {
+            "type": "boolean"
+          },
+          "hasDisputes": {
+            "type": "boolean"
+          },
           "disputedEditions": {
             "type": "array",
             "items": {
@@ -17570,6 +17647,10 @@
           "idempotencyKey"
         ],
         "properties": {
+          "designSchemaVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
           "action": {
             "type": "string",
             "enum": [
@@ -17588,6 +17669,7 @@
               "profile",
               "draft",
               "publish",
+              "unpublish",
               "restore",
               "accept_once",
               "accept_partner",
@@ -17650,6 +17732,148 @@
           }
         }
       },
+      "VenueAnchor": {
+        "type": "object",
+        "required": [
+          "longitude",
+          "latitude",
+          "locationRevision",
+          "axes",
+          "units"
+        ],
+        "properties": {
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "locationRevision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "axes": {
+            "type": "string",
+            "enum": [
+              "ENU"
+            ]
+          },
+          "units": {
+            "type": "string",
+            "enum": [
+              "m"
+            ]
+          }
+        }
+      },
+      "VenueAppearance": {
+        "type": "object",
+        "properties": {
+          "frame": {
+            "type": "string"
+          },
+          "signSegment": {
+            "type": "string"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "segment": {
+                  "type": "string"
+                },
+                "windows": {
+                  "type": "boolean"
+                },
+                "lights": {
+                  "type": "boolean"
+                },
+                "facade": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "segment"
+              ]
+            }
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "zoneId": {
+                  "type": "string"
+                },
+                "point": {
+                  "$ref": "#/components/schemas/VenuePoint"
+                },
+                "rotation": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "scale": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "kind",
+                "zoneId",
+                "point",
+                "rotation",
+                "scale"
+              ]
+            }
+          },
+          "windowCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "signBack": {
+            "type": "boolean"
+          },
+          "signFont": {
+            "type": "string"
+          },
+          "signLit": {
+            "type": "boolean"
+          },
+          "signPanel": {
+            "type": "boolean"
+          },
+          "logoEventId": {
+            "type": "string"
+          },
+          "entryWidth": {
+            "type": "number",
+            "format": "double"
+          },
+          "layout": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lightSides": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          }
+        }
+      },
       "VenueAssociationPrivate": {
         "type": "object",
         "required": [
@@ -17680,6 +17904,21 @@
           "origin": {
             "type": "string"
           },
+          "venueName": {
+            "type": "string"
+          },
+          "reviewRequested": {
+            "type": "boolean"
+          },
+          "appealReason": {
+            "type": "string"
+          },
+          "canAppeal": {
+            "type": "boolean"
+          },
+          "canDecide": {
+            "type": "boolean"
+          },
           "reason": {
             "type": "string"
           },
@@ -17688,7 +17927,84 @@
           }
         }
       },
-      "VenueClaimSelf": {
+      "VenueCase": {
+        "type": "object",
+        "required": [
+          "id",
+          "venueId",
+          "venueName",
+          "revision",
+          "openedAt",
+          "event",
+          "tickets",
+          "urgent",
+          "reason",
+          "canConfirm",
+          "history"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "venueId": {
+            "type": "string"
+          },
+          "venueName": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event": {
+            "$ref": "#/components/schemas/VenueEdition"
+          },
+          "tickets": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "urgent": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "appealReason": {
+            "type": "string"
+          },
+          "canConfirm": {
+            "type": "boolean"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "at",
+                "reason"
+              ]
+            }
+          }
+        }
+      },
+      "VenueClaimInfo": {
         "type": "object",
         "required": [
           "id",
@@ -17727,6 +18043,25 @@
             "format": "date-time"
           }
         }
+      },
+      "VenueClaimSelf": {
+        "type": "object",
+        "properties": {
+          "contact": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          }
+        },
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/VenueClaimInfo"
+          }
+        ]
       },
       "VenueContact": {
         "type": "object",
@@ -17831,6 +18166,123 @@
           }
         }
       },
+      "VenueEntrance": {
+        "type": "object",
+        "required": [
+          "point",
+          "normal",
+          "start",
+          "end",
+          "segment",
+          "polygon",
+          "side",
+          "fraction",
+          "width",
+          "longitude",
+          "latitude"
+        ],
+        "properties": {
+          "point": {
+            "$ref": "#/components/schemas/VenuePoint"
+          },
+          "normal": {
+            "$ref": "#/components/schemas/VenuePoint"
+          },
+          "start": {
+            "$ref": "#/components/schemas/VenuePoint"
+          },
+          "end": {
+            "$ref": "#/components/schemas/VenuePoint"
+          },
+          "segment": {
+            "type": "string"
+          },
+          "polygon": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "zoneId": {
+            "type": "string"
+          },
+          "side": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fraction": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "VenueHost": {
+        "type": "object",
+        "required": [
+          "polygons",
+          "source",
+          "revision",
+          "levelHeights",
+          "base",
+          "confirmed"
+        ],
+        "properties": {
+          "polygons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenuePolygon"
+            }
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "legacy",
+              "map"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "levelHeights": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "base": {
+            "type": "number",
+            "format": "double"
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "estimated": {
+            "type": "boolean"
+          },
+          "slopedRoof": {
+            "type": "boolean"
+          }
+        }
+      },
       "VenuePoint": {
         "type": "object",
         "required": [
@@ -17845,6 +18297,30 @@
           "y": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "VenuePolygon": {
+        "type": "object",
+        "required": [
+          "outer",
+          "holes"
+        ],
+        "properties": {
+          "outer": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenuePoint"
+            }
+          },
+          "holes": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/VenuePoint"
+              }
+            }
           }
         }
       },
@@ -17942,6 +18418,24 @@
           "confirmed"
         ],
         "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/VenueAnchor"
+          },
+          "host": {
+            "$ref": "#/components/schemas/VenueHost"
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueZone"
+            }
+          },
+          "entrance": {
+            "$ref": "#/components/schemas/VenueEntrance"
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/VenueAppearance"
+          },
           "segment": {
             "type": "string"
           },
@@ -18085,7 +18579,9 @@
               "suspend",
               "restore",
               "archive",
-              "editorial"
+              "editorial",
+              "confirm_location",
+              "deny_location"
             ]
           },
           "idempotencyKey": {
@@ -18171,7 +18667,7 @@
         },
         "allOf": [
           {
-            "$ref": "#/components/schemas/VenueClaimSelf"
+            "$ref": "#/components/schemas/VenueClaimInfo"
           }
         ]
       },
@@ -18219,6 +18715,18 @@
           "draft": {
             "$ref": "#/components/schemas/VenueRenderSpec"
           },
+          "program": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueAssociationPrivate"
+            }
+          },
+          "nextProgramCursor": {
+            "type": "string"
+          },
+          "nextCursor": {
+            "type": "string"
+          },
           "designRevision": {
             "type": "integer",
             "format": "int32"
@@ -18228,6 +18736,42 @@
             "items": {
               "type": "integer",
               "format": "int32"
+            }
+          }
+        }
+      },
+      "VenueZone": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "level",
+          "whole",
+          "polygons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "indoor",
+              "roof",
+              "outdoor"
+            ]
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "whole": {
+            "type": "boolean"
+          },
+          "polygons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenuePolygon"
             }
           }
         }

@@ -244,7 +244,7 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
  FROM events e WHERE e.organizer_id=$1::uuid OR EXISTS(SELECT 1 FROM wardrobe_staff s WHERE s.event_id=e.id AND s.user_id=$1::uuid)
  ORDER BY has_items DESC,(e.end_time>now()) DESC,e.start_time DESC LIMIT 200)
  SELECT jsonb_build_object('id',e.id,'title',e.title,'canManage',e.organizer_id=$1::uuid,
- 'startTime',e.start_time,'endTime',e.end_time,'status',e.status,'location',COALESCE(e.location_name,''),
+ 'startTime',e.start_time,'endTime',e.end_time,'status',e.status,'location',COALESCE(public_venue_name(e.id,e.location_name),''),
  'bannerUrl',COALESCE(e.banner_url,''),'occupiedCount',stock.occupied,'storedItems',stock.items,
  'configured',e.has_items OR EXISTS(SELECT 1 FROM wardrobe_zones z WHERE z.event_id=e.id))
  FROM visible e CROSS JOIN LATERAL (

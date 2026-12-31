@@ -40,7 +40,10 @@ function createChromeProfile(prefix, resources = () => ({})) {
       if (!exited(child) && socket?.readyState === 1) {
         // Browser-level CDP closes renderer children and flushes profile handles.
         try { socket.send(JSON.stringify({ id: -1, method: 'Browser.close' })); } catch {}
-        await waitForExit(child, 3000);
+        // WebGL resources and profile writes can outlive a busy renderer by
+        // several seconds on Windows. Keep a bounded graceful shutdown
+        // before escalating to termination of this profile's process tree.
+        await waitForExit(child, process.platform === 'win32' ? 15000 : 3000);
       }
       if (!exited(child)) {
         if (process.platform === 'win32') {

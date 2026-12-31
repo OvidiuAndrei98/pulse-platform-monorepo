@@ -1,4 +1,5 @@
 "use client";
+import { eventDirections } from '@packages/app-core/events/directions';
 import {retainAvailableTickets,ticketSelectionMode} from '@packages/app-core/checkout/ticketAvailability';
 
 import { LiveIndicator } from "@/components/ui/LiveIndicator";
@@ -92,6 +93,7 @@ export default function EventStandalonePage() {
   if (error) return <main className="app-page-spacing mx-auto min-h-screen max-w-3xl"><BackLink href="/events">{t("common.back")}</BackLink><RequestError onRetry={retry} className="mt-6" /></main>;
   if (!event) notFound();
 
+  const directions = eventDirections(event);
   const formattedDate = formatEventDate(event.startTime);
   const formattedTime = formatEventTime(event.startTime);
   const formattedEndTime = event.endTime ? formatEventTime(event.endTime) : undefined;
@@ -366,13 +368,13 @@ export default function EventStandalonePage() {
                   <p className="truncate text-sm font-semibold">{event.locationName}</p>
                   {event.locationDisputed?<p>{i18n.language.startsWith('ro')?'Locația este în curs de verificare.':'The venue is being verified.'}</p>:event.venueId?<a className="text-sm text-primary" href={'/clubs?id='+encodeURIComponent(event.venueId)}>{i18n.language.startsWith('ro')?'Vezi clubul':'View club'}</a>:<p className="mt-1 text-xs text-white/55">{t("eventPage.directions")}</p>}
                 </div>
-                {!event.locationDisputed && <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.latitude!=null && event.longitude!=null?event.latitude+","+event.longitude:event.locationName)}`}
+                {directions && <a
+                  href={directions}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/20 px-3 text-xs font-semibold transition hover:border-primary hover:text-primary"
                 >
-                  {t("eventPage.open")} <ArrowUpRight className="h-3.5 w-3.5" />
+                  {i18n.language.startsWith('ro') ? 'Navighează' : 'Directions'} <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>}
               </div>
             </section>

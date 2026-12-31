@@ -12,6 +12,7 @@ import { studioEdition } from "@packages/app-core/studio/flow";
 import { summaryModel, type SummaryTarget } from "@packages/app-core/studio/summary";
 import { EventOrders } from "./EventOrders";
 import { EventBrief } from "./EventBrief";
+import { VenueStatus } from "./VenueStatus";
 import b from "./brief.module.css";
 import { dashboardEventStatus } from "@packages/app-core/events/dashboardEvents";
 import { RequestError, RequestProgress } from "@/components/ui/RequestFeedback";
@@ -175,6 +176,7 @@ export function PhoneEvent({ request, canCancel, promotion, ...part }: Props) {
           <span className={b.status+" "+(state.live?b.good:"")} style={{justifySelf:"start"}}>{state.live?"Live":status}</span>
           <div><h1>{event.title}</h1>{model.venue}</div>
         </div>
+        <VenueStatus event={event} readOnly={readOnly}/>
         {(info.metadata || info.description) && <div className={s.description}><small>{info.metadata}</small>{info.description}</div>}
         {(artists.length>0 || !readOnly) && <div className={s.lineup}>
           <div className={b.heading}><h2>{title.lineup}</h2>{!readOnly &&

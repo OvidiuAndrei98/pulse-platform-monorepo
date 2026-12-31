@@ -3,6 +3,7 @@ import { IOS_EVENT_PIN_OFFSET_Y, MAP_MARKER_HIT_SIZE } from './eventPin';
 import { mapLeaf, prepareMapHierarchy, type GeoNode } from './discoveryHierarchy';
 import { validCoordinate, type MapCoordinateEvent, type Coordinate, type Point } from './geometry';
 import { createMapDisplaySlots } from './displaySlots';
+import { confirmedVenueId } from './venues';
 
 export { createMarkerMotion, type MarkerMotionFrame } from './markerMotion';
 export { createMapDisplaySlots } from './displaySlots';
@@ -35,6 +36,12 @@ export function mapPointKey(point: Pick<MapCoordinateEvent, 'latitude' | 'longit
   return 'point:' + point.latitude + ',' + point.longitude;
 }
 
+// Two clubs and a standalone edition can share a pin without sharing cards.
+function selectionKey(event: DiscoveryEvent) {
+  const venue = confirmedVenueId(event);
+  return venue ? 'venue:' + venue : mapPointKey(event);
+}
+
 export function mapCatalogue<T extends DiscoveryEvent>(events: readonly T[]) {
   const unique = new Map<string, T>();
   for (const event of events) {
@@ -59,19 +66,23 @@ export function mapSites<T extends DiscoveryEvent>(
   slots.update(anchors);
   const sites: MapSite<T>[] = [];
   for (const [key, localEvents] of anchors) {
-    const handled=new Set<string>();
+    const manual = localEvents.filter(event => !confirmedVenueId(event));
+    const venues = new Map<string,T[]>();
     for (const event of localEvents) {
-      if(event.venueId){
-        if(handled.has(event.venueId))continue;
-        handled.add(event.venueId);
-        const members=localEvents.filter(other=>other.venueId===event.venueId);
-        const canonical={latitude:event.latitude!,longitude:event.longitude!};
-        sites.push({...canonical,canonical,displaySlot:null,key:'venue:'+event.venueId,events:members,localEvents});
+      const venue = confirmedVenueId(event);
+      const canonical = { latitude: event.latitude!, longitude: event.longitude! };
+      if (venue) {
+        let members = venues.get(venue);
+        if (!members) {
+          members = [];
+          venues.set(venue, members);
+          sites.push({ ...canonical, canonical, displaySlot:null, key:'venue:'+venue, events:members, localEvents:members });
+        }
+        members.push(event);
         continue;
       }
-      const canonical = { latitude: event.latitude!, longitude: event.longitude! };
       const { slot, coordinate } = slots.get(key, event.id, canonical);
-      sites.push({ ...coordinate, canonical, displaySlot: slot, key: 'event:' + event.id, events: [event], localEvents });
+      sites.push({ ...coordinate, canonical, displaySlot: slot, key: 'event:' + event.id, events: [event], localEvents: manual });
     }
   }
   prepareMapHierarchy(sites);
@@ -401,7 +412,7 @@ export function selectMapGroup<T extends DiscoveryEvent>(
   const rows = mapCatalogue(events).filter((event) => wanted.has(event.id));
   if (!rows.length || rows.length !== wanted.size) return null;
   rows.sort((a, b) => localOrder(a, b, (event) => isEventLive(event, now)));
-  return { ids: rows.map((event) => event.id), siteKeys: [...new Set(rows.map(mapPointKey))], filter };
+  return { ids: rows.map((event) => event.id), siteKeys: [...new Set(rows.map(selectionKey))], filter };
 }
 
 export function localMapEvents<T extends DiscoveryEvent>(
@@ -412,7 +423,7 @@ export function localMapEvents<T extends DiscoveryEvent>(
   if (!local || local.filter !== filter) return catalogue;
   const sites = new Set(local.siteKeys);
   const eligible = new Map(
-    catalogue.filter((event) => sites.has(mapPointKey(event))).map((event) => [event.id, event]),
+    mapCatalogue(catalogue).filter((event) => sites.has(selectionKey(event))).map((event) => [event.id, event]),
   );
   const rows: T[] = [];
   for (const id of local.ids) {

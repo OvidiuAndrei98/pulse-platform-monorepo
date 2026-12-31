@@ -11,6 +11,11 @@ dialog.sheet::backdrop { background:#070709b8; backdrop-filter:blur(5px); }
   dialog.sheet[open] { inset:auto 8px 8px; width:auto; margin:0; border-radius:32px; padding-bottom:env(safe-area-inset-bottom); }
 }
 .trigger svg, .search svg { flex:none; color:#aaaab5; }
+.locationBody { overflow-y:auto; overscroll-behavior:contain; min-height:0; max-height:72dvh; padding:0 20px max(24px,env(safe-area-inset-bottom)); }
+.trigger.venueTrigger { padding-block:12px; }
+.trigger.venueTrigger > span { white-space:normal; overflow-wrap:anywhere; }
+.venueTrigger small { display:block; font-size:.85rem; color:#aaaab5; margin-top:3px; }
+.venueTrigger b { font-size:.875rem; color:#ff658e; }
 .trigger > span { flex:1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .body { padding:0 20px max(24px,env(safe-area-inset-bottom)); max-height:65dvh; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
 .search { position:sticky; top:0; min-height:48px; margin-bottom:12px; }

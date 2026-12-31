@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { groupNotifications, parseNotifications, markNotificationRead, removeNotifications, notificationDestination } from '../src/notifications/data';
-import { notificationText, formatNotificationTime, reconcileFriendRequestNotices } from '@packages/app-core/notifications/content';
+import { venueDestination, notificationText, formatNotificationTime, reconcileFriendRequestNotices } from '@packages/app-core/notifications/content';
 import { productCopy } from '../src/copy';
 import { formatDate } from '../src/data/events';
 
@@ -153,4 +153,22 @@ test('shared notification copy and elapsed time use the currently selected langu
     const midnight = '2026-03-07T22:30:00Z';
     assert.equal(date(midnight), new Intl.DateTimeFormat(language === 'ro' ? 'ro-RO' : 'en-GB', { day: 'numeric', month: 'short' }).format(new Date(midnight)), 'Social dates use device time like the original app');
   }
+});
+
+test('venue notices use the exact authenticated target after cold start or in the inbox', () => {
+  const venueId='11111111-1111-4111-8111-111111111111';
+  const eventId='22222222-2222-4222-8222-222222222222';
+  const venueObjectId='33333333-3333-4333-8333-333333333333';
+  const target=(action:string,patch:Record<string,string>={})=>venueDestination(parseNotifications({
+    items:[notification({type:'venue_update',venueId,eventId,venueObjectId,venueAction:action,...patch})]
+  }).items[0]!);
+  for (const action of ['invitation','claim']) {
+    assert.deepEqual(target(action),{kind:'clubs',params:{inbox:'1',object:venueObjectId}});
+  }
+  for(const action of ['request','club']) {
+    assert.deepEqual(target(action),{kind:'clubs',params:{workspace:venueId,tool:'requests',object:venueObjectId}});
+  }
+  assert.deepEqual(target('edition'),{kind:'edition',eventId});
+  assert.deepEqual(target('request',{venueId:'?spoof=1',venueObjectId:'../'}),{kind:'clubs',params:{inbox:'1',object:undefined}});
+  assert.equal(target('edition',{eventId:'https://example.invalid'}).kind,'clubs');
 });

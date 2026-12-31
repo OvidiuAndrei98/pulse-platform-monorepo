@@ -248,6 +248,9 @@ model EventChangeSummary {
 }
 
 model NotificationResponse {
+  venueAction?: "claim" | "invitation" | "request" | "edition" | "club";
+  venueId?: string;
+  venueObjectId?: string;
   eventChange?: EventChangeSummary;
   groupId?:string;
   outingPlanId?:string;
@@ -407,8 +410,8 @@ model EventResponse {
   organizerAbsorbsServiceFee: boolean;
   vatPercentage?: float64;
   externalTicketUrl?: string;
-  latitude: decimal;
-  longitude: decimal;
+  latitude?: decimal;
+  longitude?: decimal;
   startTime: utcDateTime;
   endTime: utcDateTime;
   publishAt?: utcDateTime;

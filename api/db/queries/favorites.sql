@@ -12,4 +12,5 @@ SELECT e.*
 FROM saved_events se
 JOIN events e ON e.id = se.event_id
 WHERE se.user_id = $1
+  AND (e.status='published' OR (e.was_published AND e.status NOT IN ('scheduled','draft')))
 ORDER BY se.created_at DESC;

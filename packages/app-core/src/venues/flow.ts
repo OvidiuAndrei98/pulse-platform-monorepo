@@ -1,5 +1,6 @@
-import { defaultDesign, validDesign } from '../maps/venues';
-import { VenueStudio } from './studio';
+import {DraftSession} from './draft';
+import type {EditorMap} from './editorMap';
+import { VenuePicker } from './picker';
 import {
   activeMemberships,
   clubTools,
@@ -11,7 +12,7 @@ import {
   type Claim,
   type Command,
   type Control,
-  type Directory,
+  type LocationPatch,
   type Input,
   type Profile,
   type Public,
@@ -25,6 +26,7 @@ type Page =
   | 'public'
   | 'space'
   | 'claim'
+  | 'location'
   | 'team'
   | 'design'
   | 'profile'
@@ -37,17 +39,28 @@ export class ClubFlow {
   private account?: Account;
   private space?: Workspace;
   private venue?: Public;
-  private list?: Directory;
+  private picker?: VenuePicker;
+  private editingPin?: VenuePicker;
+  private position?: Pick<Profile, 'latitude' | 'longitude'>;
+  private originalProfile?: Profile;
+  private profileRevision?: number;
   private claim?: Claim;
-  private q = '';
+
   private form: Record<string, string> = {};
   private queued?: { text: string; input: Input; admin: boolean };
   private retry?: { body: string; key: string };
   private generation = 0;
-  private searchGeneration = 0;
-  private saveGeneration = 0;
+
+  private visit?:EditorMap;
+  private visibility=false;
+  private target?:string;
   private disposed = false;
-  private draft?: VenueStudio;
+  private draft?:DraftSession;
+  get protecting(){return !!this.draft?.dirty}
+  get interceptBack(){return this.stack.length>1||!!this.draft?.needsBackGuard||!!this.visit||!!this.picker?.onMap||!!this.editingPin?.onMap}
+  get footer(){return this.page==='design'?this.draft?.footer():undefined}
+  get saveStatus(){return this.page==='design'?this.draft?.status:undefined}
+  checkpoint=()=>this.draft?.checkpoint();
   private working = false;
   private error = '';
   private notice = '';
@@ -66,10 +79,11 @@ export class ClubFlow {
     return this.stack[this.stack.length - 1]!;
   }
   get busy() {
-    return this.working;
+    return this.working||!!this.draft?.busy;
   }
   get key() {
-    return this.stack.join('/');
+    const map = (this.page === 'home' && this.picker?.onMap) || (this.page === 'location' && this.editingPin?.onMap);
+    return this.stack.join('/') + (map ? '/map' : '')+(this.page==='design'?'/'+this.space?.venue.id:'');
   }
   subscribe = (callback: () => void) => {
     this.subscribers.add(callback);
@@ -90,14 +104,18 @@ export class ClubFlow {
       space: ['Administrare', 'Workspace'],
       team: ['Echipă și parteneri', 'Team & partners'],
       requests: ['Ediții și cereri', 'Editions & requests'],
-      design: ['Club 3D', '3D studio'],
-      claim: ['Înregistrează un club', 'Register a club'],
+      design: [this.space?.venue.name??'Club 3D', this.space?.venue.name??'3D studio'],
+      claim: this.claim && this.claim.status !== 'needs_info'
+        ? ['Cererea ta', 'Your application'] : ['Verifică și trimite', 'Review and submit'],
+      location: ['Schimbă locația', 'Change location'],
       profile: ['Profil public', 'Public profile'],
       confirm: ['Confirmare', 'Confirm'],
     };
     return titles[this.page][this.ro ? 0 : 1]!;
   }
-  start(id?: string, remembered?: string, tool?: string) {
+  start(id?: string, remembered?: string, tool?: string,inboxOnly=false,object?:string) {
+    this.target=object;
+    if(inboxOnly)remembered=undefined;
     this.disposed = false;
     if (id) {
       this.stack = ['public'];
@@ -112,29 +130,47 @@ export class ClubFlow {
       );
       if (selected && (tool || !inbox)) {
         await this.openWorkspace(selected.venue.id, tool);
+        if(this.target&&tool==='requests'){
+          const space=this.space!;
+          const idx=space.requests.findIndex(v=>v.id===this.target||v.eventId===this.target);
+          if(idx>0)space.requests.unshift(...space.requests.splice(idx,1));
+          if(idx===-1)this.notice=this.t('Cererea nu mai este în lista curentă. Verifică și programul.','Request not in current list. Check the programme too.')
+        }
       } else if (tool) {
         throw Object.assign(Error('VENUE_FORBIDDEN'), { status: 403 });
-      } else if (this.organizer) this.search('');
+      } else {
+        if(this.target&&inboxOnly){
+          const account=this.account!;
+          const idx=account.invitations.findIndex(v=>v.id===object);
+          if(idx>0)account.invitations.unshift(...account.invitations.splice(idx,1));
+          if(idx===-1&&!account.claims.some(v=>v.id===object))this.notice=this.t('Această solicitare nu mai este disponibilă.','This request is no longer available.')
+        }
+        if(this.organizer)this.search('')
+      }
     });
   }
   stop() {
     this.disposed = true;
     this.generation++;
-    this.searchGeneration++;
-    this.saveGeneration++;
+    this.picker?.dispose();
+    this.editingPin?.dispose();
+    this.draft?.dispose();
+    this.draft=undefined;
     this.working = false;
   }
   private resetWorkspace() {
+    this.draft?.dispose(true);this.visit=undefined;
     this.space = undefined;
     this.draft = undefined;
     this.queued = undefined;
     this.form = {};
     this.stack = ['home'];
-    this.saveGeneration++;
     this.api.remember('');
   }
   private async refreshAccount() {
+    const epoch = this.generation;
     const account = await this.api.mine();
+    if (this.disposed || epoch !== this.generation) throw Error('VENUE_REQUEST_SUPERSEDED');
     if (this.disposed || account.userId !== this.uid) throw Error('VENUE_FORBIDDEN');
     this.account = account;
   }
@@ -169,6 +205,14 @@ export class ClubFlow {
   };
   back = () => {
     if (this.working) return;
+    if(this.visit){this.visit=undefined;this.visibility=false;this.emit();return}
+    if(this.page==='design'&&this.draft)return this.draft.back();
+    if (this.page === 'home' && this.picker?.onMap) return this.picker.cancel();
+    if (this.page === 'location') {
+      if (this.editingPin?.onMap) return this.editingPin.cancel();
+      this.editingPin?.dispose();
+      this.editingPin = undefined;
+    }
     if (this.stack.length === 1) {
       this.api.leave();
       return;
@@ -178,10 +222,6 @@ export class ClubFlow {
       this.error = this.notice = '';
       this.search('');
       return;
-    }
-    if (this.page === 'design') {
-      this.saveGeneration++;
-      this.draft = undefined;
     }
     this.stack.pop();
     this.error = '';
@@ -207,7 +247,8 @@ export class ClubFlow {
         }
         const updated = await this.readWorkspace(current.venue.id);
         if (this.disposed) return;
-        if (updated.role !== current.role) {
+        if (updated.role !== current.role||updated.venue.locationRevision!==current.venue.locationRevision) {
+          this.draft?.dispose(true);
           this.space = updated;
           this.draft = undefined;
           this.queued = undefined;
@@ -216,55 +257,102 @@ export class ClubFlow {
           this.notice = this.t('Rolul tău a fost actualizat.', 'Your role has changed.');
           return;
         }
-        if (this.draft && this.space.designRevision !== updated.designRevision)
-          throw Error('DESIGN_VERSION_CONFLICT');
+        if(this.draft){this.draft.revalidate(updated);return}
         this.space = updated;
-      } else if(this.page==='home') this.search(this.q);
+      } else if (this.page === 'home' && this.organizer && !this.picker?.onMap)
+        this.search(this.picker?.queryText ?? '');
     });
   };
-  private search(q: string, cursor?: string) {
-    this.q = q;
-    this.emit();
-    const epoch = ++this.searchGeneration;
-    this.defer(
-      () => {
-        if (epoch !== this.searchGeneration || this.disposed) return;
-        void this.api
-          .directory(q, cursor)
-          .then((results) => {
-            if (epoch !== this.searchGeneration) return;
-            this.list =
-              cursor && this.list ? { ...results, items: [...this.list.items, ...results.items] } : results;
-            this.emit();
-          })
-          .catch((err) => {
-            if (epoch === this.searchGeneration) {
-              this.error = message(err, this.ro);
-              this.emit();
-            }
-          });
+  private search(q: string) {
+    this.picker?.dispose();
+    if (!this.organizer) return;
+    const pending = (v: Venue) => this.account?.claims.find(c =>
+      (c.status === 'pending' || c.status === 'needs_info') &&
+      (c.venueId === v.id || (!c.venueId && c.proposal.name === v.name &&
+        c.proposal.address === v.address && c.proposal.city === v.city)));
+    const member = (v: Venue) => activeMemberships(this.account, this.uid).some(m => m.venue.id === v.id);
+    this.picker = new VenuePicker(this.api.directory, this.emit, this.defer, {
+      mode: 'register', ro: this.ro, places: this.api.places, management: this.account?.management,
+      clubAction: v => member(v) ? this.t('Administrează', 'Manage')
+        : pending(v) ? this.t('Vezi cererea', 'View application')
+        : v.status === 'unclaimed' ? this.t('Acesta este clubul meu', 'This is my club')
+        : this.t('Solicită acces', 'Request access'),
+      openClub: v => {
+        const claim = pending(v);
+        if (member(v)) this.enter(v.id);
+        else if (claim) this.begin(claim.proposal, claim);
+        else if (v.status === 'unclaimed') this.begin(v);
+        else void this.loadPublic(v.id);
       },
-      q ? 240 : 0,
-    );
+    });
+    this.picker.start(q);
   }
+  private newLocation = (patch: LocationPatch) => {
+    this.begin({
+      name: patch.locationName, city: patch.city, address: patch.locationAddress,
+      latitude: patch.latitude, longitude: patch.longitude, category: 'Club',
+      description: '', floor: '', directions: '',
+    });
+  };
+  private changeLocation = () => {
+    this.editingPin?.dispose();
+    this.editingPin = new VenuePicker(this.api.directory, this.emit, this.defer, {
+      mode: 'profile', ro: this.ro, places: this.api.places, current: {
+        ...this.position, locationName: this.form.name,
+        locationAddress: this.form.address, city: this.form.city,
+      },
+    });
+    this.go('location');
+    this.editingPin.start();
+  };
+  private changedLocation = (patch: LocationPatch) => {
+    this.position = { latitude: patch.latitude, longitude: patch.longitude };
+    Object.assign(this.form, { name: patch.locationName, city: patch.city, address: patch.locationAddress });
+    this.editingPin?.dispose();
+    this.editingPin = undefined;
+    this.back();
+  };
   private loadPublic(id: string) {
     return this.run(async () => {
-      this.venue = await this.api.public(id);
+      const epoch = this.generation;
+      const venue = await this.api.public(id);
+      if (this.disposed || epoch !== this.generation) return;
+      this.venue = venue;
+      if (this.visit) this.showMap(venue);
       if (this.uid && !this.account) await this.refreshAccount();
       if (this.page !== 'public') this.go('public');
     });
   }
-  private async readWorkspace(id:string,cursor?:string) {
-    const data=await this.api.space(id,cursor);
+  private async readWorkspace(id: string, cursor?: string, programCursor?: string) {
+    const data = await this.api.space(id, cursor, programCursor);
     if(data.venue.id!==id || data.venue.status!=='active' || !['owner','manager','designer'].includes(data.role)) {
       throw Object.assign(Error('VENUE_FORBIDDEN'),{status:403});
     }
     return data;
   }
+  private moreEditions(section: 'program' | 'requests') {
+    const space = this.space;
+    if (!space) return;
+    const cursor = section === 'program' ? space.nextProgramCursor : space.nextCursor;
+    if (!cursor) return;
+    void this.run(async () => {
+      const next = await this.readWorkspace(space.venue.id,
+        section === 'requests' ? cursor : undefined, section === 'program' ? cursor : undefined);
+      if (this.disposed || this.space !== space) return;
+      if (next.role !== space.role) throw Object.assign(Error('VENUE_FORBIDDEN'), { status: 403 });
+      if (next.venue.revision !== space.venue.revision) throw Error('VENUE_CHANGED');
+      const combined = [...(space[section] ?? []), ...(next[section] ?? [])];
+      const unique = [...new Map(combined.map(item => [item.eventId, item])).values()];
+      this.space = section === 'requests'
+        ? { ...space, requests: unique, nextCursor: next.nextCursor, pending: next.pending }
+        : { ...space, program: unique, nextProgramCursor: next.nextProgramCursor };
+    });
+  }
   private async openWorkspace(id: string, tool?: string) {
+    const epoch = this.generation;
     const space = await this.readWorkspace(id);
-    if (this.disposed) return;
-    this.searchGeneration++;
+    if (this.disposed || epoch !== this.generation) return;
+    this.picker?.dispose();
     this.space = space;
     this.form = {};
     if (tool) {
@@ -294,15 +382,11 @@ export class ClubFlow {
       const result = await this.api.change({ ...input, idempotencyKey: this.retry.key } as Command, admin);
       if (this.disposed) return;
       this.retry = undefined;
-      if (this.draft && ['draft', 'restore', 'publish'].includes(input.action)) {
-        this.space!.designRevision = result.revision;
-        this.draft.dirty = input.design !== this.draft.design;
-        if (input.action === 'draft') {
-          this.space!.draft = input.design;
-          this.notice = this.t('Schiță salvată', 'Draft saved');
-          return;
-        }
+      if (input.action === 'organize') {
+        await this.api.reloadSession?.();
+        if (this.disposed) return;
       }
+      this.api.invalidate?.();
       this.queued = undefined;
       this.draft = undefined;
       this.form = {};
@@ -320,54 +404,62 @@ export class ClubFlow {
           await this.openWorkspace(id, tool);
         }
       }
-      this.notice = this.t('Modificările au fost salvate.', 'Changes saved.');
+      this.notice = input.action === 'claim' || input.action === 'resubmit' || (input.action === 'profile' && result.status === 'pending')
+        ? this.t('Cererea a fost trimisă și așteaptă verificarea.', 'Your application is awaiting review.')
+        : input.action === 'organize'
+          ? this.t('Cont de organizator creat. Poți continua cu invitația.', 'Organizer account created. Continue with the invitation.')
+          : this.t('Modificările au fost salvate.', 'Changes saved.');
       if(!this.space)this.search('');
     });
   }
-  private editor() {
-    const space = this.space!;
-    const save = (action: 'draft' | 'publish' | 'restore', version?: number) => {
-      const input = {
-        action,
-        venueId: space.venue.id,
-        revision: space.designRevision,
-        ...(version ? { version } : { design: this.draft!.design }),
-      };
-      if (action === 'draft') this.submit(input);
-      else this.ask(this.t('Publici această versiune pe hartă?', 'Publish this version to the map?'), input);
-    };
-    this.draft = new VenueStudio(
-      space,
-      () => {
-        this.notice = '';
-        this.emit();
-        const generation = ++this.saveGeneration;
-        const saveIdle = () => {
-          if (
-            this.disposed ||
-            generation !== this.saveGeneration ||
-            !this.draft?.dirty ||
-            this.page !== 'design' ||
-            !validDesign(this.draft.design)
-          )
-            return;
-          if (this.busy) {
-            this.defer(saveIdle, 800);
-            return;
-          }
-          save('draft');
+  private editor(){
+    const space=this.space!;
+    const id=space.venue.id;
+    this.draft=new DraftSession(this.api,this.ro,this.uid,space,this.emit,this.defer,action=>{
+      this.draft?.dispose();this.draft=undefined;
+      if(action==='forbidden'){
+        this.resetWorkspace();this.account=undefined;this.error=this.t('Acces retras.','Access revoked.');this.emit();return
+      }
+      if(this.stack.length>1)this.stack.pop();
+      else if(action==='leave'){this.api.leave();return}
+      else this.stack=['space'];
+      this.emit();
+      if(action!=='leave'){
+        const refresh=()=>{if(this.disposed)return;if(this.working){this.defer(refresh,100);return}
+          void this.run(async()=>{
+            this.space=await this.readWorkspace(id);
+            if(action==='public'){
+              this.venue=await this.api.public(id);
+              this.go('public');this.showMap(this.venue);
+              this.notice=this.t('Model publicat.','Model published.')
+            }else this.editor()
+          })
         };
-        this.defer(saveIdle, 1600);
-      },
-      save,
-    );
-    this.go('design');
+        refresh()
+      }
+    });
+    this.go('design')
   }
-  private begin(profile?: Profile, claim?: Claim, edit = false) {
+  private showMap(v:Public){
+    this.visit={ro:this.ro,plan:!v.design,mode:'visit',live:v.events.some(e=>e.isLive),design:v.design,
+     logo:v.events.find(e=>e.id===v.design?.appearance?.logoEventId)?.bannerUrl,
+     anchor:{latitude:v.latitude,longitude:v.longitude,locationRevision:v.locationRevision,axes:'ENU',units:'m'}};
+    this.emit()
+  }
+  private begin(profile: Profile, claim?: Claim, edit = false) {
     this.claim = claim;
+    this.originalProfile = profile;
+    this.profileRevision = edit ? this.space?.venue.revision : undefined;
+    this.position = { latitude: profile.latitude, longitude: profile.longitude };
     this.form = {};
-    if (profile) for (const [k, v] of Object.entries(profile)) this.form[k] = String(v);
-    if(!edit)this.search(profile?.name ?? '');
+    for (const [k, v] of Object.entries(profile)) {
+      if (typeof v !== 'string') continue;
+      if (k in profileFields || k === 'coverEventId' || (!claim && !edit && (k === 'id' || k === 'status')))
+        this.form[k] = v;
+    }
+    this.form.contact = claim?.contact ?? (this.organizer ? this.api.contact ?? '' : '');
+    this.form.channel = claim?.channel ?? '';
+    this.form.relation = claim?.relation ?? '';
     this.go(edit ? 'profile' : 'claim');
   }
   controls(): Control[] {
@@ -386,6 +478,7 @@ export class ClubFlow {
     const field = (key: string, text: string, change?: (v: string) => void) =>
       items.push({
         kind: 'field',
+        testID: 'club-input-' + key,
         text,
         value: f[key] ?? '',
         change: (value) => {
@@ -431,17 +524,6 @@ export class ClubFlow {
       claim: 'Revendicare',
     };
     const state = (s: string) => (this.ro ? (labels[s] ?? s) : s.replaceAll('_', ' '));
-    const directory = () => {
-      for (const club of this.list?.items ?? [])
-        row(
-          club.name,
-          () => void this.loadPublic(club.id),
-          address(club) + ' · ' + state(club.status),
-          club.photo,
-        );
-      if (this.list?.nextCursor)
-        button(t('Mai multe', 'Load more'), () => this.search(this.q, this.list?.nextCursor), 'plain');
-    };
     if (this.notice) items.push({ kind: 'status', text: this.notice });
     if (this.error) {
       items.push({ kind: 'warning', text: this.error });
@@ -449,6 +531,8 @@ export class ClubFlow {
     }
     if (this.page === 'home') {
       if (!a) return items;
+      if (this.organizer && this.picker?.onMap)
+        return [...items, ...this.picker.controls(this.ro, this.newLocation)];
       if (!this.organizer && !a.memberships.length && !a.claims.length && !a.invitations.length)
         hint(t('Poți înregistra un club din contul de organizator, în Studio → Cont.', 'Register a club with your organizer account in Studio → Account.'));
       if (a.memberships.length) {
@@ -457,22 +541,50 @@ export class ClubFlow {
           row(
             m.venue.name,
             () => this.enter(m.venue.id),
-            state(m.role) + ' · ' + state(m.venue.status),
+            [state(m.role), address(m.venue), state(m.venue.status)].filter(Boolean).join(' · '),
             m.venue.photo,
           );
       }
       if (a.invitations.length) heading(t('Invitații și acces', 'Invitations & access'));
       for (const inv of a.invitations) {
         const props = { id: inv.id, venueId: inv.venueId };
-        row(
-          inv.venueName + ' · ' + state(inv.kind),
-          () =>
-            this.ask(t('Accepți? ', 'Accept? ') + inv.name + ' · ' + state(inv.role), {
-              action: 'accept',
-              ...props,
-            }),
-          inv.name + ' · ' + state(inv.role) + (inv.expires ? ' · ' + date(inv.expires) : ''),
-        );
+        const access = inv.kind === 'access';
+        const transfer = inv.kind === 'transfer';
+        const role = f[inv.id] === 'manager' ? 'manager' : 'designer';
+        heading(inv.venueName + ' · ' + state(inv.kind));
+        hint([inv.name, !access && state(inv.role), inv.expires && date(inv.expires)].filter(Boolean).join(' · '));
+        if (access) {
+          hint(t('Alege rolul pe care îl oferi prin invitație.', 'Choose which role to offer in the invitation.'));
+          chips(['Designer', 'Manager'], role === 'designer' ? 0 : 1, i => {
+            f[inv.id] = i === 1 ? 'manager' : 'designer';
+            this.emit();
+          });
+          hint(role === 'designer'
+            ? t('Poate edita doar schița 3D.', 'May only edit 3D drafts.')
+            : t('Poate publica, edita profilul și confirma ediții.', 'May publish, edit the profile and confirm individual events.'));
+        }
+        if (transfer && !this.organizer) {
+          hint(t('Creează un cont de organizator cu profilul actual. După înregistrare revii aici pentru acceptarea transferului.',
+            'Set up an organizer account on your current profile. Return here afterwards to accept the transfer.'));
+          field('company-' + inv.id, t('Denumirea firmei', 'Company name'));
+          field('cui-' + inv.id, t('Cod fiscal', 'Tax ID'));
+          if (f['company-' + inv.id]?.trim() && f['cui-' + inv.id]?.trim()) {
+            button(t('Continuă ca organizator', 'Continue as organizer'), () =>
+              this.ask(t('Înregistrezi firma pentru verificare?', 'Register this company for verification?'), {
+                action: 'organize', ...props, cui: f['cui-' + inv.id], companyName: f['company-' + inv.id],
+              }));
+          }
+        } else {
+          const label = access ? t('Invită ca ', 'Invite as ') + state(role)
+            : transfer ? t('Acceptă transferul', 'Accept transfer') : t('Acceptă invitația', 'Accept invitation');
+          button(label, () => this.ask(
+            transfer
+              ? inv.venueName + ' · ' + t('Vei deveni proprietar. Echipa, invitațiile și parteneriatele curente se încheie.',
+                  'You will become the owner. Current team access, invitations and partnerships will end.')
+              : label + ' · ' + inv.name + ' · ' + inv.venueName,
+            { action: 'accept', ...props, ...(access && { role }) },
+          ));
+        }
         button(
           t('Refuză', 'Decline'),
           () => this.ask(t('Refuzi invitația?', 'Decline invitation?'), { action: 'reject', ...props }),
@@ -491,6 +603,10 @@ export class ClubFlow {
       for (const e of a.disputedEditions ?? []) {
         if (!e.event) continue;
         row(e.event.title, () => this.api.event(e.eventId), e.reason);
+        if (e.reviewRequested || e.canAppeal === false) {
+          hint(e.reviewRequested ? t('Reverificare solicitată', 'Review requested') : t('Locație contestată', 'Disputed location'));
+          continue;
+        }
         field(e.id, t('Explică situația clubului', 'Explain the situation to the club'));
         if (f[e.id]?.trim())
           button(t('Solicită reverificarea', 'Request a review'), () =>
@@ -519,25 +635,37 @@ export class ClubFlow {
         );
       if (this.admin) row(t('Verificări cluburi', 'Club reviews'), this.api.reviews, 'SPOTTR Admin');
       if (!this.organizer) return items;
-      heading(t('Caută în Spottr', 'Find a club'));
-      items.push({
-        kind: 'field',
-        text: t('Nume, adresă sau oraș', 'Name, address or city'),
-        value: this.q,
-        change: (q) => this.search(q),
-      });
-      if (this.list?.management)
-        button(t('Înregistrează un club', 'Register a club'), () => this.begin());
-      directory();
+      if (a.management !== false) {
+        heading(t('Găsește clubul', 'Find a club'));
+        if (this.picker) items.push(...this.picker.controls(this.ro, this.newLocation));
+      }
+    } else if (this.page === 'location' && this.editingPin) {
+      items.push(...this.editingPin.controls(this.ro, this.changedLocation));
     } else if (this.page === 'public' && v) {
       row(v.name, () => {}, address(v), v.photo);
       if (v.description) hint(v.description);
       if (v.directions) hint(v.directions);
-      if (v.design)
-        items.push({
-          kind: 'preview',
-          preview: { design: v.design, plan: false, live: v.events.some((e) => e.isLive), angle: 30 },
-        });
+      if(this.visit){
+        const spec=this.visit;
+        items.push({kind:'preview',preview:{spec,onAction:a=>{
+          if(a.kind==='control'&&a.control==='plan')spec.plan=!spec.plan;
+          else if(a.kind==='control'&&a.control==='expand')spec.expanded=!spec.expanded;
+          else if(a.kind==='camera'){spec.camera=a.camera;return}
+          else if(a.kind==='status'&&(a.status==='error'||a.status==='graphics'))this.error=t('Harta nu este disponibilă.','Map unavailable.');
+          else return;
+          this.visit={...spec};this.emit()
+        }}});
+        hint(v.design?t('Model public. Luminile urmează programul confirmat.','Published model. Lights follow the confirmed programme.'):t('Locație cu pin. Nu există un model public.','Location pin. No public model.'));
+        row(t('Verifică vizibilitatea','Check visibility'),()=>{this.visibility=true;this.resume()});
+        if(this.visibility){
+          if(!v.design)hint(v.designVersion?t('Modelul public nu este disponibil pentru locația curentă. Verifică poziția și publicarea.','The model is unavailable for this location. Check the address and publication.'):t('Încă nu ai publicat un model.','No model has been published yet.'));
+          else {
+            hint(t('Versiune publicată v','Published version v')+v.designVersion);
+            hint(v.events.length?t('În Descoperă, modelul apare la apropiere când o ediție confirmată corespunde filtrelor.','Zoom in on Discover when a confirmed edition matches your filters.'):t('Modelul se vede aici. În Descoperă va apărea când există o ediție confirmată în filtrele alese.','The model is visible here. It appears on Discover when a confirmed edition matches your filters.'));
+          }
+        }
+        button(t('Închide harta','Close map'),this.back,'plain')
+      }else row(t('Vezi pe hartă','View on map'),()=>this.showMap(v),v.designVersion?'v'+v.designVersion:undefined);
       heading(t('Evenimente', 'Events'));
       if (!v.events.length) hint(t('Nicio ediție confirmată momentan.', 'No confirmed editions yet.'));
       for (const e of v.events)
@@ -546,13 +674,13 @@ export class ClubFlow {
         button(t('Administrează', 'Manage'), () => this.enter(v.id));
       else if (a) {
         if (v.status === 'active')
-          button(t('Solicită acces', 'Request access'), () =>
+          button(t('Solicită acces ca designer', 'Request designer access'), () =>
             this.ask(v.name, { action: 'access', venueId: v.id }),
           );
         if (this.organizer) button(
           v.status === 'active'
             ? t('Contestă proprietatea', 'Report an ownership problem')
-            : t('Revendică acest club', 'Claim this club'),
+            : t('Acesta este clubul meu', 'This is my club'),
           () => this.begin(v),
           'plain',
         );
@@ -573,11 +701,17 @@ export class ClubFlow {
     } else if (this.page === 'claim' || this.page === 'profile') {
       const claim = this.claim,
         edit = this.page === 'profile',
-        p = readProfile(f);
+        p = readProfile(f, this.position);
       if (claim && claim.status !== 'needs_info') {
         heading(claim.proposal.name);
         hint(address(claim.proposal));
         hint(state(claim.status) + ' ' + claim.reason);
+        if (claim.status === 'approved' && claim.venueId &&
+            activeMemberships(a, this.uid).some(m => m.venue.id === claim.venueId)) {
+          button(t('Personalizează pe hartă', 'Customize on map'), () =>
+            void this.run(() => this.openWorkspace(claim.venueId!, 'design')));
+          button(t('Mai târziu', 'Later'), this.back, 'plain');
+        }
         if (claim.status === 'pending')
           button(
             t('Retrage cererea', 'Withdraw application'),
@@ -587,14 +721,25 @@ export class ClubFlow {
           );
         return items;
       }
-      heading(t('Detalii publice', 'Public details'));
-      for (const [key, labels] of Object.entries(profileFields)) {
-        if (key === 'latitude') items.push(pinControl(f, this.ro, this.emit));
-        field(key, labels[this.ro ? 0 : 1]!, key === 'name' ? (q) => this.search(q) : undefined);
+      if (claim) {
+        heading(t('Mai avem nevoie de informații', 'We need more information'));
+        if (claim.reason) items.push({ kind: 'warning', text: claim.reason });
+      }
+      const manager = edit && w?.role === 'manager';
+      if (p) {
+        heading(p.name);
+        hint(address(p));
+        items.push(pinControl(this.position!, this.ro));
+      }
+      if (!manager) button(t('Schimbă', 'Change'), this.changeLocation, 'plain');
+      if (edit) {
+        for (const key of ['category', 'floor', 'description', 'directions'] as const) {
+          if (key !== 'floor' || !manager) field(key, profileFields[key][this.ro ? 0 : 1]!);
+        }
       }
       if (edit && w) {
-        const covers = w.requests.filter((r) => r.status === 'confirmed' && r.event?.bannerUrl);
-        if (covers.length) {
+        const covers = (w.program ?? w.requests).filter((r) => r.status === 'confirmed' && r.event?.bannerUrl);
+        if (covers.length || w.nextProgramCursor || f.coverEventId) {
           heading(t('Copertă din program', 'Cover from schedule'));
           for (const entry of covers)
             if (entry.event)
@@ -607,6 +752,8 @@ export class ClubFlow {
                 f.coverEventId === entry.event.id ? '✓' : '',
                 entry.event.bannerUrl,
               );
+          if (w.nextProgramCursor)
+            button(t('Mai multe ediții', 'More events'), () => this.moreEditions('program'), 'plain');
           if (f.coverEventId)
             button(
               t('Șterge coperta', 'Remove cover'),
@@ -618,28 +765,27 @@ export class ClubFlow {
             );
         }
       }
-      if (!f.id && this.list?.items.length) {
-        heading(t('Este unul dintre acestea?', 'Is this your club?'));
-        directory();
-      }
-      if (edit && w?.role === 'manager') {
-        hint(
-          t(
-            'Schimbările de adresă necesită acordul proprietarului.',
-            'Only the owner can request address changes.',
-          ),
-        );
-      } else {
+      const base = this.originalProfile;
+      const moved = p && base && (
+        p.latitude !== base.latitude || p.longitude !== base.longitude ||
+        (['name', 'address', 'city', 'floor'] as const).some(key =>
+          p[key].trim().toLowerCase() !== base[key].trim().toLowerCase()));
+      const verify = !edit || !!moved;
+      if (manager) {
+        hint(t('Schimbările de adresă necesită acordul proprietarului.', 'Only the owner can request address changes.'));
+      } else if (verify) {
         heading(t('Verificare privată', 'Private verification'));
-        hint(
-          t(
-            'Aceste date sunt folosite doar pentru verificări. Nu încărca documente.',
-            'Used only for verification. Do not send documents.',
-          ),
-        );
+        hint(edit
+          ? t('Schimbarea locației necesită verificare. Datele de contact rămân private.', 'Location changes require review. Your contact details stay private.')
+          : t('Folosim aceste date doar pentru verificarea cererii.', 'We use these details only to verify your application.'));
         field('contact', t('Contact profesional', 'Business contact'));
-        field('relation', t('Legătura cu locația', 'Your role'));
-        field('channel', t('Canal oficial', 'Official website or channel'));
+        const relations = [t('Proprietar', 'Owner'), t('Manager', 'Manager'), t('Reprezentant', 'Representative')];
+        heading(t('Legătura cu clubul', 'Your role at the club'));
+        if (f.relation && !relations.includes(f.relation)) relations.push(f.relation);
+        chips(relations, relations.indexOf(f.relation ?? ''), i => { f.relation = relations[i]!; this.emit(); });
+        field('channel', t('Site sau pagină oficială', 'Website or official page'));
+        if ((f.status === 'active' || claim?.kind === 'ownership') && !edit)
+          field('reason', t('De ce contești proprietatea?', 'Why are you disputing ownership?'));
       }
       if (p && this.admin && !claim && !edit && !f.id) {
         field('editorial', t('Motiv pentru adăugare editorială', 'Editorial reason'));
@@ -650,28 +796,29 @@ export class ClubFlow {
             'plain',
           );
       }
-      if (p) {
-        heading(p.name);
-        hint(address(p) + ' · ' + p.latitude + ', ' + p.longitude);
-        button(t('Revizuiește', 'Review'), () =>
-          this.ask(p.name + ' · ' + address(p), {
-            profile: p,
-            action: edit ? 'profile' : claim ? 'resubmit' : 'claim',
-            id: claim?.id,
-            revision: claim?.revision ?? (edit ? w?.venue.revision : undefined),
-            venueId: claim?.venueId ?? f.id,
-            contact: f.contact,
-            relation: f.relation,
-            channel: f.channel,
-          }),
-        );
-      } else
-        hint(
-          t(
-            'Completează numele, orașul, adresa și ambele coordonate.',
-            'Complete the name, city, address and both coordinates.',
-          ),
-        );
+      if (!p) hint(t('Completează numele și alege o adresă pe hartă.', 'Enter a name and choose a place on the map.'));
+      else if (edit && w?.venue.revision !== this.profileRevision) {
+        hint(t('Profilul s-a modificat. Redeschide-l pentru a vedea schimbările.', 'The profile changed. Reopen it to review the latest details.'));
+      } else {
+        const send = () => {
+          if (verify && (!f.contact?.trim() || !f.channel?.trim() || !f.relation?.trim() ||
+              ((f.status === 'active' || claim?.kind === 'ownership') && !edit && !f.reason?.trim()))) {
+            this.error = t('Completează datele de verificare și alege relația cu clubul.', 'Complete the verification fields and choose your role.');
+            this.emit();
+            return;
+          }
+          this.submit({
+            profile: p, action: edit ? 'profile' : claim ? 'resubmit' : 'claim',
+            id: claim?.id, revision: claim?.revision ?? this.profileRevision,
+            venueId: claim?.venueId || f.id,
+            ...(verify && { contact: f.contact, relation: f.relation, channel: f.channel, reason: f.reason }),
+          });
+        };
+        items.push({ kind: 'action', press: send, testID: 'club-submit',
+          text: verify ? t('Trimite cererea', 'Submit application') : t('Salvează profilul', 'Save profile') });
+        if (claim?.status === 'needs_info') button(t('Retrage cererea', 'Withdraw application'), () =>
+          this.ask(claim.proposal.name, { action: 'withdraw', id: claim.id, revision: claim.revision }), 'danger');
+      }
     } else if (w && this.page === 'space') {
       const club = w.venue;
       row(club.name, () => void this.loadPublic(club.id), state(w.role) + ' · ' + address(club), club.photo);
@@ -708,14 +855,16 @@ export class ClubFlow {
       button(t('Schimbă clubul', 'Switch club'), this.back, 'plain');
     } else if (w && this.page === 'requests' && w.role !== 'designer') {
       const venueId = w.venue.id;
-      if (!w.requests.length)
-        hint(
-          t(
-            'Aici apar edițiile publicate de organizatori.',
-            'Published editions from organizers will appear here.',
-          ),
-        );
-      for (const entry of w.requests) {
+      const program = w.program ?? w.requests.filter(entry => entry.status === 'confirmed');
+      const requests = w.requests.filter(entry => entry.status === 'pending' || entry.reviewRequested);
+      const schedule = f.schedule === 'program' || (!f.schedule && !requests.length);
+      const labels = [t('Programul clubului', 'Club schedule'), t('Cereri de aprobat', 'Requests to review') + ' · ' + w.pending];
+      chips(labels, schedule ? 0 : 1, i => { f.schedule = i ? 'requests' : 'program'; this.emit(); });
+      const entries = schedule ? program : requests;
+      if (!entries.length)
+        hint(schedule ? t('Nu ai încă ediții confirmate.', 'No confirmed editions yet.')
+          : t('Nu ai cereri de aprobat.', 'No requests to review.'));
+      for (const entry of entries) {
         const e = entry.event;
         if (!e) continue;
         const props = { venueId, id: entry.id, revision: entry.revision };
@@ -729,6 +878,19 @@ export class ClubFlow {
           for (const s of e.program.sessions)
             if (!s.cancelled) hint(date(s.startTime) + ' – ' + date(s.endTime));
         hint(state(entry.status) + (entry.reason ? ' · ' + entry.reason : ''));
+        if (entry.canDecide === false) continue;
+        if (entry.reviewRequested) {
+          heading(t('Reverificare solicitată', 'Review requested'));
+          if (entry.appealReason) hint(entry.appealReason);
+          field(entry.id, t('Motivul deciziei', 'Reason for this decision'));
+          if (f[entry.id]?.trim()) {
+            button(t('Confirmă doar ediția', 'Confirm this edition'), () =>
+              this.ask(e.title, { ...props, action: 'accept_once', reason: f[entry.id] }));
+            button(t('Menține contestația', 'Keep location disputed'), () =>
+              this.ask(e.title, { ...props, action: 'decline', reason: f[entry.id] }), 'danger');
+          }
+          continue;
+        }
         if (entry.status === 'pending') {
           button(t('Confirmă doar ediția', 'Confirm this edition'), () =>
             this.ask(e.title, { ...props, action: 'accept_once' }),
@@ -749,6 +911,7 @@ export class ClubFlow {
         }
         if (entry.status === 'pending' || entry.status === 'confirmed') {
           field(entry.id, t('Motiv pentru contestare', 'Reason for dispute'));
+          if (!f[entry.id]?.trim()) continue;
           button(
             t('Contestă locația', 'Dispute location'),
             () =>
@@ -763,14 +926,8 @@ export class ClubFlow {
           );
         }
       }
-      if (w.requests.length === 40)
-        button(
-          t('Următoarele ediții', 'Next editions'),
-          () =>
-            void this.run(async () => {
-              this.space = await this.readWorkspace(venueId, w.requests.at(-1)?.eventId);
-            }),
-        );
+      if (schedule ? w.nextProgramCursor : w.nextCursor)
+        button(t('Mai multe ediții', 'More events'), () => this.moreEditions(schedule ? 'program' : 'requests'));
     } else if (w && this.page === 'team' && w.role === 'owner') {
       const venueId = w.venue.id;
       heading(t('Membri', 'Members'));
@@ -844,7 +1001,7 @@ export class ClubFlow {
         'danger',
       );
     } else if (this.page === 'design' && this.draft) {
-      items.push(...this.draft.controls(this.ro));
+      items.push(...this.draft.controls());
     } else if (this.page === 'confirm' && this.queued) {
       const { input, admin, text } = this.queued;
       heading(text);

@@ -158,7 +158,7 @@ func readPlan(ctx context.Context, q queryer, id, actor pgtype.UUID) (plan, erro
 		if chosen.Valid {
 			p.ChosenEventID = sid(chosen)
 			option := planOption{EventID: sid(chosen), Reactions: []planReaction{}}
-			if err = q.QueryRow(ctx, `SELECT title,location_name,start_time,COALESCE(banner_url,''),status='published' AND end_time>CURRENT_TIMESTAMP,status::text FROM events WHERE id=$1`, chosen).Scan(&option.Title, &option.Location, &option.StartTime, &option.ImageURL, &option.Available, &option.EventStatus); err != nil {
+			if err = q.QueryRow(ctx, `SELECT title,public_venue_name(id,location_name),start_time,COALESCE(banner_url,''),status='published' AND end_time>CURRENT_TIMESTAMP,status::text FROM events WHERE id=$1`, chosen).Scan(&option.Title, &option.Location, &option.StartTime, &option.ImageURL, &option.Available, &option.EventStatus); err != nil {
 				return p, err
 			}
 			p.Options = append(p.Options, option)
@@ -217,7 +217,7 @@ func readPlan(ctx context.Context, q queryer, id, actor pgtype.UUID) (plan, erro
 	}
 	rows, err = q.Query(ctx, `SELECT e.id::text,
         CASE WHEN e.status IN ('published','cancelled') THEN e.title ELSE '' END,
-        CASE WHEN e.status IN ('published','cancelled') THEN e.location_name ELSE '' END,
+        CASE WHEN e.status IN ('published','cancelled') THEN public_venue_name(e.id,e.location_name) ELSE '' END,
         CASE WHEN e.status IN ('published','cancelled') THEN COALESCE(s.start_time,
           CASE WHEN p.group_id IS NULL THEN e.start_time WHEN p.chosen_event_id=o.event_id THEN p.destination_start_time END,
           o.start_snapshot,p.created_at)

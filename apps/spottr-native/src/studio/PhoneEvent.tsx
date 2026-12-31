@@ -11,6 +11,7 @@ import { PhoneAccountGroup as Group, PhoneAccountRow as Row, phonePanel } from "
 import { FlowRoster } from "./FlowRoster";
 import { FlowBack } from "./FlowControls";
 import { EventBrief, brief as b } from "./EventBrief";
+import { VenueStatus } from "./VenueStatus";
 import { StudioTabPane } from "./StudioTabPane";
 import { MobileEventNav } from "./MobileEventNav";
 import { EventOrders } from "./EventOrders";
@@ -158,6 +159,7 @@ export function PhoneEvent({event,state,now,data,retry,refreshOperations,prepare
           <View style={[b.badge,{alignSelf:"flex-start"},state.live&&{backgroundColor:"#0d352e"}]}><Text style={[b.text,state.live&&{color:"#65dfb9"}]}>{state.live?"●  Live":status}</Text></View>
           <View><Text style={b.title}>{event.title}</Text><Text style={b.text}>{model.venue}</Text></View>
         </View>
+        <VenueStatus event={event} edit={readOnly ? undefined : () => open("edit", "date")} />
         {!!info.metadata && <Text style={b.sub}>{info.metadata}</Text>}
         {!!info.description && <Text style={{color:c.ink,fontSize:15,lineHeight:22}}>{info.description}</Text>}
         {(artists.length>0 || !readOnly) && <View style={{gap:8}}>

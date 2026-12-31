@@ -10,7 +10,7 @@ import { usePreferences } from '../usePreferences';
 import { queryClient } from '../data/queries';
 import type { RootParamList } from '../navigation/types';
 import { notificationDestination, parseNotifications } from './data';
-import { isEventChange } from '@packages/app-core/notifications/content';
+import { venueDestination, isEventChange } from '@packages/app-core/notifications/content';
 import { pushNotificationID } from './pushRegistry';
 import { clearPresentedPush, getPushDevice, listenPush, onPushForeground, openPushSettings, pushProjectID, pushRegistry, pushSupported, type PushStatus } from './pushPlatform';
 import { Feedback } from '../ui/common';
@@ -111,7 +111,11 @@ export function PushNavigation({ navigation, state }: { navigation: NavigationCo
       if (!item || item.id !== id) throw new Error('Invalid notification');
       consumeRef.current();
       if (item.type === 'ticket_purchased') openAccountPage(navigation, 'Tickets');
-      else if (item.type === 'venue_update') navigation.navigate('Clubs');
+      else if (item.type === 'venue_update') {
+        const venue = venueDestination(item);
+        if (venue.kind === 'edition') navigation.navigate('Dashboard', { section:'event', eventId:venue.eventId });
+        else navigation.navigate('Clubs', venue.params);
+      }
       else if (item.type === 'ticket_transfer') navigation.navigate('TicketTransfers');
       else {
         const target = notificationDestination(item);

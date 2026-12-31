@@ -66,7 +66,7 @@ func (c appleConfig) token(purpose, serial string) string {
 
 func (s *Service) load(ctx context.Context, serial string) (pass, error) {
 	var p pass
-	err := s.db.QueryRow(ctx, `SELECT p.serial::text,p.provider,e.id::text,e.title,e.location_name,tt.name,
+	err := s.db.QueryRow(ctx, `SELECT p.serial::text,p.provider,e.id::text,e.title,public_venue_name(e.id,e.location_name),tt.name,
   greatest(e.access_starts_at,win.opens,CASE WHEN e.access_starts_at IS NULL THEN e.start_time END),
   e.start_time,least(e.end_time,e.access_ends_at,win.closes),
   CASE WHEN p.credential=sha256(convert_to(t.validation_hash,'UTF8')) THEN t.validation_hash ELSE '' END,

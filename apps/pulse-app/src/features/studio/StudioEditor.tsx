@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ApiError } from "@packages/api-client/client";
 import { withStudioVenue, type Venue } from "@packages/app-core/venues/domain";
+import { changedLocationError } from "@packages/app-core/venues/association";
 import { useStudioClubs } from "./useStudioClubs";
 import { dashboardEventCapabilities } from "@packages/app-core/events/dashboardEvents";
 import { sameEditorValues } from "@packages/app-core/events/editorSections";
@@ -41,7 +42,7 @@ export function StudioEditor() {
     id && from === "event" ? manageLink(id, origin) + suffix :
     from === "studio-account" ? "/studio/account" : from === "studio-events" ? "/studio/events" : "/studio";
   return <EditorLoad key={params.toString()} id={id} back={back} template={!params.has("eventId") && params.has("template")}
-    section={section === "lineup" || section === "tickets" || section === "details" || section === "templates" && !id ? section : undefined}/>;
+    section={section === "lineup" || section === "tickets" || section === "date" || section === "details" || section === "templates" && !id ? section : undefined}/>;
 }
 
 type Route = { id: string; back: string; template: boolean; section?: Panel };
@@ -77,11 +78,11 @@ function Editor({original,template,back,section,venues,preferred}: {
 }) {
   const { user, events, now, savedEvent } = useStudio();
   const { t } = useTranslation(undefined,{keyPrefix:"studioFlow.editor"});
-  const { t: copy } = useTranslation();
+  const { t: copy, i18n } = useTranslation();
   const router = useRouter();
   const editing = !!original && original.status !== "draft";
   const locked = !!original && !dashboardEventCapabilities(original, now).editable;
-  const [initial] = useState(() => withStudioVenue(draftValues(original,template), venues, preferred));
+  const [initial] = useState(() => withStudioVenue(draftValues(original,template), venues, preferred, !!(original || template)));
   const form = useForm<Draft>({defaultValues:initial});
   const [panel, setPanel] = useState<Panel>(section ?? "details");
   const [busy, saving] = useState(false);
@@ -176,7 +177,9 @@ function Editor({original,template,back,section,venues,preferred}: {
       router.replace(editing && back.startsWith("/studio/") && back.includes("?eventId=") ? back : manageLink(event.id,"studio-events"));
     } catch (reason) {
       const code = reason instanceof ApiError ? (reason.data as {code?:string})?.code : undefined;
-      fail(code === "EVENT_CONFIGURATION_CHANGED" ? t("changed") : copy(inventoryErrorKey(code) ?? "studioFlow.editor.error"));
+      const location = changedLocationError(reason, i18n.language.startsWith("ro"));
+      if (location) show("date");
+      fail(location ?? (code === "EVENT_CONFIGURATION_CHANGED" ? t("changed") : copy(inventoryErrorKey(code) ?? "studioFlow.editor.error")));
       latch.current = false;
       saving(false);
     }
@@ -189,7 +192,7 @@ function Editor({original,template,back,section,venues,preferred}: {
     try {
       const item = await user.handleGetOrganizerEvent(id);
       if (item.id !== id || item.organizerId !== user.properties.id || !dashboardEventCapabilities(item,Date.now()).canUseTemplate) throw new Error();
-      form.reset(withStudioVenue(draftValues(undefined,item), venues, preferred));
+      form.reset(draftValues(undefined,item));
       selected(item.title);
       show("details");
     } catch { fail(t("reconnect")); }

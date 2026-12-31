@@ -176,3 +176,45 @@ test('a failed refresh after approval keeps the success notice and retries only 
   assert.match(text(), /No pending requests/);
   assert.equal(changes.length, 1);
 });
+
+test('edition disputes require a separate reasoned decision on the current association', async () => {
+  const review = {
+    id: '22222222-2222-4222-8222-222222222222',
+    venueId: '33333333-3333-4333-8333-333333333333',
+    venueName: 'Club',
+    openedAt: claim.createdAt,
+    event: {
+      id: claim.id,
+      organizer: 'guest',
+      title: 'Party',
+      startTime: claim.createdAt,
+      endTime: claim.createdAt,
+      isLive: false,
+    },
+    canConfirm: true,
+    urgent: true,
+    revision: 9,
+    tickets: 2,
+    reason: 'wrong date',
+    appealReason: 'verified',
+    history: [{ at: claim.createdAt, action: 'appeal', reason: 'Proof received' }],
+  };
+  const { model, open, press, text, changes } = scenario({ cases: async () => ({ items: [review] }) });
+  await model.load('cases');
+  open();
+  assert.match(text(), /Proof received/);
+  press('Confirm location');
+  assert.match(text(), /Enter a reason/);
+  const input = model.blocks().find((b) => b.kind === 'input');
+  assert.ok(input);
+  input.change('Evidence checked');
+  press('Confirm location');
+  press('Confirm');
+  await tick();
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0]?.action, 'confirm_location');
+  assert.equal(changes[0]?.id, review.id);
+  assert.equal(changes[0]?.revision, 9);
+  assert.equal(changes[0]?.venueId, review.venueId);
+  assert.equal(changes[0]?.reason, 'Evidence checked');
+});

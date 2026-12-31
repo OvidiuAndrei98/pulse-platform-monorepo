@@ -307,16 +307,17 @@ async function check({call, evaluate, until, delay, errors, capture, onCDPEvent}
     await act("flow-edit-1");
     await wait("event-venue-trigger");
     assert.match(await text("flow-editor"), /40 days|40 de zile/);
-    await reveal("flow-city");
-    await act("flow-city");
-    await act("flow-city-option-Iasi");
-    await delay(420);
     await reveal("event-venue-trigger");
     await act("event-venue-trigger");
     await field("event-venue-input", "Lobby");
     await wait("event-venue-test");
     await shot("venue");
     await act("event-venue-test");
+    await wait("venue-address");
+    await field("venue-address", "Strada Test 7");
+    await field("venue-city", "Iași");
+    await act("venue-confirm");
+    await delay(420);
     assert.match(await text("event-venue-trigger"), /Lobby/);
     await delay(320);
     assert.ok(await evaluate(`${el("event-venue-trigger")}.getBoundingClientRect().bottom <= ${el("flow-advance")}.getBoundingClientRect().top`));
@@ -325,7 +326,7 @@ async function check({call, evaluate, until, delay, errors, capture, onCDPEvent}
     await back();
     await act("flow-discard");
     await wait("flow-edition-cover");
-    console.log("PASS past template, menu, lineup, multiline, duration and place search after city");
+    console.log("PASS past template, menu, lineup, multiline, duration and address search");
     assert.deepEqual(await evaluate("window.writes"), []);
     assert.deepEqual(errors, []);
   } catch (error) {

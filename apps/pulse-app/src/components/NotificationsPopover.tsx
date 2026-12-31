@@ -21,7 +21,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { User, type AppNotification } from "@/core/DataProvider";
 import { useDataProvider } from "@/core/DataProviderContext";
-import { isEventChange, notificationText, formatNotificationTime } from "@packages/app-core/notifications/content";
+import { manageLink } from "@/features/studio/edition";
+import { venueDestination, isEventChange, notificationText, formatNotificationTime } from "@packages/app-core/notifications/content";
 import { formatEventDateShort } from "@/features/events/dateFormat";
 import { useTranslation } from "react-i18next";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -68,7 +69,17 @@ export function NotificationsPopover() {
     if (!notification.isRead) markRead(notification);
     if (isEventChange(notification.type) && !notification.eventId) return;
     setOpen(false);
-    if(notification.type==='venue_update'){router.push('/clubs');return;}
+    if (notification.type === "venue_update") {
+      window.dispatchEvent(new Event("spottr:layer-navigation"));
+      const target = venueDestination(notification);
+      if (target.kind === "edition") router.push(manageLink(target.eventId, "studio-events"));
+      else {
+        const query = new URLSearchParams();
+        for (const [key, value] of Object.entries(target.params)) if (value) query.set(key, value);
+        router.push("/clubs?" + query);
+      }
+      return;
+    }
     if(notification.type.startsWith('friend_group_')){
       window.dispatchEvent(new Event('spottr:layer-navigation'));
       router.push(notification.groupId?'/groups/'+notification.groupId+(notification.outingPlanId?'/outings/'+notification.outingPlanId:''):'/friends');return;

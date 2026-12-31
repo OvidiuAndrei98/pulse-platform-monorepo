@@ -3,6 +3,8 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { WalletButton } from "./WalletButton";
 import { qrMargin } from "./walletLink";
+import { eventDirections } from '@packages/app-core/events/directions';
+import { useEvent } from '../data/queries';
 import { useTickets } from "../data/useTickets";
 import { Platform, StyleSheet, View, useWindowDimensions, type ViewInstance } from 'react-native';
 import { BottomSheetFlatList, type BottomSheetFlatListMethods, type BottomSheetScrollViewMethods } from '@gorhom/bottom-sheet';
@@ -62,6 +64,11 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
   const [closing,setClosing]=useState(false),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
   const index=rows.findIndex(ticket=>ticket.id===id),ticket=index<0?undefined:rows[index];
   const {offline,savedAt}=useTickets(false);
+  const allowDirections = !!ticket && !offline && ticket.locationName !== 'Locație în curs de confirmare';
+  const eventQuery = useEvent(ticket?.eventId ?? '', allowDirections);
+  const directions = allowDirections && !eventQuery.isFetching && !eventQuery.isError
+    ? eventDirections(eventQuery.data, now) : undefined;
+  const locationName = eventQuery.data?.locationDisputed ? eventQuery.data.locationName : ticket?.locationName;
   const transferTicket=ticket&&canOfferTransfer(ticket)&&!ticket.transferBlocked?ticket:null;
   const compact=height<710;
   const code=!!ticket&&hasTicketCode(ticket),brightness=useTicketBrightness(mode==='qr'&&code&&!closing);
@@ -166,9 +173,9 @@ export function TicketSheet({tickets,initialId,onClose,preferUnused=true,initial
                     <Text testID="ticket-code" selectable style={[s.codeValue, status === 'active' && !!ticket.manualCode && { fontSize: 16, letterSpacing: 1 }]}>{walletDisplayCode(ticket, status)}</Text>
                   </View>:
                     <Text style={s.muted}>{copy('wallet.unavailableHint')}</Text>}
-                  <Pressable accessibilityRole="link" style={s.location} onPress={()=>void link.open('https://maps.google.com/?q='+encodeURIComponent(ticket.locationName))}>
-                    <MapPin size={14} color={colors.accent}/><Text style={s.meta}>{ticket.locationName}</Text>
-                  </Pressable>
+                  {directions ? <Pressable accessibilityRole="link" style={s.location} onPress={()=>void link.open(directions)}>
+                    <MapPin size={14} color={colors.accent}/><Text style={s.meta}>{locationName}</Text>
+                  </Pressable> : <View style={s.location}><Text style={s.meta}>{locationName}</Text></View>}
                   {offline ? <Text style={s.validationHint}>
                     {(language==="ro"?"Ultima stare salvată":"Last known status")+(savedAt?" · "+new Date(savedAt).toLocaleString(language==="ro"?"ro-RO":"en-GB"):"")}
                   </Text> : ticketHint&&<Text style={s.validationHint}>{copy(ticketHint)}</Text>}

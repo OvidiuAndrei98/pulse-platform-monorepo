@@ -12,38 +12,46 @@ type Point struct {
 	Y float64 `json:"y"`
 }
 type Design struct {
-	SchemaVersion    int      `json:"schemaVersion"`
-	Footprint        []Point  `json:"footprint"`
-	Placement        string   `json:"placement"`
-	Levels           int      `json:"levels"`
-	Level            int      `json:"level"`
-	Height           float64  `json:"height"`
-	Side             int      `json:"side"`
-	Fraction         float64  `json:"fraction"`
-	Width            float64  `json:"width"`
-	Style            string   `json:"style"`
-	Facade           string   `json:"facade"`
-	Roof             string   `json:"roof"`
-	Light            string   `json:"light"`
-	Material         string   `json:"material"`
-	Windows          bool     `json:"windows"`
-	Lights           bool     `json:"lights"`
-	Intensity        float64  `json:"intensity"`
-	Sign             string   `json:"sign"`
-	SignSize         float64  `json:"signSize"`
-	SignSide         int      `json:"signSide"`
-	Decor            []string `json:"decor"`
-	Confirmed        bool     `json:"confirmed"`
-	Segment          string   `json:"segment"`
-	Door             Point    `json:"door"`
-	Normal           Point    `json:"normal"`
-	GeometryRevision int      `json:"geometryRevision"`
+	SchemaVersion    int         `json:"schemaVersion"`
+	Footprint        []Point     `json:"footprint"`
+	Placement        string      `json:"placement"`
+	Levels           int         `json:"levels"`
+	Level            int         `json:"level"`
+	Height           float64     `json:"height"`
+	Side             int         `json:"side"`
+	Fraction         float64     `json:"fraction"`
+	Width            float64     `json:"width"`
+	Style            string      `json:"style"`
+	Facade           string      `json:"facade"`
+	Roof             string      `json:"roof"`
+	Light            string      `json:"light"`
+	Material         string      `json:"material"`
+	Windows          bool        `json:"windows"`
+	Lights           bool        `json:"lights"`
+	Intensity        float64     `json:"intensity"`
+	Sign             string      `json:"sign"`
+	SignSize         float64     `json:"signSize"`
+	SignSide         int         `json:"signSide"`
+	Decor            []string    `json:"decor"`
+	Confirmed        bool        `json:"confirmed"`
+	Segment          string      `json:"segment"`
+	Door             *Point      `json:"door,omitempty"`
+	Normal           *Point      `json:"normal,omitempty"`
+	GeometryRevision int         `json:"geometryRevision"`
+	Anchor           *Anchor     `json:"anchor,omitempty"`
+	Host             *Host       `json:"host,omitempty"`
+	Zones            []Zone      `json:"zones,omitzero"`
+	Entrance         *Entrance   `json:"entrance,omitempty"`
+	Appearance       *Appearance `json:"appearance,omitempty"`
 }
 
 var color = regexp.MustCompile("^#[a-fA-F0-9]{6}$")
 
 func cross(a, b, c Point) float64 { return (b.X-a.X)*(c.Y-a.Y) - (b.Y-a.Y)*(c.X-a.X) }
-func (d *Design) valid(publish bool) bool {
+func (d *Design) validLegacy(publish bool) bool {
+	if d != nil && (d.Anchor != nil || d.Host != nil || d.Zones != nil || d.Entrance != nil || d.Appearance != nil) {
+		return false
+	}
 	if d == nil || d.SchemaVersion != 1 || publish && !d.Confirmed || !color.MatchString(d.Facade) || !color.MatchString(d.Light) || !color.MatchString(d.Roof) || d.Levels < 1 || d.Levels > 60 || d.Level < 0 || d.Level >= d.Levels || d.Height < 2.5 || d.Height > 8 || d.Intensity < 0 || d.Intensity > 1 || d.SignSize < 0.5 || d.SignSize > 4 || len([]rune(d.Sign)) > 32 || len(d.Decor) > 10 || len(d.Material) > 32 || len(d.Style) > 32 || !slices.Contains([]string{"whole", "ground", "upper", "top", "roof", "outdoor"}, d.Placement) {
 		return false
 	}
@@ -84,27 +92,7 @@ func (d *Design) valid(publish bool) bool {
 		return false
 	}
 	d.Segment = fmt.Sprintf("%.4f,%.4f:%.4f,%.4f", a.X, a.Y, b.X, b.Y)
-	d.Door = Point{a.X + dx*d.Fraction, a.Y + dy*d.Fraction}
-	d.Normal = Point{dy / math.Copysign(length, area), -dx / math.Copysign(length, area)}
+	d.Door = &Point{a.X + dx*d.Fraction, a.Y + dy*d.Fraction}
+	d.Normal = &Point{dy / math.Copysign(length, area), -dx / math.Copysign(length, area)}
 	return true
-}
-func (c *change) design() error {
-	if c.Revision != c.designRev {
-		return fault{409, "DESIGN_VERSION_CONFLICT"}
-	}
-	if c.Action == "restore" {
-		if err := c.row("select spec from venue_designs where venue_id=$1 and version=$2 and published and location_revision=$3", c.VenueId, c.Version, c.locRev).Scan(&c.Design); err != nil {
-			return err
-		}
-	}
-	published := c.Action != "draft"
-	if !c.Design.valid(published) {
-		return fault{400, "INVALID_FOOTPRINT"}
-	}
-	c.Design.GeometryRevision = c.out.Revision
-	c.out.ID = c.VenueId
-	if err := c.exec(`insert into venue_designs(venue_id,version,location_revision,spec,author,published) values($1,$2,$3,$4,$5,$6)`, c.VenueId, c.out.Revision, c.locRev, c.Design, c.user, published); err != nil {
-		return err
-	}
-	return c.update("update venues set design_revision=$2,published_version=case when $3 then $2 else published_version end where id=$1", c.VenueId, c.out.Revision, published)
 }

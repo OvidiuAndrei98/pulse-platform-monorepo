@@ -7,7 +7,7 @@ import { dashboardEventCapabilities, studioEventMetrics } from "@packages/app-co
 import type { Event } from "@/core/DataProvider";
 import { adminLink, numberText } from "./edition";
 import { useStudioDesktop } from "./useStudioDesktop";
-import { sameEditorValues } from "@packages/app-core/events/editorSections";
+import { sameEditorLocation, sameEditorValues } from "@packages/app-core/events/editorSections";
 import { accessFields, accessSummary, scheduleChanged } from "@packages/app-core/events/accessSchedule";
 import { EventTool } from "./EventTool";
 import type { EditorProps } from "./StudioEditor";
@@ -25,7 +25,7 @@ function changes(previous:Draft, current:Draft, t:(key:string)=>string) {
     items.push({icon:CalendarDays,title:t("program"),target:"date",subtitle:t(current.program.mode)});
   if (["title","description","category","vibe","bannerUrl"].some(key => previous[key as keyof Draft] !== current[key as keyof Draft]))
     items.push({icon:Pencil,title:t("details"),target:"details",subtitle:previous.title !== current.title ? previous.title+" → "+current.title : t("basics")});
-  if (["startTime","endTime","city","locationName","latitude","longitude","googlePlaceId"].some(key => previous[key as keyof Draft] !== current[key as keyof Draft]))
+  if (!sameEditorLocation(previous,current) || previous.startTime !== current.startTime || previous.endTime !== current.endTime)
     items.push({icon:CalendarDays,title:t("date"),target:"date",subtitle:[current.startTime.replace("T"," "),current.locationName].join(" · ")});
   if (!sameEditorValues(previous.lineup, current.lineup)) items.push({icon:MicVocal,title:t("lineup"),target:"lineup",subtitle:current.lineup.map(item => item.name).join(", ")});
   if (previous.ticketingMode !== current.ticketingMode || previous.externalTicketUrl !== current.externalTicketUrl)

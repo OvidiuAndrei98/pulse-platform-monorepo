@@ -3,10 +3,13 @@ import type { Review, Venue } from '../venues/domain';
 import { idOK } from './console';
 
 type Change = components['schemas']['VenueReview'];
+type VenueCase = components['schemas']['VenueCase'];
+type Cases = { items: VenueCase[]; nextCursor?: string };
 type Action = Exclude<Change['action'], 'editorial'>;
 type Queue = { items: Review[]; nextCursor?: string };
 export type ReviewAPI = {
   list: (status: string, city: string, cursor?: string) => Promise<Queue>;
+  cases?: (cursor?: string) => Promise<Cases>;
   candidates: (name: string) => Promise<{ items: Venue[] }>;
   decide: (change: Change) => Promise<unknown>;
   uuid: () => string;
@@ -23,6 +26,13 @@ export type ReviewBlock =
 
 const statuses = ['pending', 'needs_info', 'approved', 'rejected', 'conflict', 'withdrawn', ''] as const;
 const labels: Record<string, [string, string]> = {
+  confirm_location: ['Confirmă locația', 'Confirm location'],
+  deny_location: ['Refuză locația', 'Deny location'],
+  decline: ['Refuz', 'Declined'],
+  dispute: ['Contestare', 'Dispute'],
+  appeal: ['Reverificare', 'Review requested'],
+  accept_once: ['Confirmare ediție', 'Edition confirmed'],
+  accept_partner: ['Parteneriat', 'Partnership'],
   pending: ['În așteptare', 'Pending'],
   needs_info: ['Informații solicitate', 'More info requested'],
   approved: ['Aprobate', 'Approved'],
@@ -49,6 +59,8 @@ export class VenueReviews {
   private listeners = new Set<() => void>();
   private generation = 0;
   private queue?: Queue;
+  private disputes?: Cases;
+  private selectedCase?: VenueCase;
   private status: string = 'pending';
   private city = '';
   private draftCity = '';
@@ -81,7 +93,13 @@ export class VenueReviews {
     this.listeners.forEach((cb) => cb());
   }
   get screen() {
-    return this.confirmation ? 'confirm' : this.selected ? 'review' : this.manage ? 'manage' : 'list';
+    return this.confirmation
+      ? 'confirm'
+      : this.selected || this.selectedCase
+        ? 'review'
+        : this.manage
+          ? 'manage'
+          : 'list';
   }
   stop = () => {
     this.generation++;
@@ -90,6 +108,7 @@ export class VenueReviews {
   private resetDetail() {
     this.confirmation = undefined;
     this.selected = undefined;
+    this.selectedCase = undefined;
     this.manage = false;
     this.fields = {};
     this.matches = [];
@@ -115,6 +134,7 @@ export class VenueReviews {
     if (status === 403 || status === 401 || status === 404 || status === 409 || !write) {
       this.resetDetail();
       this.queue = undefined;
+      this.disputes = undefined;
       this.retry = true;
     }
     if (/VENUE_REAUTH|ADMIN_REAUTH|ADMIN_MFA_REQUIRED/.test(code) || status === 401)
@@ -164,9 +184,20 @@ export class VenueReviews {
     this.notice = notice;
     this.status = status;
     this.city = this.draftCity = city;
-    if (!cursor) this.queue = undefined;
+    if (!cursor) {
+      this.queue = undefined;
+      this.disputes = undefined;
+    }
     this.emit();
     try {
+      if (status === 'cases' && this.api.cases) {
+        const data = await this.api.cases(cursor);
+        if (epoch !== this.generation) return;
+        if (!Array.isArray(data?.items)) throw Error('INVALID_QUEUE');
+        this.disputes =
+          cursor && this.disputes ? { ...data, items: [...this.disputes.items, ...data.items] } : data;
+        return;
+      }
       const data = await this.api.list(status, city, cursor);
       if (epoch !== this.generation) return;
       if (!Array.isArray(data?.items)) throw Error('INVALID_QUEUE');
@@ -214,8 +245,9 @@ export class VenueReviews {
       this.emit();
       return;
     }
-    const id = this.manage ? this.fields.id?.trim() : (venue?.id ?? row?.venueId);
-    const revision = this.manage ? Number(this.fields.revision) : row?.revision;
+    const dispute = this.selectedCase;
+    const id = this.manage ? this.fields.id?.trim() : (venue?.id ?? row?.venueId ?? dispute?.venueId);
+    const revision = this.manage ? Number(this.fields.revision) : (row?.revision ?? dispute?.revision);
     if (this.manage && (!idOK(id) || !Number.isSafeInteger(revision) || !revision || revision < 1)) {
       this.error = t('Verifică ID-ul și revizia clubului.', 'Check the club ID and revision.');
       this.emit();
@@ -226,14 +258,14 @@ export class VenueReviews {
     this.confirmation = {
       title: [
         action === 'needs_info' ? t('Solicită informații', 'Request more information') : this.label(action),
-        venue?.name ?? row?.proposal.name ?? id,
+        venue?.name ?? row?.proposal.name ?? dispute?.event.title ?? id,
       ].join(' · '),
       body: {
         action,
         reason,
         revision: moderation && !this.manage ? row?.venueRevision : revision,
-        id: moderation ? undefined : row?.id,
-        venueId: moderation || action === 'attach' ? id : undefined,
+        id: moderation ? undefined : (row?.id ?? dispute?.id),
+        venueId: moderation || action === 'attach' || dispute ? id : undefined,
         internalReason: this.fields.internal?.trim() || undefined,
         idempotencyKey: this.api.uuid(),
       },
@@ -273,6 +305,7 @@ export class VenueReviews {
         value: this.fields[key] ?? '',
         change: (value) => {
           this.fields[key] = value;
+          if (key === 'reason' && value.trim()) this.error = '';
           this.emit();
         },
       });
@@ -280,8 +313,8 @@ export class VenueReviews {
       label:
         action === 'needs_info' ? t('Solicită informații', 'Request more information') : this.label(action),
       press: () => this.ask(action),
-      primary: action === 'approve',
-      danger: ['reject', 'suspend', 'archive'].includes(action),
+      primary: action === 'approve' || action === 'confirm_location',
+      danger: ['reject', 'suspend', 'archive', 'deny_location'].includes(action),
     });
     const date = (v: string) =>
       new Date(v).toLocaleString(this.ro ? 'ro-RO' : 'en-GB', {
@@ -306,6 +339,43 @@ export class VenueReviews {
       );
       return blocks;
     }
+    const dispute = this.selectedCase;
+    if (dispute) {
+      buttons({ label: t('Înapoi la cazuri', 'Back to disputes'), press: this.back });
+      title(dispute.event.title);
+      note([dispute.venueName, date(dispute.event.startTime)].join(' · '));
+      blocks.push({
+        kind: 'facts',
+        values: [
+          [t('Organizator', 'Organizer'), dispute.event.organizer],
+          [t('Deschis la', 'Opened'), date(dispute.openedAt)],
+          [t('Revizie', 'Revision'), String(dispute.revision)],
+          [t('Bilete', 'Tickets'), String(dispute.tickets)],
+          [t('Motiv', 'Reason'), dispute.reason],
+          [t('Reverificare', 'Review requested'), dispute.appealReason ?? ''],
+        ],
+      });
+      for (const h of dispute.history)
+        note([date(h.at), this.label(h.action), h.reason].filter(Boolean).join(' · '));
+      if (dispute.event.organizer === this.username) {
+        note(
+          t(
+            'Un alt administrator Owner trebuie să verifice ediția ta.',
+            'Another Owner must review your event.',
+          ),
+        );
+        return blocks;
+      }
+      note(
+        t(
+          'Confirmarea face locația publică. Refuzul păstrează adresa ascunsă. Biletele rămân valabile.',
+          'Confirmation makes the location public. Denial keeps it hidden. Tickets stay valid.',
+        ),
+      );
+      field('reason', t('Motiv pentru organizator', 'Reason for organizer'));
+      buttons(...(dispute.canConfirm ? [decision('confirm_location')] : []), decision('deny_location'));
+      return blocks;
+    }
     const row = this.selected;
     if (row || this.manage) buttons({ label: t('Înapoi la cereri', 'Back to requests'), press: this.back });
     if (this.manage) {
@@ -324,7 +394,6 @@ export class VenueReviews {
         kind: 'facts',
         values: [
           [t('Adresă', 'Address'), address(p)],
-          [t('Coordonate', 'Coordinates'), p.latitude + ', ' + p.longitude],
           [t('Categorie', 'Category'), p.category],
           [t('Descriere', 'Description'), p.description ?? ''],
           [t('Acces', 'Directions'), p.directions ?? ''],
@@ -362,6 +431,46 @@ export class VenueReviews {
       }
       if (suspended) buttons(decision('restore'), decision('archive'));
       return blocks;
+    }
+    if (this.api.cases) {
+      blocks.push({
+        kind: 'tabs',
+        tabs: [
+          { label: t('Cereri de club', 'Club requests'), press: () => void this.load('pending') },
+          { label: t('Locații contestate', 'Location disputes'), press: () => void this.load('cases') },
+        ],
+        selected: this.status === 'cases' ? 1 : 0,
+      });
+      if (this.status === 'cases') {
+        if (!this.disputes) return blocks;
+        buttons({ label: t('Actualizează', 'Refresh'), press: () => void this.load('cases') });
+        if (!this.disputes.items.length)
+          blocks.push({ kind: 'empty', text: t('Nu sunt cazuri deschise', 'No open disputes') });
+        for (const entry of this.disputes.items) {
+          blocks.push({
+            kind: 'row',
+            name: entry.event.title,
+            status: entry.urgent ? t('Urgent', 'Urgent') : t('Deschis', 'Open'),
+            note: entry.venueName + ' · ' + date(entry.event.startTime),
+            detail: [
+              entry.tickets + ' ' + t('bilete', 'tickets'),
+              t('Deschis la ', 'Opened ') + date(entry.openedAt),
+            ].join(' · '),
+            press: () => {
+              this.resetDetail();
+              this.notice = '';
+              this.selectedCase = entry;
+              this.emit();
+            },
+          });
+        }
+        if (this.disputes.nextCursor)
+          buttons({
+            label: t('Mai multe', 'Load more'),
+            press: () => void this.load('cases', '', this.disputes?.nextCursor),
+          });
+        return blocks;
+      }
     }
     blocks.push({
       kind: 'tabs',

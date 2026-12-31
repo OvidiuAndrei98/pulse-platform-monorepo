@@ -248,7 +248,7 @@ test('Expo web forwards admin verification and console operations without granti
     const mine = '/api/v1/users/me/venues';
     const publicVenues = '/api/v1/venues';
     const id = '11111111-2222-4333-8444-555555555555';
-    for (const path of [venues + '?status=pending&city=&cursor=', mine, mine + '/' + id, publicVenues + '?q=Nova', publicVenues + '/' + id, publicVenues + '/club-nova']) {
+    for (const path of [venues + '?status=pending&city=&cursor=', venues + '/cases?cursor=', mine, mine + '/' + id, publicVenues + '?q=Nova', publicVenues + '/' + id, publicVenues + '/club-nova']) {
       assert.equal((await request(base, path, headers)).status, 200, path);
       assert.equal(received.at(-1), 'GET ' + path + ' ');
     }
@@ -264,15 +264,15 @@ test('Expo web forwards admin verification and console operations without granti
     assert.equal((await request(base, mine + '/invalid', headers)).status, 403);
     assert.equal((await request(base, publicVenues + '/club/private', headers)).status, 403);
     assert.equal((await request(base, publicVenues, headers, 'POST')).status, 405);
-    // Six reads, two writes and two unauthenticated reads reach the API. All other venue requests stop locally.
-    assert.equal(received.length - beforeVenueCalls, 10);
+    // Seven reads, two writes and two unauthenticated reads reach the API. All other venue requests stop locally.
+    assert.equal(received.length - beforeVenueCalls, 11);
     assert.equal((await request(base, cost, headers)).status, 200);
     assert.equal((await request(base, cost, headers, 'POST', '{}')).status, 200);
     assert.equal((await request(base, cost, headers, 'DELETE')).status, 405);
     assert.equal((await request(base, '/api/v1/admin/refunds/invalid/cost', headers)).status, 403);
     assert.equal((await request(base, '/api/v1/admin/access/extra', headers, 'POST')).status, 403);
     assert.equal((await request(base, '/api/v1/admin/access', { origin: 'https://other.invalid' }, 'POST')).status, 403);
-    assert.equal(received.length, 7 + 10);
+    assert.equal(received.length, 7 + 11);
   } finally { await close(server); await close(upstream); }
 });
 

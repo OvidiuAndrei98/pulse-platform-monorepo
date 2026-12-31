@@ -12,6 +12,7 @@ import type { Event } from "@/core/DataProvider";
 import { ModalFrame, ModalHeader } from "@/components/ui/ModalFrame";
 import { ActionButton } from "@/components/ui/ActionButton";
 import { useStudio } from "./StudioWorkspace";
+import { VenueStatus } from "./VenueStatus";
 import { StudioEventImage } from "./StudioEventImage";
 import { numberText } from "./edition";
 import choice from "./choice.module.css";
@@ -162,6 +163,7 @@ export function EditionDetails({ event, readOnly, close }: { event: Event; readO
         <ModalHeader title={title} description={[event.category, event.vibe].filter(Boolean).join(" · ")} onClose={dismiss}/>
       </div>
       <div className={s.body} data-drawer-keyboard-scroll>
+        <VenueStatus event={event} readOnly={readOnly}/>
         <EventInfo event={event}/>
         <footer>
           {!readOnly && <ActionButton ref={trigger} tone="ghost" data-testid="studio-delete-event" onClick={() => ask(true)}>

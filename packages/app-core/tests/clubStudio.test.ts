@@ -82,10 +82,11 @@ test('only active owners get automatic venue selection and team management', () 
   assert.deepEqual(ownedVenues({ ...member('owner'), selection: false }, 'ana'), []);
 });
 
-test('new events and templates get the canonical address and revision without mutating the source', () => {
+test('only empty new editions get a default. Templates and restored drafts retain their address and revision', () => {
   const draft = { googlePlaceId: 'old', title: 'Night' };
   const expected = { title: 'Night', ...venuePatch(club) };
-  assert.deepEqual(withStudioVenue(draft, [club]), expected);
+  assert.deepEqual(withStudioVenue({ ...draft, googlePlaceId: '' }, [club]), expected);
+  assert.equal(withStudioVenue(draft, [club]), draft);
   assert.equal(draft.googlePlaceId, 'old');
   assert.deepEqual(expected.locationSelection, {
     kind: 'venue',
@@ -94,9 +95,11 @@ test('new events and templates get the canonical address and revision without mu
   });
   assert.equal(withStudioVenue(draft, []), draft);
   assert.equal(withStudioVenue(draft, [club], null, true), draft);
-  assert.deepEqual(studioVenueOptions([club], undefined, 'old').options, []);
+  assert.equal(studioVenueOptions([club], undefined, 'old').options[0]?.value, club.id);
   const saved = venuePatch({ ...club, address: 'Old address', locationRevision: 2 });
-  assert.deepEqual(withStudioVenue(saved, [club, other], other.id, true), venuePatch(club));
+  assert.equal(withStudioVenue(saved, [club, other], other.id, true), saved);
+  assert.equal(withStudioVenue(saved, [club], other.id), saved);
+  assert.equal(studioVenueOptions([club], saved.locationSelection).changed, true);
 });
 
 test('multiple owned venues require a choice unless a valid preference is available', () => {
@@ -106,9 +109,10 @@ test('multiple owned venues require a choice unless a valid preference is availa
     studioVenueOptions(venues).options.map((o) => o.value),
     ['one', 'two'],
   );
-  assert.equal(withStudioVenue(draft, venues, 'unknown').googlePlaceId, '');
+  assert.equal(withStudioVenue(draft, venues, 'unknown').googlePlaceId, 'old');
   assert.equal(withStudioVenue(draft, venues, 'unknown').locationSelection, undefined);
-  assert.deepEqual(withStudioVenue(draft, venues, other.id), venuePatch(other));
+  assert.equal(withStudioVenue(draft, venues, other.id), draft);
+  assert.deepEqual(withStudioVenue({googlePlaceId:''}, venues, other.id), venuePatch(other));
 });
 
 function fixture(organizer: boolean, role = 'owner', initial = member('owner')) {
@@ -155,7 +159,8 @@ test('Studio links open tools directly, Back exits, and a refreshed permission o
     const test = fixture(true);
     test.flow.start('', club.id, key);
     await settle();
-    assert.equal(test.flow.key, key);
+    assert.equal(test.flow.page, key);
+    assert.equal(test.flow.key, key === 'design' ? 'design/' + club.id : key);
     test.flow.back();
     assert.equal(test.exited(), true);
   }
@@ -204,7 +209,7 @@ test('only organizers can begin a new application', async () => {
     flow.start();
     await settle();
     assert.equal(
-      flow.controls().some((c) => c.kind === 'action' && c.text === 'Register a club'),
+      flow.controls().some((c) => c.kind === 'action' && c.text === 'Add club'),
       organizer,
     );
   }

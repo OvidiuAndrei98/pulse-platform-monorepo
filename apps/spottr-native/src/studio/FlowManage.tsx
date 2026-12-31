@@ -50,6 +50,7 @@ import { FlowUpdates, FlowCancellation } from "./FlowPublishing";
 import { useStudioDesktop } from "./useStudioDesktop";
 import { FlowEdition } from "./FlowEdition";
 import { FlowEditionSummary } from "./FlowEditionSummary";
+import { VenueStatus } from "./VenueStatus";
 
 type Child = EditionSection | "mTickets" | "mPromo" | "mUpdates" | "mOps" | "mEntry" | "mCancel";
 type ManagePage = { child?: Child };
@@ -68,7 +69,7 @@ export type ManageProps = {
   event: DashboardEvent;
   active: boolean;
   exit: () => void;
-  open: (page: Target, step?: "details" | "tickets" | "lineup", section?: "setup" | "entry" | "temporary" | "add-member" | "preparation") => void;
+  open: (page: Target, step?: "details" | "date" | "tickets" | "lineup", section?: "setup" | "entry" | "temporary" | "add-member" | "preparation") => void;
 };
 export type Cancellation = components["schemas"]["EventCancellationRequestResponse"];
 export type ManagementPart = {
@@ -223,8 +224,11 @@ function ManageContent({ event, active, open, pages, owner, cancel, blocked }: M
           </View>
         </View>
         {summary && isEditionSection(child) ? (
-          <FlowEditionSummary event={event} section={child} summary={summary}
-            edit={readOnly ? undefined : () => open("edit", child === "overview" ? "details" : child)} />
+          <>
+            {child === "overview" && <VenueStatus event={event} edit={readOnly ? undefined : () => open("edit", "date")} />}
+            <FlowEditionSummary event={event} section={child} summary={summary}
+              edit={readOnly ? undefined : () => open("edit", child === "overview" ? "details" : child)} />
+          </>
         ) : child === "mOps" ? (
           <>
             <Text style={s.section}>{t("mAccess")}</Text>

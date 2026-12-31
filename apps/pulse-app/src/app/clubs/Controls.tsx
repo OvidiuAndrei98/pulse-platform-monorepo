@@ -1,120 +1,100 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { styleGlyph } from '@packages/app-core/maps/venueScene';
 import { MapPin, ChevronRight } from 'lucide-react';
-import { ApiClient } from '@packages/api-client/client';
-import { useDataProvider } from '@/core/DataProviderContext';
-import { VenuePicker } from '@packages/app-core/venues/picker';
-import type { LocationPatch, Control } from '@packages/app-core/venues/domain';
-import { dragPreview, projection, type Preview } from '@packages/app-core/venues/preview';
+import type { Control } from '@packages/app-core/venues/domain';
+import type { EditorMapProps } from '@packages/app-core/venues/editorMap';
 import styles from './clubs.module.css';
 import dynamic from 'next/dynamic';
 const PinMap = dynamic(() => import('@/features/events/map/VectorEventMap').then((m) => m.VectorEventMap), {
   ssr: false,
 });
 const noop = () => {};
+const noEvents: never[] = [];
 function Pin({ pin }: { pin: Extract<Control, { kind: 'pin' }> }) {
-  const [view, setView] = useState<{ center: typeof pin.center; zoom: number }>();
-  const label = pin.ro ? 'Alege pe hartă' : 'Choose on map';
-  if (!view)
-    return (
-      <button type="button" onClick={() => setView({ center: pin.center, zoom: pin.zoom })}>
-        <MapPin size={18} />
-        &nbsp;{label}
-      </button>
+  const [locating, setLocating] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const pending = useRef(0);
+  useEffect(
+    () => () => {
+      pending.current++;
+    },
+    [],
+  );
+  const locate = () => {
+    const n = ++pending.current;
+    setDenied(false);
+    setLocating(true);
+    function fail() {
+      if (n !== pending.current) return;
+      setLocating(false);
+      setDenied(true);
+    }
+    if (!navigator.geolocation) return fail();
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (n !== pending.current) return;
+        setLocating(false);
+        pin.select?.({ latitude: coords.latitude, longitude: coords.longitude }, 17);
+      },
+      fail,
+      { enableHighAccuracy: true, timeout: 10000 },
     );
+  };
   return (
     <>
-      <div className={styles.pinMap}>
+      <div className={styles.pinMap} data-still={!pin.select || undefined}>
         <PinMap
-          {...view}
-          events={[]}
+          center={pin.center}
+          zoom={pin.zoom}
+          events={noEvents}
           location={null}
           selected={null}
-          label={label}
+          label={pin.ro ? 'Locație' : 'Location'}
           errorLabel={pin.ro ? 'Harta nu este disponibilă' : 'Map unavailable'}
           retryLabel={pin.ro ? 'Reîncearcă' : 'Retry'}
           clusterLabel={() => ''}
-          onViewport={(center, zoom) => setView({ center, zoom })}
+          onViewport={pin.select ?? noop}
           onGroup={noop}
           onSelect={noop}
           onSelectedPoint={noop}
         />
         <MapPin aria-hidden size={34} fill="#ff0050" color="white" />
       </div>
-      <button
-        type="button"
-        className={styles.action}
-        disabled={view.zoom < 14}
-        onClick={() => {
-          pin.select(view.center.latitude, view.center.longitude);
-          setView(undefined);
-        }}
-      >
-        {view.zoom < 14
-          ? pin.ro
-            ? 'Apropie harta pentru precizie'
-            : 'Zoom in for precision'
-          : pin.ro
-            ? 'Fixează pinul aici'
-            : 'Set pin here'}
-      </button>
-      <button type="button" onClick={() => setView(undefined)}>
-        {pin.ro ? 'Închide harta' : 'Close map'}
-      </button>
+      {pin.select && (
+        <div className={styles.chips}>
+          <button
+            type="button"
+            aria-label={pin.ro ? 'Apropie' : 'Zoom in'}
+            onClick={() => pin.select?.(pin.center, Math.min(20, pin.zoom + (pin.zoom < 14 ? 3 : 1)))}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            aria-label={pin.ro ? 'Depărtează' : 'Zoom out'}
+            onClick={() => pin.select?.(pin.center, Math.max(3, pin.zoom - 1))}
+          >
+            −
+          </button>
+          <button type="button" disabled={locating} onClick={locate} data-testid="venue-locate">
+            {locating ? '…' : pin.ro ? 'Folosește poziția mea' : 'Use my location'}
+          </button>
+        </div>
+      )}
+      {denied && (
+        <p role="status" className={styles.hint}>
+          {pin.ro
+            ? 'Poziția nu este disponibilă. Mută harta sub pin.'
+            : 'Your location is unavailable. Move the map under the pin.'}
+        </p>
+      )}
     </>
   );
 }
-function Model({ preview }: { preview: Preview }) {
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const [temp, set] = useState(preview.design);
-  useEffect(() => set(preview.design), [preview.design]);
-  const p = projection({ ...preview, design: temp });
-  function pos(e: React.PointerEvent<SVGSVGElement>) {
-    const m = e.currentTarget.getScreenCTM()!.inverse();
-    return new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
-  }
-  return (
-    <svg
-      viewBox="0 0 320 212"
-      className={styles.preview}
-      style={{ touchAction: preview.plan ? 'none' : 'pan-y' }}
-      onPointerDown={(e) => {
-        if (preview.plan) {
-          start.current = pos(e);
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }
-      }}
-      onPointerMove={(e) => {
-        if (start.current) set(dragPreview(preview, start.current, pos(e)));
-      }}
-      onPointerCancel={() => {
-        start.current = null;
-        set(preview.design);
-      }}
-      onPointerUp={(e) => {
-        if (start.current) {
-          preview.commit?.(dragPreview(preview, start.current, pos(e)));
-          start.current = null;
-        }
-      }}
-    >
-      {p.faces.map((face, i) => (
-        <g key={i}>
-          <polygon points={face.points} fill={face.fill} />
-          <polygon points={face.points} fill="black" opacity={face.shade} stroke="#ffffff" strokeWidth=".5" />
-        </g>
-      ))}
-      {p.vertices.map((pt, i) => (
-        <circle key={i} cx={pt.x} cy={pt.y} r={5} fill="white" />
-      ))}
-      {p.door && <circle cx={p.door.x} cy={p.door.y} r={5} fill="#ff0050" stroke="white" />}
-      {p.sign && (
-        <text x={p.sign.x} y={p.sign.y} fill="white" textAnchor="middle" fontSize="10">
-          {temp.sign}
-        </text>
-      )}
-    </svg>
-  );
+const VenueMap = dynamic(() => import('./VenueMap'), { ssr: false });
+function Model({ preview }: { preview: EditorMapProps }) {
+  return <VenueMap key={preview.spec.version} spec={preview.spec} onAction={preview.onAction} />;
 }
 export function Item({ item: c }: { item: Control }) {
   switch (c.kind) {
@@ -141,7 +121,11 @@ export function Item({ item: c }: { item: Control }) {
     case 'status':
     case 'hint':
       return (
-        <p role={c.kind === 'warning' ? 'alert' : undefined} className={styles[c.kind]}>
+        <p
+          data-testid={c.testID}
+          role={c.kind === 'warning' ? 'alert' : undefined}
+          className={styles[c.kind]}
+        >
           {c.text}
         </p>
       );
@@ -151,22 +135,66 @@ export function Item({ item: c }: { item: Control }) {
       return (
         <label>
           {c.text}
-          <input value={c.value} onChange={(e) => c.change(e.target.value)} />
+          <input
+            data-testid={c.testID}
+            placeholder={c.placeholder}
+            autoComplete="off"
+            data-dialog-initial-focus={c.testID === 'event-venue-input' || undefined}
+            value={c.value}
+            onChange={(e) => c.change(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+          />
         </label>
       );
     case 'chips':
       return (
-        <div className={c.compact ? styles.segments : styles.chips}>
+        <div
+          className={
+            c.variant === 'styles'
+              ? styles.swatches
+              : c.variant === 'steps'
+                ? styles.steps
+                : c.compact
+                  ? styles.segments
+                  : styles.chips
+          }
+        >
           {c.items.map(({ label, active, press }, i) => (
             <button type="button" aria-label={label} aria-pressed={active} key={i} onClick={press}>
+              {c.variant === 'styles' && (
+                <svg aria-hidden viewBox="0 0 120 62" width="100%" height={56}>
+                  {styleGlyph(i).map(({ path, fill }, j) => (
+                    <path key={j} d={path} fill={fill} />
+                  ))}
+                </svg>
+              )}
               {label.startsWith('#') ? <i style={{ background: label }} /> : label}
             </button>
           ))}
         </div>
       );
     case 'row':
+      if (c.toggle !== undefined)
+        return (
+          <button
+            type="button"
+            className={styles.row}
+            onClick={c.press}
+            data-testid={c.testID}
+            role="switch"
+            aria-checked={c.toggle}
+          >
+            {c.text}
+            <i aria-hidden className={styles.toggle} />
+          </button>
+        );
       return (
-        <button type="button" className={styles.row} onClick={c.press}>
+        <button type="button" data-testid={c.testID} className={styles.row} onClick={c.press}>
           {c.picture ? <img alt="" src={c.picture} width={48} height={48} /> : <MapPin size={18} />}
           <span>
             {c.text}
@@ -177,38 +205,21 @@ export function Item({ item: c }: { item: Control }) {
       );
     default:
       return (
-        <button type="button" className={styles[c.kind]} onClick={c.press}>
+        <button type="button" data-testid={c.testID} className={styles[c.kind]} onClick={c.press}>
           {c.text}
         </button>
       );
   }
 }
 
-export function ClubPicker({ ro, choose }: { ro: boolean; choose: (patch: LocationPatch) => void }) {
-  const uid = useDataProvider().user?.properties.id;
-  const [, render] = useState(0);
-  const picker = useMemo(
-    () =>
-      new VenuePicker(
-        (q, cursor) =>
-          ApiClient.instance.get('/venues', { params: { query: { q, cursor } }, cache: 'no-store' }),
-        () => render((n) => n + 1),
-        (f, ms) => setTimeout(f, ms),
-      ),
-    [uid],
-  );
-  useEffect(() => {
-    picker.start();
-    return () => picker.dispose();
-  }, [picker]);
-  const controls = picker.controls(ro, choose);
-  return controls.length ? (
+export function LocationControls({ items }: { items: Control[] }) {
+  return (
     <div className={styles.shell} style={{ padding: 0, margin: 0 }}>
       <section>
-        {controls.map((item, i) => (
-          <Item item={item} key={item.kind + i} />
+        {items.map((item, i) => (
+          <Item item={item} key={item.testID ?? item.kind + i} />
         ))}
       </section>
     </div>
-  ) : null;
+  );
 }

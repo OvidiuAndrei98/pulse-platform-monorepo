@@ -8,7 +8,7 @@ import { Event } from "@/core/DataProvider";
 import { useEventDetails } from "@/components/EventDetailsSheet";
 import { EventStatusBadge } from "@/features/events/components/EventStatusBadge";
 import { Coordinates } from "@packages/app-core/events/types";
-import { formatDistance, getDistanceKm } from "@/features/events/utils";
+import { hasEventLocation, formatDistance, getDistanceKm } from "@/features/events/utils";
 import {
   formatEventDateShort,
   formatEventTime,
@@ -174,7 +174,7 @@ export function EventBrowseCard({
               <span className="flex min-w-0 items-center gap-1.5 truncate">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span className="truncate">{event.locationName || t("events.locationUnknown")}</span>
-                {(distanceLabel || userLocation) && (
+                {hasEventLocation(event) && (distanceLabel || userLocation) && (
                   <span className="shrink-0 opacity-70">
                     ({distanceLabel ?? (userLocation && formatDistance(getDistanceKm(userLocation, event)))})
                   </span>

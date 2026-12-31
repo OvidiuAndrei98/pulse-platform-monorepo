@@ -157,7 +157,7 @@ func (p *PushService) claim(ctx context.Context, state string) ([]pushJob, error
               OR (event.id IS NOT NULL AND event.status='published' AND event.end_time>clock_timestamp()))
          AND (n.friend_group_id IS NULL OR EXISTS(SELECT 1 FROM friend_group_members gm WHERE gm.group_id=n.friend_group_id AND gm.user_id=n.user_id AND NOT gm.muted AND (gm.status='accepted' AND n.type<>'friend_group_invite' OR gm.status='pending' AND n.type='friend_group_invite')))),
         least(n.expires_at,c.created_at+interval '24 hours',event.end_time),
-        CASE WHEN n.program_change IS NOT NULL THEN n.title ELSE '' END, n.program_change
+        CASE WHEN n.program_change IS NOT NULL THEN n.title ELSE '' END, public_location_snapshot(n.event_id,n.program_change)
     FROM claimed c JOIN notification_push_devices d ON d.id=c.device_id JOIN notifications n ON n.id=c.notification_id
     LEFT JOIN events event ON n.type='organizer_event' AND event.id=n.event_id`, state)
 	if err != nil {
